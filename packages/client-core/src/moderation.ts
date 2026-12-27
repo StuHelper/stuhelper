@@ -1,4 +1,5 @@
 import type { components } from './generated/openapi.gen'
+import { VIOLATION_CATEGORIES } from './generated/moderation.gen'
 import type { HttpClient } from './http'
 
 type Schema = components['schemas']
@@ -22,6 +23,89 @@ export type Target = {
   post_id?: string
 }
 export type Module = 'reviews' | 'community' | 'resources' | 'groups'
+type CaseSource = Pick<
+  Schema['TaskDetail'],
+  'module' | 'content_kind' | 'school' | 'campus' | 'ticket_no' | 'category' | 'preview'
+>
+type ModerationPrefix = 'quick' | 'page.moderation'
+
+const quickFieldLabels: Record<string, string> = {
+  'community.tags': 'resources.tags',
+  'community.location': 'community.location',
+  'community.time_hint': 'community.time',
+  'community.contact_hint': 'community.contact',
+  'resources.course': 'academic.course',
+  'resources.origin': 'resources.origin',
+  'resources.source': 'resources.source',
+  'resources.author': 'resources.author',
+  'resources.license': 'resources.license',
+  'resources.tags': 'resources.tags',
+  'teacher_homepage.request_kind': 'teacherHomepage.requestKind',
+  'teacher_homepage.reason': 'teacherHomepage.reason',
+  'teacher_homepage.category': 'quick.originalCategory',
+}
+
+const fieldEnums: Record<string, { values: readonly string[]; quick?: string; shared?: string }> = {
+  'groups.kind': {
+    values: ['study', 'club', 'course', 'project', 'interest'],
+    quick: 'groups.kinds',
+  },
+  'groups.join_mode': { values: ['open', 'approval', 'invite_only'], quick: 'groups.joinModes' },
+  'groups.visibility': {
+    values: ['school', 'members_only', 'campus'],
+    quick: 'groups.visibilities',
+  },
+  'resources.origin': { values: ['original', 'known', 'unknown'], shared: 'resources' },
+  'teacher_homepage.request_kind': {
+    values: ['hide', 'correction', 'supplement'],
+    quick: 'teacherHomepage.kinds',
+  },
+  'teacher_homepage.page_visibility': { values: ['visible', 'hidden', 'stopped'] },
+}
+
+// Only closed enum values may become translation keys. Never interpolate a tag,
+// description, author or other free text into a dictionary lookup.
+export function moderationCase(
+  task: CaseSource,
+  prefix: ModerationPrefix,
+  translate: (key: string) => string | undefined,
+) {
+  const quick = prefix === 'quick'
+  const category = (code: string) => {
+    if (!VIOLATION_CATEGORIES.some((known) => known === code)) return code
+    return (
+      translate(
+        quick ? 'violation.categories.' + code + '.name' : 'page.moderation.categories.' + code,
+      ) ?? code
+    )
+  }
+  const fields = (task.preview.fields ?? []).map(({ key, value }) => {
+    const field = task.module + '.' + key
+    const labelKey =
+      field === 'profiles.username'
+        ? 'auth.username'
+        : !quick && field === 'teacher_homepage.category'
+          ? 'page.moderation.originalCategory'
+          : (quick && quickFieldLabels[field]) || prefix + '.fields.' + field
+    const label = translate(labelKey) ?? key
+    const spec = fieldEnums[field]
+    if (spec?.values.includes(value)) {
+      const base = spec.shared ?? ((quick && spec.quick) || prefix + '.values.' + field)
+      return { key, label, value: translate(base + '.' + value) ?? value }
+    }
+    return { key, label, value: field === 'teacher_homepage.category' ? category(value) : value }
+  })
+  return {
+    module: translate(prefix + '.modules.' + task.module) ?? task.module,
+    taskKind: translate(prefix + '.taskKind.' + task.content_kind) ?? task.content_kind,
+    scope: [task.school, task.campus].filter(Boolean).join(' · '),
+    ticketNo: task.ticket_no,
+    targetCode: task.preview.short_code,
+    originalCategory: category(task.category),
+    fields,
+  }
+}
+
 export function allowsModeration(
   user: Schema['Principal'] | undefined,
   permission: string,

@@ -7,6 +7,8 @@ import 'core/ui.dart';
 
 export 'core/extensions.dart'
     show
+        DefaultSchoolResolver,
+        ProtectedContentBuilder,
         NativeBinaryEndpointSpec,
         StuHelperNativeExtension,
         NativeSlotEntry,
@@ -71,11 +73,7 @@ class _ShellState extends State<_Shell> {
     final session = widget.session;
     final slug = session.readingRequired.value;
     if (slug == null) return;
-    final school = session.http.school;
-    final target = Uri(
-      path: '/legalReading',
-      queryParameters: {'slug': slug, if (school.isNotEmpty) 'school': school},
-    );
+    final target = Uri(path: '/legalReading', queryParameters: {'slug': slug});
     unawaited(
       router.push<void>(target.toString()).whenComplete(() {
         if (mounted) session.readingRequired.value = null;

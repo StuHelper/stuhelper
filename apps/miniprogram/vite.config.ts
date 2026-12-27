@@ -1,8 +1,9 @@
 import { defineConfig } from 'weapp-vite/config'
 import { TDesignResolver } from 'weapp-vite/resolvers'
+import { MINIPROGRAM_GLOBAL_DEFINE } from '../../scripts/miniprogram-define.mjs'
 
 export default defineConfig({
-  define: { global: 'globalThis' },
+  define: MINIPROGRAM_GLOBAL_DEFINE,
   weapp: {
     srcRoot: 'src',
     npm: { enable: true, pruneUnusedFiles: true },

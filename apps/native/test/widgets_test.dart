@@ -412,7 +412,7 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        await tap(find.text('Approve'));
+        await tap(find.widgetWithText(TextButton, 'Reject'));
         expect(decisions, 0);
         expect(
           tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,

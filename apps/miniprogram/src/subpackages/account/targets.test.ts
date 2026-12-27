@@ -11,7 +11,6 @@ it.each([
   ['community_comment', 'post'],
   ['resource', 'resource'],
   ['group', 'group'],
-  ['teacher_homepage', 'homepage'],
   ['feedback_ticket', 'feedback'],
   ['oauth_app', 'developerApps'],
 ])('opens %s only when available', (target_kind, route) => {
@@ -50,15 +49,20 @@ it('does not convert a missing identifier or an external target into a navigatio
   }
 })
 
-it.each(['resource', 'group', 'community_post', 'community_comment', 'review', 'review_reply'])(
-  'keeps the notification school without copying other params for %s',
-  (target_kind) => {
-    const dest = notificationTarget({
-      ...base,
-      target_kind,
-      params: { school: 'west', role_code: 'unrelated' },
-    })
-    expect(dest?.params).toMatchObject({ school: 'west', code: base.target_code })
-    expect(dest?.params).not.toHaveProperty('role_code')
-  },
-)
+it.each([
+  'resource',
+  'group',
+  'community_post',
+  'community_comment',
+  'review',
+  'review_reply',
+  'teacher_homepage',
+])('keeps the notification school without copying other params for %s', (target_kind) => {
+  const dest = notificationTarget({
+    ...base,
+    target_kind,
+    params: { school: 'west', role_code: 'unrelated' },
+  })
+  expect(dest?.params).toMatchObject({ school: 'west', code: base.target_code })
+  expect(dest?.params).not.toHaveProperty('role_code')
+})

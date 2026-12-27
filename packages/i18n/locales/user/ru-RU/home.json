@@ -9,6 +9,7 @@
   "home.eyebrow": "StuHelper",
   "home.title": "Курсы и преподаватели",
   "home.chooseSchool": "Выбрать вуз",
+  "home.schoolDirectoryUnavailable": "Сейчас не удаётся загрузить список вузов",
   "home.inClass": "Идёт занятие",
   "home.makeDefault": "Сделать вузом по умолчанию",
   "home.nextDay": "Следующее занятие · {date}",

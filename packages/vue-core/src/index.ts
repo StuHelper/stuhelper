@@ -4,6 +4,7 @@ import {
   inject,
   nextTick,
   ref,
+  shallowReactive,
   shallowRef,
   watch,
   watchEffect,
@@ -18,6 +19,7 @@ import {
   useInfiniteQuery,
   useMutation,
   useQuery,
+  type Query,
   type QueryFunctionContext,
 } from '@tanstack/vue-query'
 export type { QueryFunctionContext } from '@tanstack/vue-query'
@@ -38,6 +40,7 @@ import {
   GuardChallengeCoordinator,
   type ClientExtension,
   type ClientRoute,
+  type QueryScopeOptions,
   type RouteMeta,
   type components,
 } from '@stuhelper/client-core'
@@ -254,8 +257,13 @@ function privilegesShrank(previous: User, next: User) {
 function blockedByDenial(error: unknown): error is HttpError | DenialCancellation {
   return error instanceof DenialCancellation || (error instanceof HttpError && error.status === 403)
 }
+// A recovery belongs to the cached query, not to any one of its observers.
+const recoveredDirectories = new WeakSet<object>()
 function canAutoFetch(query: { state: { error: unknown } }) {
-  return !blockedByDenial(query.state.error)
+  return (
+    !blockedByDenial(query.state.error) &&
+    (!query.state.error || !recoveredDirectories.has(query))
+  )
 }
 function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: readonly string[]) {
   const activeSchool = ref('')
@@ -310,7 +318,10 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   const authSeq = ref(0)
   const sessionEnabled = ref(true)
   const logoutUnconfirmed = ref(false)
-  const deniedQueries = new Map<string, HttpError | DenialCancellation>()
+  const deniedQueries = shallowReactive(new Map<string, HttpError | DenialCancellation>())
+  let interruptedDirectories = new Map<string, DenialCancellation>()
+  const recovering = new WeakSet<Query>()
+  let recoveryDenied = false
   function clearSession(refresh: boolean) {
     activeSchool.value = ''
     try {
@@ -326,11 +337,16 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     purgeQueryCache(client.getQueryCache())
     client.getQueryCache().clear()
     deniedQueries.clear()
+    interruptedDirectories.clear()
+    recoveryDenied = false
     client.getMutationCache().clear()
     sessionEnabled.value = refresh
     sessionEpoch.value++
   }
-  function recoverMountedQueries(expectedPrincipalId: string | undefined) {
+  function recoverMountedQueries(
+    expectedPrincipalId: string | undefined,
+    directories?: ReadonlyMap<string, DenialCancellation>,
+  ) {
     // Let route guards unmount newly forbidden pages before selecting active observers.
     const seq = authSeq.value
     const denial = denialSeq.value
@@ -340,25 +356,52 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
         seq !== authSeq.value ||
         denial !== denialSeq.value ||
         epoch !== sessionEpoch.value ||
-        principal.value?.id !== expectedPrincipalId
+        principal.value?.id !== expectedPrincipalId ||
+        principal.value?.consent_required
       )
         return
+      if (observedToken !== csrf()) return clearSession(true)
       void client.refetchQueries({
         type: 'active',
         predicate: (q) => {
           const recover = q.meta?.recoverAfterDenial
-          return (
-            q.state.data === undefined &&
-            q.state.status !== 'error' &&
-            q.state.fetchStatus === 'idle' &&
-            typeof recover === 'function' &&
-            recover(q.state.dataUpdateCount > 0)
+          if (
+            q.state.data !== undefined ||
+            q.state.status === 'error' ||
+            q.state.fetchStatus !== 'idle' ||
+            (q.meta?.publicDirectory && expectedPrincipalId && !directories) ||
+            typeof recover !== 'function' ||
+            !recover(q.state.dataUpdateCount > 0)
           )
+            return false
+          recovering.add(q)
+          return true
         },
       })
+      // A cancelled directory is disabled. Release only its own sentinel;
+      // the observer's false -> enabled transition owns the single new fetch.
+      if (!directories) return
+      for (const [hash, error] of directories) {
+        const q = cache.get(hash)
+        const recover = q?.meta?.recoverAfterDenial
+        if (
+          !q?.meta?.publicDirectory ||
+          q.queryKey[1] !== epoch ||
+          deniedQueries.get(hash) !== error ||
+          q.state.error !== error ||
+          q.state.fetchStatus !== 'idle' ||
+          !q.getObserversCount() ||
+          typeof recover !== 'function' ||
+          !recover(q.state.dataUpdateCount > 0)
+        )
+          continue
+        deniedQueries.delete(hash)
+        q.setState({ status: 'pending', error: null })
+        recovering.add(q)
+      }
     })
   }
-  function confirmSession(user: User, token: string) {
+  function confirmSession(user: User, token: string, afterDenial = false) {
     if (!user?.id || token !== csrf()) {
       clearSession(!!user?.id)
       throw new DOMException('Session changed', 'AbortError')
@@ -366,16 +409,29 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     const previous = principal.value
     const firstConfirmation = !previous
     const switched = previous && (previous.id !== user.id || token !== observedToken)
-    const shrank = previous && privilegesShrank(previous, user)
+    const shrank =
+      previous &&
+      (privilegesShrank(previous, user) || (!previous.consent_required && user.consent_required))
+    const directories = interruptedDirectories
+    interruptedDirectories = new Map()
+    const allowRecovery = !recoveryDenied
+    recoveryDenied = false
     // Compare grants by coverage, independent of their order in the session response.
     const gained =
       previous &&
       !switched &&
+      !shrank &&
       (privilegesShrank(user, previous) || (previous.consent_required && !user.consent_required))
     if (switched) clearSession(true)
     else if (shrank || gained) {
       purgeQueryCache(client.getQueryCache())
-      deniedQueries.clear()
+      if (gained) deniedQueries.clear()
+      else if (!afterDenial && !user.consent_required) {
+        // An independent demotion invalidates the previous access scope's
+        // denial records for future mounts. Keep live observers disabled.
+        for (const [hash, error] of deniedQueries)
+          if (error instanceof HttpError) deniedQueries.delete(hash)
+      }
       if (shrank) http.clear()
       else http.purgeCache()
       if (gained) sessionEpoch.value++
@@ -386,10 +442,11 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     authSeq.value++
     // Initial confirmation also covers a return from the OIDC redirect.
     if (firstConfirmation || switched) notifyTabs()
-    if (!gained && (shrank || recheck?.epoch === sessionEpoch.value)) recoverMountedQueries(user.id)
+    if (!switched && !gained && allowRecovery && (shrank || afterDenial))
+      recoverMountedQueries(user.id, previous && !shrank && afterDenial ? directories : undefined)
   }
   const denialSeq = ref(0)
-  async function refreshSession() {
+  async function refreshSession(afterDenial = false) {
     const token = csrf()
     const epoch = sessionEpoch.value
     const seq = authSeq.value
@@ -400,7 +457,8 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
           const { data } = await http.api().GET('/api/v1/auth/session')
           if (epoch !== sessionEpoch.value || seq !== authSeq.value)
             throw new DOMException('Session changed', 'AbortError')
-          confirmSession(data!, token)
+          if (denial !== denialSeq.value) continue
+          confirmSession(data!, token, afterDenial)
           return data
         } catch (error) {
           // Another scoped denial can invalidate this HTTP read while retaining
@@ -428,13 +486,15 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
       return
     }
     // A verified scoped denial keeps the mounted editor and its mutation error.
-    purgeQueryCache(client.getQueryCache(), principal.value ? status : undefined)
+    purgeQueryCache(client.getQueryCache(), status)
     denialSeq.value++
     const epoch = sessionEpoch.value
     const seq = authSeq.value
     if (!principal.value) {
       if (!sessionEnabled.value) {
-        recoverMountedQueries(undefined)
+        if (!recoveryDenied) recoverMountedQueries(undefined)
+        recoveryDenied = false
+        interruptedDirectories.clear()
         return
       }
       const sessionQuery = client.getQueryCache().find({ queryKey: ['session', epoch] })
@@ -450,7 +510,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     // Fold denials delivered in the same turn into a single session read.
     void Promise.resolve()
       .then(() => {
-        if (seq === authSeq.value && epoch === sessionEpoch.value) return refreshSession()
+        if (seq === authSeq.value && epoch === sessionEpoch.value) return refreshSession(true)
       })
       .catch(() => {})
       .finally(() => {
@@ -465,16 +525,54 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   // A purge can briefly remove a parent and its children, or change a derived
   // school key. Carry only the error across that gap, never the response data.
   const cache = client.getQueryCache()
-  cache.subscribe(({ type, query }) => {
-    if (type !== 'updated' && type !== 'added') return
+  cache.subscribe((event) => {
+    const { type, query } = event
     if (!query.meta?.recoverAfterDenial || query.queryKey[1] !== sessionEpoch.value) return
     const key = query.queryHash
+    if (type === 'observerRemoved') {
+      // A query rebuilt from a stored 403 never received its own no-store
+      // header. Discard its retired error when the last observer detaches.
+      if (!query.getObserversCount() && blockedByDenial(query.state.error) && !deniedQueries.has(key))
+        cache.remove(query)
+      return
+    }
+    if (type !== 'updated' && type !== 'added') return
     if (type === 'added') {
       const error = deniedQueries.get(key)
       if (error) query.setState({ status: 'error', error })
     } else if (cache.get(key) === query) {
-      if (blockedByDenial(query.state.error)) deniedQueries.set(key, query.state.error)
-      else deniedQueries.delete(key)
+      const { error, fetchStatus } = query.state
+      if (query.meta.publicDirectory && event.action.type === 'fetch') {
+        if (recovering.has(query)) recoveredDirectories.add(query)
+        else recoveredDirectories.delete(query)
+      }
+      if (recovering.has(query)) {
+        if (error instanceof HttpError && error.status === 403) recoveryDenied = true
+        if (fetchStatus === 'idle') {
+          recovering.delete(query)
+          // Losing the last observer reverts an interrupted fetch to pending.
+          // Leave a retryable error instead of spending the same budget on remount.
+          if (
+            recoveredDirectories.has(query) &&
+            !query.getObserversCount() &&
+            query.state.status === 'pending'
+          ) {
+            query.setState({ status: 'error', error: new DOMException('Read cancelled', 'AbortError') })
+            return
+          }
+        }
+      }
+      if (blockedByDenial(error)) {
+        // A later data-only purge must not republish a retired denial.
+        if (event.action.type === 'setState' && !('error' in event.action.state)) return
+        if (
+          query.meta.publicDirectory &&
+          error instanceof DenialCancellation &&
+          deniedQueries.get(key) !== error
+        )
+          interruptedDirectories.set(key, error)
+        deniedQueries.set(key, error)
+      } else deniedQueries.delete(key)
     }
   })
   function updateDenial(error: HttpError, key: readonly unknown[], previous?: HttpError) {
@@ -558,10 +656,11 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     sessionEnabled,
     logoutUnconfirmed,
     clearSession,
-    confirmSession,
+    confirmSession: (user: User, token: string) => confirmSession(user, token),
     csrf,
     notifyTabs,
-    refreshSession,
+    refreshSession: () => refreshSession(),
+    directoryBlocked: (key: readonly unknown[]) => deniedQueries.has(hashKey(key)),
     updateDenial,
     client,
     extensions,
@@ -719,40 +818,46 @@ export function useSchoolScope() {
 }
 // School-specific queries carry the school in their arguments. Resolving the
 // account preference must not invalidate the queries used to resolve it.
-function useQueryScope(name: string, args: () => unknown) {
-  const { http, scope, sessionEpoch, updateDenial } = useRuntime()
-  const queryKey = computed<readonly unknown[]>(() => [name, sessionEpoch.value, scope(false), args()])
-  return { http, queryKey, updateDenial }
+function useQueryScope(name: string, args: () => unknown, publicDirectory = false) {
+  const { http, scope, principal, locale, sessionEpoch, updateDenial, directoryBlocked } = useRuntime()
+  const queryKey = computed<readonly unknown[]>(() => [
+    name,
+    sessionEpoch.value,
+    publicDirectory ? { principal: principal.value?.id ?? '', locale: locale.value } : scope(false),
+    args(),
+  ])
+  return { http, queryKey, updateDenial, directoryBlocked }
 }
 
 export function useScopedQuery<T>(
   name: string,
   fetcher: (api: ReturnType<HttpClient['forQuery']>, ctx: QueryFunctionContext) => Promise<T>,
   args: () => unknown = () => null,
-  options: {
+  options: QueryScopeOptions & {
     staleTime?: number
     retryOnMount?: boolean
     refetchOnWindowFocus?: boolean
     refetchInterval?: number
-    recoverAfterDenial?: (previouslyLoaded: boolean) => boolean
     onDenied?: (error: HttpError, queryKey: readonly unknown[], previous?: HttpError) => void
   } = {},
 ) {
-  const { http, queryKey, updateDenial } = useQueryScope(name, args)
-  const { recoverAfterDenial = () => true, onDenied, ...queryOptions } = options
-  const query = useQuery({
+  const { publicDirectory, recoverAfterDenial = () => true, onDenied, ...queryOptions } = options
+  const { http, queryKey, updateDenial, directoryBlocked } = useQueryScope(name, args, publicDirectory)
+  const query = useQuery(() => ({
     ...queryOptions,
     queryKey,
-    enabled: canAutoFetch,
+    enabled: publicDirectory && directoryBlocked(queryKey.value) ? false : canAutoFetch,
+    refetchOnMount: (query: object) => !recoveredDirectories.has(query),
     meta: {
-      recoverAfterDenial,
+      publicDirectory,
+      recoverAfterDenial: recoverAfterDenial === false ? () => false : recoverAfterDenial,
       onDenied(error: HttpError, key: readonly unknown[], previous?: HttpError) {
         updateDenial(error, key, previous)
         onDenied?.(error, key, previous)
       },
     },
     queryFn: (ctx) => fetcher(http.forQuery(ctx), ctx),
-  })
+  }))
   return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
 }
 

@@ -26,6 +26,7 @@
   "schedule.unscheduled": "Clases sin horario definido",
   "schedule.lessonLabel": "{course}, {day} periodos {start}-{end}, lugar: {location}",
   "schedule.allDays": "Todos",
+  "schedule.weekdayFilter": "Filtrar por día de la semana",
   "schedule.periodsRange": "Periodos {start}-{end}",
   "schedule.weeksLabel": "Semanas {weeks}",
   "schedule.nextClassDay": "Próximo día con clases",

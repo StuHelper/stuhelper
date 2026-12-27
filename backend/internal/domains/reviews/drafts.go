@@ -44,28 +44,67 @@ type NewDraft struct {
 }
 type ReviewDraft struct {
 	NewDraft
-	ID        string    `json:"id" format:"uuid"`
-	Revision  int32     `json:"revision"`
-	Withdrawn bool      `json:"withdrawn"`
-	ExpiresAt time.Time `json:"expires_at"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	TargetName string    `json:"target_name"`
+	ID         string    `json:"id" format:"uuid"`
+	Revision   int32     `json:"revision"`
+	Withdrawn  bool      `json:"withdrawn"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 const MaxDraftsPerUser = 50
 
-func (s Service) Drafts(ctx context.Context, pos recentPosition, limit int32) ([]ReviewDraft, error) {
-	data, err := s.Q.MyDrafts(ctx, sqlc.MyDraftsParams{Uid: s.UID, LastID: pos.ID, LastUpdated: pos.Updated, PageSize: limit})
+func (s Service) Drafts(ctx context.Context, pos recentPosition, limit int32, api *appcore.API) ([]ReviewDraft, bool, error) {
+	data, err := s.Q.MyDrafts(ctx, sqlc.MyDraftsParams{Uid: s.UID, LastID: pos.ID, LastUpdated: pos.Updated, PageSize: limit + 1})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := make([]ReviewDraft, len(data))
-	for i, b := range data {
-		if err = json.Unmarshal(b, &out[i]); err != nil {
-			return nil, err
+	n := min(len(data), int(limit))
+	out := make([]ReviewDraft, n)
+	canView := appcore.CatalogTargetVisibility(ctx, api, "listReviewDrafts")
+	for i, b := range data[:n] {
+		d := &out[i]
+		if err = json.Unmarshal(b, d); err != nil {
+			return nil, false, err
+		}
+		if d.TargetName == "" {
+			continue
+		}
+		visible, err := canView(d.School)
+		if err != nil {
+			return nil, false, err
+		}
+		if !visible {
+			d.TargetName = ""
 		}
 	}
-	return out, nil
+	return out, len(data) > n, nil
+}
+
+// Single-draft operations already enforce the school's guard. Catalog access
+// governs the extra display name independently of the author's draft access.
+func (d ReviewDraft) projectTarget(ctx context.Context, api *appcore.API, operation string) (ReviewDraft, error) {
+	if d.TargetName == "" {
+		return d, nil
+	}
+	if prob := api.CheckEligibility(ctx, appcore.EligibilityInput{
+		Action: "content.enter", School: d.School, Principal: appcore.Current(ctx), Operation: operation,
+	}); prob != nil {
+		if prob.Status != 403 {
+			return ReviewDraft{}, prob
+		}
+		d.TargetName = ""
+	}
+	return d, nil
+}
+
+func (w Writer) draftResponse(ctx context.Context, id, operation string) (ReviewDraft, error) {
+	d, err := w.draft(ctx, id)
+	if err != nil {
+		return ReviewDraft{}, err
+	}
+	return d.projectTarget(ctx, w.api, operation)
 }
 
 func (w Writer) draft(ctx context.Context, id string) (ReviewDraft, error) {
@@ -153,7 +192,7 @@ func (w Writer) CreateDraft(ctx context.Context, in NewDraft) (ReviewDraft, erro
 	if err != nil {
 		return ReviewDraft{}, err
 	}
-	return w.draft(ctx, id)
+	return w.draftResponse(ctx, id, "createReviewDraft")
 }
 
 func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payload *DraftPayload, withdrawn *bool) (ReviewDraft, error) {
@@ -195,7 +234,7 @@ func (w Writer) EditDraft(ctx context.Context, id string, expected int32, payloa
 	if err = w.Q.UpdateDraft(ctx, sqlc.UpdateDraftParams{ID: id, Uid: w.UID, Payload: data, Withdrawn: d.Withdrawn}); err != nil {
 		return d, err
 	}
-	return w.draft(ctx, id)
+	return w.draftResponse(ctx, id, "updateReviewDraft")
 }
 
 func (w Writer) DeleteDraft(ctx context.Context, id string) error {

@@ -20,6 +20,7 @@
   "notifications.count": "반응 총 {count}회",
   "notifications.unavailable": "더 이상 볼 수 없는 콘텐츠입니다",
   "notifications.ownerOnly": "나만 볼 수 있음 · 콘텐츠 관리",
+  "notifications.ownerOnlyStatus": "나만 볼 수 있음",
   "notifications.role": "역할: {role}",
   "notifications.school": "학교: {school}",
   "notifications.module": "모듈: {module}",

@@ -37,9 +37,9 @@ export function notificationTarget(item: NotificationTarget): Destination | unde
     case 'oauth_app':
       return { route: 'developerApps' }
     case 'teacher_homepage':
-      return id
-        ? { route: 'homepage', params: { id, school: item.params?.school || '' } }
-        : undefined
+      if (!code || !/^[1-9][0-9]{9}$/.test(code)) return
+      if (!item.params?.school || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(item.params.school)) return
+      return { route: 'homepage', params: { code, school: item.params.school } }
   }
   for (const extension of miniProgramExtensions()) {
     const dest = extension.notificationTarget?.(item)

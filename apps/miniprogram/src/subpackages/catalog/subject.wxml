@@ -1,128 +1,131 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <sh-navbar heading="{{msg[model.titleKey] || ''}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="hero" wx:if="{{model.subject}}">
-      <view class="row">
-        <text class="tag info" wx:if="{{model.subject.course_code}}">{{model.subject.course_code}}</text>
-        <text class="tag" wx:if="{{model.department}}">{{model.department}}</text>
-        <text class="tag" wx:if="{{model.subject.title}}">{{model.subject.title}}</text>
-        <view class="chip push" wx:if="{{caps.favorites && !closing}}" data-action="save" bindtap="act"><t-icon name="star"/>{{msg['favorites.add']}}</view>
-      </view>
-      <text class="headline">{{model.subject.name}}</text>
-      <view class="row muted">
-        <text>{{model.school.name}}</text><text wx:if="{{model.offerings.length}}">{{model.offerings[0].term_name}}</text>
-        <block wx:if="{{model.kind==='course'}}"><text wx:for="{{model.links}}" wx:key="id" data-kind="teacher" data-code="{{item.short_code}}" bindtap="link" class="link">{{item.name}}</text></block>
-      </view>
-      <view class="tools">
-        <text wx:if="{{model.kind==='course' && !closing}}" class="chip" data-action="offerings" bindtap="act">{{msg['schedule.enroll']}}</text>
-        <text wx:if="{{!closing && caps.reviews}}" class="chip selected" data-route="editor" bindtap="link" data-kind="{{model.kind}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{model.kind==='course'?msg['compose.review']:msg['academic.subject.writeMentor']}}</text>
-        <text wx:if="{{model.kind==='course' && caps.reviews}}" class="chip" data-route="compare" data-school="{{model.school.slug}}" data-id="{{model.subject.id}}" bindtap="link">{{msg['compare.add']}}</text>
-        <text wx:if="{{model.kind==='teacher'}}" class="chip" data-route="homepage" data-school="{{model.school.slug}}" data-code="{{model.subject.short_code}}" bindtap="link">{{model.homepage.can_manage?msg['teacherHomepage.manageSelf']:msg['teacherHomepage.complaint']}}</text>
-      </view>
-    </view>
-    <scroll-view class="strip group" scroll-x show-scrollbar="{{false}}">
-      <view class="strip-row">
-        <text class="tab {{model.section==='overview'?'selected':''}}" data-action="section" data-value="overview" bindtap="act">{{msg['me.overview']}}</text>
-        <text wx:if="{{caps.reviews}}" class="tab {{model.section==='reviews'?'selected':''}}" data-action="section" data-value="reviews" bindtap="act">{{model.kind==='teacher'?msg['academic.subject.mentorReviews']:msg['study.reviews']}}</text>
-        <text wx:if="{{model.kind==='course' && caps.resources}}" class="tab {{model.section==='resources'?'selected':''}}" data-action="section" data-value="resources" bindtap="act">{{msg['browse.resourcesShort']}}</text>
-        <text class="tab {{model.section==='links'?'selected':''}}" data-action="section" data-value="links" bindtap="act">{{model.kind==='course'?msg['nav.teachers']:msg['nav.courses']}}</text>
-      </view>
-    </scroll-view>
-    <block wx:if="{{model.section==='overview'}}">
-      <view wx:if="{{model.subject.description || model.subject.bio}}" class="card">
-        <text class="strong">{{msg['academic.subject.biography']}}</text>
-        <text class="body">{{model.subject.description || model.subject.bio}}</text>
-      </view>
-      <view wx:if="{{model.bars.length}}" class="card">
-        <view class="between"><text class="strong">{{msg['academic.editor.sections.ratings']}}</text><text class="caption">{{model.samples}}</text></view>
-        <view wx:for="{{model.bars}}" wx:key="label" class="line">
-          <text class="dimension muted">{{item.label}}</text>
-          <view class="track grow"><view style="width: {{item.percent}}%;" class="bar"/></view>
-          <text class="numbers strong">{{item.score}}</text>
+    <block wx:if="{{ready && !error && model.subject}}">
+      <view class="hero">
+        <view class="row">
+          <text class="tag info" wx:if="{{model.subject.course_code}}">{{model.subject.course_code}}</text>
+          <text class="tag" wx:if="{{model.department}}">{{model.department}}</text>
+          <text class="tag" wx:if="{{model.subject.title}}">{{model.subject.title}}</text>
+          <view class="chip push" wx:if="{{caps.favorites && !closing}}" data-action="save" bindtap="act"><t-icon name="star"/>{{msg['favorites.add']}}</view>
+        </view>
+        <text class="headline">{{model.subject.name}}</text>
+        <view class="row muted">
+          <text>{{model.school.name}}</text><text wx:if="{{model.offerings.length}}">{{model.offerings[0].term_name}}</text>
+          <block wx:if="{{model.kind==='course'}}"><text wx:for="{{model.links}}" wx:key="id" data-kind="teacher" data-code="{{item.short_code}}" bindtap="link" class="link">{{item.name}}</text></block>
+        </view>
+        <view class="tools">
+          <text wx:if="{{model.kind==='course' && !closing}}" class="chip" data-action="offerings" bindtap="act">{{msg['schedule.enroll']}}</text>
+          <text wx:if="{{!closing && caps.reviews}}" class="chip selected" data-route="editor" bindtap="link" data-kind="{{model.kind}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{model.kind==='course'?msg['compose.review']:msg['academic.subject.writeMentor']}}</text>
+          <text wx:if="{{model.kind==='course' && caps.reviews}}" class="chip" data-route="compare" data-school="{{model.school.slug}}" data-id="{{model.subject.id}}" bindtap="link">{{msg['compare.add']}}</text>
+          <text wx:if="{{model.kind==='teacher'}}" class="chip" data-route="homepage" data-school="{{model.school.slug}}" data-code="{{model.subject.short_code}}" bindtap="link">{{model.homepage.can_manage?msg['teacherHomepage.manageSelf']:msg['teacherHomepage.complaint']}}</text>
         </view>
       </view>
-    <view class="card" wx:if="{{model.homepage && (model.homepage.profile || model.homepage.page_visibility !== 'visible')}}">
-      <text class="title">{{msg['teacherHomepage.title']}}</text>
-      <text wx:if="{{model.homepage.page_visibility === 'hidden'}}">{{msg['teacherHomepage.hiddenNotice']}}</text>
-      <text wx:elif="{{model.homepage.page_visibility === 'stopped'}}">{{msg['teacherHomepage.stoppedNotice']}}</text>
-      <view wx:elif="{{model.homepage.profile}}" class="stack">
-        <image wx:if="{{model.homepagePhoto}}" src="{{model.homepagePhoto}}" mode="aspectFit" style="width: 120px; height: 150px;"/>
-        <text wx:if="{{model.homepage.profile.unit}}">{{msg['teacherHomepage.fields.unit']}}: {{model.homepage.profile.unit}}</text>
-        <text wx:if="{{model.homepage.profile.position}}">{{msg['teacherHomepage.fields.position']}}: {{model.homepage.profile.position}}</text>
-        <text wx:if="{{model.homepage.profile.discipline}}">{{msg['teacherHomepage.fields.discipline']}}: {{model.homepage.profile.discipline}}</text>
-        <text wx:if="{{model.homepage.profile.email}}">{{msg['teacherHomepage.fields.email']}}: {{model.homepage.profile.email}}</text>
-        <text wx:if="{{model.homepage.profile.phone}}">{{msg['teacherHomepage.fields.phone']}}: {{model.homepage.profile.phone}}</text>
-        <text wx:if="{{model.homepage.profile.office_location}}">{{msg['teacherHomepage.fields.office_location']}}: {{model.homepage.profile.office_location}}</text>
-        <t-button wx:if="{{model.homepage.contacts_available}}" data-action="toggleContacts" bind:tap="act" size="small" variant="outline">{{model.revealContacts ? msg['teacherHomepage.hideContacts'] : msg['teacherHomepage.revealContacts']}}</t-button>
-        <text wx:if="{{model.homepageBio}}">{{model.homepageBio}}</text>
-        <text wx:if="{{model.homepageResearch}}">{{model.homepageResearch}}</text>
-      </view>
-    </view>
-    <view class="card" id="offerings" wx:if="{{model.kind==='course'}}">
-      <text wx:if="{{!busy && !model.offerings.length}}" class="muted">{{msg['academic.offerings.empty']}}</text>
-      <text class="title">{{msg['academic.offerings.title']}}</text>
-      <view wx:for="{{model.offerings}}" wx:key="id" class="stack">
-        <text class="title">{{item.term_name}}</text>
-        <view wx:for="{{item.classes}}" wx:for-item="cls" wx:key="id" class="row">
-          <text>{{cls.name}} {{cls.class_code}}</text>
-          <t-button wx:if="{{!item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" data-cls="{{cls.id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
-          <text wx:elif="{{item.enrolled}}" class="muted">{{msg['academic.offerings.inSchedule']}}</text>
+      <scroll-view class="strip group" scroll-x show-scrollbar="{{false}}">
+        <view class="strip-row">
+          <text class="tab {{model.section==='overview'?'selected':''}}" data-action="section" data-value="overview" bindtap="act">{{msg['me.overview']}}</text>
+          <text wx:if="{{caps.reviews}}" class="tab {{model.section==='reviews'?'selected':''}}" data-action="section" data-value="reviews" bindtap="act">{{model.kind==='teacher'?msg['academic.subject.mentorReviews']:msg['study.reviews']}}</text>
+          <text wx:if="{{model.kind==='course' && caps.resources}}" class="tab {{model.section==='resources'?'selected':''}}" data-action="section" data-value="resources" bindtap="act">{{msg['browse.resourcesShort']}}</text>
+          <text class="tab {{model.section==='links'?'selected':''}}" data-action="section" data-value="links" bindtap="act">{{model.kind==='course'?msg['nav.teachers']:msg['nav.courses']}}</text>
         </view>
-        <t-button wx:if="{{!item.classes.length && !item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+      </scroll-view>
+      <block wx:if="{{model.section==='overview'}}">
+        <view wx:if="{{model.subject.description || model.subject.bio}}" class="card">
+          <text class="strong">{{msg['academic.subject.biography']}}</text>
+          <text class="body">{{model.subject.description || model.subject.bio}}</text>
+        </view>
+        <view wx:if="{{caps.reviews && model.samples}}" class="card">
+          <view class="between"><text class="strong">{{msg['academic.editor.sections.ratings']}}</text><text class="caption">{{model.samples}}</text></view>
+          <text wx:if="{{model.insufficient}}" class="muted">{{msg['academic.ratings.insufficient']}}</text>
+          <view wx:for="{{model.bars}}" wx:key="label" class="line">
+            <text class="dimension muted">{{item.label}}</text>
+            <view class="track grow"><view style="width: {{item.percent}}%;" class="bar"/></view>
+            <text class="level strong">{{item.level}}</text>
+          </view>
+        </view>
+        <view class="card" wx:if="{{model.homepage && (model.homepage.profile || model.homepage.page_visibility !== 'visible')}}">
+          <text class="title">{{msg['teacherHomepage.title']}}</text>
+          <text wx:if="{{model.homepage.page_visibility === 'hidden'}}">{{msg['teacherHomepage.hiddenNotice']}}</text>
+          <text wx:elif="{{model.homepage.page_visibility === 'stopped'}}">{{msg['teacherHomepage.stoppedNotice']}}</text>
+          <view wx:elif="{{model.homepage.profile}}" class="stack">
+            <image wx:if="{{model.homepagePhoto}}" src="{{model.homepagePhoto}}" mode="aspectFit" style="width: 120px; height: 150px;"/>
+            <text wx:if="{{model.homepage.profile.unit}}">{{msg['teacherHomepage.fields.unit']}}: {{model.homepage.profile.unit}}</text>
+            <text wx:if="{{model.homepage.profile.position}}">{{msg['teacherHomepage.fields.position']}}: {{model.homepage.profile.position}}</text>
+            <text wx:if="{{model.homepage.profile.discipline}}">{{msg['teacherHomepage.fields.discipline']}}: {{model.homepage.profile.discipline}}</text>
+            <text wx:if="{{model.homepage.profile.email}}">{{msg['teacherHomepage.fields.email']}}: {{model.homepage.profile.email}}</text>
+            <text wx:if="{{model.homepage.profile.phone}}">{{msg['teacherHomepage.fields.phone']}}: {{model.homepage.profile.phone}}</text>
+            <text wx:if="{{model.homepage.profile.office_location}}">{{msg['teacherHomepage.fields.office_location']}}: {{model.homepage.profile.office_location}}</text>
+            <t-button wx:if="{{model.homepage.contacts_available}}" data-action="toggleContacts" bind:tap="act" size="small" variant="outline">{{model.revealContacts ? msg['teacherHomepage.hideContacts'] : msg['teacherHomepage.revealContacts']}}</t-button>
+            <text wx:if="{{model.homepageBio}}">{{model.homepageBio}}</text>
+            <text wx:if="{{model.homepageResearch}}">{{model.homepageResearch}}</text>
+          </view>
+        </view>
+        <view class="card" id="offerings" wx:if="{{model.kind==='course'}}">
+          <text wx:if="{{!busy && !model.offerings.length}}" class="muted">{{msg['academic.offerings.empty']}}</text>
+          <text class="title">{{msg['academic.offerings.title']}}</text>
+          <view wx:for="{{model.offerings}}" wx:key="id" class="stack">
+            <text class="title">{{item.term_name}}</text>
+            <view wx:for="{{item.classes}}" wx:for-item="cls" wx:key="id" class="row">
+              <text>{{cls.name}} {{cls.class_code}}</text>
+              <t-button wx:if="{{!item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" data-cls="{{cls.id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+              <text wx:elif="{{item.enrolled}}" class="muted">{{msg['academic.offerings.inSchedule']}}</text>
+            </view>
+            <t-button wx:if="{{!item.classes.length && !item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+          </view>
+        </view>
+        <view class="card" wx:if="{{model.teacherNotes && model.teacherNotes.length}}">
+          <text class="title">{{msg['academic.teacherNotes.title']}}</text>
+          <view wx:for="{{model.teacherNotes}}" wx:key="id" class="stack">
+            <text class="title">{{item.teacher_name}}</text>
+            <text wx:if="{{item.assessment}}">{{item.assessment}}</text>
+            <text wx:if="{{item.references_text}}">{{item.references_text}}</text>
+            <text wx:if="{{item.office_hours}}">{{item.office_hours}}</text>
+          </view>
+        </view>
+        <view class="card" wx:if="{{model.editable && !closing}}">
+          <text class="title">{{msg['academic.teacherNotes.edit']}}</text>
+          <t-textarea autosize value="{{form.assessment}}" placeholder="{{msg['academic.teacherNotes.assessment']}}" data-field="assessment" bind:change="change"/>
+          <t-textarea autosize value="{{form.references}}" placeholder="{{msg['academic.teacherNotes.references']}}" data-field="references" bind:change="change"/>
+          <t-textarea autosize value="{{form.hours}}" placeholder="{{msg['academic.teacherNotes.officeHours']}}" data-field="hours" bind:change="change"/>
+          <t-button data-action="note" bind:tap="act" size="small">{{msg['common.save']}}</t-button>
+          <t-button wx:if="{{model.hasNote}}" data-action="deleteNote" data-confirm="academic.teacherNotes.confirmDelete" bind:tap="act" size="small">{{msg['common.delete']}}</t-button>
+        </view>
+        <view wx:if="{{model.methods.length}}" class="card">
+          <text class="strong">{{msg['study.studentAssessment']}}</text>
+          <view class="row"><text class="tag info" wx:for="{{model.methods}}" wx:key="label">{{item.label}} · {{item.count}}</text></view>
+        </view>
+      </block>
+      <view class="group" wx:elif="{{model.section==='resources'}}">
+        <view class="list-row">
+          <view class="inline-meta grow link" data-route="resources" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link"><text>{{msg['resources.title']}}</text><t-icon t-class="arrow" name="chevron-right"/></view>
+          <text class="chip" wx:if="{{!closing}}" data-route="upload" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link">{{msg['resources.new']}}</text>
+        </view>
+        <t-cell wx:for="{{model.resources}}" wx:key="id" title="{{item.version.title}}" description="{{item.version.description || ''}}" arrow data-kind="resource" data-code="{{item.short_code}}" data-school="{{model.school.slug}}" bind:tap="link"/>
+        <view class="empty" wx:if="{{!busy && !model.resources.length}}">{{msg['common.empty']}}</view>
       </view>
-    </view>
-    <view class="card" wx:if="{{model.teacherNotes && model.teacherNotes.length}}">
-      <text class="title">{{msg['academic.teacherNotes.title']}}</text>
-      <view wx:for="{{model.teacherNotes}}" wx:key="id" class="stack">
-        <text class="title">{{item.teacher_name}}</text>
-        <text wx:if="{{item.assessment}}">{{item.assessment}}</text>
-        <text wx:if="{{item.references_text}}">{{item.references_text}}</text>
-        <text wx:if="{{item.office_hours}}">{{item.office_hours}}</text>
+      <view class="group" wx:elif="{{model.section==='links'}}">
+        <view wx:if="{{!model.links.length}}" class="empty">{{model.kind==='course'?msg['academic.subject.noTeachers']:msg['academic.subject.noCourses']}}</view>
+        <t-cell wx:for="{{model.links}}"  wx:key="id" title="{{item.name}}" data-kind="{{model.kind==='course'?'teacher':'course'}}" data-code="{{item.short_code}}" bind:tap="link" arrow/>
       </view>
-    </view>
-    <view class="card" wx:if="{{model.editable && !closing}}">
-      <text class="title">{{msg['academic.teacherNotes.edit']}}</text>
-      <t-textarea autosize value="{{form.assessment}}" placeholder="{{msg['academic.teacherNotes.assessment']}}" data-field="assessment" bind:change="change"/>
-      <t-textarea autosize value="{{form.references}}" placeholder="{{msg['academic.teacherNotes.references']}}" data-field="references" bind:change="change"/>
-      <t-textarea autosize value="{{form.hours}}" placeholder="{{msg['academic.teacherNotes.officeHours']}}" data-field="hours" bind:change="change"/>
-      <t-button data-action="note" bind:tap="act" size="small">{{msg['common.save']}}</t-button>
-      <t-button wx:if="{{model.hasNote}}" data-action="deleteNote" data-confirm="academic.teacherNotes.confirmDelete" bind:tap="act" size="small">{{msg['common.delete']}}</t-button>
-    </view>
-    <view wx:if="{{model.methods.length}}" class="card">
-      <text class="strong">{{msg['study.studentAssessment']}}</text>
-      <view class="row"><text class="tag info" wx:for="{{model.methods}}" wx:key="label">{{item.label}} · {{item.count}}</text></view>
-    </view>
-    </block>
-    <view class="group" wx:elif="{{model.section==='resources'}}">
-      <view class="list-row">
-        <view class="grow link" data-route="resources" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link">{{msg['resources.title']}} <t-icon class="arrow" name="chevron-right"/></view>
-        <text class="chip" wx:if="{{!closing}}" data-route="upload" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link">{{msg['resources.new']}}</text>
-      </view>
-      <t-cell wx:for="{{model.resources}}" wx:key="id" title="{{item.version.title}}" description="{{item.version.description}}" arrow data-kind="resource" data-code="{{item.short_code}}" data-school="{{model.school.slug}}" bind:tap="link"/>
-      <view class="empty" wx:if="{{!busy && !model.resources.length}}">{{msg['common.empty']}}</view>
-    </view>
-    <view class="group" wx:elif="{{model.section==='links'}}">
-    <view wx:if="{{!model.links.length}}" class="empty">{{model.kind==='course'?msg['academic.subject.noTeachers']:msg['academic.subject.noCourses']}}</view>
-    <t-cell wx:for="{{model.links}}"  wx:key="id" title="{{item.name}}" data-kind="{{model.kind==='course'?'teacher':'course'}}" data-code="{{item.short_code}}" bind:tap="link" arrow/>
-    </view>
-    <block wx:elif="{{model.section==='reviews'}}">
-    <view class="card" wx:for="{{model.items}}" wx:key="id">
-      <view class="row">
-        <text>{{item.author.display_name || msg['academic.author.anonymous']}}</text>
-        <sh-mod-action module="reviews" target="{{item}}"/>
-      </view>
-      <text class="title">{{item.title || item.term_name}}</text>
-      <text wx:if="{{item.show_teacher_badge}}">{{item.teacher_reply?msg['academic.review.officialTeacherReply']:msg['academic.review.verifiedTeacher']}}</text>
-      <text wx:if="{{item.teacher_name}}">{{item.teacher_name}}</text>
-      <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>
-      <text wx:if="{{item.teacher_gender}}">{{item.teacher_gender}}</text>
-      <text wx:if="{{item.assessment_method}}" class="tag info">{{msg['academic.assessment.methods.'+item.assessment_method]}}</text>
-      <include src="./review-body.wxml"/>
-      <t-button data-route="review" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
-    </view>
-    <text wx:if="{{!busy && !model.items.length}}">{{msg['academic.feed.empty']}}</text>
+      <block wx:elif="{{model.section==='reviews'}}">
+        <view class="card" wx:for="{{model.items}}" wx:key="id">
+          <view class="row">
+            <text>{{item.author.display_name || msg['academic.author.anonymous']}}</text>
+            <sh-mod-action module="reviews" target="{{item}}"/>
+          </view>
+          <text class="title">{{item.title || item.term_name}}</text>
+          <text wx:if="{{item.show_teacher_badge}}">{{item.teacher_reply?msg['academic.review.officialTeacherReply']:msg['academic.review.verifiedTeacher']}}</text>
+          <text wx:if="{{item.teacher_name}}">{{item.teacher_name}}</text>
+          <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>
+          <text wx:if="{{item.teacher_gender}}">{{item.teacher_gender}}</text>
+          <text wx:if="{{item.assessment_method}}" class="tag info">{{msg['academic.assessment.methods.'+item.assessment_method]}}</text>
+          <include src="./review-body.wxml"/>
+          <t-button data-route="review" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
+        </view>
+        <text wx:if="{{!busy && !model.items.length}}">{{msg['academic.feed.empty']}}</text>
+      </block>
     </block>
     <include src="../../components/feedback.wxml"/>
   </view>

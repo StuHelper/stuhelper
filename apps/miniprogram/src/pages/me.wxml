@@ -9,7 +9,7 @@
           <view class="avatar">{{model.initial}}</view>
           <view class="column grow">
             <text class="headline">{{model.name || model.username}}</text>
-            <text class="muted" wx:if="{{model.username}}">@{{model.username}}</text>
+            <text class="muted handle" wx:if="{{model.username}}">@{{model.username}}</text>
           </view>
           <text class="chip" data-route="profile" bindtap="link">{{msg['me.profile.edit']}}</text>
         </view>
@@ -23,9 +23,18 @@
           <view class="tile orange"><t-icon name="{{item.icon}}"/></view><text class="strong grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
         </view>
       </view>
-      <view class="notice" wx:if="{{model.workbench}}" data-route="triage" bindtap="link">
-        <t-icon name="secured" size="20px"/><text class="grow">{{msg['me.workbench']}}</text><text>{{model.waiting}}</text><t-icon class="arrow" name="chevron-right"/>
-      </view>
+    </block>
+    <view class="notice" wx:if="{{model.workbench}}" data-route="triage" bindtap="link">
+      <t-icon name="secured" size="20px"/>
+      <text class="grow">{{msg['me.workbench']}}</text>
+      <text wx:if="{{model.waiting}}">{{model.waiting}}</text>
+      <t-icon class="arrow" name="chevron-right"/>
+    </view>
+    <view class="row" wx:if="{{model.workbench && model.waitingError}}">
+      <text class="muted grow">{{model.waitingError}}</text>
+      <t-button wx:if="{{model.name}}" data-action="retryWaiting" bind:tap="act" size="small" variant="outline">{{msg['common.retry']}}</t-button>
+    </view>
+    <block wx:if="{{!guest && model.name}}">
       <view class="group" wx:if="{{model.sections.length}}">
         <scroll-view class="strip" scroll-x show-scrollbar="{{false}}">
           <view class="strip-row"><text wx:for="{{model.sections}}" wx:key="value" class="tab {{form.section===item.value?'selected':''}}" data-action="select" data-value="{{item.value}}" bindtap="act">{{item.name}}</text></view>
@@ -35,7 +44,7 @@
           <view class="list-row" wx:for="{{model.favorites}}" wx:key="id" data-kind="{{item.target_kind}}" data-code="{{item.available?item.target_code:''}}" data-school="{{item.school_slug}}" bindtap="link">
             <text class="tag">{{msg['search.kinds.'+item.target_kind]}}</text><text class="grow clamp">{{item.title_snapshot}}</text><text class="caption" wx:if="{{!item.available}}">{{msg['favorites.unavailable']}}</text>
           </view>
-          <view class="empty" wx:if="{{!busy && !model.favorites.length}}">{{msg['common.empty']}}</view>
+          <view class="empty" wx:if="{{ready && !busy && !error && !model.favorites.length}}">{{msg['common.empty']}}</view>
         </block>
         <block wx:elif="{{form.section==='published'}}">
           <t-cell wx:if="{{caps.reviews}}" title="{{msg['me.reviews']}}" left-icon="edit" arrow data-route="drafts" data-section="entries" bind:tap="link"/>

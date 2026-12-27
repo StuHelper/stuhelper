@@ -26,6 +26,7 @@
   "schedule.unscheduled": "未解析节次 / 待定排课",
   "schedule.lessonLabel": "{course}，{day} 第 {start}-{end} 节，地点：{location}",
   "schedule.allDays": "全部",
+  "schedule.weekdayFilter": "按星期筛选",
   "schedule.periodsRange": "第 {start}-{end} 节",
   "schedule.weeksLabel": "第 {weeks} 周",
   "schedule.nextClassDay": "下一个上课日",

@@ -3,42 +3,48 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <scroll-view class="strip group" scroll-x show-scrollbar="{{false}}">
-      <view class="strip-row">
-        <text wx:for="{{model.boxes}}" wx:key="*this" class="tab {{model.box===item?'selected':''}}" data-action="selectBox" data-box="{{item}}" bindtap="act">{{msg['notifications.boxes.'+(item||'all')]}}<text wx:if="{{model.byBox[item]}}" class="badge">{{model.byBox[item]}}</text></text>
+    <block wx:if="{{ready}}">
+      <scroll-view class="strip group" scroll-x show-scrollbar="{{false}}">
+        <view class="strip-row">
+          <text wx:for="{{model.boxes}}" wx:key="*this" class="tab {{model.box===item?'selected':''}}" data-action="selectBox" data-box="{{item}}" bindtap="act">{{msg['notifications.boxes.'+(item||'all')]}}<text wx:if="{{unreadKnown && model.byBox[item]}}" class="badge">{{model.byBox[item]}}</text></text>
+        </view>
+      </scroll-view>
+      <view class="between">
+        <view class="line muted"><t-switch size="small" value="{{flags.unread}}" data-field="unread" data-action="filter" bind:change="change"/>{{msg['notifications.unreadOnly']}}</view>
+        <view class="tools">
+          <text class="link" data-action="all" bindtap="act">{{msg['notifications.readAll']}}</text>
+          <view class="chip" data-action="preferences" bindtap="act"><t-icon name="setting"/>{{msg['notifications.preferences.title']}}</view>
+        </view>
       </view>
-    </scroll-view>
-    <view class="between">
-      <view class="line muted"><t-switch size="small" value="{{flags.unread}}" data-field="unread" data-action="filter" bind:change="change"/>{{msg['notifications.unreadOnly']}}</view>
-      <view class="tools">
-        <text class="link" data-action="all" bindtap="act">{{msg['notifications.readAll']}}</text>
-        <view class="chip" data-action="preferences" bindtap="act"><t-icon name="setting"/>{{msg['notifications.preferences.title']}}</view>
+      <view class="card" wx:if="{{model.preferences}}">
+        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <text class="title">{{msg['notifications.preferences.title']}}</text>
+          <t-cell title="{{msg['notifications.preferences.like_enabled']}}"><t-switch slot="note" value="{{flags.like_enabled}}" data-field="like_enabled" bind:change="change"/></t-cell>
+          <t-cell title="{{msg['notifications.preferences.reply_enabled']}}"><t-switch slot="note" value="{{flags.reply_enabled}}" data-field="reply_enabled" bind:change="change"/></t-cell>
+          <t-button data-action="save" bind:tap="act" size="small">{{msg['notifications.preferences.save']}}</t-button>
+        </t-form>
       </view>
-    </view>
-    <view class="card" wx:if="{{model.preferences}}">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <text class="title">{{msg['notifications.preferences.title']}}</text>
-        <t-cell title="{{msg['notifications.preferences.like_enabled']}}"><t-switch slot="note" value="{{flags.like_enabled}}" data-field="like_enabled" bind:change="change"/></t-cell>
-        <t-cell title="{{msg['notifications.preferences.reply_enabled']}}"><t-switch slot="note" value="{{flags.reply_enabled}}" data-field="reply_enabled" bind:change="change"/></t-cell>
-        <t-button data-action="save" bind:tap="act" size="small">{{msg['notifications.preferences.save']}}</t-button>
-      </t-form>
-    </view>
-    <view wx:if="{{!busy && !model.items.length && !error}}" class="empty">{{flags.unread?msg['notifications.caughtUp']:msg['notifications.empty']}}</view>
-    <view class="between"><text class="muted">{{unreadLabel}}</text><text class="link" data-action="load" bindtap="act">{{msg['common.refresh']}}</text></view>
-    <view wx:for="{{model.items}}" wx:key="id" class="card" data-action="open" data-id="{{item.id}}" bind:tap="act">
-      <view class="line">
-        <text wx:if="{{!item.read_at}}" class="badge">{{msg['notifications.unreadMark']}}</text>
-        <text class="strong grow">{{msg['notifications.'+item.title_key]}}</text>
-        <text class="tag">{{msg['notifications.boxes.'+item.box]}}</text>
+      <view wx:if="{{!busy && !model.items.length && !error}}" class="empty">{{flags.unread?msg['notifications.caughtUp']:msg['notifications.empty']}}</view>
+      <view class="between"><text wx:if="{{unreadKnown}}" class="muted">{{unreadLabel}}</text><text class="link" data-action="load" bindtap="act">{{msg['common.refresh']}}</text></view>
+      <view wx:for="{{model.items}}" wx:key="id" class="card">
+        <view class="line">
+          <text wx:if="{{!item.read_at}}" class="badge">{{msg['notifications.unreadMark']}}</text>
+          <text class="strong grow">{{msg['notifications.'+item.title_key]}}</text>
+          <text class="tag">{{msg['notifications.boxes.'+item.box]}}</text>
+        </view>
+        <text wx:if="{{item.count}}">{{item.count}}</text>
+        <text wx:if="{{item.target_title}}">{{item.target_title}}</text>
+        <text wx:if="{{item.reason}}">{{item.reason}}</text>
+        <text wx:if="{{item.role}}">{{item.role}}</text>
+        <text wx:if="{{!item.linked && item.status}}" class="muted">{{item.status}}</text>
+        <text class="caption">{{item.updated}}</text>
+        <view class="row">
+          <t-button wx:if="{{item.linked}}" data-action="open" data-id="{{item.id}}" bind:tap="act" size="small" theme="primary" variant="text">{{item.status || msg['browse.viewDetails']}}</t-button>
+          <t-button data-action="read" catch:tap="act" size="small" wx:if="{{!item.read_at}}" data-id="{{item.id}}">{{msg['notifications.markRead']}}</t-button>
+          <t-button data-action="remove" catch:tap="act" size="small" data-id="{{item.id}}" data-confirm="notifications.delete">{{msg['notifications.delete']}}</t-button>
+        </view>
       </view>
-      <text>{{item.linked ? item.target_title : msg['notifications.unavailable']}}</text>
-      <text wx:if="{{item.linked && item.target_status==='owner_only'}}">{{msg['notifications.ownerOnly']}}</text>
-      <text class="muted">{{item.created_at}}</text>
-      <view class="row">
-        <t-button data-action="read" catch:tap="act" size="small" wx:if="{{!item.read_at}}" data-id="{{item.id}}">{{msg['notifications.markRead']}}</t-button>
-        <t-button data-action="remove" catch:tap="act" size="small" data-id="{{item.id}}" data-confirm="notifications.delete">{{msg['notifications.delete']}}</t-button>
-      </view>
-    </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

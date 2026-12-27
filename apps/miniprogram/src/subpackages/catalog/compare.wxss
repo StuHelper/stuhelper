@@ -9,7 +9,7 @@
 }
 .comparison text {
   flex: 1;
-  min-width: 0;
+  min-width: 84px;
   overflow-wrap: anywhere;
   text-align: center;
 }
@@ -17,7 +17,4 @@
   text-align: start;
   color: var(--label-2);
   font-size: var(--text-sm);
-}
-.comparison:last-child text {
-  color: var(--accent);
 }

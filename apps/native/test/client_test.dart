@@ -307,7 +307,7 @@ void main() {
     id = 'second';
     await s.local('two', 'example');
     expect(s.sessionEpoch, sessionEpoch + 1);
-    expect(s.unreadCount.value, 0);
+    expect(s.unreadCount.value, isNull);
     expect(s.pendingIntent, isNull);
     expect(options.cancelToken!.isCancelled, isTrue);
     late.complete(response(tokens('stale')));
@@ -385,7 +385,7 @@ void main() {
     s.navigation.addListener(() => changed.complete());
     s.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await changed.future;
-    expect(s.unreadCount.value, 0);
+    expect(s.unreadCount.value, isNull);
     expect(s.pendingIntent, isNull);
     await Future<void>.delayed(Duration.zero);
     expect(s.user, isNull);

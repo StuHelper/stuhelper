@@ -1,6 +1,7 @@
 {
   "compare.title": "比較",
   "compare.description": "最大 4 件の科目や教員を 5 項目で並べて比較できます。",
+  "compare.mobileDescription": "最大4つの授業を選んで、5項目の評価と評価件数を比較できます。",
   "compare.add": "比較に追加",
   "compare.added": "比較リスト済",
   "compare.open": "比較を見る",
@@ -16,6 +17,7 @@
   "compare.range": "集計期間",
   "compare.rangeAll": "全期間",
   "compare.emptyHint": "上の検索欄から追加するか、授業または教員のページで「比較に追加」を選んでください。",
+  "compare.mobileEmpty": "授業を検索して比較に追加してください。授業の詳細ページからも追加できます。",
   "compare.browseCourses": "授業を探す",
   "compare.browseTeachers": "教員を探す"
 }

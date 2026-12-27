@@ -582,6 +582,14 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await button(operator.getByRole('row').filter({ hasText: 'Lab report check' }), 'Open').click()
     const drawer = operator.locator('.ant-drawer-content:visible')
     await expect(drawer).toContainText(title)
+    await expect(drawer.locator('.ant-alert-description')).toContainText(
+      'Original report category · Spam or ads',
+    )
+    const category = drawer.locator('.ant-select').filter({
+      has: operator.locator('#decisionpanel-field-category'),
+    })
+    await expect(category.locator('.ant-select-selection-placeholder')).toHaveText('Uncategorized')
+    await expect(category.locator('.ant-select-selection-item')).toHaveCount(0)
     await expect(detail).toHaveCount(0)
     await drawer.locator('h3').click()
     await operator.keyboard.press('r')

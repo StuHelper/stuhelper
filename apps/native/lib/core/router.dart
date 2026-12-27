@@ -20,10 +20,13 @@ import '../features/reviews/reviews.dart';
 import '../features/schedule/schedule.dart';
 import 'ui.dart';
 
+enum RouteSchoolSource { account, current, resource }
+
 class AppRouteMeta {
   const AppRouteMeta({
     required this.titleKey,
     required this.view,
+    this.titleKeysByKind = const {},
     this.sensitive = false,
     this.sliver = false,
     this.creates = false,
@@ -32,11 +35,57 @@ class AppRouteMeta {
     this.globalScope = false,
     this.capability,
     this.school = false,
-  });
+    RouteSchoolSource? schoolSource,
+    this.currentWhenUntargeted = false,
+    this.protectedContent = false,
+  }) : schoolSource =
+           schoolSource ??
+           (school ? RouteSchoolSource.current : RouteSchoolSource.account);
   final String titleKey;
+  final Map<String, String> titleKeysByKind;
   final WidgetBuilder view;
   final bool sensitive, sliver, creates, member, globalScope, school;
   final String? permission, capability;
+  final RouteSchoolSource schoolSource;
+  final bool protectedContent, currentWhenUntargeted;
+  bool get schoolScoped => schoolSource != RouteSchoolSource.account;
+
+  // A new composition uses the active directory. An existing object, draft
+  // or explicit destination must keep its own authoritative school.
+  RouteSchoolSource sourceFor(Map<String, String> params) {
+    if (currentWhenUntargeted &&
+        !params.keys.any(
+          const {
+            'school',
+            'id',
+            'code',
+            'draft',
+            'reviewId',
+            'course',
+            'linked_id',
+          }.contains,
+        )) {
+      return RouteSchoolSource.current;
+    }
+    return schoolSource;
+  }
+
+  Map<String, String> queryFor(
+    SessionController s,
+    Map<String, String> params,
+  ) {
+    final target = switch (sourceFor(params)) {
+      RouteSchoolSource.account => '',
+      RouteSchoolSource.current => s.http.school,
+      RouteSchoolSource.resource => params['school'] ?? '',
+    };
+    return {
+      for (final item in params.entries)
+        if (item.key != 'school') item.key: item.value,
+      if (target.isNotEmpty) 'school': target,
+    };
+  }
+
   bool enabled(SessionController s) =>
       (!creates || !s.closing) &&
       (capability == null || s.capabilities.contains(capability));
@@ -113,6 +162,7 @@ final routes = <String, AppRouteMeta>{
     view: developerApps,
   ),
   'search': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.current,
     sliver: true,
     titleKey: 'search.title',
     view: search,
@@ -139,12 +189,19 @@ final routes = <String, AppRouteMeta>{
     view: schedule,
   ),
   'subject': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    protectedContent: true,
     sliver: true,
     titleKey: 'academic.subject.facts',
+    titleKeysByKind: {
+      'course': 'academic.subject.courseTitle',
+      'teacher': 'academic.subject.teacherTitle',
+    },
     capability: 'catalog',
     view: subject,
   ),
   'teacherHomepage': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
     titleKey: 'teacherHomepage.title',
     capability: 'catalog',
     view: teacherHomepage,
@@ -157,6 +214,8 @@ final routes = <String, AppRouteMeta>{
     view: (c) => reviewList(c, school: c.school),
   ),
   'review': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    protectedContent: true,
     sliver: true,
     titleKey: 'browse.reviews',
     capability: 'reviews',
@@ -169,6 +228,8 @@ final routes = <String, AppRouteMeta>{
     view: drafts,
   ),
   'editor': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sensitive: true,
     creates: true,
     titleKey: 'compose.review',
@@ -185,11 +246,15 @@ final routes = <String, AppRouteMeta>{
     view: resources,
   ),
   'resource': AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    protectedContent: true,
     titleKey: 'search.kinds.resource',
     capability: 'resources',
     view: (_) => const ResourceScreen(),
   ),
   'upload': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sensitive: true,
     creates: true,
     titleKey: 'resources.new',
@@ -205,12 +270,15 @@ final routes = <String, AppRouteMeta>{
     view: feed,
   ),
   'post': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
     sliver: true,
     titleKey: 'search.kinds.post',
     capability: 'community',
     view: post,
   ),
   'publish': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sensitive: true,
     creates: true,
     titleKey: 'community.new',
@@ -226,6 +294,7 @@ final routes = <String, AppRouteMeta>{
     view: groups,
   ),
   'group': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
     sliver: true,
     titleKey: 'groups.title',
     capability: 'groups',
@@ -242,6 +311,8 @@ final routes = <String, AppRouteMeta>{
     view: recentCourses,
   ),
   'compare': AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sliver: true,
     titleKey: 'portal.campus.points.compare.title',
     school: true,
@@ -255,6 +326,7 @@ final routes = <String, AppRouteMeta>{
     view: reviewVotes,
   ),
   'myReview': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
     titleKey: 'me.reviews',
     capability: 'reviews',
     view: myReview,
@@ -284,6 +356,7 @@ final routes = <String, AppRouteMeta>{
     view: inbox,
   ),
   'triage': AppRouteMeta(
+    schoolSource: RouteSchoolSource.current,
     sensitive: true,
     titleKey: 'me.workbench',
     capability: 'moderation',
@@ -352,7 +425,7 @@ class NativeRouter {
   final Map<String, AppRouteMeta> all;
   final rootNavigatorKey = GlobalKey<NavigatorState>();
   final shellKey = GlobalKey<StatefulNavigationShellState>();
-  final meKey = GlobalKey<NavigatorState>();
+  final branchKeys = [for (final _ in roots) GlobalKey<NavigatorState>()];
   final _schoolRequests = ValueNotifier(0);
   late final config = ValueNotifier(configuration());
   late final router = GoRouter.routingConfig(
@@ -388,12 +461,47 @@ class NativeRouter {
   }
 
   void switchSchool() {
-    final branch = router.state.uri.pathSegments.first;
-    if (branch != 'me') {
-      router.go(roots.contains(branch) ? '/$branch' : '/campus');
+    final stack = router.routerDelegate.currentConfiguration;
+    final base = stack.uri.pathSegments;
+    // An inactive branch retains a private match list in StatefulShellRoute.
+    // Drop only navigators that actually contain a school page.
+    var changed = false;
+    for (final (i, key) in branchKeys.indexed) {
+      if (roots[i] == base.firstOrNull) continue;
+      final pages = key.currentState?.widget.pages;
+      if (pages != null &&
+          pages.any((page) => all[page.name]?.schoolScoped == true)) {
+        branchKeys[i] = GlobalKey<NavigatorState>();
+        changed = true;
+      }
     }
-    // New navigator keys discard inactive route matches as well as visible pages.
-    config.value = configuration();
+
+    // A root push can sit above a scoped branch, or vice versa. Rebuild the
+    // current match list without either kind, retaining safe account pushes.
+    final scoped = all[base.lastOrNull]?.schoolScoped == true;
+    final root = roots.contains(base.firstOrNull) ? base.first : 'campus';
+    var next = router.configuration.findMatch(
+      scoped ? Uri(path: '/$root') : stack.uri,
+      extra: scoped ? null : stack.extra,
+    );
+    Iterable<ImperativeRouteMatch> pushes(List<RouteMatchBase> matches) sync* {
+      for (final match in matches) {
+        if (match is ShellRouteMatch) yield* pushes(match.matches);
+        if (match is ImperativeRouteMatch) yield match;
+      }
+    }
+
+    var removed = scoped;
+    for (final push in pushes(stack.matches)) {
+      if (all[push.matches.uri.pathSegments.lastOrNull]?.schoolScoped == true) {
+        removed = true;
+        if (!push.completer.isCompleted) push.complete();
+      } else {
+        next = next.push(push);
+      }
+    }
+    if (removed) router.restore(next);
+    if (changed) config.value = configuration();
   }
 
   String? redirect(BuildContext c, GoRouterState state) {
@@ -401,14 +509,13 @@ class NativeRouter {
     final meta = all[name];
     if (meta == null) return '/campus';
     final params = state.uri.queryParameters;
+    if (!meta.schoolScoped && params.containsKey('school')) {
+      return _location(state.uri.path, meta.queryFor(s, params));
+    }
     if (!meta.enabled(s)) return null;
     if (s.user == null && meta.member) {
       if (name != 'consent' && name != 'triage') {
-        s.remember(
-          name!,
-          params,
-          scoped: meta.school || params.containsKey('school'),
-        );
+        s.remember(name!, params, scoped: meta.schoolScoped);
       }
       return '/auth';
     }
@@ -418,11 +525,7 @@ class NativeRouter {
           name != 'campus' &&
           name != 'triage' &&
           s.pendingIntent == null) {
-        s.remember(
-          name!,
-          params,
-          scoped: meta.school || params.containsKey('school'),
-        );
+        s.remember(name!, params, scoped: meta.schoolScoped);
       }
       return '/consent';
     }
@@ -437,32 +540,42 @@ class NativeRouter {
         s.cancelIntent();
         return '/campus';
       }
-      final school = intent.school.isNotEmpty ? intent.school : s.http.school;
-      if (target.needsSchool(s, intent.school)) {
+      if (target.schoolScoped && s.loadingSchools) {
         return name == 'campus' ? null : '/campus';
       }
-      return Uri(
-        path: '/${intent.route}',
-        queryParameters: {
-          ...intent.params,
-          if (school.isNotEmpty) 'school': school,
-        },
-      ).toString();
+      final query = target.queryFor(s, {
+        ...intent.params,
+        if (intent.school.isNotEmpty) 'school': intent.school,
+      });
+      if (target.school && query['school'] == null) {
+        if (target.sourceFor(intent.params) == RouteSchoolSource.resource) {
+          s.cancelIntent();
+        }
+        return name == 'campus' ? null : '/campus';
+      }
+      return _location('/${intent.route}', query);
     }
-    if (meta.needsSchool(s, params['school'])) {
+    final query = meta.queryFor(s, params);
+    if (meta.school && query['school'] == null) {
+      if (meta.sourceFor(params) == RouteSchoolSource.resource) {
+        s.cancelIntent();
+        return '/campus';
+      }
       s.remember(name!, params, scoped: true);
       // Redirecting to the current /campus URI does not rebuild its page.
       _schoolRequests.value++;
       return '/campus';
     }
+    if (query['school'] != params['school']) {
+      return _location(state.uri.path, query);
+    }
     return null;
   }
 
+  String _location(String path, Map<String, String> query) =>
+      Uri(path: path, queryParameters: query.isEmpty ? null : query).toString();
+
   RoutingConfig configuration() {
-    final branchKeys = [
-      for (int i = 0; i < 3; i++) GlobalKey<NavigatorState>(),
-      meKey,
-    ];
     GoRoute page(String name, {required bool top}) {
       final meta = all[name]!;
       return GoRoute(
@@ -475,9 +588,11 @@ class NativeRouter {
               }
             : null,
         builder: (c, state) {
+          final kind = state.uri.queryParameters['kind'];
+          final title = c.tr(meta.titleKeysByKind[kind] ?? meta.titleKey);
           if (!meta.allows(s)) {
             return ShPageScaffold(
-              title: c.tr(meta.titleKey),
+              title: title,
               slivers: [
                 box(
                   ShEmptyState(
@@ -494,17 +609,24 @@ class NativeRouter {
             );
           }
           s.consumeIntent(name);
-          if (name == 'triage') return meta.view(c);
+          final content = NativeRouteBody(
+            key: ValueKey(state.uri),
+            schoolScoped: meta.schoolScoped,
+            sensitive: meta.sensitive && meta.member,
+            protectedContent: meta.protectedContent,
+            sliver: meta.sliver,
+            builder: meta.view,
+          );
+          if (name == 'triage') return content;
           if (name == 'legalReading') {
             return Scaffold(
-              appBar: AppBar(title: Text(c.tr(meta.titleKey))),
-              body: SafeArea(child: meta.view(c)),
+              appBar: AppBar(title: Text(title)),
+              body: SafeArea(child: content),
             );
           }
-          final content = meta.view(c);
           return ShPageScaffold(
             key: ValueKey(state.uri),
-            title: c.tr(meta.titleKey),
+            title: title,
             actions: [
               if (!c.canPop() && name != 'consent')
                 IconButton(
@@ -619,20 +741,35 @@ Future<void> compose(BuildContext c) async {
               Load(() => s.api.listReviewDrafts(limit: 1), (page, _) {
                 final draft = page.items.firstOrNull;
                 if (draft == null) return const SizedBox.shrink();
+                final school = s.schools
+                    .where((row) => row.slug == draft.school)
+                    .firstOrNull;
+                final target = draft.toJson()['target_name'];
+                final available = target is String && target.trim().isNotEmpty;
+                final contextLabel = c.tr('academic.draft.context', {
+                  'school': school?.name ?? draft.school,
+                  'target': available
+                      ? target
+                      : c.tr('academic.draft.targetUnavailable'),
+                });
                 return ShCompactRow(
-                  c.tr('me.continueEditing'),
+                  available
+                      ? c.tr('me.continueEditing')
+                      : c.tr('me.reviewTabs.drafts'),
                   icon: Icons.history,
-                  caption: draft.payload.title ?? '',
+                  caption: contextLabel,
                   onTap: () => Navigator.pop<_Action>(d, (
-                    route: 'editor',
+                    route: available ? 'editor' : 'drafts',
                     label: '',
                     icon: Icons.history,
-                    params: {
-                      'draft': draft.id,
-                      'school': draft.school,
-                      'id': draft.targetId,
-                      'kind': draft.targetKind.value,
-                    },
+                    params: !available
+                        ? {'tab': 'drafts'}
+                        : {
+                            'draft': draft.id,
+                            'school': draft.school,
+                            'id': draft.targetId,
+                            'kind': draft.targetKind.value,
+                          },
                   )),
                 );
               }),
@@ -697,6 +834,7 @@ class _Dock extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: color,
+                      fontFamilyFallback: ShSharedTokens.font,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                       fontSize: ShSharedTokens.textXs,
                     ),

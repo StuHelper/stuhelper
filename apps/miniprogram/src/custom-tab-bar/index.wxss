@@ -1,15 +1,17 @@
 .sh-tabbar {
-  display: flex;
   position: fixed;
   bottom: 0;
   left: 0;
   right: 0;
   z-index: 90;
-  padding-bottom: var(--safe-bottom);
+  box-sizing: border-box;
+  height: var(--dock-space);
+  background: var(--surface);
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+.dock-row {
+  display: flex;
   height: var(--dock-height);
-  background: var(--glass-strong);
-  backdrop-filter: var(--glass-filter);
-  border-top: 0.5px solid var(--separator);
 }
 .dock-item {
   flex: 1;
@@ -22,6 +24,9 @@
   color: var(--label-2);
   font-size: var(--text-xs);
 }
+.dock-item.wide {
+  flex: 2;
+}
 .dock-item .clip {
   max-width: 95%;
 }
@@ -32,7 +37,8 @@
 .dock-icon .badge {
   position: absolute;
   top: -5px;
-  inset-inline-start: 65%;
+  inset-inline-start: 50%;
+  white-space: nowrap;
 }
 .dock-item.active {
   color: var(--accent);
@@ -48,5 +54,4 @@
   background: var(--button-fill);
   color: var(--on-accent);
   box-shadow: var(--shadow-lift);
-  transform: translateY(-4px);
 }

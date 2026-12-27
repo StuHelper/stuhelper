@@ -9,6 +9,7 @@
   "home.eyebrow": "StuHelper",
   "home.title": "Courses and teachers",
   "home.chooseSchool": "Choose a school",
+  "home.schoolDirectoryUnavailable": "The school directory couldn’t be loaded. Try again later.",
   "home.inClass": "In progress",
   "home.makeDefault": "Set as default school",
   "home.nextDay": "Next class · {date}",

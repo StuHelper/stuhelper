@@ -1,20 +1,8 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { formatDateOnly, formatInstant, formatIsoWeekday, parseInstant } from '@stuhelper/client-core'
+export { parseCalendarDate } from '@stuhelper/client-core'
 
-function instant(value: Date | number | string) {
-  if (typeof value === 'string' && !/(?:Z|[+-]\d\d:\d\d)$/.test(value))
-    throw new RangeError('An instant requires an explicit UTC offset')
-  const date = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(date.getTime())) throw new RangeError('Invalid instant')
-  return date
-}
-export function parseCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined
-  const date = new Date(`${value}T00:00:00Z`)
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
-    ? date
-    : undefined
-}
 export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
   // Validate the selected time zone before rendering any temporal field.
   new Intl.DateTimeFormat(locale, { timeZone }).format(0)
@@ -59,31 +47,17 @@ export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
         calendar: 'gregory',
         ...options,
         timeZone,
-      }).format(instant(value)),
+      }).format(parseInstant(value)),
     dateTime: (value: Date | number | string, options: Intl.DateTimeFormatOptions = {}) =>
-      new Intl.DateTimeFormat(locale, {
-        ...(Object.keys(options).length
-          ? {}
-          : { dateStyle: 'medium' as const, timeStyle: 'short' as const }),
-        calendar: 'gregory',
-        ...options,
-        timeZone,
-      }).format(instant(value)),
+      formatInstant(value, locale, timeZone, options),
     dateRange: (start: Date | number | string, end: Date | number | string) =>
       new Intl.DateTimeFormat(locale, {
         dateStyle: 'medium',
         calendar: 'gregory',
         timeZone,
-      }).formatRange(instant(start), instant(end)),
-    calendarDate(value: string) {
-      const date = parseCalendarDate(value)
-      if (!date) throw new RangeError('Invalid calendar date')
-      return new Intl.DateTimeFormat(locale, {
-        dateStyle: 'medium',
-        calendar: 'gregory',
-        timeZone: 'UTC',
-      }).format(date)
-    },
+      }).formatRange(parseInstant(start), parseInstant(end)),
+    calendarDate: (value: string) => formatDateOnly(value, locale),
+    isoWeekday: (isoDay: number) => formatIsoWeekday(isoDay, locale),
     relative: (value: number, unit: Intl.RelativeTimeFormatUnit) =>
       new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(value, unit),
     /** Elapsed time up to `reference` in the largest whole unit, clamping future clock skew to now. */
@@ -91,7 +65,7 @@ export function createFormatters(locale: string, timeZone = 'Asia/Shanghai') {
       if (value === undefined || value === '') return ''
       let ms: number
       try {
-        ms = instant(value).getTime()
+        ms = parseInstant(value).getTime()
       } catch {
         return ''
       }

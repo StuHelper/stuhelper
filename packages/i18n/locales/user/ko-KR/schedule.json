@@ -26,6 +26,7 @@
   "schedule.unscheduled": "시간 미정 / 미해석 수업",
   "schedule.lessonLabel": "{course}, {day} {start}-{end}교시, 강의실: {location}",
   "schedule.allDays": "전체",
+  "schedule.weekdayFilter": "요일별 필터",
   "schedule.periodsRange": "{start}-{end}교시",
   "schedule.weeksLabel": "{weeks}주",
   "schedule.nextClassDay": "다음 수업일",

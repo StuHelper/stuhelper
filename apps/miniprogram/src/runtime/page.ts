@@ -1,4 +1,10 @@
-import { HttpError, VIOLATION_CATEGORIES } from '@stuhelper/client-core'
+import {
+  HttpError,
+  isTerminalDenial,
+  type TerminalDenial,
+  VIOLATION_CATEGORIES,
+  wechatErrorCode,
+} from '@stuhelper/client-core'
 import { ready, retryBoot } from './boot'
 import { observeSession, selectSchool, onClear, session } from './session'
 import { observeUI, t, ui } from './i18n'
@@ -21,7 +27,15 @@ import {
   type MiniProgramErrorAction,
 } from './extensions'
 import { PreviewFiles, choose } from './files'
-import { api, mutation } from './http'
+import { api, cancelChallenge, mutation, onDenialConfirmed } from './http'
+import {
+  bindTabHost,
+  releaseTabHost,
+  showSheet,
+  hideSheet,
+  finishSheet,
+  type PanelClose,
+} from './tab-host'
 
 function safeDecode(value: string) {
   try {
@@ -46,6 +60,7 @@ export const options = (prefix: string, values: readonly string[]) =>
 
 interface Retained {
   scrollTop: number
+  locale: string
   form: Fields
   flags: Record<string, boolean>
   memory: Map<string, unknown>
@@ -143,6 +158,14 @@ interface Binding {
   query: Params
   visible?: boolean
   offSession?: () => void
+  offConfirmed?: () => void
+  denial?: { signal: AbortSignal; token: TerminalDenial }
+  recovery?: AbortController
+  uiUpdate?: object
+  failure?: { key: string; action?: MiniProgramErrorAction }
+  compose(): void
+  chooseSchool(): void
+  retap(): void
   retained?: Retained
   model?: Data
   context?: View
@@ -156,10 +179,45 @@ interface Binding {
   reset(): void
   perform(name: string, data?: Params): Promise<void>
   reading?: boolean
+  edits?: Pick<Retained, 'form' | 'flags'>
+  resumeEditor?: Pick<Retained, 'form' | 'flags'>
   createSelectorQuery?(): WechatMiniprogram.SelectorQuery
   setData(data: Data, ready?: () => void): void
 }
+export type LoadState = 'loading' | 'ready' | 'error'
+function phase(loadState: LoadState) {
+  return { loadState, loading: loadState === 'loading', ready: loadState === 'ready' }
+}
+export interface ScreenOptions {
+  initial?: () => { model?: Data; form?: Fields; flags?: Record<string, boolean> }
+  /** Public navigation only, rebuilt without any retained business data. */
+  publicModel?: () => Data
+  /** Only the visible workbench may restore its separately authorized summary. */
+  recoverWaiting?: (scope: { school: string; signal: AbortSignal }) => Promise<Data>
+}
+function unreadProjection() {
+  const count = session.unreadStatus === 'ready' ? session.unreadCount : null
+  return {
+    unreadKnown: count !== null,
+    unread: count ?? 0,
+    unreadLabel: count !== null ? t('notifications.unreadCount', { count }) : '',
+    unreadError: session.unreadError ? t('error.' + session.unreadError) : '',
+  }
+}
 const blank = () => ({
+  ...phase('loading'),
+  school: '',
+  schoolName: '',
+  placeholder: '',
+  q: '',
+  options: [] as unknown[],
+  missingSchool: true,
+  bells: false,
+  searchable: false,
+  scheduleEnabled: false,
+  schoolError: '',
+  unreadError: '',
+  unreadKnown: false,
   model: {},
   form: {},
   flags: {},
@@ -168,16 +226,86 @@ const blank = () => ({
   confirm: '',
   busy: false,
   active: false,
-  compose: false,
-  selecting: false,
   unread: 0,
   unreadLabel: '',
   caps: {},
   guest: true,
   closing: false,
 })
+function projectFailure(page: Binding) {
+  const failure = page.failure
+  if (!failure) return {}
+  const action = failure.action
+  const resolved = action
+    ? {
+        ...action,
+        label: t(action.label),
+        ...(action.message ? { message: t(action.message) } : {}),
+      }
+    : undefined
+  page.errorAction = resolved
+  return { error: resolved?.message || t(failure.key), errorAction: resolved ?? null }
+}
+function fail(page: Binding, error: unknown, v: View, name: string, load: boolean) {
+  let action: MiniProgramErrorAction | undefined
+  if (error instanceof HttpError) {
+    const slug = error.meta?.readingSlug
+    action =
+      error.code === 'reading_required' && slug
+        ? { route: 'legalReading', params: { slug }, label: 'legal.readFull' }
+        : resolveExtensionHttpError(error, { school: v.school, route: name, query: v.query })
+  } else if (!(error instanceof Error && error.name === 'AbortError')) {
+    console.error('Mini program page failed', error)
+  }
+  page.failure = { key: 'error.' + wechatErrorCode(error), action }
+  page.setData({ active: true, ...(load ? phase('error') : {}), ...projectFailure(page) })
+}
+
+type Section = { top: number; bottom: number }
+function updateUI(page: Binding, name: string, patch: Data) {
+  const v = page.context
+  const token = (page.uiUpdate = {})
+  const current = () => page.visible && page.uiUpdate === token && page.context === v
+  const measure = (done: (sections: Section[]) => void) => {
+    const query = page.createSelectorQuery?.()
+    if (!query?.selectAll) return done([])
+    query.selectAll('.stack .group, .stack .strong, .stack .card').boundingClientRect()
+    query.exec(([sections]) => done(sections ?? []))
+  }
+  const apply = (sections: Section[]) => {
+    if (!current()) return
+    const index = sections.findIndex((section) => section.bottom > 0)
+    const top = v?.scrollTop
+    // Page-specific labels are a synchronous projection, never a new load.
+    page.handlers?.project?.({})
+    page.setData(patch, () => {
+      if (!current() || index < 0 || !v || !top) return
+      measure((next) => {
+        if (!current() || !next[index] || v.scrollTop !== top) return
+        const offset = next[index].top - sections[index].top
+        if (offset) wx.pageScrollTo({ scrollTop: Math.max(0, top + offset), duration: 0 })
+      })
+    })
+  }
+  if (name === 'settings' && v?.scrollTop) measure(apply)
+  else apply([])
+}
+
 // Native viewers and pickers temporarily obscure the page without navigating away.
-export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
+export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: ScreenOptions = {}) {
+  const firstFrame = () => {
+    const initial = options.initial?.()
+    return {
+      form: {
+        q: '',
+        school: '',
+        ...(name === 'auth' ? { username: '', password: '', bind: '' } : {}),
+        ...initial?.form,
+      },
+      flags: { ...initial?.flags },
+      model: { placeholder: '', options: [], ...initial?.model },
+    }
+  }
   const initial = meta(name)
   const root = isTab(name)
   const authentication = () =>
@@ -192,13 +320,19 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
     bells: has('notifications'),
     searchable: enabled('search'),
     scheduleEnabled: enabled('schedule'),
-    unread: session.unreadCount,
-    unreadLabel: t('notifications.unreadCount', { count: session.unreadCount }),
+    ...unreadProjection(),
+    school: session.school,
+    schoolError: session.schoolError ? t('error.' + session.schoolError) : '',
     caps: Object.fromEntries(session.capabilities.map((key) => [key, true])),
   })
   return {
     data: {
       ...blank(),
+      ...firstFrame(),
+      panel: 'none',
+      panelId: 0,
+      compose: false,
+      selecting: false,
       ...ui,
       heading: initial ? t(initial.title) : '',
       home: root,
@@ -206,24 +340,44 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
     },
     onLoad(this: Binding, query: Params) {
       this.query = Object.fromEntries(Object.entries(query).map(([k, v]) => [k, safeDecode(v)]))
-      this.unsubscribe = onClear((reason) => {
+      this.unsubscribe = onClear((reason, denial) => {
         const sensitive = meta(name)?.sensitive
         if (reason === 'background' || reason === 'forbidden') {
-          if (!root && !sensitive && name !== 'notifications') {
+          if (reason === 'background' && this.context?.picking) return
+          if (authentication() && !sensitive) return
+          if (reason === 'background' && !root && !sensitive && name !== 'notifications') {
             if (name === 'post' || name === 'resource')
               this.context?.set({ preview: null, images: [] })
             if (name === 'subject')
               this.context?.set({ homepage: null, homepagePhoto: '', revealContacts: false })
             return
           }
-          if (reason === 'background' && this.context?.picking) return
+          const signal = this.context?.signal
+          const priorAction = !signal && this.failure?.action ? this.failure : undefined
           this.reset()
-          if (reason === 'forbidden' && this.visible)
-            this.setData({ ...shell(), active: true, error: t('error.forbidden') })
+          if (reason === 'forbidden' && this.visible) {
+            if (signal && denial) this.denial = { signal, token: denial }
+            this.failure = priorAction ?? { key: 'error.forbidden' }
+            const model =
+              name === 'subject'
+                ? { homepage: null, homepagePhoto: '', revealContacts: false }
+                : (options.publicModel?.() ?? {})
+            this.setData({
+              ...shell(),
+              active: true,
+              model,
+              ...phase('error'),
+              ...projectFailure(this),
+            })
+          }
           return
         }
         if (authentication() && !sensitive) return
-        if (reason === 'school' && !root && meta(name)?.root === 'account') return
+        if (reason === 'school' && !root && meta(name)?.root === 'account') {
+          this.denial = undefined
+          return
+        }
+        const refused = !!this.denial
         if (root || reason === 'school') this.query = {}
         this.reset()
         if (!this.visible) return
@@ -235,31 +389,61 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         )
           return go(name, this.query, true)
         if (reason === 'access' && name === 'triage' && !allowed(name)) return go('me')
+        if (reason === 'access' && refused) {
+          this.failure = { key: 'error.forbidden' }
+          return this.setData({
+            ...shell(),
+            active: true,
+            ...phase('error'),
+            ...projectFailure(this),
+          })
+        }
         if (reason === 'denied' && !root) return go('auth', {}, true)
         if (reason === 'school' && !root) return
         if ((root || reason !== 'session') && !(name === 'consent' && reason === 'access'))
           this.start()
       })
+      if (name === 'me' && options.recoverWaiting) {
+        const recover = options.recoverWaiting
+        this.offConfirmed = onDenialConfirmed(async (denial) => {
+          if (this.denial?.token !== denial || !this.visible || !allowed('triage')) return
+          const controller = (this.recovery = new AbortController())
+          const { signal } = controller
+          const school = session.school
+          await recover({ school, signal })
+            .then((data) => {
+              if (!signal.aborted && this.visible && allowed('triage', school))
+                this.setData({ model: { ...options.publicModel?.(), ...data } })
+            })
+            .catch((error) => {
+              if (!signal.aborted)
+                this.setData({ 'model.waitingError': t('error.' + wechatErrorCode(error)) })
+            })
+        })
+      }
       this.unobserve = observeUI(() => {
-        if (this.visible) this.start()
-        else this.reset()
+        if (this.visible)
+          updateUI(this, name, {
+            ...ui,
+            ...shell(),
+            heading: t(meta(name)!.title),
+            ...projectFailure(this),
+          })
       })
       if (root || name === 'notifications')
-        this.offSession = observeSession(() => {
-          this.setData({
-            unread: session.unreadCount,
-            unreadLabel: t('notifications.unreadCount', { count: session.unreadCount }),
-          })
-        })
+        this.offSession = observeSession(() => this.setData(unreadProjection()))
     },
     onShow(this: Binding) {
       this.visible = true
+      if (isTab(name)) bindTabHost(this, name)
+      if (!this.context && this.failure && !this.reading) return
       this.reading = false
       if (this.context?.viewing) this.context.files.clear()
       if (this.context) return
       this.start()
     },
     onHide(this: Binding) {
+      if (!root || releaseTabHost(this)) cancelChallenge()
       if (this.context?.picking || this.context?.viewing) return
       this.visible = false
       if (this.reading) return
@@ -270,6 +454,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         flags: { ...flags },
         memory,
         scrollTop: this.context.scrollTop,
+        locale: ui.loadedLocale,
       }
       this.context.clear()
       this.context = this.handlers = this.pending = this.errorAction = undefined
@@ -280,13 +465,12 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         flags: this.retained.flags,
         busy: false,
         confirm: '',
-        compose: false,
-        selecting: false,
         'model.preview': null,
         'model.images': {},
       })
     },
     onUnload(this: Binding) {
+      if ((!root || releaseTabHost(this)) && this.visible) cancelChallenge()
       if (
         (authentication() && !session.principal) ||
         (name === 'consent' && session.principal?.consent_required)
@@ -295,12 +479,18 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.visible = false
       this.unsubscribe?.()
       this.offSession?.()
+      this.offConfirmed?.()
       this.unobserve?.()
       this.unsubscribe = undefined
       this.query = {}
       this.reset()
     },
     reset(this: Binding) {
+      if (root) hideSheet(this)
+      this.recovery?.abort()
+      this.recovery = undefined
+      this.uiUpdate = this.failure = this.denial = undefined
+      this.edits = this.resumeEditor = undefined
       this.reading = false
       this.context?.clear()
       this.retained =
@@ -317,9 +507,16 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       const target = root ? takeTab(name) : undefined
       if (target) this.query = target
       const saved = this.retained
+      const input = this.resumeEditor
+      if (saved && saved.locale !== ui.loadedLocale) {
+        // A hidden tab may reuse user input but not a translated query result.
+        saved.memory.clear()
+        this.model = undefined
+      }
       if (!saved) this.reset()
       this.retained = undefined
-      const model = this.model ?? {}
+      const frame = firstFrame()
+      const model = this.model ?? frame.model
       this.model = model
       const v = view(
         this.query,
@@ -334,15 +531,33 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
         () => this.createSelectorQuery?.() ?? wx.createSelectorQuery(),
         saved,
       )
+      if (!saved) {
+        Object.assign(v.form, frame.form)
+        Object.assign(v.flags, frame.flags)
+      }
       this.context = v
-      void ready.then(
-        () => {
+      if (input) {
+        this.edits = this.resumeEditor = input
+        v.fill(input.form, input.flags)
+      }
+      void ready
+        .then(() => {
           if (v.signal.aborted) return
           const current = meta(name)!
           v.school = v.query.school || session.school
-          this.setData({ ...ui, ...shell(), heading: t(current.title), home: root, active: true })
+          this.setData({
+            ...ui,
+            ...shell(),
+            model,
+            form: v.form,
+            flags: v.flags,
+            heading: t(current.title),
+            home: root,
+            active: true,
+          })
           if (!enabled(name)) {
-            this.setData({ error: t('notFound.disabled') })
+            this.failure = { key: 'notFound.disabled' }
+            this.setData({ ...phase('error'), ...projectFailure(this) })
             return
           }
           if (
@@ -355,7 +570,10 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
             go(name, v.query, true)
             return
           }
-          if (!allowed(name, v.school)) return this.setData({ error: t('error.forbidden') })
+          if (!allowed(name, v.school)) {
+            this.failure = { key: 'error.forbidden' }
+            return this.setData({ ...phase('error'), ...projectFailure(this) })
+          }
           if (
             root &&
             !session.school &&
@@ -363,25 +581,25 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
             name !== 'me' &&
             (!saved || pendingIntent())
           )
-            this.setData({ selecting: true })
+            this.chooseSchool()
           this.handlers = setup(v)
           void this.perform(
-            saved && Object.hasOwn(this.handlers, 'resume') && !target ? 'resume' : 'load',
+            saved &&
+              saved.locale === ui.loadedLocale &&
+              Object.hasOwn(this.handlers, 'resume') &&
+              !target
+              ? 'resume'
+              : 'load',
           )
-        },
-        (error) => {
-          if (!v.signal.aborted) {
-            this.reset()
-            this.setData({
-              active: true,
-              error: t('error.' + (error instanceof HttpError ? error.code : 'network')),
-            })
-          }
-        },
-      )
+        })
+        .catch((error) => {
+          if (v.signal.aborted) return
+          this.reset()
+          fail(this, error, v, name, true)
+        })
     },
     onPageScroll(this: Binding, { scrollTop }: { scrollTop: number }) {
-      if (root && this.context) this.context.scrollTop = scrollTop
+      if (this.context) this.context.scrollTop = scrollTop
     },
     async onPullDownRefresh(this: Binding) {
       try {
@@ -405,94 +623,82 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       })
     },
     compose(this: Binding) {
-      this.setData({ compose: true, selecting: false })
+      showSheet(this, 'compose')
     },
-    closeCompose(this: Binding) {
-      this.setData({ compose: false })
+    closeCompose(this: Binding, e?: { detail?: { id?: number } }) {
+      hideSheet(this, 'compose', e?.detail?.id)
     },
     chooseSchool(this: Binding) {
-      this.setData({ selecting: true, compose: false })
+      showSheet(this, 'school')
     },
-    dismissSchool(this: Binding) {
-      cancelIntent()
-      this.setData({ selecting: false })
+    dismissSchool(this: Binding, e?: { detail?: { id?: number } }) {
+      if (hideSheet(this, 'school', e?.detail?.id)) cancelIntent()
     },
-    schoolSelected(this: Binding, e: WechatMiniprogram.CustomEvent<{ school: string }>) {
-      this.setData({ selecting: false })
+    schoolSelected(
+      this: Binding,
+      e: WechatMiniprogram.CustomEvent<{ school: string; id?: number }>,
+    ) {
+      if (!hideSheet(this, 'school', e.detail.id)) return
       selectSchool(e.detail.school)
       if (pendingIntent()) restoreIntent()
+    },
+    panelClosed(this: Binding, e: PanelClose) {
+      finishSheet(this, e)
     },
     async perform(this: Binding, action: string, data: Params = {}) {
       const v = this.context
       if (this.busy || !v || !this.handlers || !Object.hasOwn(this.handlers, action)) return
+      const load = action === 'load' || action === 'resume'
+      // Only explicit user changes can survive a confirmed reading challenge.
+      // A server response, preview, or prior handler is never retained for it.
+      const input = name === 'editor' && action === 'publish' ? this.edits : undefined
       this.busy = true
-      this.errorAction = undefined
-      this.setData({ busy: true, error: '', errorAction: null })
+      this.failure = this.errorAction = undefined
+      this.setData({ busy: true, error: '', errorAction: null, ...(load ? phase('loading') : {}) })
       try {
         await this.handlers[action](data)
+        if (load && this.context === v) {
+          if (this.resumeEditor) {
+            v.fill(this.resumeEditor.form, this.resumeEditor.flags)
+            this.resumeEditor = undefined
+          }
+          this.setData(phase('ready'))
+        }
       } catch (e) {
-        const renderError = (error: unknown, active?: boolean) => {
-          let rawAction: MiniProgramErrorAction | undefined
-          if (error instanceof HttpError) {
-            const slug = error.meta?.readingSlug
-            if (error.code === 'reading_required' && slug) {
-              rawAction = { route: 'legalReading', params: { slug }, label: 'legal.readFull' }
-            } else {
-              rawAction = resolveExtensionHttpError(error, {
-                school: v.school,
-                route: name,
-                query: v.query,
-              })
-            }
-          }
-          const resolved = rawAction
-            ? {
-                ...rawAction,
-                label: t(rawAction.label),
-                message: rawAction.message ? t(rawAction.message) : undefined,
-              }
-            : undefined
-          this.errorAction = resolved
-          this.setData({
-            ...(active ? { active: true } : {}),
-            error:
-              resolved?.message ||
-              t('error.' + (error instanceof HttpError ? error.code : 'internal')),
-            errorAction: resolved ?? null,
-          })
-        }
-        if (v.signal.aborted) {
-          if (
+        const source = this.denial
+        const cleared = v.signal.aborted
+        if (
+          cleared &&
+          !(
             this.visible &&
-            this.unsubscribe &&
-            !this.context &&
-            e instanceof HttpError &&
-            e.status === 403
-          ) {
-            renderError(e, true)
-          }
+            source?.signal === v.signal &&
+            isTerminalDenial(e) &&
+            e.denial === source.token
+          )
+        )
           return
-        }
         if (
           name === 'editor' &&
+          action === 'publish' &&
           e instanceof HttpError &&
           e.code === 'reading_required' &&
           e.meta?.readingSlug
         ) {
-          // Keep the review mounted below the reader. Session cleanup still applies.
           this.reading = true
+          this.resumeEditor = input
           go('legalReading', { slug: e.meta.readingSlug, school: v.school })
           return
         }
+        if (cleared) return fail(this, e, v, name, true)
         if (e instanceof HttpError && e.status === 409 && this.handlers?.conflict) {
           try {
             await this.handlers.conflict({})
           } catch (failure) {
-            if (!v.signal.aborted) renderError(failure)
+            if (!v.signal.aborted) fail(this, failure, v, name, load)
             return
           }
         }
-        if (!v.signal.aborted) renderError(e)
+        if (!v.signal.aborted) fail(this, e, v, name, load)
       } finally {
         if (this.context === v) {
           this.busy = false
@@ -506,6 +712,11 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       const { field, action } = e.currentTarget.dataset
       const value = e.detail.checked ?? e.detail.value
       const text = value == null ? '' : String(value)
+      if (name === 'editor') {
+        const edits = (this.edits ??= { form: {}, flags: {} })
+        if (typeof value === 'boolean') edits.flags[field] = value
+        else edits.form[field] = text
+      }
       if (typeof value === 'boolean') v.fill({}, { [field]: value })
       else v.fill({ [field]: text })
       if (action) void this.perform(action, { field, value: text })
@@ -529,7 +740,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers) {
       this.setData({ confirm: '' })
     },
     retry(this: Binding) {
-      if (!this.context) {
+      if (!this.context || !this.handlers) {
         retryBoot()
         return this.start()
       }

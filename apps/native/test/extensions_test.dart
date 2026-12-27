@@ -12,6 +12,7 @@ import 'package:stuhelper_native/features/resources/resources.dart'
 import 'package:stuhelper_native/main.dart';
 
 import 'fixture.dart';
+import 'mobile_fixture.dart' show MobileFixture;
 import 'transport.dart';
 
 class _StreamBrowser extends TestBrowser {
@@ -294,7 +295,7 @@ void main() {
         );
       }
 
-      // Non-challenge 403 preserves problemMeta and fires onSessionCleared.
+      // Local denial invalidates sensitive data without ending the session.
       final clearedBefore403 = clearedCount;
       DioException? captured;
       try {
@@ -310,9 +311,10 @@ void main() {
       expect(meta!.eligibilityMissing, ['step_a', 'step_b']);
       expect(meta.entitlementFeature, 'unlock_item');
       expect(meta.readingSlug, 'guide-doc');
-      expect(clearedCount, greaterThan(clearedBefore403));
+      expect(clearedCount, clearedBefore403);
 
-      // Cancelled challenge triggers terminal 403 denial and clears pass state.
+      // Cancelled challenge becomes an ordinary denial.
+      activePass = '';
       cancelChallenge = true;
       final beforeCancelDenial = s.denialEpoch;
       await expectLater(extApi.fetchCustom(), throwsA(isA<DioException>()));
@@ -324,10 +326,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(deepLinks, [Uri.parse('org.stuhelper.app://ext/action?code=99')]);
 
-      // Background lifecycle invokes onSessionCleared.
+      // Background invalidates sensitive content but preserves global handlers.
       final beforePause = clearedCount;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
-      expect(clearedCount, greaterThan(beforePause));
+      expect(clearedCount, beforePause);
+      await s.logout();
+      expect(clearedCount, beforePause + 1);
     },
   );
 
@@ -584,6 +588,7 @@ void main() {
       _mobile(tester);
       Uri? visitedResourceUri;
       final adapter = Transport((o) {
+        if (o.path.endsWith('/profile/me')) return MobileFixture().handle(o);
         if (o.path.endsWith('/tokens')) return response(tokens('tok'));
         if (o.path.endsWith('/session')) return response(principal());
         if (o.path.endsWith('/community/meta')) {
@@ -779,6 +784,7 @@ void main() {
             'version': 'test',
           });
         }
+        if (o.path.endsWith('/profile/me')) return MobileFixture().handle(o);
         if (o.path.endsWith('/tokens')) return response(tokens('tok'));
         if (o.path.endsWith('/session')) return response(principal());
         if (o.path.endsWith('/schools')) {
@@ -996,8 +1002,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final s = container.read(sessionProvider.notifier);
-      await tester.runAsync(() => s.local('demo', 'secret'));
+      final login = s.local('demo', 'secret');
       await tester.pumpAndSettle();
+      await login;
 
       // Overlay mounted via MaterialApp.builder.
       expect(find.byKey(const ValueKey('ext-overlay-marker')), findsOneWidget);

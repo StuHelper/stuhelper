@@ -75,6 +75,16 @@ typedef NotificationResolver = NotificationDestination? Function(
   Notification notification,
 );
 
+typedef DefaultSchoolResolver = Future<Iterable<String>> Function(
+  SessionController session,
+);
+
+typedef ProtectedContentBuilder = Widget Function(
+  BuildContext context,
+  Widget child, {
+  required bool sliver,
+});
+
 class StuHelperNativeExtension {
   const StuHelperNativeExtension({
     required this.id,
@@ -86,6 +96,8 @@ class StuHelperNativeExtension {
     this.extraHeaders,
     this.onSessionCleared,
     this.overlayBuilder,
+    this.protectedContentBuilder,
+    this.resolveDefaultSchool,
     this.errorActionBuilder,
     this.communityLinkBuilders = const {},
     this.resourceBannerBuilder,
@@ -103,6 +115,8 @@ class StuHelperNativeExtension {
   final Future<bool> Function(DioException error, Dio dio)? onChallenge;
   final Map<String, String> Function()? extraHeaders;
   final VoidCallback? onSessionCleared;
+  final DefaultSchoolResolver? resolveDefaultSchool;
+  final ProtectedContentBuilder? protectedContentBuilder;
   final Widget Function(BuildContext context, Widget child)? overlayBuilder;
   final Widget Function(BuildContext context, Object error, VoidCallback retry)?
   errorActionBuilder;

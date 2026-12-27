@@ -1,1 +1,17 @@
-/* Shared layout in app.wxss. */
+.upcoming,
+.lesson {
+  gap: 4px;
+}
+.lesson {
+  padding-inline-end: var(--space-item);
+}
+.lesson + .lesson {
+  border-inline-start: 1px solid var(--separator);
+  padding-inline-start: var(--space-card);
+}
+.term {
+  max-width: 42%;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--label);
+}

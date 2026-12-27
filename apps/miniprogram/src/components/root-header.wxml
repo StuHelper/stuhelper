@@ -1,3 +1,3 @@
-<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" searchable="{{searchable}}" bind:choose="chooseSchool"/>
-<sh-compose-sheet dir="{{dir}}" visible="{{compose}}" bind:close="closeCompose"/>
-<sh-school-sheet dir="{{dir}}" visible="{{selecting}}" bind:select="schoolSelected" bind:close="dismissSchool"/>
+<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" unread-known="{{unreadKnown}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" searchable="{{searchable}}" bind:choose="chooseSchool"/>
+<sh-compose-sheet dir="{{dir}}" panelId="{{panelId}}" bind:closed="panelClosed" visible="{{compose}}" bind:close="closeCompose"/>
+<sh-school-sheet dir="{{dir}}" panelId="{{panelId}}" bind:closed="panelClosed" visible="{{selecting}}" bind:select="schoolSelected" bind:close="dismissSchool"/>

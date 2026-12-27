@@ -12,7 +12,7 @@
       <view wx:if="{{pageName==='catalog' && schedule}}" class="nav-action" aria-role="button" aria-label="{{scheduleLabel}}" data-route="schedule" bindtap="open"><t-icon name="calendar" size="22px"/></view>
       <view wx:if="{{searchable && (pageName==='discover'||pageName==='feed')}}" class="nav-action" aria-role="button" aria-label="{{searchLabel}}" data-route="search" bindtap="open"><t-icon name="search" size="22px"/></view>
       <view wx:if="{{bells}}" class="nav-action" aria-role="button" aria-label="{{bellLabel}}" data-route="notifications" bindtap="open">
-        <t-icon name="notification" size="22px"/><text wx:if="{{unread}}" class="badge">{{unread>99?'99+':unread}}</text>
+        <t-icon name="notification" size="22px"/><text wx:if="{{unreadKnown && unread}}" class="badge"><text class="numbers">{{unread>99?'99+':unread}}</text></text>
       </view>
       <view wx:if="{{pageName==='me'}}" class="nav-action" aria-role="button" aria-label="{{settingsLabel}}" data-route="settings" bindtap="open"><t-icon name="setting" size="22px"/></view>
     </block>

@@ -3,7 +3,13 @@ import test from 'node:test'
 import {
   checkBareEnglish,
   checkBareHan,
+  checkLocale,
+  checkModerationKeys,
+  checkNotificationKeys,
+  checkOrphanKeys,
   checkStaticKeys,
+  checkWxmlBindings,
+  localeKeys,
   extractStaticKeys,
   inTier,
   quickModuleKeys,
@@ -162,4 +168,120 @@ test('the English timetable hint explains the Chinese schedule accepted by the p
   const hint = read(root + '/admin/en-US/timetable.json')[key]
   assert.match(hint, /weekday.*periods.*weeks.*Chinese/i)
   assert(hint.includes('周一 第1-2节 第1-16周'))
+})
+
+test('locale entries preserve the exact placeholder multiset, including Vue literals', () => {
+  const source = { context: '{school} · {target}', reply: "{'@'}{name}", total: '{count} / {count}' }
+  const translated = { ...source, context: '{target} — {school}' }
+  checkLocale(source, translated, 'ar-EG')
+  for (const [key, value] of [
+    ['context', '{school} · {name}'],
+    ['context', '{school} · {target} {label}'],
+    ['context', '{{school}} · {target}'],
+    ['reply', '@{name}'],
+    ['total', '{count}'],
+  ]) {
+    assert.throws(() => checkLocale(source, { ...translated, [key]: value }, 'ar-EG'), /placeholder/)
+  }
+  assert.throws(() => checkLocale(source, { ...translated, orphan: 'text' }, 'ar-EG'), /orphan/)
+  assert.throws(() => checkLocale(source, { context: source.context }, 'ar-EG'), /missing reply/)
+})
+
+test('WXML rejects raw parameterized messages in attributes, text and conditionals', () => {
+  const bundle = { 'academic.replies.placeholder': 'Reply to {name}…', 'common.ok': 'OK' }
+  const raw = "msg['academic.replies.placeholder']"
+  const check = (text) => checkWxmlBindings(text, bundle, 'review.wxml')
+  for (const text of [
+    '<input placeholder="{{' + raw + '}}"/>',
+    '<text>{{ ready ? ' + raw + ' : fallback }}</text>',
+    "<text>{{ i18n [\n  \"academic.replies.placeholder\" ] }}</text>",
+    '<text>{{msg[\'common.ok\']}} {{ ' + raw + ' }}</text>',
+  ]) assert.throws(() => check(text), /review\.wxml.*academic\.replies\.placeholder.*name/)
+  check("<!-- {{" + raw + "}} --><text>{{msg['common.ok']}}</text>")
+  check('<input placeholder="{{model.replyPlaceholder}}"/>')
+  check("{{ t('academic.replies.placeholder', { name: displayName }) }}")
+  check('{{ "' + raw + '" }}')
+  check('Plain text ' + raw)
+})
+
+test('moderation keys follow exported task kinds, field aliases and closed value sets', () => {
+  const dynamic = read('packages/i18n/dynamic-i18n-keys.gen.json')
+  for (const [tier, required] of Object.entries({
+    user: [
+      'quick.taskKind.group_report', 'quick.fields.profiles.pending_display_name',
+      'quick.fields.groups.tags', 'quick.fields.teacher_homepage.page_visibility',
+      'quick.values.teacher_homepage.page_visibility.stopped', 'groups.visibilities.campus',
+      'groups.joinModes.approval', 'teacherHomepage.kinds.correction', 'resources.unknown',
+    ],
+    admin: [
+      'page.moderation.taskKind.group_report', 'page.moderation.fields.community.time_hint',
+      'page.moderation.fields.groups.join_mode', 'page.moderation.values.groups.kind.study',
+      'page.moderation.values.groups.visibility.campus', 'page.moderation.fields.teacher_homepage.reason',
+      'page.moderation.values.teacher_homepage.request_kind.supplement', 'resources.original',
+    ],
+  })) {
+    const keys = localeKeys(root + '/' + tier + '/zh-CN')
+    const check = (set) => checkModerationKeys(tier, set, dynamic.moderation, 'zh-CN')
+    check(keys)
+    for (const key of required) {
+      const missing = new Set(keys)
+      missing.delete(key)
+      assert.throws(() => check(missing), (error) => error.message.includes('missing ' + key))
+    }
+    const prefix = tier === 'user' ? 'quick.' : 'page.moderation.'
+    for (const suffix of ['taskKind.unused', 'fields.groups.unknown', 'values.groups.tags.free_text']) {
+      assert.throws(() => check(new Set([...keys, prefix + suffix])), /orphan/)
+    }
+    const extra = [...dynamic.moderation, 'page.moderation.taskKind.new_kind']
+    assert.throws(() => checkModerationKeys(tier, keys, extra, 'zh-CN'), /missing .*taskKind.new_kind/)
+  }
+})
+
+test('public notification labels are distinct from the 30 event keys', () => {
+  const { notifications } = read('packages/i18n/dynamic-i18n-keys.gen.json')
+  const keys = localeKeys(root + '/user/zh-CN')
+  checkNotificationKeys(keys, notifications, 'zh-CN')
+  assert(keys.has('notifications.ownerOnlyStatus'))
+  const extra = 'notifications.system.extra'
+  assert.throws(() => checkNotificationKeys(new Set([...keys, extra]), notifications, 'zh-CN'), /orphan/)
+  assert.throws(() => checkNotificationKeys(keys, [...notifications, extra], 'zh-CN'), /30/)
+  const duplicate = [...notifications.slice(1), notifications[1]]
+  assert.throws(() => checkNotificationKeys(keys, duplicate, 'zh-CN'), /30/)
+})
+
+test('static or dynamic references are required even for a key present in every locale', () => {
+  const sources = [{ path: 'view.ts', keys: new Set(['home.title']), literals: new Set(['home.subtitle']) }]
+  const keys = new Set(['home.title', 'home.subtitle', 'home.dynamic'])
+  checkOrphanKeys('user', keys, sources, ['home.dynamic'])
+  keys.add('home.unused')
+  assert.throws(() => checkOrphanKeys('user', keys, sources, ['home.dynamic']), /orphan home.unused/)
+})
+
+test('conditional page titles and Flutter title maps require both translated branches', () => {
+  const expected = ['academic.subject.courseTitle', 'academic.subject.teacherTitle']
+  for (const source of [
+    "v.set({ titleKey: kind === 'teacher' ? 'academic.subject.teacherTitle' : 'academic.subject.courseTitle' })",
+    "AppRouteMeta(titleKeysByKind: { 'course': 'academic.subject.courseTitle', 'teacher': 'academic.subject.teacherTitle' })",
+  ]) assert.deepEqual([...extractStaticKeys(source)].sort(), expected)
+  const future = "AppRouteMeta(titleKeysByKind: { 'other': 'academic.subject.newTitle' })"
+  assert.deepEqual([...extractStaticKeys(future)], ['academic.subject.newTitle'])
+})
+
+test('user-facing parameters match the arguments supplied by the clients in all eight locales', () => {
+  for (const locale of tiers.user) {
+    const dir = root + '/user/' + locale
+    const academic = read(dir + '/academic.json')
+    const community = read(dir + '/community.json')
+    const notifications = read(dir + '/notifications.json')
+    for (const [text, names] of [
+      [academic['academic.draft.context'], ['{school}', '{target}']],
+      [academic['academic.replies.placeholder'], ['{name}']],
+      [community['community.anonymousLabel'], ['{label}']],
+      [community['community.replyPlaceholder'], []],
+      [notifications['notifications.count'], ['{count}']],
+      [notifications['notifications.ownerOnlyStatus'], []],
+    ]) assert.deepEqual((text.match(/\{[\w.-]+\}/g) ?? []).sort(), names, locale + ' ' + text)
+    assert.notEqual(notifications['notifications.ownerOnlyStatus'], notifications['notifications.ownerOnly'])
+    if (locale === 'zh-CN') assert.equal(notifications['notifications.ownerOnlyStatus'], '仅本人可见')
+  }
 })

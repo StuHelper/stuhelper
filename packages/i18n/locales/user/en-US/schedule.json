@@ -26,6 +26,7 @@
   "schedule.unscheduled": "Unscheduled / unparsed meetings",
   "schedule.lessonLabel": "{course}, {day} periods {start}-{end}, location: {location}",
   "schedule.allDays": "All",
+  "schedule.weekdayFilter": "Filter by day of the week",
   "schedule.periodsRange": "Periods {start}-{end}",
   "schedule.weeksLabel": "Weeks {weeks}",
   "schedule.nextClassDay": "Next day with classes",

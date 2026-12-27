@@ -16,3 +16,8 @@
 .hero .chip:not(.selected) {
   background: var(--surface);
 }
+.level {
+  max-width: 38%;
+  font-size: var(--text-sm);
+  text-align: end;
+}

@@ -2,59 +2,64 @@
 <view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
   <include src="../components/root-header.wxml"/>
   <view wx:if="{{active}}" class="stack">
-    <view class="study-head column">
-      <t-search shape="round" value="{{form.q}}" placeholder="{{msg['study.search']}}" data-field="q" data-action="input" bind:change="change" bind:submit="retry"/>
-      <scroll-view scroll-x class="strip" show-scrollbar="{{false}}">
-        <view class="strip-row">
-          <view wx:for="{{model.categories}}" wx:key="value" data-action="category" data-value="{{item.value}}" bindtap="act" class="tab {{form.kind===item.value?'selected':''}}">{{msg[item.label]}}</view>
-        </view>
-      </scroll-view>
-      <view class="tools">
-        <view wx:if="{{caps.catalog}}" class="chip" data-route="recent" bindtap="link"><t-icon name="history"/>{{msg['search.recent']}}</view>
-        <view wx:if="{{model.compare}}" class="chip" data-route="compare" bindtap="link"><t-icon name="chart-bar"/>{{msg['mp.compare']}}</view>
-        <view wx:if="{{form.kind==='resource'}}" class="link push" data-route="resources" bindtap="link">{{msg['resources.title']}} <t-icon class="arrow" name="chevron-right"/></view>
-        <text wx:elif="{{searchable}}" class="link push" data-route="search" bindtap="link">{{msg['catalog.global']}}</text>
-      </view>
-    </view>
-    <include src="../components/guest.wxml"/>
-    <scroll-view wx:if="{{form.kind==='teacher'||form.kind==='course'}}" class="strip" scroll-x show-scrollbar="{{false}}">
-      <view class="strip-row"><view wx:for="{{model.sorts}}" wx:key="value" class="chip {{model.sort===item.value?'selected':''}}" data-action="sort" data-value="{{item.value}}" bindtap="act">{{msg[item.key]}}</view></view>
-    </scroll-view>
     <include src="../components/status.wxml"/>
-    <view class="empty" wx:if="{{!busy && !guest && !missingSchool && !error && !model.items.length}}">{{msg['search.noMatch']}}</view>
-    <view wx:elif="{{form.kind==='teacher'}}" class="grid">
-      <view class="card teacher" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="teacher" bindtap="link" hover-class="pressed">
-        <view class="avatar">{{item.initial}}</view><text class="title">{{item.name}}</text>
-        <text class="muted clamp">{{item.department || item.title}}</text>
-        <text wx:if="{{item.badge}}" class="tag {{item.positive?'good':''}}">{{msg[item.badge]}}</text><text class="caption">{{item.count}}</text>
-      </view>
-    </view>
-    <view wx:elif="{{form.kind==='course'}}" class="group">
-      <view wx:for="{{model.items}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
-        <view class="column grow">
-          <text class="strong clamp">{{item.name}}</text>
-          <view class="row muted"><text class="numbers">{{item.course_code}}</text><text wx:if="{{item.department}}">{{item.department}}</text><text>{{item.count}}</text></view>
+    <block wx:if="{{ready && !error}}">
+      <view class="study-head column">
+        <t-search shape="round" value="{{form.q}}" placeholder="{{msg['study.search']}}" data-field="q" data-action="input" bind:change="change" bind:submit="retry"/>
+        <scroll-view scroll-x class="strip" show-scrollbar="{{false}}">
+          <view class="strip-row">
+            <view wx:for="{{model.categories}}" wx:key="value" data-action="category" data-value="{{item.value}}" bindtap="act" class="tab {{form.kind===item.value?'selected':''}}">{{msg[item.label]}}</view>
+          </view>
+        </scroll-view>
+        <view class="tools">
+          <view wx:if="{{caps.catalog}}" class="chip" data-route="recent" bindtap="link"><t-icon name="history"/>{{msg['search.recent']}}</view>
+          <view wx:if="{{model.compare}}" class="chip" data-route="compare" bindtap="link"><t-icon name="chart-bar"/>{{msg['mp.compare']}}</view>
+          <view wx:if="{{form.kind==='resource'}}" class="inline-meta link push" data-route="resources" bindtap="link"><text>{{msg['resources.title']}}</text><t-icon t-class="arrow" name="chevron-right"/></view>
+          <text wx:elif="{{searchable}}" class="link push" data-route="search" bindtap="link">{{msg['catalog.global']}}</text>
         </view>
-        <text class="tag {{item.positive?'good':''}}" wx:if="{{item.badge}}">{{msg[item.badge]}}</text><t-icon class="arrow" name="chevron-right"/>
       </view>
-    </view>
-    <view wx:elif="{{form.kind==='resource'}}" class="group">
-      <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="resource" bindtap="link" hover-class="pressed">
-        <view class="tile file {{item.ext==='PDF'?'pink':item.ext==='ZIP'?'purple':''}}"><text wx:if="{{item.ext}}">{{item.ext}}</text><t-icon wx:else name="file"/></view>
-        <view class="column grow">
-          <text class="strong clamp">{{item.title}}</text>
-          <view class="row muted">{{item.course_name}}<text class="tag" wx:for="{{item.tags}}" wx:key="*this">{{item}}</text></view>
+      <include src="../components/guest.wxml"/>
+      <scroll-view wx:if="{{form.kind==='teacher'||form.kind==='course'}}" class="strip" scroll-x show-scrollbar="{{false}}">
+        <view class="strip-row"><view wx:for="{{model.sorts}}" wx:key="value" class="chip {{model.sort===item.value?'selected':''}}" data-action="sort" data-value="{{item.value}}" bindtap="act">{{msg[item.key]}}</view></view>
+      </scroll-view>
+      <view class="empty" wx:if="{{!busy && !guest && !missingSchool && !model.items.length}}">{{msg['search.noMatch']}}</view>
+      <view wx:elif="{{form.kind==='teacher' && model.items.length}}" class="grid">
+        <view class="card teacher" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="teacher" bindtap="link" hover-class="pressed">
+          <view class="avatar">{{item.initial}}</view><text class="title">{{item.name}}</text>
+          <text class="muted clamp">{{item.department || item.title}}</text>
+          <text wx:if="{{item.badge}}" class="tag {{item.positive?'good':''}}">{{msg[item.badge]}}</text><text class="caption">{{item.count}}</text>
         </view>
-        <t-icon class="arrow" name="chevron-right"/>
       </view>
-    </view>
-    <block wx:else>
-      <view class="card" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="review" bindtap="link">
-        <text class="strong">{{item.title || item.target_name || item.name}}</text>
-        <text wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
-        <text wx:else class="clamp">{{item.body}}</text>
-        <view class="row caption" wx:if="{{item.target_name}}">{{item.target_name}} · {{item.term_name}}<view class="push"><t-icon name="thumb-up"/> {{item.upvotes}} · <t-icon name="chat"/> {{item.reply_count}}</view></view>
+      <view wx:elif="{{form.kind==='course' && model.items.length}}" class="group">
+        <view wx:for="{{model.items}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
+          <view class="column grow">
+            <text class="strong clamp">{{item.name}}</text>
+            <view class="row muted"><text class="numbers">{{item.course_code}}</text><text wx:if="{{item.department}}">{{item.department}}</text><text>{{item.count}}</text></view>
+          </view>
+          <text class="tag {{item.positive?'good':''}}" wx:if="{{item.badge}}">{{msg[item.badge]}}</text><t-icon t-class="arrow" name="chevron-right"/>
+        </view>
       </view>
+      <view wx:elif="{{form.kind==='resource' && model.items.length}}" class="group">
+        <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="resource" bindtap="link" hover-class="pressed">
+          <view class="tile file {{item.ext==='PDF'?'pink':item.ext==='ZIP'?'purple':''}}"><text wx:if="{{item.ext}}">{{item.ext}}</text><t-icon wx:else name="file"/></view>
+          <view class="column grow">
+            <text class="strong clamp">{{item.title}}</text>
+            <view class="row muted">{{item.course_name}}<text class="tag" wx:for="{{item.tags}}" wx:key="*this">{{item}}</text></view>
+          </view>
+          <t-icon t-class="arrow" name="chevron-right"/>
+        </view>
+      </view>
+      <block wx:else>
+        <view class="card" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="review" bindtap="link">
+          <text class="strong">{{item.title || item.target_name || item.name}}</text>
+          <text wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
+          <text wx:else class="clamp">{{item.body}}</text>
+          <view class="row caption" wx:if="{{item.target_name}}">
+            <text class="grow">{{item.target_name}}<text wx:if="{{item.term_name}}"> · {{item.term_name}}</text></text>
+            <view class="inline-meta push"><t-icon name="thumb-up"/><text class="numbers">{{item.upvotes}}</text><t-icon name="chat"/><text class="numbers">{{item.reply_count}}</text></view>
+          </view>
+        </view>
+      </block>
     </block>
     <include src="../components/feedback.wxml"/>
   </view>

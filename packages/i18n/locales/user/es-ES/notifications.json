@@ -20,6 +20,7 @@
   "notifications.count": "Interacciones: {count}",
   "notifications.unavailable": "Este contenido ya no está disponible",
   "notifications.ownerOnly": "Solo tú puedes verlo. Gestionar contenido",
+  "notifications.ownerOnlyStatus": "Solo tú puedes verlo",
   "notifications.role": "Rol: {role}",
   "notifications.school": "Centro: {school}",
   "notifications.module": "Módulo: {module}",

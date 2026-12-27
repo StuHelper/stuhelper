@@ -1,6 +1,8 @@
 {
   "enablePullDownRefresh": true,
   "usingComponents": {
+    "sh-compose-sheet": "/components/sh-compose-sheet/index",
+    "sh-school-sheet": "/components/sh-school-sheet/index",
     "t-button": "tdesign-miniprogram/button/button",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
     "t-icon": "tdesign-miniprogram/icon/icon",

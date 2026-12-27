@@ -3,8 +3,10 @@ import { HttpError } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api, login } from '../runtime/http'
 import { miniProgramExtensions } from '../runtime/extensions'
-import { menu } from '../runtime/routes'
+import { has, menu } from '../runtime/routes'
 import { session } from '../runtime/session'
+
+const initial = () => ({ model: { entries: [], wechat: false, local: false } })
 
 Page(
   screen('auth', ({ set, form, signal }) => {
@@ -27,17 +29,30 @@ Page(
     }
     return {
       async load() {
-        session.capabilities = (await api().GET('/api/v1/system/capabilities')).data?.enabled ?? []
+        const { data } = await api().GET('/api/v1/system/capabilities', { signal })
+        signal.throwIfAborted()
+        if (
+          !data ||
+          (data.enabled !== null &&
+            (!Array.isArray(data.enabled) ||
+              data.enabled.some((name) => typeof name !== 'string')))
+        )
+          throw new TypeError('Invalid capability list')
+        session.capabilities = data.enabled ?? []
         set({
           entries: menu(
-            miniProgramExtensions().flatMap((ext) => (ext.authEntries ?? []).map((e) => e.route)),
+            miniProgramExtensions().flatMap((ext) =>
+              (ext.authEntries ?? [])
+                .filter((e) => !e.capability || has(e.capability))
+                .map((e) => e.route),
+            ),
           ),
-          wechat: session.capabilities.includes('auth.wechat_mp'),
-          local: session.capabilities.includes('auth.local'),
+          wechat: has('auth.wechat_mp'),
+          local: has('auth.local'),
         })
       },
       wechat: () => authenticate(true),
       local: () => authenticate(false),
     }
-  }),
+  }, { initial }),
 )

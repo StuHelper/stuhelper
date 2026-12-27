@@ -130,6 +130,7 @@ func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, erro
 			return page, err
 		}
 	}
+	canView := app.CatalogTargetVisibility(ctx, a, "listNotifications")
 	for _, r := range rows {
 		n := Notification{ID: r.ID, Box: r.Box, Kind: r.Kind, SourceModule: r.SourceModule, TargetKind: r.TargetKind,
 			TargetStatus: r.TargetStatus, TargetTitle: r.TargetTitle, TargetCode: r.TargetCode, TitleKey: app.NotificationTitle(r.TitleKey),
@@ -140,7 +141,18 @@ func list(ctx context.Context, a *app.API, i *listInput) (NotificationPage, erro
 		if r.ReadAt.Valid {
 			n.ReadAt = &r.ReadAt.Time
 		}
-		if err = json.Unmarshal(r.Params, &n.Params); err != nil {
+		if n.TargetKind == "teacher_homepage" {
+			// Only the live teacher projection can supply this school's slug.
+			visible, err := canView(r.TargetSchool)
+			if err != nil {
+				return NotificationPage{}, err
+			}
+			if visible {
+				n.Params.School = r.TargetSchool
+			} else {
+				n.TargetStatus, n.TargetTitle, n.TargetCode = "unavailable", "", ""
+			}
+		} else if err = json.Unmarshal(r.Params, &n.Params); err != nil {
 			return page, err
 		}
 		page.Items = append(page.Items, n)

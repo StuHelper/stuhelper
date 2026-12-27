@@ -1,6 +1,7 @@
 import { screen, pagination, options } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
-import type { Schema } from '../../runtime/session'
+import { session, type Schema } from '../../runtime/session'
+import { t } from '../../runtime/i18n'
 import { HttpError } from '@stuhelper/client-core'
 function grade(form: Record<string, string>): Schema['Grade'] | undefined {
   const { scale, score } = form
@@ -27,6 +28,44 @@ const methods = [
   'mixed',
 ] as const satisfies readonly NonNullable<Schema['Review']['assessment_method']>[]
 const dimensions = ['quality', 'difficulty', 'grading', 'workload', 'recommendation'] as const
+
+const initial = () => ({
+  form: {
+    q: '',
+    pickKind: 'course',
+    title: '',
+    body: '',
+    term: '',
+    enrollment: 'unknown',
+    assessment: '',
+    scale: 'none',
+    score: '',
+    ...Object.fromEntries(dimensions.map((k) => [k, ''])),
+  },
+  flags: { signed: false },
+  model: {
+    picker: false,
+    items: [],
+    more: false,
+    context: '',
+    unavailable: false,
+    edit: false,
+    official: false,
+    withdrawn: false,
+    isCourse: false,
+    hasAssessment: false,
+    terms: [],
+    teachers: [],
+    enrollmentOptions: [],
+    enrollmentLocked: false,
+    dimensions: [],
+    assessments: [],
+    scales: [],
+    levels: [],
+    binary: [],
+  },
+})
+
 Page(
   screen('editor', (v) => {
     let draft: Schema['ReviewDraft'] | undefined
@@ -39,6 +78,19 @@ Page(
     let target_id = v.query.id
     let target_kind: 'course' | 'teacher' = v.query.kind === 'teacher' ? 'teacher' : 'course'
     let school = v.school
+    let writable = false
+
+    function draftContext(item: Schema['ReviewDraft'], unavailable = false) {
+      const target = unavailable ? '' : item.target_name.trim()
+      v.set({
+        unavailable: !target,
+        context: t('academic.draft.context', {
+          school: session.schools.find((s) => s.slug === item.school)?.name || item.school,
+          target: target || t('academic.draft.targetUnavailable'),
+        }),
+      })
+      if (!target) writable = false
+    }
     const base = () => ({
       target_kind,
       target_id,
@@ -69,9 +121,10 @@ Page(
       }
     }
     async function save(publish = false) {
-      draft = draft
+      const saved = draft
         ? (
             await api().PATCH('/api/v1/me/review-drafts/{id}', {
+              signal: v.signal,
               params: { path: { id: draft.id } },
               body: {
                 expected_revision: draft.revision,
@@ -82,11 +135,29 @@ Page(
           ).data!
         : (
             await api().POST('/api/v1/me/review-drafts', {
+              signal: v.signal,
               params: mutation(),
               body: { ...base(), school, payload: payload() },
             })
           ).data!
-      return draft
+      v.signal.throwIfAborted()
+      // The target projection may disappear between the composer read and the PATCH.
+      if (
+        !saved.id ||
+        (draft && saved.id !== draft.id) ||
+        saved.school !== school ||
+        saved.target_kind !== target_kind ||
+        saved.target_id !== target_id ||
+        saved.kind !== (draft?.kind ?? base().kind)
+      ) {
+        writable = false
+        if (draft) draftContext(draft, true)
+        throw new HttpError(409, 'conflict')
+      }
+      draft = saved
+      v.query.draft = saved.id
+      draftContext(saved)
+      return saved
     }
     const pick = pagination<Schema['CourseItem'] | Schema['TeacherItem']>(v, async (cursor) => {
       const params = { path: { school }, query: { q: v.form.q || undefined, cursor } }
@@ -98,6 +169,10 @@ Page(
       pick: () => pick(),
       more: () => pick(true),
       async load() {
+        writable = false
+        composer = undefined
+        if (v.query.draft && (v.query.review || v.query.mode === 'pick'))
+          throw new HttpError(422, 'invalid')
         if (v.query.mode === 'pick') {
           v.set({ picker: true })
           v.fill({ pickKind: v.form.pickKind || 'course' })
@@ -106,6 +181,7 @@ Page(
         if (v.query.review) {
           review = (
             await api().GET('/api/v1/me/reviews/{id}', {
+              signal: v.signal,
               params: { path: { id: v.query.review } },
             })
           ).data!
@@ -115,12 +191,28 @@ Page(
         if (v.query.draft) {
           draft = (
             await api().GET('/api/v1/me/review-drafts/{id}', {
+              signal: v.signal,
               params: { path: { id: v.query.draft } },
             })
           ).data!
+          if (draft.id !== v.query.draft) throw new HttpError(404, 'not_found')
           target_kind = draft.target_kind
           target_id = draft.target_id
           school = draft.school
+          v.school = school
+          v.query.school = school
+          v.query.id = target_id
+          v.query.kind = target_kind
+          v.fill({ title: draft.payload.title || '', body: draft.payload.body || '' })
+          if (
+            !school ||
+            !target_id ||
+            !draft.target_name.trim() ||
+            (target_kind !== 'course' && target_kind !== 'teacher') ||
+            (draft.kind !== 'reply' && draft.kind !== base().kind)
+          )
+            return draftContext(draft, true)
+          draftContext(draft)
         }
         const p = review ?? draft?.payload
         v.set({
@@ -151,26 +243,37 @@ Page(
         let enrollmentLocked = false
         let canClaimEnrolled = false
         if (!review && !isReply()) {
-          const { data } = await api().GET('/api/v1/schools/{school}/reviews/composer', {
-            params: { path: { school }, query: { target_kind, target_id } },
-          })
-          composer = data!
+          if (!school || !target_id) throw new HttpError(422, 'invalid')
+          let data: Schema['Composer']
+          try {
+            const response = await api().GET('/api/v1/schools/{school}/reviews/composer', {
+              params: { path: { school }, query: { target_kind, target_id } },
+              signal: v.signal,
+            })
+            data = response.data!
+          } catch (error) {
+            if (draft && error instanceof HttpError && error.status === 404)
+              return draftContext(draft, true)
+            throw error
+          }
+          if (draft && data.target_id !== target_id) return draftContext(draft, true)
+          composer = data
           if (target_kind === 'course') {
-            if (!prefillTerm && data!.enrolled_term_id) {
-              prefillTerm = data!.enrolled_term_id
-              if (!prefillTeachers.length && data!.enrolled_teacher_ids.length) {
-                prefillTeachers = data!.enrolled_teacher_ids
+            if (!prefillTerm && data.enrolled_term_id) {
+              prefillTerm = data.enrolled_term_id
+              if (!prefillTeachers.length && data.enrolled_teacher_ids.length) {
+                prefillTeachers = data.enrolled_teacher_ids
               }
             }
-            if (!p?.enrollment_status && data!.enrollment_status) {
-              prefillEnrollment = data!.enrollment_status
+            if (!p?.enrollment_status && data.enrollment_status) {
+              prefillEnrollment = data.enrollment_status
             }
-            enrollmentLocked = !!data!.enrollment_verified
-            canClaimEnrolled = data!.enrollment_status === 'enrolled' || !!data!.enrolled_term_id
+            enrollmentLocked = !!data.enrollment_verified
+            canClaimEnrolled = data.enrollment_status === 'enrolled' || !!data.enrolled_term_id
           }
           v.set({
             teachers: teachersFor(prefillTerm),
-            terms: data!.terms.map((x) => ({ value: x.id, label: x.name })),
+            terms: data.terms.map((x) => ({ value: x.id, label: x.name })),
             enrollmentLocked,
             enrollmentOptions: options(
               'academic.enrollment.status.',
@@ -194,6 +297,15 @@ Page(
           },
         )
         v.set({ edit: !!review, dimensions })
+        writable = true
+      },
+      async removeDraft() {
+        if (!draft || writable || draft.id !== v.query.draft) return
+        await api().DELETE('/api/v1/me/review-drafts/{id}', {
+          params: { path: { id: draft.id } },
+          signal: v.signal,
+        })
+        v.back()
       },
       term() {
         v.set({ teachers: teachersFor(v.form.term) })
@@ -203,10 +315,12 @@ Page(
         v.fill({ score: '' })
       },
       async save() {
+        if (!writable || review) return
         await save()
         v.done('academic.editor.draftSaved')
       },
       async publish({ mode }) {
+        if (!writable) return
         const {
           title,
           body,
@@ -235,6 +349,7 @@ Page(
         }
         if (review?.state === 'withdrawn') {
           await api().POST('/api/v1/reviews/{short_code}/actions', {
+            signal: v.signal,
             params: { path: { short_code: review.short_code }, ...mutation() },
             body: {
               action: mode === 'save' ? 'save_withdrawn' : 'republish',
@@ -244,17 +359,21 @@ Page(
           })
         } else if (review)
           await api().PATCH('/api/v1/reviews/{short_code}', {
+            signal: v.signal,
             params: { path: { short_code: review.short_code } },
             body: { ...fields, expected_revision: review.revision },
           })
         else if (draft) {
           const saved = await save(true)
+          if (!writable) return
           await api().POST('/api/v1/me/review-drafts/{id}/publish', {
+            signal: v.signal,
             params: { path: { id: saved.id }, ...mutation() },
             body: { expected_revision: saved.revision },
           })
         } else {
           await api().POST('/api/v1/schools/{school}/reviews', {
+            signal: v.signal,
             params: { path: { school }, ...mutation() },
             body: { ...base(), ...fields, enrollment_status, teacher_ids, term_id },
           })
@@ -262,5 +381,5 @@ Page(
         v.back()
       },
     }
-  }),
+  }, { initial }),
 )

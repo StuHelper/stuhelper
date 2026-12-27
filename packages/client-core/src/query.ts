@@ -17,7 +17,13 @@ export function markNoStore(ctx: QueryFunctionContext) {
   }
 }
 
-// A sibling cancelled by a purge needs a manual retry, but did not itself return 403.
+export interface QueryScopeOptions {
+  /** Only an explicitly public directory can recover an interrupted read. */
+  publicDirectory?: boolean
+  recoverAfterDenial?: false | ((previouslyLoaded: boolean) => boolean)
+}
+
+// A sibling cancelled by a purge did not itself return 403.
 export class DenialCancellation extends Error {
   name = 'AbortError'
 }
@@ -29,14 +35,16 @@ export function purgeQueryCache(cache: QueryCache, status?: 401 | 403) {
       status === 403 &&
       q.state.fetchStatus !== 'idle' &&
       q.state.status !== 'error' &&
-      q.meta?.recoverAfterDenial !== undefined
-    void q.cancel({ silent: true })
+      (q.meta?.publicDirectory === true || q.meta?.recoverAfterDenial !== undefined)
+    // Publish the exact cancellation before aborting its transport. A sibling
+    // may already have received its own denial in this same turn.
     q.setState({
       data: undefined,
       dataUpdatedAt: 0,
       fetchStatus: 'idle',
       ...(interrupted && { status: 'error', error: new DenialCancellation('Scoped read cancelled') }),
     })
+    void q.cancel({ silent: true })
     if (!q.getObserversCount()) cache.remove(q)
   }
 }

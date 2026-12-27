@@ -9,6 +9,7 @@
   "home.eyebrow": "StuHelper",
   "home.title": "授業と教員",
   "home.chooseSchool": "学校を選択",
+  "home.schoolDirectoryUnavailable": "現在、学校一覧を読み込めません",
   "home.inClass": "授業中",
   "home.makeDefault": "既定の学校に設定",
   "home.nextDay": "次の授業 · {date}",

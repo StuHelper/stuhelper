@@ -8,12 +8,12 @@
         <text class="headline grow">{{model.review.title || model.review.target_name}}</text>
         <sh-mod-action module="reviews" target="{{model.review}}"/>
       </view>
-      <text class="muted">{{model.review.author.display_name || msg['academic.author.anonymous']}} · {{model.review.term_name}}</text>
+      <text class="muted">{{model.displayName}} · {{model.review.term_name}}</text>
       <text wx:if="{{model.review.kind === 'course' && model.review.enrollment_status}}" class="muted">{{model.review.enrollment_status === 'enrolled' ? (model.review.enrollment_verified ? msg['academic.enrollment.badge.verified'] : msg['academic.enrollment.badge.selfReported']) : (model.review.enrollment_status === 'not_enrolled' ? msg['academic.enrollment.badge.notEnrolled'] : msg['academic.enrollment.badge.unknown'])}}</text>
       <text class="tag info">{{msg['academic.kind.'+model.review.kind]}} · {{msg['academic.state.'+model.review.state]}}</text>
       <text class="tag" wx:if="{{model.review.assessment_method}}">{{msg['academic.assessment.methods.'+model.review.assessment_method]}}</text>
       <text wx:if="{{model.review.show_teacher_badge}}">{{model.review.teacher_reply?msg['academic.review.officialTeacherReply']:msg['academic.review.verifiedTeacher']}}</text>
-      <text wx:if="{{model.review.teacher_name}}">{{model.review.teacher_name}}</text>
+      <text wx:if="{{model.review.teacher_name && model.review.teacher_name!==model.displayName}}">{{model.review.teacher_name}}</text>
       <text wx:if="{{model.review.teacher_department}}">{{model.review.teacher_department}}</text>
       <text wx:if="{{model.review.teacher_gender}}">{{model.review.teacher_gender}}</text>
       <text wx:if="{{model.review.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
@@ -43,19 +43,19 @@
       </view>
     </view>
     <view class="card" wx:for="{{model.items}}" wx:key="id">
-      <view class="row"><text>{{item.author.display_name || msg['academic.author.anonymous']}}</text><sh-mod-action module="reviews" target="{{item}}"/></view>
+      <view class="row"><text>{{item.displayName}}</text><sh-mod-action module="reviews" target="{{item}}"/></view>
       <text wx:if="{{item.show_teacher_badge}}">{{item.teacher_reply?msg['academic.review.officialTeacherReply']:msg['academic.review.verifiedTeacher']}}</text>
-      <text wx:if="{{item.teacher_name}}">{{item.teacher_name}}</text>
+      <text wx:if="{{item.teacher_name && item.teacher_name!==item.displayName}}">{{item.teacher_name}}</text>
       <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>
       <text wx:if="{{item.teacher_gender}}">{{item.teacher_gender}}</text>
       <include src="./review-body.wxml"/>
       <t-button size="small" data-route="review" data-code="{{item.short_code}}" data-id="{{item.id}}" data-mine="{{item.mine?'1':'0'}}" data-school="{{item.school}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
-      <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.reply']}}</t-button>
+      <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button>
     </view>
-    <view class="card" wx:if="{{model.discussion && !closing}}">
+    <view class="card" wx:if="{{ready && model.discussion && !closing}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
-        <t-textarea placeholder="{{msg['academic.replies.placeholder']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
         <text wx:if="{{model.review.can_teacher_reply}}">{{msg['academic.editor.officialTeacherReply']}}</text>
         <t-cell wx:else title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
         <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>

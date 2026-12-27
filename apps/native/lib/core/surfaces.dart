@@ -49,6 +49,134 @@ extension SurfaceContext on BuildContext {
 Widget box(Widget child) => SliverToBoxAdapter(child: child);
 Widget slivers(List<Widget> children) => SliverMainAxisGroup(slivers: children);
 
+// Keep the epoch of the mounted page, not of a later rebuild or button tap.
+class NativeRouteBody extends StatefulWidget {
+  const NativeRouteBody({
+    super.key,
+    required this.schoolScoped,
+    required this.sensitive,
+    required this.protectedContent,
+    required this.sliver,
+    required this.builder,
+  });
+  final bool schoolScoped, sensitive, protectedContent, sliver;
+  final WidgetBuilder builder;
+
+  static T run<T>(BuildContext context, T Function() action) {
+    final page = context.findAncestorStateOfType<_NativeRouteBodyState>();
+    if (page == null || !page.widget.schoolScoped) return action();
+    return context.session.http.inSchool(page.version, action);
+  }
+
+  @override
+  State<NativeRouteBody> createState() => _NativeRouteBodyState();
+}
+
+class _NativeRouteBodyState extends State<NativeRouteBody> {
+  late final version = context.session.schoolEpoch;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.schoolScoped) return widget.builder(context);
+    final session = context.session;
+    return ListenableBuilder(
+      listenable: session.schoolChanges,
+      builder: (c, _) {
+        if (version != session.schoolEpoch) {
+          const empty = SizedBox.shrink();
+          return widget.sliver ? box(empty) : empty;
+        }
+        return session.http.inSchool(version, () => widget.builder(c));
+      },
+    );
+  }
+}
+
+/// Marks successful content only. Sliver builders must return a sliver and
+/// preserve its scroll geometry. Global overlays stay outside this subtree.
+class ProtectedContentScope extends StatefulWidget {
+  const ProtectedContentScope({super.key, required this.child})
+    : sliver = false;
+  const ProtectedContentScope.sliver({super.key, required this.child})
+    : sliver = true;
+  final Widget child;
+  final bool sliver;
+
+  @override
+  State<ProtectedContentScope> createState() => _ProtectedContentState();
+}
+
+class _ProtectedContentState extends State<ProtectedContentScope> {
+  late final session = context.session;
+  late final generation = session.sensitive.value;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.findAncestorWidgetOfExactType<ProtectedContentScope>() !=
+        null) {
+      return widget.child;
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([session.sensitive, session.foreground]),
+      builder: (c, _) {
+        if (!session.foreground.value ||
+            !session.member ||
+            session.sensitive.value != generation) {
+          const empty = SizedBox.shrink();
+          return widget.sliver ? box(empty) : empty;
+        }
+        if (!TickerMode.valuesOf(c).enabled ||
+            ModalRoute.isCurrentOf(c) == false) {
+          return widget.child;
+        }
+        var content = widget.child;
+        for (final ext in c.extensions) {
+          final wrap = ext.protectedContentBuilder;
+          if (wrap != null) content = wrap(c, content, sliver: widget.sliver);
+        }
+        return widget.sliver || identical(content, widget.child)
+            ? content
+            : ClipRect(child: content);
+      },
+    );
+  }
+}
+
+/// Wrap the successful body of a page. The child can be a box or a sliver.
+class ShPageTitle extends StatefulWidget {
+  const ShPageTitle({super.key, required this.title, required this.child});
+  final String title;
+  final Widget child;
+
+  @override
+  State<ShPageTitle> createState() => _ShPageTitleState();
+}
+
+class _ShPageTitleState extends State<ShPageTitle> {
+  late final page = context.findAncestorStateOfType<_ShPageState>();
+
+  @override
+  void initState() {
+    super.initState();
+    page?.bindTitle(this);
+  }
+
+  @override
+  void didUpdateWidget(ShPageTitle oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.title != widget.title) page?.bindTitle(this);
+  }
+
+  @override
+  void dispose() {
+    if (page?.titleOwner == this) page?.bindTitle(null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
 class ShPageScaffold extends StatefulWidget {
   const ShPageScaffold({
     super.key,
@@ -71,9 +199,29 @@ class ShPageScaffold extends StatefulWidget {
 class _ShPageState extends State<ShPageScaffold> {
   final scroll = ScrollController();
   late final session = context.session;
+  _ShPageTitleState? titleOwner;
+  String? bodyTitle;
+
+  void bindTitle(_ShPageTitleState? owner) {
+    titleOwner = owner;
+    // The body mounts after the app bar. Only the latest mounted body may
+    // publish a title when this frame finishes.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || titleOwner != owner) return;
+      final title = owner?.widget.title.trim();
+      if (title != bodyTitle) setState(() => bodyTitle = title);
+    });
+  }
+
+  void clearTitle() {
+    titleOwner = null;
+    if (bodyTitle != null) setState(() => bodyTitle = null);
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.root == null) session.sensitive.addListener(clearTitle);
     if (widget.root != null) session.scrollTop.addListener(top);
   }
 
@@ -91,6 +239,7 @@ class _ShPageState extends State<ShPageScaffold> {
 
   @override
   void dispose() {
+    if (widget.root == null) session.sensitive.removeListener(clearTitle);
     if (widget.root != null) session.scrollTop.removeListener(top);
     scroll.dispose();
     super.dispose();
@@ -99,6 +248,11 @@ class _ShPageState extends State<ShPageScaffold> {
   @override
   Widget build(BuildContext c) {
     final root = widget.root;
+    final showTitle =
+        bodyTitle?.isNotEmpty == true &&
+        widget.active &&
+        TickerMode.valuesOf(c).enabled &&
+        ModalRoute.isCurrentOf(c) != false;
     final view = CustomScrollView(
       controller: scroll,
       physics: const AlwaysScrollableScrollPhysics(),
@@ -109,7 +263,11 @@ class _ShPageState extends State<ShPageScaffold> {
           automaticallyImplyLeading: root == null,
           titleSpacing: ShSharedTokens.spacePage,
           title: root == null || root == 'me'
-              ? Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis)
+              ? Text(
+                  showTitle ? bodyTitle! : widget.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
               : _SchoolPill(root == 'campus' ? '' : widget.title),
           actions: [
             if (root == 'study' && c.enabled('schedule'))
@@ -372,11 +530,11 @@ class ShBadge extends StatelessWidget {
   Widget build(BuildContext c) => ValueListenableBuilder(
     valueListenable: c.session.unreadCount,
     builder: (_, n, child) => Badge(
-      isLabelVisible: n > 0,
+      isLabelVisible: n != null && n > 0,
       backgroundColor: c.dark
           ? ShDarkTokens.badgeFill
           : ShLightTokens.badgeFill,
-      label: Text(n > 99 ? '99+' : '$n'),
+      label: n == null ? null : Text(n > 99 ? '99+' : '$n'),
       child: child,
     ),
     child: child,
@@ -554,6 +712,11 @@ class _PickerState extends State<ShSchoolPickerSheet> {
           child: Column(
             children: [
               ShSectionHeader(c.tr('home.chooseSchool')),
+              if (s.schoolsError case final error?)
+                Text(
+                  c.tr(error),
+                  style: TextStyle(color: Theme.of(c).colorScheme.error),
+                ),
               TextField(
                 decoration: InputDecoration(
                   prefixIcon: const Icon(Icons.search),

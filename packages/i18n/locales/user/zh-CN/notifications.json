@@ -20,6 +20,7 @@
   "notifications.count": "共 {count} 次互动",
   "notifications.unavailable": "相关内容已无法查看",
   "notifications.ownerOnly": "仅作者可见，前往管理",
+  "notifications.ownerOnlyStatus": "仅本人可见",
   "notifications.role": "角色：{role}",
   "notifications.school": "学校：{school}",
   "notifications.module": "模块：{module}",

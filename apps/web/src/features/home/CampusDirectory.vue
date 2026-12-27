@@ -22,7 +22,6 @@ const format = useFormat()
 const { has } = useCapabilities()
 const router = useRouter()
 const { school, schools, profile } = useActiveSchool()
-const schoolFailure = computed(() => [schools, profile].find((item) => item.error.value))
 const slug = computed(() => school.value?.slug)
 const hot = useRecentCourses(slug)
 const structure = useStructure(slug)
@@ -63,7 +62,12 @@ function search() {
       <h1 class="hello">
         {{ greeting }}
       </h1>
-      <SchoolPicker v-if="school" :school="school" :options="schools.data.value ?? []" />
+      <SchoolPicker
+        :school="school"
+        :options="schools.data.value ?? []"
+        :unavailable="schools.isError.value"
+        @retry="schools.refetch()"
+      />
       <form
         v-if="!has('search') && has('catalog')"
         class="home-search"
@@ -76,13 +80,13 @@ function search() {
 
     <HomeShortcuts :school="slug" />
     <ErrorNotice
-      v-if="schoolFailure"
-      :code="errorCode(schoolFailure.error.value)"
-      @retry="schoolFailure.refetch()"
+      v-if="profile.error.value && !schools.isError.value"
+      :code="errorCode(profile.error.value)"
+      @retry="profile.refetch()"
     />
     <NextClassDay v-if="principal && slug && has('catalog')" :school="slug" />
 
-    <div v-if="!schoolFailure || school" class="d-grid">
+    <div v-if="school || (!schools.isError.value && !profile.isError.value)" class="d-grid">
       <section class="d-span-7 stack" style="order: 1" aria-labelledby="h-hot">
         <div class="row-between">
           <h2 id="h-hot" class="d-title row">

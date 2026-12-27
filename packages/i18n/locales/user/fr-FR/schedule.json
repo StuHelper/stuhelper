@@ -26,6 +26,7 @@
   "schedule.unscheduled": "Séances non planifiées",
   "schedule.lessonLabel": "{course}, {day} créneaux {start}-{end}, lieu : {location}",
   "schedule.allDays": "Tous",
+  "schedule.weekdayFilter": "Filtrer par jour de la semaine",
   "schedule.periodsRange": "Créneaux {start}-{end}",
   "schedule.weeksLabel": "Semaines {weeks}",
   "schedule.nextClassDay": "Prochain jour de cours",

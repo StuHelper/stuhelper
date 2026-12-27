@@ -533,6 +533,7 @@ it('routes reading_required by the response slug and retains the unsent review o
     (o) => {
       if (o.url.includes('/composer'))
         return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
+      if (o.url.endsWith('/unread-count')) return [200, { count: 1 }]
       if (o.url.endsWith('/session'))
         return [
           200,
@@ -989,7 +990,7 @@ it('distinguishes inactive capabilities, closing accounts and guest creation sho
 it('keeps a protected short code through login, consent and first school choice, once', async () => {
   const { page } = await mount(
     () => import('../pages/me'),
-    () => [200, {}],
+    () => [200, { count: 1 }],
   )
   const { session, selectSchool } = await import('./session')
   const { go, restoreIntent } = await import('./routes')
@@ -1004,6 +1005,7 @@ it('keeps a protected short code through login, consent and first school choice,
     target: 'preview',
   })
   expect(wx.navigateTo).toHaveBeenCalledWith({ url: '/pages/auth?school=' })
+  page.onHide() // The auth page now owns the visible stack.
   const first = pendingIntent()!
   expect(first.params).toEqual({ mode: 'pick' })
   session.principal = {
@@ -1130,20 +1132,20 @@ it('shares one unread source across tabs and clears its count synchronously on d
   expect(reads).toEqual([])
   session.capabilities = ['notifications']
   await refreshUnread()
-  expect(state.unread).toBe(103)
+  expect(state).toMatchObject({ unread: 103, unreadKnown: true })
   expect(session.unreadCount).toBe(103)
   expect(reads).toHaveLength(1)
   page.onHide()
   clearViews('forbidden')
-  expect(state.unread).toBe(0)
+  expect(state).toMatchObject({ unreadKnown: false, unreadLabel: '' })
   const response = refreshUnread()
   clearViews('background')
   await response
-  expect(session.unreadCount).toBe(0)
+  expect(session.unreadStatus).toBe('unknown')
   await refreshUnread()
   clearSession(true)
-  expect(session.unreadCount).toBe(0)
-  expect(state.unread).toBe(0)
+  expect(session.unreadStatus).toBe('unknown')
+  expect(state).toMatchObject({ unreadKnown: false, unreadLabel: '' })
   page.onUnload()
 })
 
@@ -1275,16 +1277,18 @@ it('uses the physical right capsule inset in both directions and measures it aft
 it('shows four real tabs plus one independent create action and sends re-taps to the current root', async () => {
   const register = vi.fn()
   vi.stubGlobal('Component', register)
-  const current = { route: 'pages/me', compose: vi.fn(), retap: vi.fn() }
-  vi.stubGlobal('getCurrentPages', () => [current])
+  const { bindTabHost, releaseTabHost } = await import('./tab-host')
+  const current = { setData: vi.fn(), compose: vi.fn(), retap: vi.fn(), chooseSchool: vi.fn() }
+  bindTabHost(current, 'me')
   vi.stubGlobal('wx', { switchTab: vi.fn() })
   const { session } = await import('./session')
   session.capabilities = ['catalog', 'community', 'reviews', 'resources', 'notifications']
   await import('../custom-tab-bar/index')
   const { methods, lifetimes } = register.mock.calls[0][0]
   const setData = vi.fn()
-  const bar = { ...methods, data: { current: 'me' }, setData }
+  const bar = { ...methods, setData }
   lifetimes.attached.call(bar)
+  expect(setData).toHaveBeenNthCalledWith(1, { current: 'me', hidden: false })
   const values = () => setData.mock.lastCall![0].items.map((i: { value: string }) => i.value)
   expect(values()).toEqual(['discover', 'catalog', 'create', 'feed', 'me'])
   for (const route of ['create', 'me'])
@@ -1308,11 +1312,12 @@ it('shows four real tabs plus one independent create action and sends re-taps to
   bar.sync()
   expect(values()).toEqual(['discover', 'feed', 'me'])
   lifetimes.detached.call(bar)
+  releaseTabHost(current)
 })
 
 it('keeps the school preference write separate and sends the latest profile revision', async () => {
   const writes: object[] = []
-  const { page } = await mount(
+  const { page, state } = await mount(
     () => import('../pages/me'),
     (o) => {
       if (o.data) writes.push(JSON.parse(new TextDecoder().decode(o.data)))
@@ -1323,15 +1328,22 @@ it('keeps the school preference write separate and sends the latest profile revi
   const register = vi.fn()
   vi.stubGlobal('Component', register)
   await import('../components/sh-school-sheet/index')
-  const { methods } = register.mock.calls[0][0]
+  const { session } = await import('./session')
+  session.school = 'west'
+  page.chooseSchool()
+  const id = state.panelId
+  expect(id).toBeGreaterThan(0)
+  const { data, methods, observers } = register.mock.calls[0][0]
+  const sheetData = { ...data, visible: true, panelId: id }
   const sheet = {
     ...methods,
-    data: { current: 'west', saving: false },
+    data: sheetData,
     triggerEvent: vi.fn(),
-    setData: vi.fn(),
+    setData: (patch: object) => Object.assign(sheetData, patch),
   }
+  observers['visible, panelId'].call(sheet, true, id)
   sheet.choose({ currentTarget: { dataset: { school: 'east' } } })
-  expect(sheet.triggerEvent).toHaveBeenCalledWith('select', { school: 'east' })
+  expect(sheet.triggerEvent).toHaveBeenCalledWith('select', { school: 'east', id })
   expect(writes).toHaveLength(0)
   await sheet.save()
   expect(writes).toEqual([{ preferred_school: 'west', expected_revision: 42 }])

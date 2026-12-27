@@ -1,32 +1,39 @@
 import '../../core/ui.dart';
 import 'catalog.dart';
+import 'rating_display.dart';
 
 Widget recentCourses(BuildContext c) => Load(
   c.session.api.listRecentCourses,
   (courses, reload) => StackList([
-    if (courses == null || courses.isEmpty)
-      Text(c.tr('common.empty'))
-    else
-      Run(c.tr('compare.clearRecent'), () async {
-        if (!await confirm(c, 'compare.clearRecentConfirm') || !c.mounted) {
-          return;
-        }
-        await c.session.api.clearRecentCourses();
-        reload();
-      }),
+    if (courses == null || courses.isEmpty) Text(c.tr('common.empty')),
     for (final course in courses ?? const <RecentCourse>[])
       Tile(
         course.name,
         caption: [
-          course.school,
+          c.session.schools
+                  .where((s) => s.slug == course.school)
+                  .firstOrNull
+                  ?.name ??
+              c.tr('common.unknown'),
           course.courseCode,
           course.department,
           c.date(course.visitedAt),
-        ].join(' · '),
+        ].where((field) => field.isNotEmpty).join(' · '),
         onTap: () => openTarget(c, 'course', course.shortCode, course.school),
         actions: [
           compareButton(c, course.school, course.courseId, course.name),
         ],
+      ),
+    if (courses != null && courses.isNotEmpty)
+      Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Run(c.tr('compare.clearRecent'), () async {
+          if (!await confirm(c, 'compare.clearRecentConfirm') || !c.mounted) {
+            return;
+          }
+          await c.session.api.clearRecentCourses();
+          reload();
+        }),
       ),
   ]),
 );
@@ -45,6 +52,7 @@ class CourseCompare extends StatefulWidget {
 }
 
 class _CourseCompareState extends State<CourseCompare> {
+  String query = '';
   late final selected = <String, String>{
     if (context.param('id').isNotEmpty)
       context.param('id'): context.param('name'),
@@ -55,22 +63,28 @@ class _CourseCompareState extends State<CourseCompare> {
     return slivers([
       box(
         StackList([
-          Text(c.tr('compare.description')),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final item in selected.entries)
-                InputChip(
-                  label: Text(item.value),
-                  onDeleted: () => setState(() => selected.remove(item.key)),
-                ),
-              if (selected.isNotEmpty)
+          Text(c.tr('compare.mobileDescription')),
+          ShSearchField(
+            hint: c.tr('browse.searchCourseHint'),
+            onSubmit: (value) => setState(() => query = value),
+          ),
+          if (selected.isEmpty)
+            Text(c.tr('compare.mobileEmpty'))
+          else
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final item in selected.entries)
+                  InputChip(
+                    label: Text(item.value),
+                    onDeleted: () => setState(() => selected.remove(item.key)),
+                  ),
                 TextButton(
                   onPressed: () => setState(selected.clear),
                   child: Text(c.tr('compare.clear')),
                 ),
-            ],
-          ),
+              ],
+            ),
           if (selected.isNotEmpty)
             Load(
               () => api.getReviewSummaries(
@@ -81,6 +95,10 @@ class _CourseCompareState extends State<CourseCompare> {
               (data, _) {
                 final summaries = {
                   for (final item in data.items) item.targetId: item,
+                };
+                final levels = {
+                  for (final id in selected.keys)
+                    id: ratingLevels(summaries[id]),
                 };
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -95,34 +113,28 @@ class _CourseCompareState extends State<CourseCompare> {
                         cells: [
                           DataCell(Text(c.tr('compare.sampleCount'))),
                           for (final id in selected.keys)
-                            DataCell(Text('${summaries[id]?.ratedCount ?? 0}')),
+                            DataCell(Text(reviewCountLabel(c, summaries[id]))),
                         ],
                       ),
-                      for (final dimension in const [
-                        'quality',
-                        'difficulty',
-                        'grading',
-                        'workload',
-                        'recommendation',
-                      ])
-                        DataRow(
-                          cells: [
-                            DataCell(
-                              Text(c.tr('academic.ratings.$dimension.label')),
-                            ),
-                            for (final id in selected.keys)
+                      if (levels.values.any((value) => value != null))
+                        for (final dimension in ratingDimensions)
+                          DataRow(
+                            cells: [
                               DataCell(
-                                Text(
-                                  (summaries[id]?.ratedCount ?? 0) == 0
-                                      ? '—'
-                                      : (summaries[id]!.averages
-                                                    .toJson()[dimension]
-                                                as num)
-                                            .toStringAsFixed(2),
-                                ),
+                                Text(c.tr('academic.ratings.$dimension.label')),
                               ),
-                          ],
-                        ),
+                              for (final id in selected.keys)
+                                DataCell(
+                                  Text(
+                                    levels[id] == null
+                                        ? '—'
+                                        : c.tr(
+                                            'academic.ratings.$dimension.level${levels[id]![dimension]}',
+                                          ),
+                                  ),
+                                ),
+                            ],
+                          ),
                     ],
                   ),
                 );
@@ -131,29 +143,28 @@ class _CourseCompareState extends State<CourseCompare> {
             ),
         ]),
       ),
-      Filtered(
-        (query) => Pages<CourseItem>(
-          (cursor) async {
-            final page = await api.listSchoolCourses(
-              school: school,
-              q: query.isEmpty ? null : query,
-              cursor: cursor,
-            );
-            return (items: page.items, next: page.nextCursor);
-          },
-          (course, _) => ListTile(
-            title: Text(course.name),
-            subtitle: Text(course.courseCode),
-            trailing: TextButton(
-              onPressed: selected.length >= 4 || selected.containsKey(course.id)
-                  ? null
-                  : () => setState(() => selected[course.id] = course.name),
-              child: Text(
-                c.tr(
-                  selected.containsKey(course.id)
-                      ? 'compare.added'
-                      : 'compare.add',
-                ),
+      Pages<CourseItem>(
+        key: ValueKey(query),
+        (cursor) async {
+          final page = await api.listSchoolCourses(
+            school: school,
+            q: query.isEmpty ? null : query,
+            cursor: cursor,
+          );
+          return (items: page.items, next: page.nextCursor);
+        },
+        (course, _) => ListTile(
+          title: Text(course.name),
+          subtitle: Text(course.courseCode),
+          trailing: TextButton(
+            onPressed: selected.length >= 4 || selected.containsKey(course.id)
+                ? null
+                : () => setState(() => selected[course.id] = course.name),
+            child: Text(
+              c.tr(
+                selected.containsKey(course.id)
+                    ? 'compare.added'
+                    : 'compare.add',
               ),
             ),
           ),

@@ -1,16 +1,36 @@
-.actions {
-  position: fixed;
-  inset-inline: 0;
-  bottom: 0;
+.sh-page {
+  height: 100vh;
   display: flex;
+  flex-direction: column;
+}
+.sh-page > .stack {
+  flex: 1;
+  min-height: 0;
+  padding-block-end: 0;
+}
+.decision-scroll {
+  flex: 1;
+  min-height: 0;
+  height: 0;
+}
+.decision-body {
+  padding-block-end: calc(var(--space-section) + var(--safe-bottom));
+}
+.case-code {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.actions {
+  display: flex;
+  flex: none;
   flex-wrap: wrap;
   justify-content: space-around;
   gap: var(--space-item);
+  margin-inline: calc(-1 * var(--space-page));
   padding-inline: var(--space-item);
-  padding-block: var(--space-item) calc(var(--space-item) + env(safe-area-inset-bottom));
-  background: var(--glass-strong);
+  padding-block: var(--space-item) calc(var(--space-item) + var(--safe-bottom));
+  background: var(--surface);
   box-shadow: var(--shadow-float);
-  z-index: 10;
 }
 .before,
 .after {
@@ -25,7 +45,4 @@
 .after {
   background: var(--success-soft);
   color: var(--success);
-}
-.sh-page > .stack {
-  padding-block-end: calc(var(--dock-height) + var(--subnav-height) + env(safe-area-inset-bottom));
 }

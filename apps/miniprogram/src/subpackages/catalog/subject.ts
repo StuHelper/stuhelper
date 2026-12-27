@@ -1,3 +1,4 @@
+import { HttpError, isTerminalDenial, ratingLevels, ratingState } from '@stuhelper/client-core'
 import { has } from '../../runtime/routes'
 import { t } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
@@ -12,10 +13,51 @@ function stripTags(html?: string) {
     .trim()
 }
 
+const initial = () => ({
+  form: { assessment: '', references: '', hours: '' },
+  model: {
+    subject: null,
+    titleKey: '',
+    homepage: null,
+    homepagePhoto: '',
+    section: '',
+    links: [],
+    offerings: [],
+    bars: [],
+    samples: '',
+    insufficient: false,
+    methods: [],
+    teacherNotes: [],
+    resources: [],
+    items: [],
+    expanded: {},
+    more: false,
+    editable: false,
+  },
+})
+
+// A terminal denial can cancel the other reads before its response body settles.
+async function loadSections<T extends readonly unknown[]>(tasks: T) {
+  try {
+    return await Promise.all(tasks)
+  } catch (error) {
+    if (isTerminalDenial(error)) throw error
+    const results = await Promise.allSettled(tasks)
+    for (const result of results) {
+      if (result.status === 'rejected' && isTerminalDenial(result.reason)) throw result.reason
+    }
+    throw error
+  }
+}
+
 Page(
   screen('subject', (v) => {
     const kind = v.query.kind === 'teacher' ? 'teacher' : 'course'
     const params = { path: { short_code: v.query.code } }
+    v.set({
+      titleKey:
+        kind === 'teacher' ? 'academic.subject.teacherTitle' : 'academic.subject.courseTitle',
+    })
     let id = '',
       school = '',
       shortCode = '',
@@ -57,12 +99,13 @@ Page(
     }
     async function loadOfferings() {
       if (kind !== 'course' || !school || !shortCode) return
-      const [offRes, enrRes] = await Promise.all([
+      const [offRes, enrRes] = await loadSections([
         api().GET('/api/v1/schools/{school}/courses/{short_code}/offerings', {
           params: { path: { school, short_code: shortCode } },
+          signal: v.signal,
         }),
-        api().GET('/api/v1/me/enrollments', { params: { query: { school } } }),
-      ])
+        api().GET('/api/v1/me/enrollments', { params: { query: { school } }, signal: v.signal }),
+      ] as const)
       const enrolledTerms = new Set(
         (enrRes.data ?? []).filter((e) => e.course_id === id).map((e) => e.term_id),
       )
@@ -78,24 +121,26 @@ Page(
         signal: v.signal,
       })
       const summary = data!.items.find((row) => row.target_id === id)
-      if (!summary) return
-      const bars = summary.rated_count
+      const levels = ratingLevels(summary)
+      const bars = levels
         ? (['quality', 'difficulty', 'grading', 'workload', 'recommendation'] as const).map(
             (key) => ({
               label: t('academic.dimensions.' + key),
-              percent: summary.averages[key] * 20,
-              score: summary.averages[key].toFixed(2),
+              percent: levels[key] * 20,
+              level: t('academic.ratings.' + key + '.level' + levels[key]),
             }),
           )
         : []
-      const methods = Object.entries(summary.assessment_methods)
+      const methods = Object.entries(summary?.assessment_methods ?? {})
         .filter(([, count]) => count > 0)
         .map(([method, count]) => ({ label: t('academic.assessment.methods.' + method), count }))
-      v.set({
-        bars,
-        methods,
-        samples: t('academic.ratings.samplesOnly', { samples: summary.rated_count }),
-      })
+      const state = summary && ratingState(summary)
+      const samples = !summary
+        ? t('browse.notEnoughData')
+        : state === 'empty'
+          ? t('browse.noReviews')
+          : t('academic.stats.reviews', { count: summary.review_count })
+      v.set({ bars, methods, samples, insufficient: state === 'unrated' })
     }
     async function resources() {
       const { data } = await api().GET('/api/v1/schools/{school}/resources', {
@@ -109,7 +154,7 @@ Page(
     async function loadNotes() {
       const { data } = await api().GET(
         '/api/v1/schools/{school}/courses/{short_code}/teacher-notes',
-        { params: courseParams() },
+        { params: courseParams(), signal: v.signal },
       )
       editable = !!data?.can_edit
       const mine = data?.items.find((n) => n.mine && n.teacher_id === data.editable_teacher_id)
@@ -137,6 +182,7 @@ Page(
           return v.done('error.invalid')
         await api().PUT('/api/v1/schools/{school}/courses/{short_code}/teacher-notes', {
           params: courseParams(),
+          signal: v.signal,
           body: {
             assessment: v.form.assessment,
             references_text: v.form.references,
@@ -150,6 +196,7 @@ Page(
         if (!editable) return
         await api().DELETE('/api/v1/schools/{school}/courses/{short_code}/teacher-notes', {
           params: courseParams(),
+          signal: v.signal,
         })
         v.done('academic.teacherNotes.deleted')
         await loadNotes()
@@ -157,9 +204,22 @@ Page(
       async load() {
         const data =
           kind === 'course'
-            ? (await api().GET('/api/v1/catalog/courses/{short_code}', { params })).data!
-            : (await api().GET('/api/v1/catalog/teachers/{short_code}', { params })).data!
+            ? (
+                await api().GET('/api/v1/catalog/courses/{short_code}', {
+                  params,
+                  signal: v.signal,
+                })
+              ).data!
+            : (
+                await api().GET('/api/v1/catalog/teachers/{short_code}', {
+                  params,
+                  signal: v.signal,
+                })
+              ).data!
+        if (!data || !(kind in data)) throw new HttpError(404, 'not_found')
         const subject = 'course' in data ? data.course : data.teacher
+        if (!subject?.id || !data.school?.slug) throw new HttpError(404, 'not_found')
+        v.school = data.school.slug
         id = subject.id
         school = data.school.slug
         shortCode = subject.short_code
@@ -171,7 +231,8 @@ Page(
               signal: v.signal,
             })
             .catch((error) => {
-              if (!v.signal.aborted) console.warn('Course visit failed', error)
+              if (isTerminalDenial(error) || v.signal.aborted) throw error
+              console.warn('Course visit failed', error)
             })
         }
         v.set({
@@ -188,7 +249,7 @@ Page(
           homepagePhoto: '',
           links: 'course' in data ? data.teachers : data.courses,
         })
-        await Promise.all([
+        await loadSections([
           loadOfferings(),
           loadHomepage(),
           has('reviews') ? loadStats() : undefined,
@@ -205,6 +266,7 @@ Page(
         if (!school || !term || !id) return
         await api().POST('/api/v1/me/enrollments', {
           params: mutation(),
+          signal: v.signal,
           body: { school, term_id: term, course_id: id, class_id: cls || undefined },
         })
         v.done('academic.offerings.added')
@@ -215,5 +277,5 @@ Page(
         v.done('favorites.saved')
       },
     }
-  }),
+  }, { initial }),
 )

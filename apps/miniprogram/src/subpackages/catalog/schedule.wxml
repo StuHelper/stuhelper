@@ -3,46 +3,66 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="tools" wx:if="{{model.actions.length}}">
-      <view class="chip" wx:for="{{model.actions}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
-    </view>
-    <view class="hero" wx:if="{{model.next.date}}">
-      <text class="title">{{msg['schedule.nextClassDay']}} · {{model.next.date}} · {{model.next.time_zone}}</text>
-      <text wx:for="{{model.next.items}}" wx:key="starts_at" data-kind="course" data-code="{{item.course_short_code}}" bindtap="link">{{item.start_period}}–{{item.end_period}} · {{item.course_name}} · {{item.location}}</text>
-    </view>
-    <text wx:elif="{{model.next.state==='empty'}}">{{msg['schedule.noUpcoming']}}</text>
-    <text wx:elif="{{model.next.state==='unavailable'}}">{{msg['schedule.nextUnavailable']}}</text>
-    <t-button size="small" wx:if="{{model.hasTimetable}}" data-action="calendar" bind:tap="act">{{msg['schedule.exportIcs']}}</t-button>
-    <view class="card" wx:if="{{model.terms && model.terms.length}}">
-      <text class="title">{{msg['schedule.term']}}</text>
-      <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="pickTerm" bind:change="change"/>
-      <t-radio-group value="{{form.day}}" options="{{model.dayOptions}}" data-field="day" data-action="pickDay" bind:change="change"/>
-    </view>
-    <text wx:if="{{!busy && !model.hasTimetable}}">{{msg['schedule.noTimetable']}}</text>
-    <view class="card" wx:for="{{model.items}}" wx:key="enrollment.id">
-      <view class="row">
-        <text class="title" data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link">{{item.course_name}}</text>
-        <text class="muted">{{msg['schedule.source.' + item.enrollment.source]}}</text>
+    <block wx:if="{{ready && !error}}">
+      <view class="tools" wx:if="{{model.actions.length || model.hasTimetable}}">
+        <view class="chip" wx:for="{{model.actions}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
+        <t-button size="small" variant="outline" wx:if="{{model.hasTimetable}}" data-action="calendar" bind:tap="act">{{msg['schedule.exportIcs']}}</t-button>
       </view>
-      <text wx:if="{{item.class_name}}">{{item.class_name}}</text>
-      <view wx:for="{{item.meetings}}" wx:for-item="m" wx:key="id">
-        <text>{{m.time_text}} {{m.location}}</text>
+      <view class="hero upcoming" wx:if="{{model.next.date}}">
+        <view class="row"><text class="strong">{{msg['schedule.nextClassDay']}}</text><text class="muted">{{model.next.date}}</text></view>
+        <scroll-view class="strip" scroll-x show-scrollbar="{{false}}">
+          <view class="strip-row">
+            <view class="column lesson" wx:for="{{model.next.items}}" wx:key="id" data-kind="course" data-code="{{item.code}}" bindtap="link">
+              <text class="numbers">{{item.start}}–{{item.end}}</text>
+              <text class="strong">{{item.name}}</text>
+              <text class="caption">{{item.periods}}<text wx:if="{{item.location}}"> · {{item.location}}</text></text>
+            </view>
+          </view>
+        </scroll-view>
       </view>
-      <view class="row">
-        <t-button data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link" size="small" variant="outline">{{msg['browse.viewDetails']}}</t-button>
-        <t-button wx:if="{{item.enrollment.source==='manual'}}" data-action="drop" data-id="{{item.enrollment.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.drop']}}</t-button>
+      <text wx:elif="{{model.next.state==='empty'}}">{{msg['schedule.noUpcoming']}}</text>
+      <text wx:elif="{{model.next.state==='unavailable'}}">{{msg['schedule.nextUnavailable']}}</text>
+      <view class="line" wx:if="{{model.terms.length}}">
+        <view class="chip term" aria-role="button" aria-label="{{msg['schedule.term'] + ' ' + model.termName}}" aria-expanded="{{model.choosingTerm}}" data-action="toggleTerms" bindtap="act">
+          <text class="clip">{{model.termName}}</text><t-icon name="{{model.choosingTerm?'chevron-up':'chevron-down'}}"/>
+        </view>
+        <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}" aria-label="{{msg['schedule.weekdayFilter']}}">
+          <view class="strip-row">
+            <view wx:for="{{model.dayOptions}}" wx:key="value" class="chip {{form.day===item.value?'selected':''}}" aria-role="button" aria-pressed="{{form.day===item.value}}" data-action="pickDay" data-value="{{item.value}}" bindtap="act">{{item.label}}</view>
+          </view>
+        </scroll-view>
       </view>
-    </view>
-    <text wx:if="{{!busy && (!model.items || !model.items.length)}}">{{msg['schedule.empty']}}</text>
-    <view class="card" wx:if="{{!closing}}">
-      <text class="title">{{msg['schedule.addTitle']}}</text>
-      <t-input value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" bind:change="change"/>
-      <t-button data-action="searchCourses" bind:tap="act" size="small" theme="primary">{{msg['search.title']}}</t-button>
-      <view wx:for="{{model.results}}" wx:key="id" class="row">
-        <text>{{item.name}}</text>
-        <t-button data-action="enroll" data-course="{{item.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.enroll']}}</t-button>
+      <scroll-view wx:if="{{model.choosingTerm}}" class="strip" scroll-x show-scrollbar="{{false}}" aria-label="{{msg['schedule.term']}}">
+        <view class="strip-row">
+          <view wx:for="{{model.terms}}" wx:key="value" class="chip {{form.term===item.value?'selected':''}}" aria-role="button" aria-pressed="{{form.term===item.value}}" data-action="pickTerm" data-value="{{item.value}}" bindtap="act">{{item.label}}</view>
+        </view>
+      </scroll-view>
+      <text wx:if="{{!busy && form.term && !model.hasTimetable}}" class="muted">{{msg['schedule.noTimetable']}}</text>
+      <view class="card" wx:for="{{model.items}}" wx:key="id">
+        <view class="row">
+          <text class="title" data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link">{{item.course_name}}</text>
+          <text class="muted">{{msg['schedule.source.' + item.enrollment.source]}}</text>
+        </view>
+        <text wx:if="{{item.class_name}}">{{item.class_name}}</text>
+        <view wx:for="{{item.meetings}}" wx:for-item="m" wx:key="id">
+          <text>{{m.time_text}} {{m.location}}</text>
+        </view>
+        <view class="row">
+          <t-button data-kind="course" data-code="{{item.course_short_code}}" bind:tap="link" size="small" variant="outline">{{msg['browse.viewDetails']}}</t-button>
+          <t-button wx:if="{{item.enrollment.source==='manual'}}" data-action="drop" data-id="{{item.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.drop']}}</t-button>
+        </view>
       </view>
-    </view>
+      <text wx:if="{{!busy && !model.items.length}}">{{form.day==='0' && form.term?msg['schedule.empty']:msg['common.empty']}}</text>
+      <view class="card" wx:if="{{!closing && form.term}}">
+        <text class="title">{{msg['schedule.addTitle']}}</text>
+        <t-input value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" bind:change="change"/>
+        <t-button data-action="searchCourses" bind:tap="act" size="small" theme="primary">{{msg['search.title']}}</t-button>
+        <view wx:for="{{model.results}}" wx:key="id" class="row">
+          <text>{{item.name}}</text>
+          <t-button data-action="enroll" data-course="{{item.id}}" bind:tap="act" size="small" variant="outline">{{msg['schedule.enroll']}}</t-button>
+        </view>
+      </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

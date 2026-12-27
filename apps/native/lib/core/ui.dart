@@ -41,14 +41,31 @@ extension CampusContext on BuildContext {
       getInheritedWidgetOfExactType<AppScope>()?.extensions ?? const [];
   String param(String name) =>
       GoRouterState.of(this).uri.queryParameters[name] ?? '';
-  String get school =>
-      GoRouterState.of(this).uri.queryParameters['school'] ??
-      session.http.school;
+  String get school {
+    final uri = GoRouterState.of(this).uri;
+    final name = uri.pathSegments.lastOrNull;
+    if (roots.contains(name) && name != 'me') return session.http.school;
+    final target =
+        routes[name] ??
+        extensions
+            .map((e) => e.routes[name])
+            .whereType<AppRouteMeta>()
+            .firstOrNull;
+    if (target == null) return uri.queryParameters['school'] ?? '';
+    return target.queryFor(session, uri.queryParameters)['school'] ?? '';
+  }
+
   String route(String name, [Map<String, String> params = const {}]) {
-    final query = {
-      if (school.isNotEmpty && !roots.contains(name)) 'school': school,
-      ...params,
-    };
+    final target = meta(name);
+    final query = target.queryFor(session, params);
+    // Selecting an object inside its own school-bound picker replaces that
+    // page. Keep the picker's URI scope only for this same-route transition.
+    if (target.currentWhenUntargeted &&
+        !params.containsKey('school') &&
+        GoRouterState.of(this).uri.pathSegments.lastOrNull == name &&
+        school.isNotEmpty) {
+      query['school'] = school;
+    }
     return Uri(
       path: routePath(this, name),
       queryParameters: query.isEmpty ? null : query,
@@ -56,13 +73,18 @@ extension CampusContext on BuildContext {
   }
 
   void visit(String name, [Map<String, String> params = const {}]) {
+    if (name == 'auth') session.cancelIntent();
+    final location = route(name, params);
     // A school redirect must not push another copy of the campus root.
     if (roots.contains(name) ||
         session.member &&
-            meta(name).needsSchool(session, params['school'] ?? school)) {
-      go(route(name, params));
+            meta(name).needsSchool(
+              session,
+              Uri.parse(location).queryParameters['school'],
+            )) {
+      go(location);
     } else {
-      push<void>(route(name, params));
+      push<void>(location);
     }
   }
 
@@ -106,7 +128,7 @@ class _RunState extends State<Run> {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await widget.action!();
+      await NativeRouteBody.run(context, widget.action!);
     } catch (e) {
       if (mounted) context.toast(problemKey(e));
     } finally {
@@ -137,8 +159,12 @@ List<Widget> extensionErrorActions(
 ];
 
 class Load<T> extends StatefulWidget {
-  const Load(this.load, this.display, {super.key}) : sliver = false;
-  const Load.sliver(this.load, this.display, {super.key}) : sliver = true;
+  const Load(this.load, this.display, {super.key, this.protectedContent})
+    : sliver = false;
+  const Load.sliver(this.load, this.display, {super.key, this.protectedContent})
+    : sliver = true;
+  // Set false when the display supplies narrower explicit content scopes.
+  final bool? protectedContent;
   final bool sliver;
   final Future<T> Function() load;
   final Widget Function(T, VoidCallback) display;
@@ -147,25 +173,59 @@ class Load<T> extends StatefulWidget {
 }
 
 class _LoadState<T> extends State<Load<T>> {
-  late Future<T> future = Future.sync(widget.load);
+  Future<T>? future;
+  int? authorization;
+  bool protect = false;
+  Future<T> start() {
+    final route = context.findAncestorWidgetOfExactType<NativeRouteBody>();
+    protect = widget.protectedContent ?? route?.protectedContent ?? false;
+    if (protect ||
+        route?.protectedContent == true ||
+        route?.sensitive == true ||
+        route?.schoolScoped == true) {
+      authorization = context.session.denialEpoch;
+    }
+    return Future.sync(() => NativeRouteBody.run(context, widget.load));
+  }
+
   void refresh() {
     if (mounted) {
       setState(() {
-        future = Future.sync(widget.load);
+        future = null;
       });
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
-    future: future,
+    future: future ??= start(),
     builder: (context, snapshot) {
       Widget wrap(Widget child) => widget.sliver ? box(child) : child;
       if (snapshot.connectionState != ConnectionState.done) {
         return wrap(const LinearProgressIndicator());
       }
       if (snapshot.hasError) return wrap(ShErrorCard(snapshot.error!, refresh));
-      return widget.display(snapshot.data as T, refresh);
+      Widget display() => widget.display(snapshot.data as T, refresh);
+      if (authorization == null ||
+          context.findAncestorWidgetOfExactType<ProtectedContentScope>() !=
+              null) {
+        return display();
+      }
+      return ValueListenableBuilder(
+        valueListenable: context.session.sensitive,
+        builder: (c, _, _) {
+          if (authorization != context.session.denialEpoch) {
+            return wrap(
+              TextButton(onPressed: refresh, child: Text(c.tr('common.retry'))),
+            );
+          }
+          final child = display();
+          if (!protect || child is ProtectedContentScope) return child;
+          return widget.sliver
+              ? ProtectedContentScope.sliver(child: child)
+              : ProtectedContentScope(child: child);
+        },
+      );
     },
   );
 }
@@ -194,15 +254,39 @@ class _PagesState<T> extends State<Pages<T>> {
   String? cursor;
   bool loading = false;
   Object? rawError;
+  SessionController? owner;
+  int? version;
+
   @override
   void initState() {
     super.initState();
+    final route = context.findAncestorWidgetOfExactType<NativeRouteBody>();
+    if (route != null &&
+        (route.sensitive || route.schoolScoped || route.protectedContent)) {
+      owner = context.session;
+      owner!.sensitive.addListener(invalidate);
+    }
     load();
+  }
+
+  void invalidate() {
+    if (version == owner?.denialEpoch) return;
+    setState(() {
+      rows.clear();
+      cursor = null;
+    });
+  }
+
+  @override
+  void dispose() {
+    owner?.sensitive.removeListener(invalidate);
+    super.dispose();
   }
 
   Future<void> load({bool reset = false}) async {
     if (!reset && loading) return;
     final id = ++generation;
+    version = owner?.denialEpoch;
     setState(() {
       if (reset) {
         rows.clear();
@@ -212,8 +296,11 @@ class _PagesState<T> extends State<Pages<T>> {
       rawError = null;
     });
     try {
-      final page = await widget.fetch(cursor);
-      if (mounted && generation == id) {
+      final page = await NativeRouteBody.run(
+        context,
+        () => widget.fetch(cursor),
+      );
+      if (mounted && generation == id && version == owner?.denialEpoch) {
         rows.addAll(page.items);
         cursor = page.next;
       }
@@ -253,6 +340,15 @@ class _PagesState<T> extends State<Pages<T>> {
           );
         }
         if (loading) return const LinearProgressIndicator();
+        if (rawError != null && statusOf(rawError) == 403) {
+          return ShErrorCard(rawError!, refresh);
+        }
+        if (version != owner?.denialEpoch) {
+          return TextButton(
+            onPressed: refresh,
+            child: Text(c.tr('common.retry')),
+          );
+        }
         if (rawError != null) return ShErrorCard(rawError!, load);
         if (cursor?.isNotEmpty == true) {
           return TextButton(

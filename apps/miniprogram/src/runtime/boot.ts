@@ -1,8 +1,12 @@
-import { HttpError } from '@stuhelper/client-core'
-import { api, recheck, refreshBadges } from './http'
-import { publishSession, session } from './session'
-import { setLocale, setTheme, syncExtensionPrimaryLocale } from './i18n'
-import { registerMiniProgramExtensions, type MiniProgramExtension } from './extensions'
+import { isTerminalDenial, wechatErrorCode } from '@stuhelper/client-core'
+import { api, badgeTicket, recheck, refreshBadges } from './http'
+import { onClear, publishSession, schoolStorageKey, session } from './session'
+import { setLocale, setTheme, syncExtensionPrimaryLocale, t } from './i18n'
+import {
+  miniProgramExtensions,
+  registerMiniProgramExtensions,
+  type MiniProgramExtension,
+} from './extensions'
 import { pendingIntent } from './intent'
 import { restoreIntent } from './routes'
 
@@ -16,72 +20,137 @@ async function restoreSession() {
     await recheck()
   } catch (error) {
     // An expired stored session has already been purged. Continue with the public shell.
-    if (
-      !(
-        error instanceof HttpError &&
-        (error.status === 401 || error.status === 403) &&
-        !session.refresh
-      )
-    )
-      throw error
+    if (!(isTerminalDenial(error) && !session.refresh)) throw error
   }
 }
+
+let choosing: AbortController | undefined
+onClear((_, denial) => choosing?.abort(denial))
+
+// Initial selection runs before the view is ready. It must neither persist a
+// preference nor cancel the navigation intent that supplied the target.
+function initialSchool(slug: string) {
+  if (session.school === slug) return
+  session.school = slug
+  session.manualSchool = false
+  session.schoolEpoch++
+}
+
 export async function chooseInitialSchool() {
-  const { schools, principal, sessionEpoch, schoolEpoch } = session
-  const valid = (slug: string) => schools.some((s) => s.slug === slug)
-  if (valid(session.school)) return
-  session.school = ''
-  if (principal && !principal.consent_required && schools.length) {
-    const { data } = await api().GET('/api/v1/profile/me')
-    if (sessionEpoch !== session.sessionEpoch || schoolEpoch !== session.schoolEpoch) return
-    if (data && valid(data.preferred_school)) session.school = data.preferred_school
+  choosing?.abort()
+  const controller = new AbortController()
+  choosing = controller
+  const { signal } = controller
+  const { schools, principal, sessionEpoch } = session
+  const active = new Set(schools.filter((s) => s.status === 'active').map((s) => s.slug))
+  if (!active.has(session.school)) initialSchool('')
+  const { schoolEpoch } = session
+  const intent = pendingIntent()
+  const current = (error?: unknown) =>
+    choosing === controller &&
+    (!signal.aborted ||
+      (isTerminalDenial(error) && !!error.denial && signal.reason === error.denial)) &&
+    session.foreground &&
+    sessionEpoch === session.sessionEpoch &&
+    schoolEpoch === session.schoolEpoch &&
+    principal?.id === session.principal?.id &&
+    session.schools === schools &&
+    intent === pendingIntent()
+  session.schoolError = ''
+  try {
+    if (!active.size) return
+    if (intent?.school && active.has(intent.school)) return initialSchool(intent.school)
+    if (session.school) return
+    const local = wx.getStorageSync?.(schoolStorageKey())
+    if (local && active.has(local)) return initialSchool(local)
+    const member = principal && !principal.consent_required
+    if (member) {
+      const { data } = await api().GET('/api/v1/profile/me', { signal })
+      if (!current() || session.principal?.consent_required) return
+      if (data?.preferred_school && active.has(data.preferred_school)) {
+        return initialSchool(data.preferred_school)
+      }
+    }
+    if (active.size === 1) return initialSchool([...active][0])
+    const resolve = miniProgramExtensions().find(
+      (ext) => ext.resolveDefaultSchool,
+    )?.resolveDefaultSchool
+    if (!member || !resolve) return
+    const suggestions = await resolve({ signal, schools: [...active] })
+    if (!current() || session.principal?.consent_required) return
+    const candidates = new Set(suggestions.filter((s) => active.has(s)))
+    if (candidates.size === 1) initialSchool([...candidates][0])
+  } catch (error) {
+    if (!current(error)) return
+    session.schoolError = wechatErrorCode(error)
+    if (session.schoolError === 'internal') console.error('School resolution failed', error)
+    wx.showToast({ title: t('error.' + session.schoolError), icon: 'none' })
+  } finally {
+    if (choosing === controller) choosing = undefined
   }
-  if (!session.school && schools.length === 1) session.school = schools[0].slug
 }
 export async function finishAuthentication() {
   const attempt = pendingIntent()?.attempt
   const epoch = session.sessionEpoch
-  if (!session.principal?.consent_required) {
+  const ticket = badgeTicket()
+  if (session.principal && !session.principal.consent_required) {
     await chooseInitialSchool()
-    if (epoch !== session.sessionEpoch) return
-    refreshBadges()
+    if (epoch !== session.sessionEpoch || !session.foreground) return
+    refreshBadges(ticket)
   }
   publishSession()
   restoreIntent(attempt)
 }
 
+function track(task: Promise<void>) {
+  ready = task
+  void task.catch(() => {
+    if (ready === task) failed = true
+  })
+}
 export function launch(extensions?: readonly MiniProgramExtension[]) {
   if (extensions) registerMiniProgramExtensions(extensions)
   syncExtensionPrimaryLocale()
-  session.school = wx.getStorageSync('school') || ''
+  session.foreground = true
   session.refresh = wx.getStorageSync('refresh') || ''
   setTheme(wx.getStorageSync('theme') || 'system')
   const locale = wx.getStorageSync('locale')
   failed = false
-  ready = Promise.all([
-    locale ? setLocale(locale) : null,
-    api().GET('/api/v1/system/capabilities'),
-    api().GET('/api/v1/schools'),
-    session.refresh ? restoreSession() : null,
-  ]).then(async ([, caps, schools]) => {
-    session.capabilities = caps.data!.enabled ?? []
-    session.schools = (schools.data ?? []).filter((s) => s.status === 'active')
-    await chooseInitialSchool()
-    publishSession()
-    refreshBadges()
-  })
-  void ready.catch(() => {
-    failed = true
-  })
+  const ticket = badgeTicket()
+  // A terminal session response aborts all requests in its HTTP epoch.
+  // Start the public directory only after that boundary has settled.
+  track(
+    Promise.all([
+      locale ? setLocale(locale) : null,
+      session.refresh ? restoreSession() : null,
+    ]).then(async () => {
+      const [caps, schools] = await Promise.all([
+        api().GET('/api/v1/system/capabilities'),
+        api().GET('/api/v1/schools'),
+      ])
+      session.capabilities = caps.data!.enabled ?? []
+      session.schools = (schools.data ?? []).filter((s) => s.status === 'active')
+      await chooseInitialSchool()
+      publishSession()
+      refreshBadges(ticket)
+    }),
+  )
 }
+let resuming: Promise<void> | undefined
 export function resume() {
-  if (!session.refresh) return
-  ready = ready.then(async () => {
-    if (!session.refresh) return
-    await restoreSession()
-    refreshBadges()
-  })
-  void ready.catch(() => {
-    failed = true
-  })
+  session.foreground = true
+  if (!session.refresh || resuming === ready) return
+  const epoch = session.sessionEpoch
+  const ticket = badgeTicket()
+  const task = ready
+    .then(async () => {
+      if (!session.refresh || epoch !== session.sessionEpoch || !session.foreground) return
+      await restoreSession()
+      refreshBadges(ticket)
+    })
+    .finally(() => {
+      if (resuming === task) resuming = undefined
+    })
+  resuming = task
+  track(task)
 }

@@ -344,6 +344,7 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 			if prob := a.CheckGuardScope(ctx, "getReviewDraft", draft.School); prob != nil {
 				return nil, prob
 			}
+			draft, err = draft.projectTarget(ctx, a.API, "getReviewDraft")
 		}
 		return contentOutput(draft, err)
 	})
@@ -357,7 +358,36 @@ func (a *routes) draftRoutes(p appcore.RoutePolicy) {
 			}
 			return nil
 		}
-		return writeReview(ctx, a, "review.draft.create", in.Key, in.Body, check, nil, func(w Writer) (ReviewDraft, error) { return w.CreateDraft(ctx, in.Body) })
+		// Keep the original creation receipt, but never persist a catalog name
+		// in the replay. Re-resolve it under the same account and school locks.
+		var targetName string
+		checkReplay := func(tx pgx.Tx, body []byte) error {
+			cached, err := decode[ReviewDraft](body, nil)
+			if err != nil {
+				return err
+			}
+			current, err := decode[ReviewDraft](sqlc.New(tx).MyDraft(ctx, sqlc.MyDraftParams{ID: cached.ID, Uid: appcore.Current(ctx).ID}))
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if current.School == cached.School && current.TargetKind == cached.TargetKind && current.TargetID == cached.TargetID {
+				current, err = current.projectTarget(ctx, a.API, "createReviewDraft")
+				targetName = current.TargetName
+			}
+			return err
+		}
+		out, err := writeReview(ctx, a, "review.draft.create", in.Key, in.Body, check, checkReplay, func(w Writer) (ReviewDraft, error) {
+			draft, err := w.CreateDraft(ctx, in.Body)
+			targetName, draft.TargetName = draft.TargetName, ""
+			return draft, err
+		})
+		if err == nil {
+			out.Body.TargetName = targetName
+		}
+		return out, err
 	})
 	appcore.Register(a.API, op("PATCH", draftsPath+"/{id}", "updateReviewDraft"), p, func(ctx context.Context, in *editDraftInput) (*output[ReviewDraft], error) {
 		return writeReview(ctx, a, "", "", nil, nil, nil, func(w Writer) (ReviewDraft, error) {

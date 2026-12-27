@@ -7,6 +7,20 @@ import { t } from '../runtime/i18n'
 type Post = Schema['CommunityPost']
 type Group = Schema['Group']
 type Stream = { rows: (Post | Group)[]; next?: string; loaded: boolean }
+const initial = () => ({
+  form: { section: '', channel: 'all', q: '' },
+  model: {
+    sections: [],
+    channels: [],
+    directory: [],
+    extra: [],
+    channelLabels: {},
+    items: [],
+    images: {},
+    more: false,
+  },
+})
+
 Page(
   screen('feed', (v) => {
     const { signal } = v
@@ -150,5 +164,5 @@ Page(
         await list()
       },
     }
-  }),
+  }, { initial }),
 )

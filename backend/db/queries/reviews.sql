@@ -216,8 +216,10 @@ VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(sid)::text::uuid,sqlc.arg(kind),sqlc.
 RETURNING id::text;
 
 -- name: MyDrafts :many
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now()
  AND (sqlc.arg(last_id)::text='' OR (d.updated_at,d.id)<(sqlc.arg(last_updated)::timestamptz,nullif(sqlc.arg(last_id),'')::uuid))
 ORDER BY d.updated_at DESC,d.id DESC LIMIT sqlc.arg(page_size)::int;
@@ -226,8 +228,10 @@ ORDER BY d.updated_at DESC,d.id DESC LIMIT sqlc.arg(page_size)::int;
 SELECT count(*) FROM core.review_drafts WHERE author_id=sqlc.arg(uid)::text::uuid AND expires_at>now();
 
 -- name: MyDraft :one
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.id=sqlc.arg(id)::text::uuid AND d.author_id=sqlc.arg(uid)::text::uuid AND d.expires_at>now();
 
 -- name: ReviewSchoolByCode :one
@@ -293,8 +297,10 @@ ORDER BY (e.source = 'synced') DESC, tm.starts_on DESC, e.updated_at DESC, e.id 
 LIMIT 1;
 
 -- name: LockDraft :one
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uuid AND d.expires_at>now() FOR UPDATE OF d;
 
 -- name: UpdateDraft :exec

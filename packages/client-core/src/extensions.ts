@@ -6,6 +6,7 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   /** Section of the owning product's landing route. Child views may inherit it by section. */
   product?: string
   protectedContent?: boolean
+  hasLocalComposeAction?: boolean
   layout?: 'me'
   group?: string
   desktopOnly?: boolean

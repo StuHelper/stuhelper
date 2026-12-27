@@ -60,12 +60,13 @@ const css = {
   'glass-filter': `saturate(${shared['glass-saturation'].$value * 100}%) blur(${dimension(shared['glass-blur'].$value)})`,
 }
 const header = '/* Generated from tokens.json. */\n'
-for (const [filename, root] of [
-  ['tokens.gen.css', ':root'],
-  ['miniprogram.gen.wxss', 'page'],
+for (const [filename, wechat] of [
+  ['tokens.gen.css', false],
+  ['miniprogram.gen.wxss', true],
 ]) {
+  const root = wechat ? 'page, .sh-page, .sh-tabbar' : ':root'
   const explicit = (mode) =>
-    root === 'page'
+    wechat
       ? `page.${mode}, .sh-page.${mode}, .sh-tabbar.${mode}`
       : root + '[data-theme="' + mode + '"]'
   const block = (selector, mode, group) =>
@@ -84,8 +85,9 @@ for (const [filename, root] of [
     file('src/' + filename),
     header +
       common +
-      block(root + ', ' + explicit('light'), 'light', light) +
+      block(wechat ? root : root + ', ' + explicit('light'), 'light', light) +
       system +
+      (wechat ? block(explicit('light'), 'light', light) : '') +
       block(explicit('dark'), 'dark', dark),
   )
 }
@@ -172,9 +174,23 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
     onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
     error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
   );
-  const title = TextStyle(fontSize: ShSharedTokens.textTitle, fontWeight: FontWeight.w600);
-  const body = TextStyle(fontSize: ShSharedTokens.textBody);
-  const small = TextStyle(fontSize: ShSharedTokens.textSm);
+  final disabled = dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+  TextStyle text(double size, {Color? color, FontWeight? weight}) => TextStyle(
+    fontFamilyFallback: ShSharedTokens.font,
+    fontSize: size,
+    fontWeight: weight,
+    color: color ?? label,
+  );
+  final title = text(ShSharedTokens.textTitle, weight: FontWeight.w600);
+  final body = text(ShSharedTokens.textBody);
+  final small = text(ShSharedTokens.textSm);
+  final chipLabel = text(
+    ShSharedTokens.textSm,
+    color: WidgetStateColor.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return disabled;
+      return states.contains(WidgetState.selected) ? accent : label;
+    }),
+  );
   const buttonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radiusSm)),
   );
@@ -185,7 +201,7 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
   final errorBorder = input.copyWith(borderSide: BorderSide(color: colors.error));
   Color destinationColor(Set<WidgetState> states) {
     if (states.contains(WidgetState.disabled)) {
-      return dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+      return disabled;
     }
     return states.contains(WidgetState.selected) ? accent : secondary;
   }
@@ -194,13 +210,13 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
     colorScheme: colors,
     fontFamilyFallback: ShSharedTokens.font,
     scaffoldBackgroundColor: dark ? ShDarkTokens.bg : ShLightTokens.bg,
-    textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: ShSharedTokens.textHeadline, fontWeight: FontWeight.w700),
+    textTheme: TextTheme(
+      titleLarge: text(ShSharedTokens.textHeadline, weight: FontWeight.w700),
       titleMedium: title,
       bodyLarge: body,
       bodyMedium: body,
       bodySmall: small,
-      labelSmall: TextStyle(fontSize: ShSharedTokens.textXs),
+      labelSmall: text(ShSharedTokens.textXs),
     ),
     appBarTheme: AppBarThemeData(
       backgroundColor: surface,
@@ -208,7 +224,7 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: title.copyWith(color: label),
+      titleTextStyle: title,
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: ShSharedTokens.dockHeight,
@@ -217,7 +233,7 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
       elevation: 0,
       indicatorColor: accentSoft,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => TextStyle(fontSize: ShSharedTokens.textXs, color: destinationColor(states)),
+        (states) => text(ShSharedTokens.textXs, color: destinationColor(states)),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(color: destinationColor(states)),
@@ -226,8 +242,8 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
     tabBarTheme: TabBarThemeData(
       labelColor: accent,
       unselectedLabelColor: secondary,
-      labelStyle: body.copyWith(fontWeight: FontWeight.w600),
-      unselectedLabelStyle: body,
+      labelStyle: body.copyWith(fontWeight: FontWeight.w600, color: accent),
+      unselectedLabelStyle: body.copyWith(color: secondary),
       indicatorColor: accent,
       indicatorSize: TabBarIndicatorSize.label,
       dividerColor: separator,
@@ -259,7 +275,13 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
       selectedColor: accentSoft,
       secondarySelectedColor: accentSoft,
       checkmarkColor: accent,
-      labelStyle: small,
+      // RawChip otherwise uses selectedColor even when the chip is disabled.
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return surface;
+        return states.contains(WidgetState.selected) ? accentSoft : fill;
+      }),
+      labelStyle: chipLabel,
+      secondaryLabelStyle: chipLabel,
       labelPadding: const EdgeInsets.symmetric(horizontal: ShSharedTokens.spaceItem),
       padding: EdgeInsets.zero,
     ),

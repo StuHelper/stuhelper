@@ -104,6 +104,7 @@ class _Documents extends TemporaryFiles {
 Notification notice(
   String kind, {
   String code = '',
+  String title = 'future.item',
   String status = 'accessible',
   String? school = 'west',
 }) => Notification.fromJson({
@@ -119,7 +120,7 @@ Notification notice(
   'target_code': code,
   'target_title': 'Example',
   'target_status': status,
-  'title_key': 'future.item',
+  'title_key': title,
   'read_at': null,
   'reason_code': '',
   'params': {'school': ?school},
@@ -446,7 +447,7 @@ void main() {
       );
       await t.pumpAndSettle();
       await denial;
-      expect(s.unreadCount.value, 0);
+      expect(s.unreadCount.value, 3);
       expect(caption(), isEmpty);
       f.moderator = false;
       final check = s.recheck();
@@ -455,7 +456,7 @@ void main() {
       expect(summary, findsNothing);
       s.unreadCount.value = 4;
       final logout = s.logout();
-      expect(s.unreadCount.value, 0);
+      expect(s.unreadCount.value, isNull);
       await t.pumpAndSettle();
       await logout;
       expect(s.user, isNull);
@@ -786,59 +787,48 @@ void main() {
     },
   );
 
-  for (final school in ['west', null]) {
+  Future<void> signIn(
+    WidgetTester tester,
+    SessionController session,
+    String capability,
+  ) async {
+    session.http.access = 'demo';
+    await tester.runAsync(session.recheck);
+    session.capabilities = [capability];
+    expect(session.member, isTrue);
+  }
+
+  for (final decision in ['approved', 'rejected']) {
     testWidgets(
-      'teacher homepage resolves the UUID with projected school $school',
+      'teacher homepage $decision opens only the projected school and short code',
       (tester) async {
+        const code = '2234567890';
         final requests = <Uri>[];
         final session = controller(
           Transport((o) {
+            if (o.path.endsWith('/session')) return response(principal());
             requests.add(o.uri);
-            if (o.path.endsWith('/schools')) {
-              return response([
-                {
-                  'id': 'school',
-                  'slug': 'west',
-                  'name': 'West school',
-                  'english_name': '',
-                  'code': 'W',
-                  'short_name': 'W',
-                  'description': '',
-                  'status': 'active',
-                  'campuses': <Object>[],
-                  'revision': 1,
+            if (o.path.endsWith('/catalog/teachers/$code')) {
+              return response({
+                'school': testSchool('west')..remove('campuses'),
+                'courses': <Object>[],
+                'teacher': {
+                  'id': id,
+                  'short_code': code,
+                  'name': 'Teacher',
+                  'title': '',
+                  'avatar_url': '',
+                  'aliases': <String>[],
+                  'bio': '',
+                  'campus_id': null,
+                  'canonical_id': null,
+                  'department_id': null,
+                  'homepage_url': '',
                   'created_at': stamp,
                   'updated_at': stamp,
+                  'revision': 1,
+                  'status': 'active',
                 },
-              ]);
-            }
-            if (o.path.endsWith('/teachers')) {
-              return response({
-                'total': 1,
-                'next_cursor': '',
-                'facets': {'campuses': <Object>[], 'departments': <Object>[]},
-                'items': [
-                  {
-                    'id': id,
-                    'short_code': 'T1',
-                    'name': 'Teacher',
-                    'title': '',
-                    'avatar_url': '',
-                    'aliases': <String>[],
-                    'bio': '',
-                    'campus_id': null,
-                    'canonical_id': null,
-                    'department_id': null,
-                    'course_count': 0,
-                    'review_count': 0,
-                    'homepage_url': '',
-                    'recommendation': 'unrated',
-                    'created_at': stamp,
-                    'updated_at': stamp,
-                    'revision': 1,
-                    'status': 'active',
-                  },
-                ],
               });
             }
             return response({
@@ -847,36 +837,52 @@ void main() {
               'contacts_revealed': false,
               'page_visibility': 'hidden',
               'teacher_id': id,
-              'teacher_short_code': 'T1',
+              'teacher_short_code': code,
             });
           }),
+        );
+        await signIn(tester, session, 'catalog');
+        final title = 'teacher_homepage.request_$decision';
+        final projected = notice(
+          'teacher_homepage',
+          title: title,
+          code: code,
+          school: 'west',
         );
         await mount(
           tester,
           session,
           'test',
-          destinations: {
-            'teacherHomepage': (c) => routes['teacherHomepage']!.view(c),
+          destinations: {'subject': routes['subject']!.view},
+          view: (c) {
+            // A UUID alone cannot authorize a directory lookup or a school picker.
+            expect(
+              notificationAction(c, notice('teacher_homepage', title: title)),
+              isNull,
+            );
+            expect(
+              notificationAction(
+                c,
+                notice(
+                  'teacher_homepage',
+                  title: title,
+                  code: code,
+                  school: null,
+                ),
+              ),
+              isNull,
+            );
+            return Tile(
+              notificationTitle(c, projected),
+              onTap: notificationAction(c, projected),
+            );
           },
-          view: (c) => Tile(
-            'Teacher',
-            onTap: notificationAction(
-              c,
-              notice('teacher_homepage', school: school),
-            ),
-          ),
         );
-        await tap(tester, find.text('Teacher'));
-        if (school == null) {
-          expect(requests.single.path, '/api/v1/schools');
-          requests.clear();
-          await tap(tester, find.text('West school'));
-        }
+        await tap(tester, find.text(label('notifications.$title')));
         expect(requests.map((u) => u.path), [
-          '/api/v1/schools/west/teachers',
-          '/api/v1/schools/west/teachers/T1/homepage',
+          '/api/v1/catalog/teachers/$code',
+          '/api/v1/schools/west/teachers/$code/homepage',
         ]);
-        expect(requests.first.queryParameters['id'], id);
         expect(
           find.text(label('teacherHomepage.hiddenNotice')),
           findsOneWidget,
@@ -892,6 +898,7 @@ void main() {
         final requests = <Uri>[];
         final session = controller(
           Transport((o) {
+            if (o.path.endsWith('/session')) return response(principal());
             if (o.path.endsWith('/community/posts')) {
               return response({'items': <Object>[]});
             }
@@ -940,6 +947,7 @@ void main() {
             });
           }),
         );
+        await signIn(tester, session, 'community');
         await mount(
           tester,
           session,

@@ -9,6 +9,7 @@ vi.mock('../account/MeLayout.vue', () => ({ default: () => null }))
 vi.mock('../../shared/pageFilters', () => ({ usePageFilters: () => ({ values: filters }) }))
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
+  useNotificationRoute: () => () => null,
   useNotifications: () => list,
   useUnreadCount: () => summary,
   useMarkRead: () => ({ isPending: marking }),

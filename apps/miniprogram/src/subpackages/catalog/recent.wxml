@@ -3,13 +3,17 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <t-button wx:if="{{model.items.length}}" size="small" theme="danger" data-action="clear" data-confirm="compare.clearRecentConfirm" bind:tap="act">{{msg['compare.clearRecent']}}</t-button>
-    <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
-    <view wx:for="{{model.items}}" wx:key="course_id" class="card">
-      <t-cell title="{{item.name}}" description="{{item.course_code}} · {{item.department}}" arrow data-kind="course" data-code="{{item.short_code}}" data-school="{{item.school}}" bind:tap="link"/>
-      <view class="between"><text class="caption">{{item.visited_at}}</text>
-      <t-button wx:if="{{caps.reviews}}" data-route="compare" data-school="{{item.school}}" data-id="{{item.course_id}}" bind:tap="link" size="small">{{msg['compare.add']}}</t-button></view>
-    </view>
+    <block wx:if="{{ready && !error}}">
+      <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
+      <view wx:for="{{model.items}}" wx:key="course_id" class="card">
+        <t-cell title="{{item.name}}" description="{{item.course_code}} · {{item.department}}" arrow data-kind="course" data-code="{{item.short_code}}" data-school="{{item.school}}" bind:tap="link"/>
+        <view class="between">
+          <text class="caption">{{item.visited}}</text>
+          <t-button wx:if="{{caps.reviews}}" data-route="compare" data-school="{{item.school}}" data-id="{{item.course_id}}" bind:tap="link" size="small">{{msg['compare.add']}}</t-button>
+        </view>
+      </view>
+      <t-button wx:if="{{model.items.length}}" size="small" variant="text" data-action="clear" data-confirm="compare.clearRecentConfirm" bind:tap="act">{{msg['compare.clearRecent']}}</t-button>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

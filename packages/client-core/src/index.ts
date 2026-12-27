@@ -1,5 +1,7 @@
 export * from './http'
 export * from './content'
+export * from './display'
+export { wechatErrorCode } from './miniprogram'
 export * from './query'
 export * from './extensions'
 export type { paths, components } from './generated/openapi.gen'

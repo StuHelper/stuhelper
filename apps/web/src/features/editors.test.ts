@@ -265,6 +265,7 @@ it('preserves intentional local teacher changes and clears across 409 conflicts 
           kind: 'course',
           target_kind: 'course',
           target_id: 'course',
+          target_name: 'Course',
           school: 'east',
           revision: 2,
           withdrawn: false,

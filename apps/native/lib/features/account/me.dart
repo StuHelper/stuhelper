@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
-import '../moderation/rules.dart' show moderationScopes;
+import '../moderation/rules.dart' show Scope, moderationScopes;
 import '../reviews/reviews.dart';
 
 Widget me(BuildContext c) => _Me(c.session.user);
@@ -20,6 +20,9 @@ class _MeState extends State<_Me> {
   @override
   Widget build(BuildContext c) {
     final s = c.session, user = widget.user;
+    final scope = s.member && c.allowed('triage')
+        ? moderationScopes(s.user, s.http.school).firstOrNull
+        : null;
     final identity = c.entries(MobileSlot.profileIdentity);
     final services = c.entries(MobileSlot.profileServices);
     final tabs = {
@@ -158,8 +161,8 @@ class _MeState extends State<_Me> {
                 inset: 0,
               ),
             ),
-          if (c.allowed('triage'))
-            box(_Workbench(key: ValueKey((s.schoolEpoch, revision)))),
+          if (scope != null)
+            box(_Workbench(scope, key: ValueKey((s.schoolEpoch, revision)))),
           if (tabs.isNotEmpty) ...[
             box(ShPillBar(tabs, tab!, (v) => setState(() => selected = v))),
             box(ShCard(Column(children: rows), inset: 0)),
@@ -201,7 +204,8 @@ class _MeState extends State<_Me> {
 }
 
 class _Workbench extends StatefulWidget {
-  const _Workbench({super.key});
+  const _Workbench(this.scope, {super.key});
+  final Scope scope;
   @override
   State<_Workbench> createState() => _WorkbenchState();
 }
@@ -211,17 +215,42 @@ class _WorkbenchState extends State<_Workbench> {
   int? waiting;
   String? error;
   int generation = 0;
+  bool visible = false, needsLoad = true;
+
+  bool get authorized =>
+      s.member &&
+      context.allowed('triage') &&
+      moderationScopes(s.user, s.http.school).firstOrNull == widget.scope;
 
   @override
   void initState() {
     super.initState();
     s.sensitive.addListener(clear);
     s.foreground.addListener(resume);
-    unawaited(load());
+    s.reconfirmed.addListener(maybeLoad);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    maybeLoad();
+  }
+
+  void maybeLoad() {
+    if (!mounted || !visible || !s.foreground.value || !authorized) return;
+    // A retained branch must not spend another page's recovery while hidden.
+    final recover = s.takeWaitingRecovery();
+    if (!recover && !needsLoad) return;
+    needsLoad = false;
+    unawaited(recover ? s.http.recover(load) : load());
   }
 
   void clear() {
     generation++;
+    needsLoad = false;
     setState(() {
       waiting = null;
       error = null;
@@ -229,31 +258,46 @@ class _WorkbenchState extends State<_Workbench> {
   }
 
   void resume() {
-    if (s.foreground.value) unawaited(load());
+    if (!s.foreground.value) return;
+    needsLoad = true;
+    maybeLoad();
   }
 
   @override
   void dispose() {
     s.sensitive.removeListener(clear);
     s.foreground.removeListener(resume);
+    s.reconfirmed.removeListener(maybeLoad);
     super.dispose();
   }
 
   Future<void> load() async {
-    if (!s.foreground.value || !context.allowed('triage')) return;
+    if (!visible || !s.foreground.value || !authorized) return;
     final seq = ++generation;
-    final scope = moderationScopes(s.user, s.http.school).first;
+    final scope = widget.scope;
+    bool current() =>
+        mounted &&
+        seq == generation &&
+        s.foreground.value &&
+        scope == widget.scope &&
+        authorized;
     try {
       final summary = await s.api.moderationSummary(
         school: scope.school.isEmpty ? null : scope.school,
         campus: scope.campus.isEmpty ? null : scope.campus,
         module: scope.module.isEmpty ? null : scope.module,
       );
-      if (mounted && seq == generation && context.allowed('triage')) {
-        setState(() => waiting = summary.waiting);
-      }
+      if (!current()) return;
+      setState(() {
+        waiting = summary.waiting;
+        error = null;
+      });
     } catch (e) {
-      if (mounted && seq == generation) setState(() => error = problemKey(e));
+      if (!current()) return;
+      setState(() {
+        waiting = null;
+        error = problemKey(e);
+      });
     }
   }
 
@@ -267,9 +311,13 @@ class _WorkbenchState extends State<_Workbench> {
           : error == null
           ? ''
           : c.tr(error!),
+      trailing: error == null ? null : Run(c.tr('common.retry'), load),
       onTap: () async {
+        final seq = generation;
         await c.push<void>(c.route('triage'));
-        if (mounted) await load();
+        if (!mounted || seq != generation) return;
+        needsLoad = true;
+        maybeLoad();
       },
     ),
     inset: 0,

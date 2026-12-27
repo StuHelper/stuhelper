@@ -1,8 +1,61 @@
+import { HttpError, isTerminalDenial } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
 import { session } from '../runtime/session'
 import { allowed, slotEntries } from '../runtime/routes'
 import { t } from '../runtime/i18n'
+
+function waitingScope(school: string) {
+  const p = session.principal
+  if (!p || !allowed('triage', school)) return
+  if (p.is_super_admin) return { school: school || undefined }
+  const grant = p.grants.find(
+    (g) =>
+      g.permission === 'moderation.decide' &&
+      g.group_id === '*' &&
+      (!school || g.school === '*' || g.school === school),
+  )
+  if (!grant) return
+  const specific = (value: string) => (value === '*' ? undefined : value)
+  return {
+    school: school || specific(grant.school),
+    campus: specific(grant.campus),
+    module: specific(grant.module),
+  }
+}
+
+async function recoverWaiting({ school, signal }: { school: string; signal: AbortSignal }) {
+  const query = waitingScope(school)
+  if (!query) return { workbench: false, waiting: '', waitingError: '' }
+  const { data } = await api().GET('/api/v1/admin/moderation/summary', {
+    params: { query },
+    signal,
+  })
+  signal.throwIfAborted()
+  if (!data || !Number.isSafeInteger(data.waiting) || data.waiting < 0)
+    throw new TypeError('Invalid moderation count')
+  return { workbench: true, waiting: t('me.waiting', { count: data.waiting }), waitingError: '' }
+}
+
+const publicModel = () => ({ workbench: !!waitingScope(session.school) })
+
+const initial = () => ({
+  form: { section: '' },
+  model: {
+    name: '',
+    username: '',
+    initial: '',
+    identity: [],
+    services: [],
+    sections: [],
+    favorites: [],
+    reviews: [],
+    drafts: [],
+    workbench: false,
+    waiting: '',
+    waitingError: '',
+  },
+})
 
 Page(
   screen('me', (v) => {
@@ -31,12 +84,14 @@ Page(
       }
     }
     async function moderation() {
-      if (!allowed('triage')) return
-      const { data } = await api().GET('/api/v1/admin/moderation/summary', {
-        params: { query: { school: v.school || undefined } },
-        signal,
-      })
-      v.set({ waiting: t('me.waiting', { count: data!.waiting }) })
+      v.set({ workbench: !!waitingScope(v.school), waiting: '', waitingError: '' })
+      try {
+        v.set(await recoverWaiting(v))
+      } catch (error) {
+        if (signal.aborted || isTerminalDenial(error) || !(error instanceof HttpError))
+          throw error
+        v.set({ waitingError: t('error.' + error.code) })
+      }
     }
     return {
       async load() {
@@ -50,16 +105,24 @@ Page(
           identity: slotEntries('profile.identity'),
           services: slotEntries('profile.services'),
           sections,
-          workbench: allowed('triage'),
         })
         const section =
           sections.find((s) => s.value === (v.query.section || v.form.section)) ?? sections[0]
-        await Promise.all([moderation(), section && content(section.value)])
+        // Both reads publish independently. Keep the load active until both have
+        // settled so that an early tab failure cannot race a later workbench retry.
+        const results = await Promise.allSettled([
+          moderation(),
+          section && content(section.value),
+        ])
+        const failures = results.filter((result) => result.status === 'rejected')
+        if (failures.length)
+          throw (failures.find((result) => isTerminalDenial(result.reason)) ?? failures[0]).reason
       },
+      retryWaiting: moderation,
       select({ value }) {
         v.query.section = value
         return content(value)
       },
     }
-  }),
+  }, { initial, publicModel, recoverWaiting }),
 )

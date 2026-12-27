@@ -16,6 +16,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/StuHelper/stuhelper/internal/testoidc"
+	"github.com/jackc/pgx/v5"
 )
 
 func main() {
@@ -165,12 +166,15 @@ func runSpec(spec, grep string) error {
 		if _, err = p.Exec(ctx, `
  INSERT INTO identity.users(username,display_name,password_hash)
  SELECT name,name,u.password_hash FROM identity.users u,
-   unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty','notice_comment']) name
+   unnest(ARRAY['notice_author','notice_peer','notice_owner','notice_reporter','notice_history','notice_empty','notice_comment','notice_projection']) name
  WHERE u.username='member';
  INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,created_at,updated_at)
  SELECT u.id,'system','account','identity','account','account.closure_cancelled',stamp,stamp
  FROM identity.users u, (SELECT now()-i*interval '1 day' AS stamp FROM generate_series(0,100) i) history
  WHERE u.username='notice_history'`); err != nil {
+			return err
+		}
+		if err := queueNotificationTargets(ctx, d.Runtime, root); err != nil {
 			return err
 		}
 	}
@@ -250,6 +254,22 @@ func runSpec(spec, grep string) error {
 		log.Printf("PG18 confirmed upload license evidence for %d version(s)", confirmed)
 	}
 	switch spec {
+	case "reviews-moderation.spec.mjs":
+		// The audit records what the operator actually chose, before the
+		// decision history applies its fallback to the reported category.
+		var separate bool
+		err = p.QueryRow(ctx, `SELECT EXISTS (
+ SELECT FROM platform.moderation_tasks t JOIN platform.audit_logs a ON a.target_id=t.id::text
+ WHERE a.target_type='moderation_task' AND t.category='spam' AND t.reason='Lab report check'
+ AND a.reason='Report lacks evidence' AND a.after_value->>'action'='reject'
+ AND a.after_value->>'category'='')`).Scan(&separate)
+		if err != nil {
+			return err
+		}
+		if !separate {
+			return errors.New("missing uncategorized decision audit for the spam report")
+		}
+		log.Print("PG18 confirmed original report category and empty operator selection")
 	case "multi-client-session.spec.mjs":
 		var complete bool
 		err = p.QueryRow(ctx, `SELECT EXISTS (
@@ -412,6 +432,38 @@ func runSpec(spec, grep string) error {
 		log.Print("PG18 & disk confirmed SHCE v1 restricted blob, envelope, primary replica, and KEK rewrap audit")
 	}
 	return nil
+}
+
+// Exercise the public producer, River worker and live catalog projection.
+// Neither a teacher verification provider nor a client route for campus_notice
+// is installed in the standalone server.
+func queueNotificationTargets(ctx context.Context, runtime, root string) error {
+	p, err := app.Open(ctx, runtime)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	api, err := app.New().Build(app.Config{StorageRoot: root, CursorKey: rand.Text() + rand.Text()}, p)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+		var owner, teacher string
+		if err := tx.QueryRow(ctx, `SELECT u.id::text,t.id::text
+ FROM identity.users u CROSS JOIN core.visible_teachers t
+ WHERE u.username='notice_projection' AND t.school_slug='east' ORDER BY t.id LIMIT 1`).Scan(&owner, &teacher); err != nil {
+			return err
+		}
+		for _, event := range []app.NotificationEvent{
+			{OwnerID: owner, SourceModule: "teacher_homepage", TargetKind: "teacher_homepage", TargetID: teacher, TitleKey: "teacher_homepage.request_approved"},
+			{OwnerID: owner, SourceModule: "campus", TargetKind: "campus_notice", TargetID: teacher, TitleKey: "content.approved"},
+		} {
+			if err := api.NotifyTx(ctx, tx, event); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 const callback = "http://127.0.0.1:4311/api/v1/auth/oidc/callback"

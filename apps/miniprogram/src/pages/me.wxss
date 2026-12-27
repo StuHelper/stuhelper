@@ -16,3 +16,6 @@
 .hero .column {
   gap: 2px;
 }
+.hero .handle {
+  align-self: flex-start;
+}

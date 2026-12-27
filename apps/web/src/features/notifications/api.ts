@@ -1,11 +1,21 @@
-import { HttpError, type components, type HttpClient, type ClientExtension, type NotificationTarget } from '@stuhelper/client-core'
 import {
+  HttpError,
+  type ClientExtension,
+  type components,
+  type HttpClient,
+  type NotificationTarget,
+} from '@stuhelper/client-core'
+import {
+  matchedRoute,
   type MutationInput,
+  useCapabilities,
   useRuntime,
   useScopedMutation,
   useScopedPages,
   useScopedQuery,
 } from '@stuhelper/vue-core'
+import { withFilters } from '../../shared/pageFilters'
+import { teacherPath } from '../academic/paths'
 
 type Schema = components['schemas']
 export type Notification = Schema['Notification']
@@ -46,29 +56,27 @@ export function useNotificationPreferences() {
 function useSummaryMutation<T extends MutationInput>(
   write: (http: HttpClient, input: T, key: string) => Promise<Summary>,
 ) {
-  const { client, sessionEpoch } = useRuntime()
-  function onSuccess(summary: Summary, epoch: number) {
-    if (epoch !== sessionEpoch.value) return
-    // Counts belong to the account across schools and locales. Cancel earlier reads so a
-    // pre-commit snapshot cannot overwrite this receipt, even after the view has unmounted.
-    const unread = { queryKey: ['notifications-unread', epoch] }
-    void client.cancelQueries(unread)
-    client.setQueriesData(unread, summary)
-    void client.invalidateQueries({ queryKey: ['notifications-list', epoch] })
-  }
+  const { client, sessionEpoch, denialEpoch } = useRuntime()
   return useScopedMutation<T, Summary>(async (http, input, key) => {
     const epoch = sessionEpoch.value
+    const denial = denialEpoch.value
+    // A scoped 403 clears private data without necessarily ending the session.
+    const current = () => epoch === sessionEpoch.value && denial === denialEpoch.value
+    const unread = { queryKey: ['notifications-unread', epoch] }
+    const list = { queryKey: ['notifications-list', epoch] }
     try {
       const summary = await write(http, input, key)
-      onSuccess(summary, epoch)
+      if (!current()) throw new DOMException('Notification access changed', 'AbortError')
+      // Counts belong to the account across schools and locales. Cancel earlier reads so a
+      // pre-commit snapshot cannot overwrite this receipt, even after the view has unmounted.
+      void client.cancelQueries(unread)
+      client.setQueriesData(unread, summary)
+      void client.invalidateQueries(list)
       return summary
     } catch (error) {
-      if (epoch === sessionEpoch.value && error instanceof HttpError && error.status === 404) {
+      if (current() && error instanceof HttpError && error.status === 404) {
         // Expired or deleted elsewhere. Refresh both snapshots for this session.
-        await Promise.all([
-          client.invalidateQueries({ queryKey: ['notifications-list', epoch] }),
-          client.invalidateQueries({ queryKey: ['notifications-unread', epoch] }),
-        ])
+        await Promise.all([client.invalidateQueries(list), client.invalidateQueries(unread)])
       }
       throw error
     }
@@ -130,7 +138,7 @@ export function targetRoute(
   n: NotificationTarget,
   extensions: readonly ClientExtension[] = [],
 ) {
-  if (n.target_status === 'unavailable') return null
+  if (n.target_status !== 'accessible' && n.target_status !== 'owner_only') return null
   const owner = n.target_status === 'owner_only'
   const code = n.target_code
   switch (n.target_kind) {
@@ -138,6 +146,12 @@ export function targetRoute(
       return '/me'
     case 'account':
       return '/me/account'
+    case 'teacher_homepage': {
+      const school = n.params?.school
+      if (owner || typeof code !== 'string' || !/^[1-9]\d{9}$/.test(code)) return null
+      if (typeof school !== 'string' || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(school)) return null
+      return withFilters(teacherPath(code), { school })
+    }
     case 'review':
     case 'review_reply':
       if (owner) return n.target_id ? '/me/reviews/' + n.target_id : '/me/reviews'
@@ -164,4 +178,21 @@ export function targetRoute(
     if (to) return to
   }
   return null
+}
+
+export function useNotificationRoute() {
+  const { router, principal, extensions } = useRuntime()
+  const { data } = useCapabilities()
+  return (item: NotificationTarget) => {
+    const to = targetRoute(item, extensions)
+    if (!to) return null
+    const route = router.resolve(to)
+    const meta = matchedRoute(route, principal.value, data.value?.enabled ?? [])
+    if (!meta || meta.section === 'missing') return null
+    if (
+      item.target_kind === 'teacher_homepage' &&
+      (meta.kind !== 'teacher' || route.params.code !== item.target_code)
+    ) return null
+    return to
+  }
 }

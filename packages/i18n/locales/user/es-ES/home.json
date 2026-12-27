@@ -9,6 +9,7 @@
   "home.eyebrow": "StuHelper",
   "home.title": "Cursos y profesores",
   "home.chooseSchool": "Elegir institución",
+  "home.schoolDirectoryUnavailable": "No se ha podido cargar el directorio de instituciones. Inténtalo más tarde.",
   "home.inClass": "En clase",
   "home.makeDefault": "Usar como institución predeterminada",
   "home.nextDay": "Próxima clase · {date}",

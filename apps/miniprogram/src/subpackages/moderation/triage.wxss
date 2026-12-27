@@ -2,3 +2,12 @@
 .filters {
   height: 70vh;
 }
+.triage-filters {
+  flex-wrap: wrap;
+}
+.triage-filters .tag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  box-sizing: border-box;
+}

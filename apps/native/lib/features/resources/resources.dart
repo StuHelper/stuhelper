@@ -130,6 +130,7 @@ class _ResourceState extends State<ResourceScreen> {
         code = c.param('code'),
         mine = c.param('mine') == '1';
     return Load(
+      protectedContent: false,
       () async => mine
           ? (await api.myResources(shortCode: code)).items.first
           : await api.resourceDetail(id: code),
@@ -245,6 +246,7 @@ class _ResourceState extends State<ResourceScreen> {
                     title: Text(c.tr('resources.files')),
                     children: [
                       Load(
+                        protectedContent: true,
                         () => session.http.preview(
                           '/api/v1/resources/$code/files/${file.id}/preview',
                           file.mimeType,

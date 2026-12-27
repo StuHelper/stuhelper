@@ -1,3 +1,4 @@
+import { HttpError, isTerminalDenial } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
 import { enabled, has, slotEntries } from '../runtime/routes'
@@ -34,6 +35,38 @@ export function classDays(day: Schema['NextClassDay'], now = Date.now()) {
     })
   return days
 }
+
+function publicModel() {
+  const links = [
+    ...slotEntries('home.services'),
+    ...(enabled('recent') ? [{ value: 'recent', name: t('search.recent'), icon: 'history' }] : []),
+    ...(enabled('compare') ? [{ value: 'compare', name: t('mp.compare'), icon: 'chart-bar' }] : []),
+    ...(enabled('groups')
+      ? [{ value: 'groups', name: t('groups.viewAll'), icon: 'usergroup' }]
+      : []),
+  ].slice(0, 4)
+  return { links }
+}
+
+// Clearing the view may abort the other sections before the 403 body is decoded.
+// Keep the original error, including its denial token, for screen's generation check.
+function priority(error: unknown) {
+  if (isTerminalDenial(error) && error.status === 403) {
+    const meta = error.meta
+    return meta?.eligibilityMissing?.some((value) => value.trim()) ||
+      meta?.readingSlug?.trim() ||
+      meta?.entitlementFeature?.trim()
+      ? 0
+      : 1
+  }
+  if (error instanceof HttpError && error.status === 0 && error.code === 'network') return 3
+  if (error instanceof Error && error.name === 'AbortError') return 4
+  return 2
+}
+
+const initial = () => ({
+  model: { links: [], days: [], day: 0, state: '', courses: [], posts: [] },
+})
 
 Page(
   screen('discover', (v) => {
@@ -80,29 +113,25 @@ Page(
     }
     return {
       async load() {
-        const links = [
-          ...slotEntries('home.services'),
-          ...(enabled('recent')
-            ? [{ value: 'recent', name: t('search.recent'), icon: 'history' }]
-            : []),
-          ...(enabled('compare')
-            ? [{ value: 'compare', name: t('mp.compare'), icon: 'chart-bar' }]
-            : []),
-          ...(enabled('groups')
-            ? [{ value: 'groups', name: t('groups.title'), icon: 'usergroup' }]
-            : []),
-        ].slice(0, 4)
-        v.set({ links })
+        v.set(publicModel())
         if (!session.principal || !v.school) return
-        await Promise.all([
-          enabled('schedule') && schedule(),
-          has('catalog') && recent(),
-          has('community') && square(),
-        ])
+        const sections = []
+        if (enabled('schedule')) sections.push(schedule())
+        if (has('catalog')) sections.push(recent())
+        if (has('community')) sections.push(square())
+        const results = await Promise.allSettled(sections)
+        let failure: PromiseRejectedResult | undefined
+        for (const result of results) {
+          if (result.status !== 'rejected') continue
+          const error: unknown = result.reason
+          if (signal.aborted && error instanceof Error && error.name === 'AbortError') continue
+          if (!failure || priority(error) < priority(failure.reason)) failure = result
+        }
+        if (failure) throw failure.reason
       },
       day({ index }) {
         v.set({ day: Number(index) })
       },
     }
-  }),
+  }, { initial, publicModel }),
 )

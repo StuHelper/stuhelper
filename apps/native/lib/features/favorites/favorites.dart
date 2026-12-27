@@ -15,6 +15,9 @@ Future<List<FavoriteFolder>> folders(ApiClient api) async {
   return rows;
 }
 
+String _folderName(BuildContext c, FavoriteFolder folder) =>
+    folder.isDefault ? c.tr('favorites.default') : folder.name;
+
 Widget favorite(BuildContext c, String kind, String id) =>
     Run(c.tr('favorites.add'), () async {
       final api = c.session.api;
@@ -26,7 +29,7 @@ Widget favorite(BuildContext c, String kind, String id) =>
         Builder(
           builder: (context) => StackList([
             for (final folder in list)
-              Run(folder.name, () async {
+              Run(_folderName(context, folder), () async {
                 await api.setFavoriteTarget(
                   idempotencyKey: nonce(),
                   body: SetFavoriteInputBody(
@@ -92,7 +95,7 @@ Widget favorites(BuildContext c) {
                 Choice(
                   c.tr('favorites.title'),
                   folder,
-                  {for (final f in list) f: f.name},
+                  {for (final f in list) f: _folderName(context, f)},
                   (v) => set(() {
                     current = v;
                     selected.clear();
@@ -139,7 +142,7 @@ Widget favorites(BuildContext c) {
                 if (selected.isNotEmpty) ...[
                   Choice(c.tr('favorites.move'), destination, {
                     for (final f in list)
-                      if (f != folder) f.id: f.name,
+                      if (f != folder) f.id: _folderName(context, f),
                   }, (v) => set(() => destination = v)),
                   Wrap(
                     children: [

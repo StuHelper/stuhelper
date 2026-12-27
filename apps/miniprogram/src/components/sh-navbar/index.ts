@@ -3,17 +3,27 @@ import { go } from '../../runtime/routes'
 Component({
   options: { styleIsolation: 'apply-shared' },
   properties: {
-    heading: String,
-    dir: String,
-    back: Boolean,
-    pageName: String,
-    school: String,
-    unread: Number,
-    bells: Boolean,
-    searchable: Boolean,
-    schedule: Boolean,
+    heading: { type: String, value: '' },
+    dir: { type: String, value: 'ltr' },
+    back: { type: Boolean, value: false },
+    pageName: { type: String, value: '' },
+    school: { type: String, value: '' },
+    unread: { type: Number, value: 0 },
+    unreadKnown: { type: Boolean, value: false },
+    bells: { type: Boolean, value: false },
+    searchable: { type: Boolean, value: false },
+    schedule: { type: Boolean, value: false },
   },
-  data: { top: 0, height: 44, rightReserve: 0 },
+  data: {
+    top: 0,
+    height: 44,
+    rightReserve: 0,
+    backLabel: '',
+    bellLabel: '',
+    searchLabel: '',
+    settingsLabel: '',
+    scheduleLabel: '',
+  },
   lifetimes: {
     attached() {
       this.measure()
@@ -25,10 +35,12 @@ Component({
     },
   },
   observers: {
-    'heading,school,unread'() {
+    'heading,school,unread,unreadKnown,dir'() {
       this.setData({
         backLabel: t('common.back'),
-        bellLabel: t('notifications.unread', { count: this.data.unread }),
+        bellLabel: this.data.unreadKnown
+          ? t('notifications.unread', { count: this.data.unread })
+          : t('notifications.title'),
         searchLabel: t('search.title'),
         settingsLabel: t('nav.settings'),
         scheduleLabel: t('schedule.title'),

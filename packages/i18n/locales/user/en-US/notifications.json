@@ -20,6 +20,7 @@
   "notifications.count": "Interactions: {count}",
   "notifications.unavailable": "This content is no longer available",
   "notifications.ownerOnly": "Only you can see this. Manage content",
+  "notifications.ownerOnlyStatus": "Only you can see this",
   "notifications.role": "Role: {role}",
   "notifications.school": "School: {school}",
   "notifications.module": "Module: {module}",

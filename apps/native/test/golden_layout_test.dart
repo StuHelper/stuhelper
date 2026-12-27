@@ -72,6 +72,25 @@ Future<void> journey(
   await t.pumpAndSettle();
   expect(find.byType(ExpansionTile), findsOneWidget);
   await check('notifications');
+  // The trailing filter starts off-screen at small widths, on opposite
+  // edges in LTR and RTL. Verify it can be revealed and actually tapped.
+  final filters = find.byType(ShPillBar);
+  final last = find
+      .descendant(of: filters, matching: find.byType(TextButton))
+      .last;
+  await t.ensureVisible(last);
+  await t.pumpAndSettle();
+  await t.tap(last);
+  await t.pumpAndSettle();
+  final selected = t.widget<ShPillBar>(filters);
+  expect(selected.value, selected.items.keys.last);
+  expect(
+    fixture.calls
+        .lastWhere((o) => o.path.endsWith('/notifications'))
+        .uri
+        .queryParameters['box'],
+    selected.value,
+  );
   fixture.router(t).pop();
   await t.pumpAndSettle();
   await t.tap(find.byIcon(Icons.settings_outlined));

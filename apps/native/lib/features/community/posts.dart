@@ -5,6 +5,22 @@ import '../moderation/report.dart';
 import '../moderation/triage.dart';
 import '../resources/resources.dart';
 
+String _author(
+  BuildContext c,
+  bool anonymous,
+  String? label,
+  CommunityAuthor? author,
+) {
+  if (anonymous) {
+    return label == null || label.isEmpty
+        ? c.tr('academic.author.anonymous')
+        : c.tr('community.anonymousLabel', {'label': label});
+  }
+  return author != null && author.displayName.isNotEmpty
+      ? author.displayName
+      : c.tr('academic.author.unavailable');
+}
+
 Widget _linkedCardWidget(
   BuildContext c,
   CommunityLinkedCard card, {
@@ -136,9 +152,7 @@ class _FeedState extends State<_Feed> {
                   children: [
                     Expanded(
                       child: Text(
-                        p.author?.displayName ??
-                            p.anonymousLabel ??
-                            c.tr('academic.author.anonymous'),
+                        _author(c, p.anonymous, p.anonymousLabel, p.author),
                         style: TextStyle(
                           color: c.secondary,
                           fontSize: ShSharedTokens.textSm,
@@ -237,6 +251,7 @@ class _PostImageState extends State<_PostImage> {
         );
       }
       return Load(
+        protectedContent: false,
         () => s.http.preview(
           '/api/v1/community/posts/${widget.code}/images/${widget.image.mediaAssetId}',
           widget.image.mimeType,
@@ -287,7 +302,7 @@ bool _editable(CommunityPostObject post) =>
 
 Widget post(BuildContext c) {
   final s = c.session, api = s.api, code = c.param('code');
-  return Load.sliver(() => _loadPost(c), (p, reload) {
+  return Load.sliver(protectedContent: false, () => _loadPost(c), (p, reload) {
     if (p == null) return box(Text(c.tr('community.unavailable')));
     final published = p.state == CommunityPostObjectState.published;
     final editable = _editable(p) && !s.closing;
@@ -356,9 +371,7 @@ Widget post(BuildContext c) {
           Tile(
             p.title,
             caption: [
-              p.author?.displayName ??
-                  p.anonymousLabel ??
-                  c.tr('academic.author.anonymous'),
+              _author(c, p.anonymous, p.anonymousLabel, p.author),
               p.body,
               ...p.tags,
               p.linkedTitle,
@@ -458,9 +471,7 @@ Widget post(BuildContext c) {
             return (items: page.items, next: page.nextCursor);
           },
           (item, refresh) => Tile(
-            item.author?.displayName ??
-                item.anonymousLabel ??
-                c.tr('academic.author.anonymous'),
+            _author(c, item.anonymous, item.anonymousLabel, item.author),
             menu: moderationMenu(c, item, refresh),
             caption: item.body,
             actions: [

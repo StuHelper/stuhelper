@@ -22,6 +22,7 @@ class ReviewDraft {
     required this.school,
     required this.targetId,
     required this.targetKind,
+    required this.targetName,
     required this.updatedAt,
     required this.withdrawn,
   });
@@ -88,6 +89,9 @@ class ReviewDraft {
     toJson: ReviewDraft._write_targetKind,
   )
   final ReviewDraftTargetKind targetKind;
+
+  @JsonKey(name: "target_name", required: true, disallowNullValue: true)
+  final String targetName;
 
   @JsonKey(
     name: "updated_at",

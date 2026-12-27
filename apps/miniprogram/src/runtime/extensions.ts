@@ -83,6 +83,11 @@ export interface MiniProgramExtension {
   routes?: Record<string, MiniProgramRouteMeta>
   entries?: readonly MiniProgramSlotEntry[]
   targets?: Record<string, string>
+  /** Suggest slugs only. The core validates the active directory and uniqueness. */
+  resolveDefaultSchool?: (context: {
+    signal: AbortSignal
+    schools: readonly string[]
+  }) => Promise<readonly string[]>
   guardChallengeHandler?: ChallengeHandler
   requestHeaders?: () => Record<string, string>
   onHttpError?: (
@@ -111,7 +116,10 @@ export function registerMiniProgramExtensions(extensions: readonly MiniProgramEx
   const contributions = new Set<string>()
   const kinds = new Set(Object.keys(targets))
   let guardHandlers = 0
+  let schoolResolvers = 0
   for (const ext of extensions) {
+    if (ext.resolveDefaultSchool && ++schoolResolvers > 1)
+      throw new Error('Duplicate resolveDefaultSchool extension registration')
     if (ext.guardChallengeHandler) {
       guardHandlers++
       if (guardHandlers > 1) {

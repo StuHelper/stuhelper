@@ -1,6 +1,7 @@
 {
   "compare.title": "Comparer",
   "compare.description": "Comparez jusqu’à 4 cours ou enseignants côte à côte sur 5 dimensions.",
+  "compare.mobileDescription": "Sélectionnez jusqu’à 4 cours pour comparer les notes et le nombre d’avis selon cinq critères.",
   "compare.add": "Comparer",
   "compare.added": "Ajouté",
   "compare.open": "Voir la comparaison",
@@ -16,6 +17,7 @@
   "compare.range": "Période d’analyse",
   "compare.rangeAll": "Toutes les périodes",
   "compare.emptyHint": "Ajoutez des éléments via la recherche ci-dessus ou choisissez « Comparer » sur la fiche d’un cours ou d’un enseignant.",
+  "compare.mobileEmpty": "Recherchez des cours à comparer ou ajoutez-les depuis leur fiche.",
   "compare.browseCourses": "Parcourir les cours",
   "compare.browseTeachers": "Voir les enseignants"
 }

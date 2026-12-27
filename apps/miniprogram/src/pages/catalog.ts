@@ -1,3 +1,4 @@
+import { ratingState } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
 import { session, type Schema } from '../runtime/session'
@@ -33,19 +34,30 @@ const sorts = [
   { value: 'recommend', key: 'browse.mostRecommended' },
 ]
 function directory(page: Schema['CoursesPage'] | Schema['TeachersPage']) {
-  return page.items.map((item) => ({
-    id: item.id,
-    short_code: item.short_code,
-    name: item.name,
-    ...('course_code' in item ? { course_code: item.course_code } : { title: item.title }),
-    initial: item.name.slice(0, 1),
-    count: t('academic.stats.reviews', { count: item.review_count }),
-    department: page.facets.departments.find((d) => d.id === item.department_id)?.name,
-    badge: recommendation[item.recommendation],
-    positive:
-      item.recommendation === 'recommended' || item.recommendation === 'strongly_recommended',
-  }))
+  return page.items.map((item) => {
+    const state = ratingState(item)
+    return {
+      id: item.id,
+      short_code: item.short_code,
+      name: item.name,
+      ...('course_code' in item ? { course_code: item.course_code } : { title: item.title }),
+      initial: item.name.slice(0, 1),
+      count:
+        state === 'empty'
+          ? t('browse.noReviews')
+          : t('academic.stats.reviews', { count: item.review_count }),
+      department: page.facets.departments.find((d) => d.id === item.department_id)?.name,
+      badge: state === 'rated' ? recommendation[item.recommendation] : '',
+      positive:
+        item.recommendation === 'recommended' || item.recommendation === 'strongly_recommended',
+    }
+  })
 }
+
+const initial = () => ({
+  form: { kind: '', q: '' },
+  model: { categories: [], sorts: [], items: [], more: false, compare: false, sort: 'recent' },
+})
 
 Page(
   screen('catalog', (v) => {
@@ -183,5 +195,5 @@ Page(
         if (!list().loaded) await load()
       },
     }
-  }),
+  }, { initial }),
 )

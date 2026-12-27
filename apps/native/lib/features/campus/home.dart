@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart';
 import 'package:timezone/data/latest.dart' as data;
 import 'package:timezone/timezone.dart' as tz;
@@ -14,31 +16,209 @@ class _Home extends StatefulWidget {
   State<_Home> createState() => _HomeState();
 }
 
+// Each section has its own request and result. A shared refusal only groups
+// the actions in the UI, never the permissions or the successful responses.
+class _Section<T extends Object> {
+  _Section(this.route, this.fetch);
+
+  final String route;
+  final Future<T> Function(String school) fetch;
+  Future<T>? request;
+  T? value;
+  Object? error;
+  bool interrupted = false;
+
+  Object? get condition {
+    if (statusOf(error) != 403) return null;
+    final meta = problemMeta(error);
+    if (meta == null) return problemKey(error);
+    final missing = meta.eligibilityMissing.toSet().toList()..sort();
+    return (
+      problemKey(error),
+      missing.join(','),
+      meta.entitlementFeature,
+      meta.readingSlug,
+    );
+  }
+}
+
 class _HomeState extends State<_Home> {
   late final s = widget.session;
-  int revision = 0;
+  late final school = s.http.school;
+  late final schoolEpoch = s.schoolEpoch;
+  late final sessionEpoch = s.sessionEpoch;
+  late final schedule = _Section(
+    'schedule',
+    (slug) => s.api.getMyNextClassDay(school: slug),
+  );
+  late final courses = _Section(
+    'courses',
+    (slug) => s.api.listSchoolCourses(
+      school: slug,
+      limit: 3,
+      sort: ListSchoolCoursesSort.recent,
+    ),
+  );
+  late final resources = _Section(
+    'resources',
+    (slug) => s.api.browseResources(school: slug, limit: 2),
+  );
+  late final community = _Section(
+    'community',
+    (slug) => s.api.listCommunityPosts(school: slug, limit: 2),
+  );
+  late final sections = [schedule, courses, resources, community];
   bool prompted = false;
   bool picking = false;
+  bool visible = false;
+
+  bool get ready =>
+      mounted &&
+      s.member &&
+      school.isNotEmpty &&
+      sessionEpoch == s.sessionEpoch &&
+      schoolEpoch == s.schoolEpoch;
+
   @override
   void initState() {
     super.initState();
     s.foreground.addListener(resume);
+    s.homeRefresh.addListener(refreshDay);
+    s.sensitive.addListener(clear);
+    s.reconfirmed.addListener(recover);
+    if (ready) {
+      for (final section in sections) {
+        unawaited(load(section));
+      }
+    }
   }
 
-  void resume() {
-    if (s.foreground.value) s.homeRefresh.value++;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    visible =
+        TickerMode.valuesOf(context).enabled &&
+        ModalRoute.isCurrentOf(context) != false;
+    recover();
   }
 
   @override
   void dispose() {
     s.foreground.removeListener(resume);
+    s.homeRefresh.removeListener(refreshDay);
+    s.sensitive.removeListener(clear);
+    s.reconfirmed.removeListener(recover);
     super.dispose();
+  }
+
+  void clear() {
+    setState(() {
+      for (final section in sections) {
+        if (section.value != null) {
+          section.value = null;
+          section.interrupted = true;
+        }
+        if (!s.foreground.value) section.request = null;
+      }
+    });
+  }
+
+  void resume() {
+    if (!ready || !s.foreground.value) return;
+    for (final section in sections) {
+      if (section.error == null) unawaited(load(section));
+    }
+  }
+
+  void refreshDay() {
+    if (schedule.value != null) unawaited(load(schedule));
+  }
+
+  // Settle all in-flight refusals first. Only discarded successful reads may
+  // be fetched again, once, after this session has been confirmed.
+  void recover() {
+    if (!ready ||
+        !visible ||
+        !s.foreground.value ||
+        s.reconfirmed.value !=
+            (sessionEpoch: sessionEpoch, denialEpoch: s.denialEpoch) ||
+        sections.any((section) => section.request != null)) {
+      return;
+    }
+    for (final section in sections) {
+      if (section.interrupted) {
+        unawaited(s.http.recover(() => load(section, recovery: true)));
+      }
+    }
+  }
+
+  Future<void> load<T extends Object>(
+    _Section<T> section, {
+    bool recovery = false,
+  }) async {
+    if (!ready || !s.foreground.value || !context.allowed(section.route)) {
+      return;
+    }
+    final epoch = s.denialEpoch;
+    final request = section.fetch(school);
+    setState(() {
+      section.request = request;
+      section.value = null;
+      section.error = null;
+      section.interrupted = false;
+    });
+    bool current() => ready && section.request == request && s.foreground.value;
+    try {
+      final value = await request;
+      if (!current()) return;
+      if (epoch == s.denialEpoch) section.value = value;
+    } catch (e) {
+      if (!current()) return;
+      // The client rejects a successful response crossing a denial boundary.
+      // Preserve real HTTP failures, including their original action headers.
+      if (epoch == s.denialEpoch ||
+          e is! StateError ||
+          e.message != 'Access changed') {
+        section.error = e;
+      }
+    }
+    setState(() {
+      section.request = null;
+      section.interrupted =
+          !recovery && section.value == null && section.error == null;
+    });
+    recover();
   }
 
   @override
   Widget build(BuildContext c) {
-    final school = s.http.school;
-    final ready = s.member && school.isNotEmpty;
+    // The router keys this state by school epoch. Never carry a group to
+    // another school, even when the same eligibility fields are returned.
+    final shown = <Object>{};
+    Widget block<T extends Object>(
+      _Section<T> section,
+      Widget Function(T) render,
+    ) {
+      if (section.value case final value?) return render(value);
+      if (section.error case final error?) {
+        final condition = section.condition;
+        if (condition != null && !shown.add(condition)) {
+          return const SizedBox.shrink();
+        }
+        return ShErrorCard(error, () {
+          if (!ready || section.error != error) return;
+          for (final other in sections) {
+            if (other == section ||
+                condition != null && other.condition == condition) {
+              unawaited(load(other));
+            }
+          }
+        });
+      }
+      if (section.request != null) return const LinearProgressIndicator();
+      return Run(c.tr('common.retry'), () => load(section));
+    }
+
     final intent = s.pendingIntent;
     if (s.member &&
         school.isEmpty &&
@@ -65,9 +245,11 @@ class _HomeState extends State<_Home> {
       ])
         if (c.enabled(name))
           ShIconTile(
-            name == 'recentCourses'
-                ? c.tr('browse.recentlyViewed')
-                : c.title(name),
+            switch (name) {
+              'recentCourses' => c.tr('browse.recentlyViewed'),
+              'groups' => c.tr('groups.viewAll'),
+              _ => c.title(name),
+            },
             icon,
             () => c.visit(name),
           ),
@@ -82,21 +264,18 @@ class _HomeState extends State<_Home> {
       root: 'campus',
       title: c.title('campus'),
       onRefresh: () async {
-        setState(() => revision++);
-        await s.refreshUnread();
+        await Future.wait([
+          s.refreshUnread(),
+          for (final section in sections) load(section),
+        ]);
       },
       slivers: [
-        if (!ready)
-          box(accessPrompt(c, c.enabled('schedule') ? 'schedule' : 'auth')),
+        if (!ready) box(accessPrompt(c, 'auth')),
         if (ready && c.allowed('schedule'))
           box(
-            ValueListenableBuilder(
-              valueListenable: s.homeRefresh,
-              builder: (_, tick, _) => Load(
-                key: ValueKey((tick, revision, school)),
-                () => s.api.getMyNextClassDay(school: school),
-                (day, reload) => _DayCard(day, reload),
-              ),
+            block(
+              schedule,
+              (day) => _DayCard(day, () => unawaited(load(schedule))),
             ),
           ),
         if (c.allowed('notifications'))
@@ -116,7 +295,7 @@ class _HomeState extends State<_Home> {
           box(
             ValueListenableBuilder(
               valueListenable: s.unreadCount,
-              builder: (_, count, _) => count == 0
+              builder: (_, count, _) => count == null || count == 0
                   ? const SizedBox.shrink()
                   : ShCard(
                       ShCompactRow(
@@ -143,14 +322,9 @@ class _HomeState extends State<_Home> {
           ),
         if (ready && c.allowed('courses'))
           box(
-            Load(
-              key: ValueKey(('courses', revision)),
-              () => s.api.listSchoolCourses(
-                school: school,
-                limit: 3,
-                sort: ListSchoolCoursesSort.recent,
-              ),
-              (page, _) => _summary(c, 'catalog.recent', 'courses', [
+            block(
+              courses,
+              (page) => _summary(c, 'catalog.recent', 'courses', [
                 for (final x in page.items)
                   ShCompactRow(
                     x.name,
@@ -165,10 +339,9 @@ class _HomeState extends State<_Home> {
           ),
         if (ready && c.allowed('resources'))
           box(
-            Load(
-              key: ValueKey(('resources', revision)),
-              () => s.api.browseResources(school: school, limit: 2),
-              (page, _) => _summary(c, 'resources.title', 'resources', [
+            block(
+              resources,
+              (page) => _summary(c, 'resources.title', 'resources', [
                 for (final x in page.items)
                   ShCompactRow(
                     x.version.title,
@@ -181,10 +354,9 @@ class _HomeState extends State<_Home> {
           ),
         if (ready && c.allowed('community'))
           box(
-            Load(
-              key: ValueKey(('community', revision)),
-              () => s.api.listCommunityPosts(school: school, limit: 2),
-              (page, _) => _summary(c, 'community.title', 'square', [
+            block(
+              community,
+              (page) => _summary(c, 'community.title', 'square', [
                 for (final x in page.items.whereType<CommunityPostObject>())
                   ShCompactRow(
                     x.title,

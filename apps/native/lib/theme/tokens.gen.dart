@@ -156,9 +156,23 @@ ThemeData buildTheme(Brightness brightness) {
     onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
     error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
   );
-  const title = TextStyle(fontSize: ShSharedTokens.textTitle, fontWeight: FontWeight.w600);
-  const body = TextStyle(fontSize: ShSharedTokens.textBody);
-  const small = TextStyle(fontSize: ShSharedTokens.textSm);
+  final disabled = dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+  TextStyle text(double size, {Color? color, FontWeight? weight}) => TextStyle(
+    fontFamilyFallback: ShSharedTokens.font,
+    fontSize: size,
+    fontWeight: weight,
+    color: color ?? label,
+  );
+  final title = text(ShSharedTokens.textTitle, weight: FontWeight.w600);
+  final body = text(ShSharedTokens.textBody);
+  final small = text(ShSharedTokens.textSm);
+  final chipLabel = text(
+    ShSharedTokens.textSm,
+    color: WidgetStateColor.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return disabled;
+      return states.contains(WidgetState.selected) ? accent : label;
+    }),
+  );
   const buttonShape = RoundedRectangleBorder(
     borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radiusSm)),
   );
@@ -169,7 +183,7 @@ ThemeData buildTheme(Brightness brightness) {
   final errorBorder = input.copyWith(borderSide: BorderSide(color: colors.error));
   Color destinationColor(Set<WidgetState> states) {
     if (states.contains(WidgetState.disabled)) {
-      return dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+      return disabled;
     }
     return states.contains(WidgetState.selected) ? accent : secondary;
   }
@@ -178,13 +192,13 @@ ThemeData buildTheme(Brightness brightness) {
     colorScheme: colors,
     fontFamilyFallback: ShSharedTokens.font,
     scaffoldBackgroundColor: dark ? ShDarkTokens.bg : ShLightTokens.bg,
-    textTheme: const TextTheme(
-      titleLarge: TextStyle(fontSize: ShSharedTokens.textHeadline, fontWeight: FontWeight.w700),
+    textTheme: TextTheme(
+      titleLarge: text(ShSharedTokens.textHeadline, weight: FontWeight.w700),
       titleMedium: title,
       bodyLarge: body,
       bodyMedium: body,
       bodySmall: small,
-      labelSmall: TextStyle(fontSize: ShSharedTokens.textXs),
+      labelSmall: text(ShSharedTokens.textXs),
     ),
     appBarTheme: AppBarThemeData(
       backgroundColor: surface,
@@ -192,7 +206,7 @@ ThemeData buildTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-      titleTextStyle: title.copyWith(color: label),
+      titleTextStyle: title,
     ),
     navigationBarTheme: NavigationBarThemeData(
       height: ShSharedTokens.dockHeight,
@@ -201,7 +215,7 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       indicatorColor: accentSoft,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => TextStyle(fontSize: ShSharedTokens.textXs, color: destinationColor(states)),
+        (states) => text(ShSharedTokens.textXs, color: destinationColor(states)),
       ),
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(color: destinationColor(states)),
@@ -210,8 +224,8 @@ ThemeData buildTheme(Brightness brightness) {
     tabBarTheme: TabBarThemeData(
       labelColor: accent,
       unselectedLabelColor: secondary,
-      labelStyle: body.copyWith(fontWeight: FontWeight.w600),
-      unselectedLabelStyle: body,
+      labelStyle: body.copyWith(fontWeight: FontWeight.w600, color: accent),
+      unselectedLabelStyle: body.copyWith(color: secondary),
       indicatorColor: accent,
       indicatorSize: TabBarIndicatorSize.label,
       dividerColor: separator,
@@ -243,7 +257,13 @@ ThemeData buildTheme(Brightness brightness) {
       selectedColor: accentSoft,
       secondarySelectedColor: accentSoft,
       checkmarkColor: accent,
-      labelStyle: small,
+      // RawChip otherwise uses selectedColor even when the chip is disabled.
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return surface;
+        return states.contains(WidgetState.selected) ? accentSoft : fill;
+      }),
+      labelStyle: chipLabel,
+      secondaryLabelStyle: chipLabel,
       labelPadding: const EdgeInsets.symmetric(horizontal: ShSharedTokens.spaceItem),
       padding: EdgeInsets.zero,
     ),

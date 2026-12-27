@@ -137,3 +137,13 @@ export const corePath = (name: Route) => {
   const info: RouteMeta = routes[name]
   return (info.root ? '/subpackages/' + info.root + '/' : '/pages/') + name
 }
+
+// The middle create action never participates in navigation or selection.
+export type RootTab = {
+  [K in Route]: (typeof routes)[K] extends { menu: true } ? K : never
+}[Route]
+export function isTab(route: string): route is RootTab {
+  if (!Object.hasOwn(routes, route)) return false
+  const info: RouteMeta = routes[route as Route]
+  return info.menu === true
+}

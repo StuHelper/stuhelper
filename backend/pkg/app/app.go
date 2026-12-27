@@ -252,6 +252,12 @@ func RegisterNotificationTitle(key, box, kind string) error {
 	return appcore.RegisterNotificationTitle(key, box, kind)
 }
 
+// RegisterSchoolScopedNotificationTarget permits only the target object's school slug
+// in ordinary notification parameters. Register each target once during assembly.
+func RegisterSchoolScopedNotificationTarget(targetKind string) error {
+	return appcore.RegisterSchoolScopedNotificationTarget(targetKind)
+}
+
 func SyncCommunityExtLinkAvailability(ctx context.Context, tx Tx, linkedKind, linkedID string, available bool) error {
 	return appcore.SyncCommunityExtLinkAvailability(ctx, tx, linkedKind, linkedID, available)
 }

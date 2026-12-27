@@ -1,8 +1,9 @@
 import { access, type Module, type Target } from '@stuhelper/client-core'
-import { routes, targets, corePath, type Route } from './core-routes'
-export { targets, type Route } from './core-routes'
+import { routes, targets, corePath, isTab, type Route } from './core-routes'
+export { targets, isTab, type Route, type RootTab } from './core-routes'
 import { cancelIntent, pendingIntent, rememberIntent, stageTab } from './intent'
 import { session } from './session'
+import { currentTabHost } from './tab-host'
 import { t } from './i18n'
 import {
   miniProgramExtensions,
@@ -34,9 +35,6 @@ export function openTarget(kind: string, code: string, school = session.school, 
 }
 
 export const has = (capability: string) => session.capabilities.includes(capability)
-export function isTab(route: string) {
-  return Object.hasOwn(routes, route) && !!meta(route)?.menu
-}
 export function enabled(route: string): boolean {
   const info = meta(route)
   if (!info || (info.capability && !has(info.capability))) return false
@@ -145,7 +143,7 @@ function navigate(route: string, params: Record<string, string>, reset = false) 
 }
 
 export function signIn(route: string, params: Record<string, string> = {}, reset = false) {
-  rememberIntent(route, params, params.school || session.school)
+  rememberIntent(route, params, params.school || (meta(route)?.requireSchool ? session.school : ''))
   navigate('auth', {}, reset)
 }
 export function go(route: AnyRoute, params: Record<string, string> = {}, reset = false) {
@@ -166,8 +164,8 @@ export function go(route: AnyRoute, params: Record<string, string> = {}, reset =
   navigate(route, params, reset)
 }
 function requestSchool() {
-  const page = getCurrentPages().slice(-1)[0]
-  if (page && isTab(page.route?.split('/').pop() || '')) page.chooseSchool()
+  const host = currentTabHost()
+  if (host) host.chooseSchool()
   else navigate('discover', {})
 }
 function unavailable(reset: boolean) {
