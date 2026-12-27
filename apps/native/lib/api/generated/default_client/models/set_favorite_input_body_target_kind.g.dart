@@ -12,4 +12,5 @@ const _$SetFavoriteInputBodyTargetKindEnumMap = {
   SetFavoriteInputBodyTargetKind.resource: 'resource',
   SetFavoriteInputBodyTargetKind.post: 'post',
   SetFavoriteInputBodyTargetKind.review: 'review',
+  SetFavoriteInputBodyTargetKind.wiki: 'wiki',
 };

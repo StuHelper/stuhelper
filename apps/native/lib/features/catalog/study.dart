@@ -108,6 +108,12 @@ class _StudyState extends State<_Study> {
                     icon: const Icon(Icons.history, size: 18),
                     label: Text(c.tr('browse.recentlyViewed')),
                   ),
+                if (c.enabled('wiki'))
+                  TextButton.icon(
+                    onPressed: () => c.visit('wiki'),
+                    icon: const Icon(Icons.menu_book_outlined, size: 18),
+                    label: Text(c.title('wiki')),
+                  ),
                 if (c.enabled('compare'))
                   TextButton.icon(
                     onPressed: () => c.visit('compare'),

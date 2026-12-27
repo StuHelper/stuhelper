@@ -51,5 +51,11 @@
   "notifications.profile.nickname_rejected": "새 닉네임이 반려되었습니다.",
   "notifications.feedback.replied": "관리자가 피드백 문의에 답변했습니다.",
   "notifications.teacher_homepage.request_approved": "교수 공식 홈페이지 수정 요청이 승인되어 반영되었습니다",
-  "notifications.teacher_homepage.request_rejected": "교수 공식 홈페이지 수정 요청이 반려되었습니다"
+  "notifications.teacher_homepage.request_rejected": "교수 공식 홈페이지 수정 요청이 반려되었습니다",
+  "notifications.wiki.submission_approved": "위키 제안이 승인되었습니다",
+  "notifications.wiki.submission_rejected": "위키 제안이 거절되었습니다",
+  "notifications.wiki.submission_superseded": "새 버전이 게시되어 위키 제안이 만료되었습니다",
+  "notifications.wiki.revision_reverted": "위키 수정이 되돌려졌습니다",
+  "notifications.wiki.patrol_pending": "확인할 위키 수정이 있습니다",
+  "notifications.wiki.report_resolved": "위키 신고가 처리되었습니다"
 }

@@ -1088,6 +1088,7 @@ it.each([
       () => import('../pages/me'),
       (o) => {
         requests.push(o.url)
+        if (new URL(o.url).pathname.endsWith('/favorites/items')) return [200, { items: [] }]
         return [200, { preferred_school: preferred }]
       },
       'member',

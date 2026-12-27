@@ -1,5 +1,5 @@
-import { HttpError, isTerminalDenial } from '@stuhelper/client-core'
-import { screen } from '../runtime/page'
+import { HttpError, isTerminalDenial, queueGrant } from '@stuhelper/client-core'
+import { screen, visibleFavorite } from '../runtime/page'
 import { api } from '../runtime/http'
 import { session } from '../runtime/session'
 import { allowed, slotEntries } from '../runtime/routes'
@@ -11,8 +11,7 @@ function waitingScope(school: string) {
   if (p.is_super_admin) return { school: school || undefined }
   const grant = p.grants.find(
     (g) =>
-      g.permission === 'moderation.decide' &&
-      g.group_id === '*' &&
+      queueGrant(g) &&
       (!school || g.school === '*' || g.school === school),
   )
   if (!grant) return
@@ -21,6 +20,7 @@ function waitingScope(school: string) {
     school: school || specific(grant.school),
     campus: specific(grant.campus),
     module: specific(grant.module),
+    group_id: specific(grant.group_id),
   }
 }
 
@@ -74,7 +74,7 @@ Page(
       const params = { query: { limit: 4 } }
       if (section === 'favorites') {
         const { data } = await api().GET('/api/v1/favorites/items', { params, signal })
-        v.set({ favorites: data!.items })
+        v.set({ favorites: data!.items.map(visibleFavorite) })
       } else if (section === 'drafts' && allowed('drafts')) {
         const { data } = await api().GET('/api/v1/me/review-drafts', { params, signal })
         v.set({ drafts: data!.items })

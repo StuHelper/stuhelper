@@ -20,19 +20,17 @@ export function useModerationRows(mode: 'queue' | 'content') {
   const scope = computed(() => ({
     school: selection.value.school === '*' ? '' : selection.value.school,
     campus: selection.value.campus === '*' ? undefined : selection.value.campus,
-    module:
-      queue && typeof route.query.module === 'string' && route.query.module.trim()
-        ? route.query.module.trim()
-        : queue && selection.value.module !== '*'
-          ? selection.value.module
-          : undefined,
+    group_id: queue && selection.value.module === 'wiki' && selection.value.group_id.startsWith('wiki.')
+      ? selection.value.group_id : undefined,
+    module: queue && selection.value.module !== '*' ? selection.value.module : undefined,
   }))
   function parse(): ModerationFilter {
-    const { module: mod, state, content_kind, category, q } = route.query
+    const { state, content_kind, category, q } = route.query
     const states = queue ? taskStates : adapter.states
     const kinds = queue ? (typeof content_kind === 'string' ? [content_kind] : []) : adapter.kinds
     return {
-      module: queue && typeof mod === 'string' ? mod.trim() : '',
+      module: scope.value.module ?? '',
+      group_id: scope.value.group_id ?? '',
       state: states.find((x) => x === state) ?? (queue && state !== 'all' ? 'waiting' : ''),
       content_kind: kinds.find((x) => x === content_kind) ?? '',
       category: queue && typeof category === 'string' ? category.trim() : '',
@@ -56,7 +54,8 @@ export function useModerationRows(mode: 'queue' | 'content') {
     const { module: mod, state, content_kind, category, q } = filters
     const query = {
       ...route.query,
-      module: queue ? mod || undefined : route.query.module,
+      group_id: queue && mod === 'wiki' ? filters.group_id || '*' : undefined,
+      module: queue ? mod || '*' : route.query.module,
       state: queue ? (state === 'waiting' ? undefined : state || 'all') : state || undefined,
       content_kind: content_kind || undefined,
       category: category || undefined,

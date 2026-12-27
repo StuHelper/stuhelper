@@ -5,9 +5,20 @@ SELECT
     min(t.created_at)::timestamptz AS oldest_pending_at
 FROM platform.moderation_tasks t
 LEFT JOIN core.schools s ON s.id = t.school_id
+LEFT JOIN core.campuses c ON c.id = t.campus_id
 WHERE t.state = 'waiting'
   AND (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
-  AND (sqlc.arg(all_modules)::boolean OR t.module = ANY(sqlc.arg(modules)::text[]))
+  AND EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = sqlc.arg(actor_id)::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
 GROUP BY t.module
 ORDER BY t.module ASC;
 

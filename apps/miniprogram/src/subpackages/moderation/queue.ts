@@ -1,5 +1,6 @@
 import {
   allowsModeration,
+  queueGrant,
   directActions,
   HttpError,
   moderate,
@@ -18,7 +19,7 @@ export function queue(v: View, quick = false) {
   const source = quick ? context(v.query) : undefined
   const rights = source && access(user, source.module, source.target)
   const grants =
-    user?.grants.filter((g) => g.permission === 'moderation.decide' && g.group_id === '*') ?? []
+    user?.grants.filter(queueGrant) ?? []
   // A task-only deep link carries no direct moderation authority.
   const targetId = quick ? v.query.target_id : undefined
   const canDecide =
@@ -32,7 +33,8 @@ export function queue(v: View, quick = false) {
       source?.target.school ?? (initial && initial.school !== '*' ? initial.school : v.school),
     campus:
       source?.target.campus ?? (!source && initial?.campus !== '*' ? initial?.campus : undefined),
-    module: source?.module as string | undefined,
+    module: source?.module ?? (initial?.module === 'wiki' ? 'wiki' : undefined) as string | undefined,
+    group_id: !source && initial?.module === 'wiki' && initial.group_id !== '*' ? initial.group_id : undefined,
   }
   let rows: Schema['Task'][] = []
   let specs: Schema['KindSpec'][] = []
@@ -73,6 +75,7 @@ export function queue(v: View, quick = false) {
           school: filter.school || undefined,
           campus: filter.campus || undefined,
           module: filter.module || undefined,
+          group_id: filter.group_id,
           state: 'waiting',
           target_id: targetId,
           after_id,
@@ -100,13 +103,13 @@ export function queue(v: View, quick = false) {
     if (data!.state !== 'waiting') throw new HttpError(409, 'conflict')
     const item = data!
     const kind = specs.find((s) => s.kind === item.content_kind && s.module === item.module)
-    const allowed = (permission: string) => allowsModeration(user, permission, item)
+    const allowed = (permission: string) => allowsModeration(user, permission, item, item.group_id)
     if (!kind || !allowed('moderation.decide') || (targetId && item.target_id !== targetId))
       throw new HttpError(403, 'forbidden')
     task = item
     spec = kind
     actions = kind.actions
-    const positive = kind.quick_approve || 'approve'
+    const positive = kind.quick_approve || (item.module === 'wiki' ? '' : 'approve')
     const negative = kind.quick_reject || kind.quick_hide
     const preview = item.preview
     if (
@@ -135,7 +138,8 @@ export function queue(v: View, quick = false) {
       !grants.some(
         (g) =>
           (g.school === '*' || g.school === filter.school) &&
-          (g.campus === '*' || g.campus === filter.campus) &&
+          (!filter.campus || g.campus === '*' || g.campus === filter.campus) &&
+          (!filter.group_id || g.group_id === '*' || g.group_id === filter.group_id) &&
           (!filter.module || g.module === '*' || g.module === filter.module),
       )
     )
@@ -147,6 +151,7 @@ export function queue(v: View, quick = false) {
           school: filter.school || undefined,
           campus: filter.campus || undefined,
           module: filter.module || undefined,
+          group_id: filter.group_id,
         },
       },
     })
@@ -154,10 +159,20 @@ export function queue(v: View, quick = false) {
     specs = data!.kinds
     v.set({
       waiting: data!.waiting,
+      boards: [
+        { value: '', label: t('common.all') },
+        ...Array.from(
+          new Set(grants
+            .filter((g) => g.school === filter.school && g.group_id.startsWith('wiki.'))
+            .map((g) => g.group_id)),
+          (value) => ({ value, label: value.slice(5) }),
+        ),
+      ],
       scope: [
         filter.school || t('common.all'),
         filter.campus,
         filter.module && t('quick.modules.' + filter.module),
+        filter.group_id,
       ]
         .filter(Boolean)
         .join(' · '),
@@ -177,6 +192,7 @@ export function queue(v: View, quick = false) {
         filterSchool: filter.school,
         filterCampus: filter.campus || '',
         module: filter.module || '',
+        board: filter.group_id || '',
       })
       v.set({
         categories: violations(),
@@ -201,6 +217,7 @@ export function queue(v: View, quick = false) {
         school: v.form.filterSchool,
         campus: v.form.filterCampus,
         module: v.form.module,
+        group_id: v.form.filterSchool === filter.school && v.form.module === 'wiki' ? v.form.board || undefined : undefined,
       })
       v.set({ drawer: false })
       await tasks()

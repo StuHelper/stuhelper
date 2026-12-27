@@ -13,6 +13,7 @@
         </scroll-view>
         <view class="tools">
           <view wx:if="{{caps.catalog}}" class="chip" data-route="recent" bindtap="link"><t-icon name="history"/>{{msg['search.recent']}}</view>
+          <view wx:if="{{caps.wiki}}" class="chip" data-route="wiki" bindtap="link"><t-icon name="book-open"/>{{msg['wiki.title']}}</view>
           <view wx:if="{{model.compare}}" class="chip" data-route="compare" bindtap="link"><t-icon name="chart-bar"/>{{msg['mp.compare']}}</view>
           <view wx:if="{{form.kind==='resource'}}" class="inline-meta link push" data-route="resources" bindtap="link"><text>{{msg['resources.title']}}</text><t-icon t-class="arrow" name="chevron-right"/></view>
           <text wx:elif="{{searchable}}" class="link push" data-route="search" bindtap="link">{{msg['catalog.global']}}</text>

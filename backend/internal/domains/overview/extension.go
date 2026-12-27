@@ -3,7 +3,6 @@ package overview
 import (
 	"context"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -74,28 +73,9 @@ func (*Extension) Register(a *app.API) {
 			// 1. Moderation waiting tasks per permitted module.
 			modScope := &app.ModerationScope{School: in.School}
 			if modScope.Restrict(actor.Grants, "moderation.decide") {
-				var modules []string
-				allModules := false
-				for _, g := range actor.Grants {
-					if g.Permission != "moderation.decide" || g.GroupID != "*" {
-						continue
-					}
-					if g.School != "*" && g.School != app.Dimension(in.School) {
-						continue
-					}
-					if g.Module == "*" {
-						allModules = true
-						modules = nil
-						break
-					}
-					if !slices.Contains(modules, g.Module) {
-						modules = append(modules, g.Module)
-					}
-				}
 				rows, err := q.CoreOverviewModerationStats(ctx, sqlc.CoreOverviewModerationStatsParams{
-					School:     in.School,
-					AllModules: allModules,
-					Modules:    modules,
+					School:  in.School,
+					ActorID: actor.ID,
 				})
 				if err != nil {
 					return err

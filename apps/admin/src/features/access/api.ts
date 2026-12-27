@@ -2,8 +2,10 @@ import type { components, paths } from '@stuhelper/client-core'
 import { useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 import type { Scope } from '../../shared/scope'
 
-export type Role = components['schemas']['RolesRow']
-export type Binding = components['schemas']['BindingView']
+type Schema = components['schemas']
+export type Role = Schema['RoleView']
+export type AssignableRole = Schema['RolesRow']
+export type Binding = Schema['BindingView']
 type RoleEdit = { role: Role; reason?: string; deleting: boolean }
 
 export function useRoles() {
@@ -52,7 +54,7 @@ export function useBindings(scope: () => Scope, manages: (scope: Scope) => boole
 }
 
 export function useBind() {
-  return useScopedMutation<components['schemas']['BindingInputBody']>(async (http, body) => {
+  return useScopedMutation<Schema['BindingInputBody']>(async (http, body) => {
     await http.api().POST('/api/v1/admin/bindings', { body })
   })
 }

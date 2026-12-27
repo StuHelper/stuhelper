@@ -61,7 +61,7 @@ const revealPath = computed(() => {
     school: item.school,
     campus: item.campus || '*',
     module: 'module' in item ? item.module : adapter.module,
-    group_id: '*',
+    group_id: 'preview' in item ? item.group_id : '*',
   }
   if (
     principal.value?.is_super_admin ||

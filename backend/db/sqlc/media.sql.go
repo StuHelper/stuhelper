@@ -83,7 +83,8 @@ func (q *Queries) AdvanceMediaUpload(ctx context.Context, arg AdvanceMediaUpload
 const claimMediaUpload = `-- name: ClaimMediaUpload :one
 UPDATE core.media_uploads SET state='completing',updated_at=now() WHERE id=$1::text::uuid
     AND owner_id=$2::text::uuid AND state='open' AND uploaded_bytes=$3::bigint AND expires_at>now()
- RETURNING id::text,filename,declared_size,uploaded_bytes,expected_sha256,purpose,staging_key,coalesce((SELECT slug
+ RETURNING id::text,filename,declared_size,uploaded_bytes,expected_sha256,purpose,staging_key,
+    coalesce(school_id::text,'')::text AS school_id,coalesce((SELECT slug
     FROM core.schools WHERE id=school_id),'')::text AS school
 `
 
@@ -101,6 +102,7 @@ type ClaimMediaUploadRow struct {
 	ExpectedSha256 string `json:"expected_sha256"`
 	Purpose        string `json:"purpose"`
 	StagingKey     string `json:"staging_key"`
+	SchoolID       string `json:"school_id"`
 	School         string `json:"school"`
 }
 
@@ -115,6 +117,7 @@ func (q *Queries) ClaimMediaUpload(ctx context.Context, arg ClaimMediaUploadPara
 		&i.ExpectedSha256,
 		&i.Purpose,
 		&i.StagingKey,
+		&i.SchoolID,
 		&i.School,
 	)
 	return i, err
@@ -211,16 +214,17 @@ func (q *Queries) CountOpenUploads(ctx context.Context, uid string) (int64, erro
 }
 
 const createMediaAsset = `-- name: CreateMediaAsset :one
-WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$5::text::uuid
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$6::text::uuid
     AND state IN ('ready','uploading')
  RETURNING id, storage_driver, object_key, sha256, size_bytes, protection_class, stored_size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
- INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
-    SELECT nullif($1::text,'')::uuid,id,$2::text,$3::text,
-    $4::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text
+ INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
+    SELECT nullif($1::text,'')::uuid,nullif($2::text,'')::uuid,id,$3::text,$4::text,
+    $5::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text
 `
 
 type CreateMediaAssetParams struct {
 	Uid      string `json:"uid"`
+	SchoolID string `json:"school_id"`
 	Purpose  string `json:"purpose"`
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
@@ -230,6 +234,7 @@ type CreateMediaAssetParams struct {
 func (q *Queries) CreateMediaAsset(ctx context.Context, arg CreateMediaAssetParams) (string, error) {
 	row := q.db.QueryRow(ctx, createMediaAsset,
 		arg.Uid,
+		arg.SchoolID,
 		arg.Purpose,
 		arg.Filename,
 		arg.Mime,
@@ -314,15 +319,16 @@ func (q *Queries) CreateMediaUpload(ctx context.Context, arg CreateMediaUploadPa
 }
 
 const createSystemMediaAsset = `-- name: CreateSystemMediaAsset :one
-WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$6::text::uuid
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$7::text::uuid
     AND state IN ('ready','uploading')
  RETURNING id, storage_driver, object_key, sha256, size_bytes, protection_class, stored_size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
- INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
-    SELECT NULL,id,$1::text,$2::text,
-    $3::text,size_bytes,sha256,'active',$4::text,$5::text::uuid FROM ref RETURNING id::text
+ INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,module,target_id)
+    SELECT NULL,nullif($1::text,'')::uuid,id,$2::text,$3::text,
+    $4::text,size_bytes,sha256,'active',$5::text,$6::text::uuid FROM ref RETURNING id::text
 `
 
 type CreateSystemMediaAssetParams struct {
+	SchoolID string `json:"school_id"`
 	Purpose  string `json:"purpose"`
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
@@ -333,6 +339,7 @@ type CreateSystemMediaAssetParams struct {
 
 func (q *Queries) CreateSystemMediaAsset(ctx context.Context, arg CreateSystemMediaAssetParams) (string, error) {
 	row := q.db.QueryRow(ctx, createSystemMediaAsset,
+		arg.SchoolID,
 		arg.Purpose,
 		arg.Filename,
 		arg.Mime,
@@ -362,6 +369,7 @@ func (q *Queries) ExpireMediaUploads(ctx context.Context) (int64, error) {
 const expireStagingAssets = `-- name: ExpireStagingAssets :execrows
 WITH candidates AS (
  SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
+ AND NOT EXISTS (SELECT FROM core.wiki_images wi WHERE wi.asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)
@@ -454,14 +462,16 @@ func (q *Queries) LockMediaBlob(ctx context.Context, arg LockMediaBlobParams) (L
 const lockReusableBlob = `-- name: LockReusableBlob :one
 SELECT b.id::text AS id,a.mime_type FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id
     WHERE a.owner_id=$1::text::uuid AND a.purpose=$2::text AND a.state IN ('staging','active')
-    AND b.sha256=$3::text AND b.size_bytes=$4::bigint AND b.storage_driver=$5::text
-    AND b.protection_class=$6::text
+    AND (a.purpose <> 'wiki_image' OR a.school_id=nullif($3::text,'')::uuid)
+    AND b.sha256=$4::text AND b.size_bytes=$5::bigint AND b.storage_driver=$6::text
+    AND b.protection_class=$7::text
     AND b.state='ready' LIMIT 1 FOR UPDATE OF b
 `
 
 type LockReusableBlobParams struct {
 	Uid             string `json:"uid"`
 	Purpose         string `json:"purpose"`
+	SchoolID        string `json:"school_id"`
 	Sha             string `json:"sha"`
 	Size            int64  `json:"size"`
 	Driver          string `json:"driver"`
@@ -477,6 +487,7 @@ func (q *Queries) LockReusableBlob(ctx context.Context, arg LockReusableBlobPara
 	row := q.db.QueryRow(ctx, lockReusableBlob,
 		arg.Uid,
 		arg.Purpose,
+		arg.SchoolID,
 		arg.Sha,
 		arg.Size,
 		arg.Driver,
@@ -532,6 +543,7 @@ WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now(
  WHERE ($1::text='' OR a.owner_id=$1::text::uuid) AND (
    ($2::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity','teacher_homepage'))))
    OR (a.state='active' AND a.module=$2::text AND a.target_id=ANY($3::text[]::uuid[])))
+ AND NOT EXISTS (SELECT FROM core.wiki_images wi WHERE wi.asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.resource_files f WHERE f.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.community_post_images i WHERE i.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM identity.users u WHERE u.avatar_asset_id=a.id OR u.pending_avatar_asset_id=a.id)

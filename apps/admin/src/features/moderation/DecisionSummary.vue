@@ -6,7 +6,8 @@ import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
 import { useDirectModeration } from './api'
 import type { AdminEntry, Schema } from './api'
-import { diffText } from './textDiff'
+import TextDiffView from '@stuhelper/vue-core/diff'
+import WikiTaskImage from './WikiTaskImage.vue'
 
 const props = defineProps<{
   spec?: Schema['KindSpec']
@@ -28,12 +29,8 @@ const proposed = computed(
   () =>
     props.task?.preview.proposed_body ?? (props.spec?.proposal_mode === 'replace' ? '' : undefined),
 )
-const proposedSegments = computed(() => {
-  const body =
-    props.entry?.body ?? props.task?.preview.original_body ?? props.task?.preview.body ?? ''
-  if (proposed.value === undefined) return []
-  return diffText(body, append.value ? body + '\n' + proposed.value : proposed.value)
-})
+const baseline = computed(() => props.entry?.body ?? props.task?.preview.original_body ??
+  (props.task?.module === 'wiki' ? '' : props.task?.preview.body ?? ''))
 </script>
 
 <template>
@@ -43,7 +40,7 @@ const proposedSegments = computed(() => {
       {{ task.preview.title }}
     </h3>
     <p class="whitespace-pre-wrap break-words">
-      {{ task.preview.original_body ?? task.preview.body }}
+      {{ task.module === 'wiki' ? task.preview.body : task.preview.original_body ?? task.preview.body }}
     </p>
   </section>
 
@@ -56,8 +53,10 @@ const proposedSegments = computed(() => {
       :key="file.preview_url ?? file.filename"
       class="break-words"
     >
+      <WikiTaskImage v-if="task.content_kind === 'wiki_submit' && task.state === 'waiting' && file.preview_url"
+        :key="task.id" :url="file.preview_url" :school="task.school" :task="task.id" :name="file.filename" />
       <Button
-        v-if="file.preview_url"
+        v-else-if="file.preview_url && task.module !== 'wiki'"
         type="link"
         @click="emit('preview', { url: file.preview_url, name: file.filename })"
         >{{ file.filename }}</Button
@@ -75,21 +74,7 @@ const proposedSegments = computed(() => {
         {{ t(showDiff ? 'page.moderation.showPlain' : 'page.moderation.showDiff') }}
       </Button>
     </div>
-    <p v-if="showDiff" class="whitespace-pre-wrap break-words text-sm">
-      <template v-for="(segment, index) in proposedSegments" :key="index">
-        <del
-          v-if="segment.kind === 'removed'"
-          class="bg-red-500/15 text-red-700 line-through dark:text-red-300"
-          >{{ segment.text }}</del
-        >
-        <ins
-          v-else-if="segment.kind === 'added'"
-          class="bg-emerald-500/15 text-emerald-700 underline dark:text-emerald-300"
-          >{{ segment.text }}</ins
-        >
-        <span v-else>{{ segment.text }}</span>
-      </template>
-    </p>
+    <TextDiffView v-if="showDiff" :before="baseline" :after="append ? baseline + '\n' + proposed : proposed" />
     <p v-else class="whitespace-pre-wrap break-words text-sm">
       {{ proposed }}
     </p>

@@ -591,6 +591,7 @@ func (e *Extension) storeSystemHomepageImage(ctx context.Context, tx pgx.Tx, tar
 
 	assetID, err = q.CreateSystemMediaAsset(ctx, sqlc.CreateSystemMediaAssetParams{
 		Blob:     blobID,
+		SchoolID: "",
 		Purpose:  "teacher_homepage_image",
 		Filename: name,
 		Mime:     info.ContentType,

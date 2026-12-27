@@ -1,25 +1,39 @@
 import '../../api/generated/api.dart';
 
+bool queueGrant(Grant g) =>
+    g.permission == 'moderation.decide' &&
+    (g.groupId == '*' ||
+        (g.school != '*' &&
+            g.module == 'wiki' &&
+            RegExp(r'^wiki\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$')
+                .hasMatch(g.groupId)));
+
 typedef Scope = ({String school, String campus, String module});
 
-Set<Scope> moderationScopes(Principal? user, String school) {
-  final grants =
-      user?.grants.where(
-        (g) => g.permission == 'moderation.decide' && g.groupId == '*',
-      ) ??
-      <Grant>[];
+typedef QueueScope = ({
+  String school,
+  String campus,
+  String module,
+  String groupId,
+});
+
+Set<QueueScope> moderationScopes(Principal? user, String school) {
+  final grants = user?.grants.where(queueGrant) ?? <Grant>[];
   String specific(String v) => v == '*' ? '' : v;
+  QueueScope scope(Grant g, String slug) => (
+    school: slug,
+    campus: specific(g.campus),
+    module: specific(g.module),
+    groupId: specific(g.groupId),
+  );
   return {
-    if (user?.isSuperAdmin == true) (school: school, campus: '', module: ''),
+    if (user?.isSuperAdmin == true)
+      (school: school, campus: '', module: '', groupId: ''),
     for (final g in grants.where((g) => g.school == '*' || g.school == school))
-      (school: school, campus: specific(g.campus), module: specific(g.module)),
-    for (final g in grants)
-      (
-        school: specific(g.school),
-        campus: specific(g.campus),
-        module: specific(g.module),
-      ),
-    if (user?.isSuperAdmin == true) (school: '', campus: '', module: ''),
+      scope(g, school),
+    for (final g in grants) scope(g, specific(g.school)),
+    if (user?.isSuperAdmin == true)
+      (school: '', campus: '', module: '', groupId: ''),
   };
 }
 
@@ -123,6 +137,7 @@ extension Rights on CardTarget {
 
 bool needsCategory(String action, KindSpec? kind, String module) {
   if (kind == null && module == 'community') return false;
+  if (kind?.kind == 'wiki_submit' && action == 'approve') return false;
   if (kind != null &&
       kind.quickApprove.isNotEmpty &&
       kind.quickApprove == action) {

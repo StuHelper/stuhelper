@@ -20,6 +20,7 @@ class TaskDetail {
     required this.decisionAction,
     this.decisionId,
     required this.decisionReason,
+    required this.groupId,
     required this.id,
     this.messages,
     required this.module,
@@ -74,6 +75,9 @@ class TaskDetail {
 
   @JsonKey(name: "decision_reason", required: true, disallowNullValue: true)
   final String decisionReason;
+
+  @JsonKey(name: "group_id", required: true, disallowNullValue: true)
+  final String groupId;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;

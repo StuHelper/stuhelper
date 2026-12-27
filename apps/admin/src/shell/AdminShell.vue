@@ -62,6 +62,13 @@ watchEffect(() => {
 })
 // Keep only applied filter dimensions for each open tab. The school is shared.
 const tabs = ref(new Map<string, LocationQuery>())
+watch(school, () => {
+  for (const [path, query] of tabs.value) {
+    if (query.module === 'wiki' && path.startsWith('/moderation/')) {
+      tabs.value.set(path, { module: query.module })
+    }
+  }
+})
 const tabStrip = useTemplateRef('tabStrip')
 useActiveScroll(tabStrip, '.active', 'horizontal')
 const activePath = computed(() =>

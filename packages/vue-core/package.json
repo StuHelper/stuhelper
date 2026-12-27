@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./diff": "./src/TextDiffView.vue",
     "./pdf": "./src/pdfCanvas.ts"
   },
   "scripts": {
@@ -11,12 +12,13 @@
     "typecheck": "vue-tsc --noEmit"
   },
   "dependencies": {
-    "pdfjs-dist": "^6.5.438",
-    "vue": "^3.5.0",
-    "vue-router": "^5.0.0",
-    "vue-i18n": "^11.0.0",
     "@stuhelper/client-core": "workspace:*",
     "@stuhelper/i18n": "workspace:*",
-    "@tanstack/vue-query": "^5.0.0"
+    "@tanstack/vue-query": "^5.0.0",
+    "diff": "^10.0.1",
+    "pdfjs-dist": "^6.5.438",
+    "vue": "^3.5.0",
+    "vue-i18n": "^11.0.0",
+    "vue-router": "^5.0.0"
   }
 }

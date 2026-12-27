@@ -113,13 +113,13 @@ type schoolSearchInput struct {
 	SchoolPathInput
 	SearchInput
 	Department string `query:"department_id" format:"uuid"`
-	Kind       string `query:"kind" enum:"all,course,teacher,resource,post,review" default:"all"`
+	Kind       string `query:"kind" enum:"all,course,teacher,resource,post,review,wiki" default:"all"`
 }
 
 type globalSearchInput struct {
 	SearchInput
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
-	Kind   string `query:"kind" enum:"all,school,course,teacher,resource,post,review" default:"all"`
+	Kind   string `query:"kind" enum:"all,school,course,teacher,resource,post,review,wiki" default:"all"`
 }
 
 func catalogError(err error) error {
@@ -319,7 +319,7 @@ func (a *routes) searchScopes(ctx context.Context, f Filter) ([]string, error) {
 				continue
 			}
 		}
-		for _, kind := range []string{"school", "course", "teacher", "post", "review", "resource"} {
+		for _, kind := range []string{"school", "course", "teacher", "post", "review", "resource", "wiki"} {
 			if (f.Kind != "all" && f.Kind != kind) || (kind == "school" && !f.IncludeSchools) {
 				continue
 			}

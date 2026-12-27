@@ -28,8 +28,10 @@ function roleDetails(params: Schema['NotificationParams']) {
 
 function projectNotification(row: Schema['Notification']) {
   const linked = !!destination(row)
+  const hiddenWiki = row.target_kind === 'wiki_page' && !linked
   let status = ''
-  if (row.target_status === 'unavailable') status = t('notifications.unavailable')
+  if (hiddenWiki) status = t('wiki.unavailable')
+  else if (row.target_status === 'unavailable') status = t('notifications.unavailable')
   else if (row.target_status === 'owner_only')
     status = linked ? t('notifications.ownerOnly') : t('notifications.ownerOnlyStatus')
   return {
@@ -37,7 +39,7 @@ function projectNotification(row: Schema['Notification']) {
     box: row.box,
     title_key: row.title_key,
     read_at: row.read_at,
-    target_title: row.target_status === 'unavailable' ? '' : row.target_title,
+    target_title: hiddenWiki || row.target_status === 'unavailable' ? '' : row.target_title,
     linked,
     status,
     count:

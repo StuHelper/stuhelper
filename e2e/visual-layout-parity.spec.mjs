@@ -41,6 +41,9 @@ test.beforeAll(async ({ browser }) => {
     await acceptTermsIfRequired(member)
     await root.goto(overview)
     await login(root, 'admin')
+    // The Wiki administration browser reads the member-visible directory.
+    await root.goto(web + '/courses')
+    await acceptTermsIfRequired(root)
     accounts.member = await member.context().cookies()
     accounts.admin = await root.context().cookies()
 
@@ -100,9 +103,9 @@ async function checkCampus(page, locale, mobile) {
     const cta = page.locator('.subnav .launcher-bar')
     await fits(row)
     await expect(cta).toBeVisible()
-    const count = await row.locator('a').count()
-    expect(count).toBeGreaterThan(0)
-    expect(count).toBeLessThanOrEqual(6)
+    expect(await row.locator('a').evaluateAll((links) => links.map((link) => link.pathname))).toEqual([
+      '/campus', '/courses', '/teachers', '/resources', '/wiki', '/community', '/groups',
+    ])
     await checkInlineOrder(row, cta, locale)
   }
   const checkboxes = page.locator('input[type=checkbox]:visible, [role=checkbox]:visible')
@@ -460,7 +463,7 @@ async function checkAdminRoutes(page, locale, theme, mobile) {
   if (mobile) await button(page, locale === 'zh-CN' ? '切换侧边栏' : 'Toggle sidebar').click()
   await expandAdminMenu(page)
   const links = page.locator('nav.admin-navigation a:visible')
-  await expect(links).toHaveCount(25)
+  await expect(links).toHaveCount(28)
   const routes = await links.evaluateAll((items) => items.map((a) => ({
     href: a.href, path: a.pathname, label: a.innerText.trim(),
   })))

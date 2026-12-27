@@ -13,6 +13,7 @@ export interface PendingIntent {
 // Keep only the identifiers used to enter a screen, never a raw page query.
 const fields: Record<string, string[]> = {
   subject: ['kind'],
+  wikiPage: ['anchor'],
   review: ['id', 'mine'],
   post: ['mine'],
   resource: ['mine'],

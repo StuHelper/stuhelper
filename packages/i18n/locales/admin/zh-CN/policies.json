@@ -28,5 +28,10 @@
   "policy.notifications.unread_retention_days.title": "未读通知保留天数",
   "policy.notifications.unread_retention_days.description": "从最后一次更新起算，保留 1 至 730 天。超期通知不再显示，也不计入未读数。",
   "policy.notifications.aggregation_seconds.title": "互动通知合并间隔（秒）",
-  "policy.notifications.aggregation_seconds.description": "在此间隔内，将同一内容的同类互动合并到未读通知中。设为 0 关闭合并，最长 86400 秒。"
+  "policy.notifications.aggregation_seconds.description": "在此间隔内，将同一内容的同类互动合并到未读通知中。设为 0 关闭合并，最长 86400 秒。",
+  "policy.wiki.edit_mode.title": "知识库编辑模式",
+  "policy.wiki.edit_mode.description": "设置本校成员能否编辑词条及是否需要先审核",
+  "policies.read_only": "只读",
+  "policies.review_required": "提交后审核",
+  "policies.trusted_publish": "可信编辑可直接发布"
 }

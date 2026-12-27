@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { wikiFeedback } from '../wiki/paths'
 import { useI18n } from 'vue-i18n'
 import { MessageSquarePlus, Paperclip, X } from 'lucide-vue-next'
 import { errorCode, useErrorText, useFormat } from '@stuhelper/vue-core'
@@ -43,6 +45,20 @@ const selectedId = ref('')
 const detail = useMyFeedbackDetail(() => selectedId.value)
 const replyBody = ref('')
 const replyMutation = useReplyMyFeedbackTicket()
+
+const route = useRoute()
+watch(
+  () => route.query,
+  (query) => {
+    const source = wikiFeedback(query)
+    if (!source || creating.value || attachments.value.length || subject.value || body.value) return
+    category.value = 'suggestion'
+    subject.value = t('wiki.feedbackSubject', source)
+    body.value = t('wiki.feedbackBody', source)
+    creating.value = true
+  },
+  { immediate: true },
+)
 
 function stateTone(state: string) {
   if (state === 'resolved') return 'success'

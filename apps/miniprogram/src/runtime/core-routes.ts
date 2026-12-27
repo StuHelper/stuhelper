@@ -59,6 +59,23 @@ export const routes = {
     member: true,
     capability: 'catalog',
   },
+  wiki: {
+    title: 'wiki.title',
+    root: 'wiki',
+    member: true,
+    requireSchool: true,
+    capability: 'wiki',
+    sensitive: true,
+  },
+  wikiPage: {
+    title: 'search.kinds.wiki',
+    root: 'wiki',
+    path: '/subpackages/wiki/page',
+    member: true,
+    requireSchool: true,
+    capability: 'wiki',
+    sensitive: true,
+  },
   resources: {
     requireSchool: true,
     title: 'resources.title',
@@ -130,11 +147,14 @@ export const targets = {
   resource: 'resource',
   review: 'review',
   group: 'group',
+  wiki: 'wikiPage',
+  wiki_page: 'wikiPage',
 } as const
 
 export type Route = keyof typeof routes
 export const corePath = (name: Route) => {
   const info: RouteMeta = routes[name]
+  if (typeof info.path === 'string') return info.path
   return (info.root ? '/subpackages/' + info.root + '/' : '/pages/') + name
 }
 

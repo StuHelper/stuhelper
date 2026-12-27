@@ -14,4 +14,5 @@ const _$SearchCatalogKindEnumMap = {
   SearchCatalogKind.resource: 'resource',
   SearchCatalogKind.post: 'post',
   SearchCatalogKind.review: 'review',
+  SearchCatalogKind.wiki: 'wiki',
 };

@@ -21,6 +21,7 @@ const { t } = useI18n()
             school: route.query.school,
             campus: route.query.campus,
             module: route.query.module,
+            group_id: route.query.group_id,
           },
         }"
       >

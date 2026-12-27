@@ -748,8 +748,10 @@ func TestConformanceModerationCategories(t *testing.T) {
     SELECT school_id,$2,replace($3::text,'_appeal',''),id,1,'hide',author_id,2,true FROM target WHERE right($3::text,7)='_appeal'
     RETURNING id
  )
- INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,target_revision,reporter_id,appeal_decision_id)
- SELECT $1,school_id,$2,$3,id,2,author_id,(SELECT id FROM prior) FROM target RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
+ INSERT INTO platform.moderation_tasks(ticket_no,school_id,module,content_kind,target_id,target_revision,reporter_id,appeal_decision_id,group_id,payload)
+ SELECT $1,school_id,$2,$3,id,2,author_id,(SELECT id FROM prior),
+ CASE WHEN $2='wiki' THEN 'wiki.'||uuidv7() ELSE '*' END,
+ CASE WHEN $3='wiki_report' THEN jsonb_build_object('revision_id',uuidv7()) ELSE '{}'::jsonb END FROM target RETURNING id::text`, fmt.Sprintf("RV%012d", i+1), spec.Module, spec.Kind, r.ID).Scan(&id)
 		if err != nil {
 			t.Fatal(err)
 		}

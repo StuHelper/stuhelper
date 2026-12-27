@@ -1,0 +1,176 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/wiki"
+)
+
+func TestWiki2ImageTakedown(t *testing.T) {
+	for _, action := range []string{"suppress", "hide", "remove"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			f := wikiPages(t)
+			m, a, p := f.member, f.root, f.rootPage
+			image := p.Images[0]
+			f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND owner_id IS DISTINCT FROM (SELECT id FROM identity.users WHERE username='member')", image.AssetID)
+			md := "![map](wiki-asset://" + image.AssetID + ")"
+			draft := f.draft() // The imported image was copied without uploading it.
+			f.mode("trusted_publish", 0)
+			base, revision := p.Revision.ID, 1
+			if action == "suppress" {
+				// Keep the page editable and the proposal waiting when only the
+				// historical revision containing the image is suppressed.
+				next := f.submit(a, f.change("no image", 1, base))
+				base, revision = next.RevisionID, 2
+			}
+			sub := f.submit(m, f.change(md, revision, base))
+			mine := wikiBase + "me/drafts/" + draft.ID
+			images := []string{
+				strings.TrimPrefix(image.URL, "/api/v1/"),
+				mine + "/images/" + image.AssetID,
+				wikiBase + "me/submissions/" + sub.SubmissionID + "/images/" + image.AssetID,
+			}
+			preview := fmt.Sprintf(`{"short_code":%q,"markdown":%q}`, p.ShortCode, md)
+			for _, path := range images {
+				m.do("GET", path, "", 200)
+			}
+			m.do("POST", wikiBase+"preview", preview, 200)
+			switch action {
+			case "suppress":
+				a.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":2}`, p.Revision.ID), 200)
+				a.do("GET", "admin/"+wikiBase+"tasks/"+sub.TaskID+"/images/"+image.AssetID, "", 200)
+				a.do("POST", decisionPath(sub.TaskID), wikiDecision, 200)
+			case "hide":
+				a.do("POST", f.admin()+"/visibility", `{"action":"hide","expected_page_revision":1}`, 200)
+			case "remove":
+				a.do("POST", f.admin()+"/remove", `{"expected_page_revision":1}`, 200)
+			}
+			for _, path := range images {
+				m.do("GET", path, "", 404)
+			}
+			m.do("POST", wikiBase+"preview", preview, 422)
+			m.do("PUT", mine, fmt.Sprintf(`{"expected_draft_revision":1,"markdown":%q}`, md), 422)
+			body := f.change(md, revision+1, base)
+			m.do("POST", f.path()+"/submissions", body, 422)
+			f.grantWiki("wiki.edit.trusted")
+			m.do("POST", f.path()+"/submissions", body, 422)
+			f.count(1, "SELECT count(*) FROM core.wiki_drafts WHERE id=$1 AND revision=1", draft.ID)
+			f.count(1, "SELECT count(*) FROM core.wiki_submissions WHERE page_id=$1", p.ID)
+			f.count(1, "SELECT count(*) FROM core.wiki_revision_images WHERE asset_id=$1", image.AssetID)
+			f.count(0, "SELECT count(*) FROM core.wiki_revision_images i JOIN core.visible_wiki_revisions r ON r.id=i.revision_id WHERE i.asset_id=$1", image.AssetID)
+			if action != "suppress" {
+				// No private reference: keep the page indistinguishable from an unknown code.
+				a.do("POST", wikiBase+"preview", preview, 404)
+				m.do("POST", f.path()+"/submissions", fmt.Sprintf(`{"draft_id":%q,"expected_draft_revision":1,"base_revision_id":%q,"expected_page_revision":2}`, draft.ID, base), 422)
+			}
+			if action == "hide" {
+				a.do("POST", f.admin()+"/visibility", `{"action":"restore","expected_page_revision":2}`, 200)
+				for _, path := range images {
+					m.do("GET", path, "", 200)
+				}
+			} else {
+				// A retained submission alone must not restore access either.
+				m.do("DELETE", mine, "", 204)
+				m.do("POST", wikiBase+"preview", preview, 422)
+				m.do("POST", f.path()+"/submissions", body, 422)
+			}
+		})
+	}
+}
+
+func TestWiki2ImageStillVisibleInAnotherRevision(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	m, a, p := f.member, f.root, f.rootPage
+	md := "![same](wiki-asset://" + p.Images[0].AssetID + ")"
+	d := f.draft()
+	f.mode("trusted_publish", 0)
+	next := f.submit(a, f.change(md, 1, p.Revision.ID))
+	sub := f.submit(m, f.change(md, 2, next.RevisionID))
+	a.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":2}`, p.Revision.ID), 200)
+	m.do("GET", strings.TrimPrefix(p.Images[0].URL, "/api/v1/"), "", 404)
+	m.do("GET", wikiBase+"me/drafts/"+d.ID+"/images/"+p.Images[0].AssetID, "", 200)
+	m.do("GET", wikiBase+"me/submissions/"+sub.SubmissionID+"/images/"+p.Images[0].AssetID, "", 200)
+	m.do("PUT", wikiBase+"me/drafts/"+d.ID, fmt.Sprintf(`{"expected_draft_revision":1,"markdown":%q}`, md), 200)
+}
+
+func TestWiki2SuppressUppercaseCurrentRevision(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	p := f.rootPage
+	f.count(1, "SELECT count(*) FROM core.wiki_search WHERE page_id=$1", p.ID)
+	f.count(2, "SELECT count(*) FROM core.wiki_links WHERE page_id=$1", p.ID)
+	body := fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":1}`, strings.ToUpper(p.Revision.ID))
+	v := decode[wiki.WikiVisibility](t, f.root.do("POST", f.admin()+"/visibility", body, 200))
+	if v.State != "hidden" || !v.AIHold {
+		t.Fatal(v)
+	}
+	f.count(1, "SELECT count(*) FROM core.wiki_pages WHERE id=$1 AND state='hidden' AND active_revision_id=$2", p.ID, p.Revision.ID)
+	f.count(0, "SELECT count(*) FROM core.wiki_search WHERE page_id=$1", p.ID)
+	f.count(0, "SELECT count(*) FROM core.wiki_links WHERE page_id=$1", p.ID)
+}
+
+func TestWiki2UnavailableProposalPreview(t *testing.T) {
+	for _, reason := range []string{"inactive_campus", "suppressed_base"} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			f := wikiPages(t)
+			a, p := f.root, f.rootPage
+			sub := f.submit(f.member, f.change("proposal", 1, p.Revision.ID))
+			if reason == "inactive_campus" {
+				f.exec("UPDATE core.campuses SET status='inactive' WHERE id=(SELECT campus_id FROM core.wiki_pages WHERE id=$1)", p.ID)
+			} else {
+				// A previously suppressed base with a stale published page pointer.
+				f.exec("UPDATE core.wiki_controls SET suppressed=true,checked_at=NULL WHERE revision_id=$1", p.Revision.ID)
+			}
+			detail := decode[moderation.TaskDetail](t, a.do("GET", taskList+"/"+sub.TaskID, "", 200))
+			v := detail.Preview
+			if detail.State != "waiting" || v.ShortCode != p.ShortCode || v.Title+v.Body+v.OriginalBody+v.ProposedBody != "" || len(v.Fields)+len(v.Attachments) != 0 {
+				t.Fatal(detail.State, v.Title, v.ShortCode)
+			}
+			if reason == "inactive_campus" {
+				if got := decode[Problem](t, a.do("POST", decisionPath(sub.TaskID), wikiApprove, 409)); got.Code != "wiki_task_stale" {
+					t.Fatal(got)
+				}
+			}
+			a.do("POST", decisionPath(sub.TaskID), wikiDecision, 200)
+			f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND decision_action='reject'", sub.TaskID)
+		})
+	}
+}
+
+func TestWiki2SuppressedReportTarget(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	a, m, p := f.root, f.member, f.rootPage
+	f.mode("trusted_publish", 0)
+	next := f.submit(a, f.change("new revision", 1, p.Revision.ID))
+	body := fmt.Sprintf(`{"revision_id":%q,"category":"spam","reason":"review"}`, p.Revision.ID)
+	report := decode[wiki.WikiReportReceipt](t, m.do("POST", f.path()+"/reports", body, 200))
+	a.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":2}`, p.Revision.ID), 200)
+	if got := decode[Problem](t, a.do("POST", decisionPath(report.ID), wikiHide, 409)); got.Code != "wiki_task_stale" {
+		t.Fatal(got)
+	}
+	f.count(1, "SELECT count(*) FROM core.visible_wiki_search WHERE page_id=$1 AND revision_id=$2", p.ID, next.RevisionID)
+	a.do("POST", decisionPath(report.ID), wikiDecision, 200)
+}
+
+func TestWiki2TaskImageChecksSessionBeforeLookup(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	binding := f.grantWiki("moderation.decide")
+	path := "admin/" + wikiBase + "tasks/" + f.rootPage.Revision.ID + "/images/" + f.rootPage.Images[0].AssetID
+	f.member.do("GET", path, "", 404)
+	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now()+interval '1 day' WHERE username='member'")
+	f.member.do("GET", path, "", 403)
+	f.exec("UPDATE identity.users SET status='active',closure_effective_at=NULL WHERE username='member'")
+	f.root.do("DELETE", "admin/bindings/"+binding, "", 204)
+	f.member.do("GET", path, "", 403)
+	other := f.root.createRole("other_school_reviewer", "moderation.decide")
+	f.root.grant("member", other, wikiScope("west", "*", "*"))
+	f.member.do("GET", path, "", 403)
+}

@@ -410,7 +410,10 @@ func (q *Queries) ListNotificationIDsByBoxAfter(ctx context.Context, arg ListNot
 
 const listNotifications = `-- name: ListNotifications :many
 SELECT n.id::text AS id, n.box,n.kind,n.source_module,n.target_kind,coalesce(n.target_id::text,'')::text AS target_id,
-    n.title_key,n.reason_code,n.params,n.actor_count,n.read_at,n.created_at,n.updated_at,
+    n.title_key,n.reason_code,
+    (CASE WHEN n.target_kind='wiki_page' THEN
+      CASE WHEN t.visible THEN jsonb_build_object('school',t.school_slug) ELSE '{}'::jsonb END
+      ELSE n.params END)::jsonb AS params,n.actor_count,n.read_at,n.created_at,n.updated_at,
     (CASE WHEN t.visible THEN 'accessible' WHEN t.own THEN 'owner_only' ELSE 'unavailable' END)::text AS target_status,
     (CASE WHEN t.visible OR t.own THEN t.title ELSE '' END)::text AS target_title,
     (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code,
@@ -467,12 +470,16 @@ FROM core.notifications n LEFT JOIN LATERAL (
     FROM platform.feedback_tickets ft
     WHERE n.target_kind='feedback_ticket' AND ft.id=n.target_id
     UNION ALL
+    SELECT true, false, v.title, v.short_code, v.school_slug
+    FROM core.visible_wiki_pages v
+    WHERE n.target_kind='wiki_page' AND v.id=n.target_id
+    UNION ALL
     SELECT true, false, teacher.name, teacher.short_code, teacher.school_slug
     FROM core.visible_teachers teacher
     WHERE n.target_kind='teacher_homepage' AND teacher.id=n.target_id
     UNION ALL
     SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code,''
-    WHERE n.target_kind NOT IN ('role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket','teacher_homepage')
+    WHERE n.target_kind NOT IN ('wiki_page','role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket','teacher_homepage')
 ) t ON true
 WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC

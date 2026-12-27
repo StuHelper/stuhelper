@@ -105,3 +105,10 @@ SELECT b.id::text AS id,b.user_id::text AS user_id,u.username,u.display_name,b.r
 
 -- name: DeleteBinding :execrows
 DELETE FROM platform.role_bindings WHERE id=sqlc.arg(id)::text::uuid;
+
+-- name: EnsureTemplateRole :exec
+INSERT INTO platform.roles(code) VALUES (sqlc.arg(code)::text)
+ON CONFLICT (code) DO UPDATE SET is_system=false WHERE platform.roles.is_system;
+
+-- name: LockTemplateRole :one
+SELECT id::text FROM platform.roles WHERE code=sqlc.arg(code)::text AND NOT is_system FOR UPDATE;

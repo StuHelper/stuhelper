@@ -1,6 +1,11 @@
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
+bool _wikiVisible(Notification n) =>
+    n.targetStatus == 'accessible' &&
+    _shortCode.hasMatch(n.targetCode) &&
+    _slug.hasMatch(n.params.school ?? '');
+
 Widget inbox(BuildContext c) {
   final s = c.session, api = s.api;
   return Load.sliver(api.getNotificationPreferences, (prefs, reload) {
@@ -154,10 +159,13 @@ String _caption(BuildContext c, Notification n, bool linked) {
   String scope(String value) =>
       value == '*' ? c.tr('common.all') : '\u2068$value\u2069';
   final params = n.params;
+  final hiddenWiki = n.targetKind == 'wiki_page' && !linked;
   return [
     if (n.kind == 'interaction' && n.actorCount > 1)
       c.tr('notifications.count', {'count': n.actorCount}),
-    if (n.targetStatus != 'unavailable' && n.targetTitle.isNotEmpty)
+    if (!hiddenWiki &&
+        n.targetStatus != 'unavailable' &&
+        n.targetTitle.isNotEmpty)
       n.targetTitle,
     if (n.reasonCode.isNotEmpty)
       c.tr('violation.receipt', {
@@ -171,11 +179,14 @@ String _caption(BuildContext c, Notification n, bool linked) {
       if (params.module case final module? when module.isNotEmpty)
         c.tr('notifications.module', {'module': scope(module)}),
     ],
-    if (n.targetStatus == 'owner_only')
+    if (hiddenWiki)
+      c.tr('wiki.unavailable')
+    else if (n.targetStatus == 'owner_only')
       linked
           ? c.tr('notifications.ownerOnly')
           : c.tr('notifications.ownerOnlyStatus'),
-    if (n.targetStatus == 'unavailable') c.tr('notifications.unavailable'),
+    if (!hiddenWiki && n.targetStatus == 'unavailable')
+      c.tr('notifications.unavailable'),
     c.date(n.updatedAt),
   ].join(' · ');
 }
@@ -190,6 +201,9 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
   final school = n.params.school;
   final scopedSchool = school != null && _slug.hasMatch(school) ? school : '';
   switch (n.targetKind) {
+    case 'wiki_page':
+      if (!_wikiVisible(n) || !c.allowed('wikiPage')) return null;
+      return () => openTarget(c, n.targetKind, n.targetCode, scopedSchool);
     case 'oauth_app':
       return c.allowed('developerApps') ? () => c.visit('developerApps') : null;
     case 'role_binding':

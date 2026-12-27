@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
+import { useSchoolScope } from '@stuhelper/vue-core'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Button, Card, Form, FormItem, Input, Select } from 'ant-design-vue'
 import { violationCategories } from './violationCategories'
 import { taskStates } from './moderationRows'
 import { useDirectModeration, type Schema, type ModerationFilter } from './api'
+const school = useSchoolScope()
 const adapter = useDirectModeration()
 
 const props = defineProps<{
@@ -68,6 +71,7 @@ const contentKindOptions = computed(() =>
           @change="
             () => {
               filters.content_kind = ''
+              filters.group_id = ''
               emit('submit')
             }
           "
@@ -75,6 +79,9 @@ const contentKindOptions = computed(() =>
           :disabled="locked"
           :options="[{ value: '', label: t('page.common.all') }, ...moduleOptions]"
         />
+      </FormItem>
+      <FormItem v-if="mode === 'queue' && filters.module === 'wiki' && school" :label="t('wiki.section')">
+        <WikiSectionFilter v-model="filters.group_id" :school="school" :disabled="locked" @change="emit('submit')" />
       </FormItem>
       <FormItem :label="t('page.common.status')" html-for="moderationview-field-1">
         <Select

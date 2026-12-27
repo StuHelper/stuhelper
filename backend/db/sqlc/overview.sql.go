@@ -57,17 +57,27 @@ SELECT
     min(t.created_at)::timestamptz AS oldest_pending_at
 FROM platform.moderation_tasks t
 LEFT JOIN core.schools s ON s.id = t.school_id
+LEFT JOIN core.campuses c ON c.id = t.campus_id
 WHERE t.state = 'waiting'
   AND ($1::text = '' OR s.slug = $1::text)
-  AND ($2::boolean OR t.module = ANY($3::text[]))
+  AND EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = $2::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
 GROUP BY t.module
 ORDER BY t.module ASC
 `
 
 type CoreOverviewModerationStatsParams struct {
-	School     string   `json:"school"`
-	AllModules bool     `json:"all_modules"`
-	Modules    []string `json:"modules"`
+	School  string `json:"school"`
+	ActorID string `json:"actor_id"`
 }
 
 type CoreOverviewModerationStatsRow struct {
@@ -77,7 +87,7 @@ type CoreOverviewModerationStatsRow struct {
 }
 
 func (q *Queries) CoreOverviewModerationStats(ctx context.Context, arg CoreOverviewModerationStatsParams) ([]CoreOverviewModerationStatsRow, error) {
-	rows, err := q.db.Query(ctx, coreOverviewModerationStats, arg.School, arg.AllModules, arg.Modules)
+	rows, err := q.db.Query(ctx, coreOverviewModerationStats, arg.School, arg.ActorID)
 	if err != nil {
 		return nil, err
 	}

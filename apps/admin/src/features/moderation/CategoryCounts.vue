@@ -15,7 +15,7 @@ const { data: summary, error, refetch } = useQueueSummary(() => props.scope)
 // Module options cover the entire authorized school and campus, even for a
 // deep link into a single module. Share the query when no filter is applied.
 const choices = useQueueSummary(() =>
-  props.scope.school ? { ...props.scope, module: undefined } : props.scope,
+  props.scope.school ? { ...props.scope, module: undefined, group_id: undefined } : props.scope,
 )
 async function reload() {
   await Promise.all([

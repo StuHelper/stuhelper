@@ -178,9 +178,9 @@ SELECT
     f.target_id::text AS target_id,
     f.target_code,
     f.school_slug,
-    f.title_snapshot,
+    (CASE WHEN f.target_kind='wiki' THEN coalesce(v.title,'') ELSE f.title_snapshot END)::text AS title_snapshot,
     (v.target_id IS NOT NULL)::boolean AS available,
-    coalesce(v.title, f.title_snapshot)::text AS current_title,
+    coalesce(v.title, CASE WHEN f.target_kind='wiki' THEN '' ELSE f.title_snapshot END)::text AS current_title,
     coalesce(v.short_code, f.target_code)::text AS current_code,
     f.created_at,
     f.updated_at
@@ -286,6 +286,7 @@ SELECT coalesce(
         WHEN 'course' THEN (SELECT s.slug FROM core.courses c JOIN core.schools s ON s.id = c.school_id WHERE c.id = $3::text::uuid)
         WHEN 'teacher' THEN (SELECT s.slug FROM core.teachers t JOIN core.schools s ON s.id = t.school_id WHERE t.id = $3::text::uuid)
         WHEN 'resource' THEN (SELECT s.slug FROM core.resources r JOIN core.schools s ON s.id = r.school_id WHERE r.id = $3::text::uuid)
+        WHEN 'wiki' THEN (SELECT s.slug FROM core.wiki_pages p JOIN core.schools s ON s.id = p.school_id WHERE p.id = $3::text::uuid)
         WHEN 'post' THEN (SELECT s.slug FROM core.community_posts p JOIN core.schools s ON s.id = p.school_id WHERE p.id = $3::text::uuid)
         WHEN 'review' THEN (SELECT s.slug FROM core.reviews r JOIN core.schools s ON s.id = r.school_id WHERE r.id = $3::text::uuid)
     END,
@@ -348,8 +349,15 @@ func (q *Queries) ListFavoriteFolders(ctx context.Context, arg ListFavoriteFolde
 }
 
 const listFavoriteItemsName = `-- name: ListFavoriteItemsName :many
-WITH page AS MATERIALIZED (
- SELECT id, owner_id, folder_id, target_kind, target_id, target_code, school_slug, title_snapshot, revision, created_at, updated_at FROM core.favorite_items f WHERE owner_id=$1::text::uuid AND ($2::text=''
+WITH items AS (
+ SELECT f.id,f.folder_id,f.target_kind,f.target_id,f.target_code,f.school_slug,f.revision,
+        CASE WHEN f.target_kind='wiki' THEN coalesce(
+          (SELECT v.title FROM core.visible_wiki_pages v WHERE v.id=f.target_id),'')
+          ELSE f.title_snapshot END AS title_snapshot
+ FROM core.favorite_items f
+ WHERE f.owner_id=$1::text::uuid
+), page AS MATERIALIZED (
+ SELECT id, folder_id, target_kind, target_id, target_code, school_slug, revision, title_snapshot FROM items f WHERE ($2::text=''
     OR folder_id=nullif($2::text,'')::uuid)
  AND ($3::text='' OR target_kind=$3::text) AND ($4::text=''
     OR strpos(lower(title_snapshot),lower($4::text))>0)
@@ -404,8 +412,15 @@ func (q *Queries) ListFavoriteItemsName(ctx context.Context, arg ListFavoriteIte
 }
 
 const listFavoriteItemsNewest = `-- name: ListFavoriteItemsNewest :many
-WITH page AS MATERIALIZED (
- SELECT id, owner_id, folder_id, target_kind, target_id, target_code, school_slug, title_snapshot, revision, created_at, updated_at FROM core.favorite_items f WHERE owner_id=$1::text::uuid AND ($2::text=''
+WITH items AS (
+ SELECT f.id,f.folder_id,f.target_kind,f.target_id,f.target_code,f.school_slug,f.revision,
+        CASE WHEN f.target_kind='wiki' THEN coalesce(
+          (SELECT v.title FROM core.visible_wiki_pages v WHERE v.id=f.target_id),'')
+          ELSE f.title_snapshot END AS title_snapshot
+ FROM core.favorite_items f
+ WHERE f.owner_id=$1::text::uuid
+), page AS MATERIALIZED (
+ SELECT id, folder_id, target_kind, target_id, target_code, school_slug, revision, title_snapshot FROM items f WHERE ($2::text=''
     OR folder_id=nullif($2::text,'')::uuid)
  AND ($3::text='' OR target_kind=$3::text) AND ($4::text=''
     OR strpos(lower(title_snapshot),lower($4::text))>0)
@@ -629,7 +644,8 @@ WITH current AS (
     revision=f.revision+1,updated_at=now()
  FROM current c WHERE f.id=c.id AND c.short_code IS NOT NULL RETURNING f.id, f.owner_id, f.folder_id, f.target_kind, f.target_id, f.target_code, f.school_slug, f.title_snapshot, f.revision, f.created_at, f.updated_at)
  SELECT (to_jsonb(r)-'owner_id'||'{"available":true}'::jsonb)::jsonb FROM refreshed r
- UNION ALL SELECT (to_jsonb(c)-'owner_id'||'{"available":false}'::jsonb)::jsonb FROM current c WHERE c.short_code IS NULL
+ UNION ALL SELECT (to_jsonb(c)-'owner_id'||jsonb_build_object('available',false,
+    'title_snapshot',CASE WHEN c.target_kind='wiki' THEN '' ELSE c.title_snapshot END))::jsonb FROM current c WHERE c.short_code IS NULL
 `
 
 type RefreshFavoriteItemParams struct {

@@ -38,7 +38,7 @@ func TestDelegation(t *testing.T) {
 		t.Fatal(user.Grants)
 	}
 	roles := decode[[]sqlc.RolesRow](t, root.do("GET", "admin/roles", "", 200))
-	if len(roles) != 1 || !roles[0].IsSystem || !slices.Equal(roles[0].Permissions, permissions) {
+	if len(roles) != 3 || !roles[0].IsSystem || !slices.Equal(roles[0].Permissions, permissions) {
 		t.Fatal(roles)
 	}
 	// Stale permissions on super_admin are pruned on re-sync.
@@ -203,7 +203,7 @@ func TestSchoolPolicies(t *testing.T) {
 	operator.school = ""
 	operator.do("GET", path+"?school=west", "", 403)
 	got := decode[[]Policy](t, operator.do("GET", path+"?school=east", "", 200))
-	want := []string{"community.allow_anonymous", "community.default_moderation_mode", "community.posts_enabled", "groups.default_moderation_mode", "groups.enabled", "resources.allowed_file_groups", "resources.default_moderation_mode", "resources.max_file_size_mb", "resources.max_files_per_resource", "resources.upload_enabled", "reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.low_score_fold_threshold", "reviews.min_reviews_for_rating"}
+	want := []string{"community.allow_anonymous", "community.default_moderation_mode", "community.posts_enabled", "groups.default_moderation_mode", "groups.enabled", "resources.allowed_file_groups", "resources.default_moderation_mode", "resources.max_file_size_mb", "resources.max_files_per_resource", "resources.upload_enabled", "reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.low_score_fold_threshold", "reviews.min_reviews_for_rating", "wiki.edit_mode"}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

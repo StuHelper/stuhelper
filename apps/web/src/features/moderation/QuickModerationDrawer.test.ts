@@ -87,3 +87,36 @@ it('requires a category to hide reported content but omits it on dismissal and r
     vi.unstubAllGlobals()
   }
 })
+
+it('keeps the Wiki section and campus on both queue requests and the triage link', async () => {
+  const urls: URL[] = []
+  const section = '00000000-1111-2222-3333-444444444444'
+  vi.stubGlobal('fetch', async (request: Request) => {
+    urls.push(new URL(request.url))
+    return Response.json({ items: [], kinds: [] })
+  })
+  const root = defineComponent(() => () =>
+    h(QuickModerationDrawer, {
+      module: 'wiki',
+      target: { id: 'page', school: 'east', campus: 'north', section_id: section, state: 'published', revision: 1 },
+      rights: { decide: true, direct: false, reveal: undefined },
+    }),
+  )
+  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'wiki.title' } }], messages, {})
+  const host = document.createElement('div')
+  app.mount(host)
+  try {
+    await vi.waitFor(() => expect(urls).toHaveLength(2))
+    const link = host.querySelector('a')!.getAttribute('href')!
+    expect(link).toMatch(/^\/admin\/moderation\/triage\?/)
+    expect(urls.map(u => u.pathname.split('/').at(-1)).sort()).toEqual(['summary', 'tasks'])
+    for (const url of [...urls, new URL(link, location.origin)]) {
+      expect(Object.fromEntries(url.searchParams)).toMatchObject({
+        module: 'wiki', school: 'east', campus: 'north', group_id: 'wiki.' + section,
+      })
+    }
+  } finally {
+    app.unmount()
+    vi.unstubAllGlobals()
+  }
+})

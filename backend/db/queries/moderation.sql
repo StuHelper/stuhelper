@@ -1,8 +1,8 @@
 -- name: QueueTask :one
-INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,content_kind,target_id,target_revision,
+INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,group_id,content_kind,target_id,target_revision,
  reporter_id,category,reason,payload,search_text,appeal_decision_id)
 VALUES (sqlc.arg(ticket),nullif(sqlc.arg(sid)::text,'')::uuid,nullif(sqlc.arg(campus)::text,'')::uuid,sqlc.arg(module),
- sqlc.arg(kind),sqlc.arg(target)::text::uuid,sqlc.arg(revision),nullif(sqlc.arg(reporter)::text,'')::uuid,
+ coalesce(nullif(sqlc.arg(group_id)::text,''),'*'),sqlc.arg(kind),sqlc.arg(target)::text::uuid,sqlc.arg(revision),nullif(sqlc.arg(reporter)::text,'')::uuid,
  sqlc.arg(category),sqlc.arg(reason),sqlc.arg(payload),sqlc.arg(search_text),
  nullif(sqlc.arg(appeal_decision_id)::text,'')::uuid)
 RETURNING id::text;
@@ -26,7 +26,19 @@ SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_bu
  'campus',CASE WHEN t.school_id IS NULL THEN '*' ELSE coalesce(c.slug,'') END
 ))::jsonb
 FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
+WHERE EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = sqlc.arg(actor_id)::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
+ AND (sqlc.arg(group_id)::text IN ('','*') OR t.group_id=sqlc.arg(group_id))
+ AND (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
  AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
  AND (sqlc.arg(state)::text='' OR t.state=sqlc.arg(state))
@@ -42,7 +54,19 @@ ORDER BY t.id LIMIT sqlc.arg(page_size);
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
+WHERE EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = sqlc.arg(actor_id)::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
+ AND (sqlc.arg(group_id)::text IN ('','*') OR t.group_id=sqlc.arg(group_id))
+ AND (sqlc.arg(all_modules)::bool OR t.module = ANY(sqlc.arg(modules)::text[]))
  AND (sqlc.arg(school)::text='' OR s.slug=sqlc.arg(school))
  AND (sqlc.arg(campus)::text='' OR c.slug=sqlc.arg(campus))
 GROUP BY t.category;

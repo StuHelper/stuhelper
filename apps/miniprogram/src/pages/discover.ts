@@ -41,6 +41,7 @@ function publicModel() {
     ...slotEntries('home.services'),
     ...(enabled('recent') ? [{ value: 'recent', name: t('search.recent'), icon: 'history' }] : []),
     ...(enabled('compare') ? [{ value: 'compare', name: t('mp.compare'), icon: 'chart-bar' }] : []),
+    ...(enabled('wiki') ? [{ value: 'wiki', name: t('wiki.title'), icon: 'book-open' }] : []),
     ...(enabled('groups')
       ? [{ value: 'groups', name: t('groups.viewAll'), icon: 'usergroup' }]
       : []),

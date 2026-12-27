@@ -32,6 +32,10 @@
       ]
     },
     {
+      "root": "subpackages/wiki",
+      "pages": ["wiki", "page"]
+    },
+    {
       "root": "subpackages/community",
       "pages": [
         "post",

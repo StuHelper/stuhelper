@@ -2,11 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/png"
 	"log"
 	"os"
 	"os/exec"
@@ -53,6 +56,9 @@ func run() error {
 		"reviews-search-compare-feedback.spec.mjs",
 		"schedule-teacher-homepage.spec.mjs",
 		"storage-encryption.spec.mjs",
+		"wiki.spec.mjs",
+		"wiki-collab.spec.mjs",
+		"wiki-delegate.spec.mjs",
 		"visual-layout-parity.spec.mjs",
 	} {
 		if !slices.Contains(files, "e2e/"+required) {
@@ -106,6 +112,23 @@ func runSpec(spec, grep string) error {
 	var memberID string
 	if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='member'").Scan(&memberID); err != nil {
 		return err
+	}
+	wikiOperators := spec == "wiki-collab.spec.mjs" || spec == "wiki-delegate.spec.mjs"
+	if spec == "wiki.spec.mjs" || wikiOperators {
+		var actor string
+		if err = p.QueryRow(ctx, "SELECT id::text FROM identity.users WHERE username='admin'").Scan(&actor); err != nil {
+			return err
+		}
+		if err = seedWiki(ctx, d.Runtime, root, actor); err != nil {
+			return err
+		}
+	}
+	if wikiOperators {
+		if _, err = p.Exec(ctx, `INSERT INTO identity.users(username,display_name,password_hash)
+         SELECT name,name,u.password_hash FROM identity.users u,
+           unnest(ARRAY['wiki_reviewer','wiki_manager']) AS name WHERE u.username='member'`); err != nil {
+			return err
+		}
 	}
 	if spec == "community-favorites.spec.mjs" || spec == "mobile-triage.spec.mjs" {
 		// The scoped reviewer must be independent of the author and the super admin.
@@ -254,6 +277,18 @@ func runSpec(spec, grep string) error {
 		log.Printf("PG18 confirmed upload license evidence for %d version(s)", confirmed)
 	}
 	switch spec {
+	case "wiki.spec.mjs":
+		var audited bool
+		err = p.QueryRow(ctx, `SELECT count(*)=4 AND count(DISTINCT action)=4
+FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppress','wiki.history.read')
+ AND school='east' AND module='wiki' AND reason <> ''`).Scan(&audited)
+		if err != nil {
+			return err
+		}
+		if !audited {
+			return errors.New("missing wiki governance or restricted history audit")
+		}
+		log.Print("PG18 confirmed Wiki visibility, suppression and restricted history audit")
 	case "reviews-moderation.spec.mjs":
 		// The audit records what the operator actually chose, before the
 		// decision history applies its fallback to the reported category.
@@ -467,3 +502,58 @@ func queueNotificationTargets(ctx context.Context, runtime, root string) error {
 }
 
 const callback = "http://127.0.0.1:4311/api/v1/auth/oidc/callback"
+
+func seedWiki(ctx context.Context, runtime, root, actor string) error {
+	pool, err := app.Open(ctx, runtime)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	api, err := app.New().Build(app.Config{
+		Origins: "http://127.0.0.1:4311", StorageRoot: root, CursorKey: rand.Text() + rand.Text(),
+	}, pool)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err = png.Encode(&buf, image.NewGray(image.Rect(0, 0, 24, 16))); err != nil {
+		return err
+	}
+	stats, err := app.ImportWikiSnapshot(ctx, api, app.WikiSnapshotInput{
+		SchoolSlug: "east", ActorID: actor, Reason: "Wiki browser fixture", MarkChecked: true,
+		Sections: []app.WikiImportSection{
+			{Slug: "services", Names: map[string]string{"zh-CN": "校园服务", "en-US": "Services"}},
+			{Slug: "reading", Names: map[string]string{"zh-CN": "阅读空间", "en-US": "Reading"}},
+		},
+		Images: map[string]app.WikiImportImage{"map.png": {Filename: "map.png", Data: buf.Bytes()}},
+		Pages: []app.WikiImportPage{
+			{SourceKey: "root", SourcePath: "guide.md", Title: "校园服务手册", Slug: "services",
+				SectionSlug: "services", Summary: "汇总校园服务", Markdown: "# 服务总览\n\n[查看阅览室](room.md#开放时间)"},
+			{SourceKey: "child", SourcePath: "room.md", Title: "阅览室指南", Slug: "reading-room",
+				SectionSlug: "reading", CampusSlug: "main", ParentSourceKey: "root", Summary: "更新开放时间",
+				Markdown: `# 入馆须知
+
+- 携带借阅凭证 ![入口示意图](map.png)
+
+## 开放时间
+
+| 日期 | 时段 |
+| --- | :---: |
+| 工作日 | 上午<br>下午 |
+
+<script>alert(1)</script>
+
+[返回服务目录](guide.md) · [更多说明](faq.md)
+`},
+			{SourceKey: "related", SourcePath: "faq.md", Title: "借阅常见问题", Slug: "faq",
+				SectionSlug: "reading", Summary: "补充常见问题", Markdown: "[开放时间](room.md#开放时间)"},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if stats.PagesCreated != 3 || stats.CrossSectionParentEdges != 1 || stats.PageImageAssets != 1 || stats.TableLineBreaks != 1 || stats.LinksCreated != 4 {
+		return fmt.Errorf("incomplete wiki fixture: %+v", stats)
+	}
+	return nil
+}

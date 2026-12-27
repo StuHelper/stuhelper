@@ -2,7 +2,7 @@ import 'dart:async';
 
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
-import '../moderation/rules.dart' show Scope, moderationScopes;
+import '../moderation/rules.dart' show QueueScope, moderationScopes;
 import '../reviews/reviews.dart';
 
 Widget me(BuildContext c) => _Me(c.session.user);
@@ -174,7 +174,10 @@ class _MeState extends State<_Me> {
                 },
                 (item, _) => ShCard(
                   ShCompactRow(
-                    item.titleSnapshot,
+                    !item.available &&
+                            item.targetKind == FavoriteItemTargetKind.wiki
+                        ? c.tr('search.kinds.wiki')
+                        : item.titleSnapshot,
                     caption: item.available
                         ? item.targetCode
                         : c.tr('favorites.unavailable'),
@@ -205,7 +208,7 @@ class _MeState extends State<_Me> {
 
 class _Workbench extends StatefulWidget {
   const _Workbench(this.scope, {super.key});
-  final Scope scope;
+  final QueueScope scope;
   @override
   State<_Workbench> createState() => _WorkbenchState();
 }
@@ -286,6 +289,7 @@ class _WorkbenchState extends State<_Workbench> {
         school: scope.school.isEmpty ? null : scope.school,
         campus: scope.campus.isEmpty ? null : scope.campus,
         module: scope.module.isEmpty ? null : scope.module,
+        groupId: scope.groupId.isEmpty ? null : scope.groupId,
       );
       if (!current()) return;
       setState(() {

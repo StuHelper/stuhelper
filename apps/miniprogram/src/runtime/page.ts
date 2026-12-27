@@ -6,7 +6,7 @@ import {
   wechatErrorCode,
 } from '@stuhelper/client-core'
 import { ready, retryBoot } from './boot'
-import { observeSession, selectSchool, onClear, session } from './session'
+import { observeSession, selectSchool, onClear, session, type Schema } from './session'
 import { observeUI, t, ui } from './i18n'
 import { takeTab, cancelIntent, pendingIntent } from './intent'
 import {
@@ -143,6 +143,11 @@ export function pagination<T>(
     v.set({ items, more: !!next })
   }
 }
+export function visibleFavorite(item: Schema['FavoriteItem']) {
+  return item.target_kind === 'wiki' && !item.available
+    ? { ...item, title_snapshot: '', target_code: '' }
+    : item
+}
 export function favorite(kind: 'course' | 'teacher' | 'post' | 'resource' | 'review', id: string) {
   return api().POST('/api/v1/favorites/targets/set', {
     params: mutation(),
@@ -154,12 +159,12 @@ interface Handlers {
   load: Handler
   [name: string]: Handler
 }
-interface Binding {
+export interface Binding {
   query: Params
   visible?: boolean
   offSession?: () => void
   offConfirmed?: () => void
-  denial?: { signal: AbortSignal; token: TerminalDenial }
+  denial?: { signal: AbortSignal; token?: TerminalDenial }
   recovery?: AbortController
   uiUpdate?: object
   failure?: { key: string; action?: MiniProgramErrorAction }
@@ -189,6 +194,7 @@ function phase(loadState: LoadState) {
   return { loadState, loading: loadState === 'loading', ready: loadState === 'ready' }
 }
 export interface ScreenOptions {
+  incremental?: boolean
   initial?: () => { model?: Data; form?: Fields; flags?: Record<string, boolean> }
   /** Public navigation only, rebuilt without any retained business data. */
   publicModel?: () => Data
@@ -232,6 +238,32 @@ const blank = () => ({
   guest: true,
   closing: false,
 })
+// Long articles can exceed the JSCore bridge's per-call limit. Split only large
+// arrays/objects, and keep subsequent controls independent of the article body.
+function patchModel(page: Binding, patch: Data, ready?: () => void) {
+  let batch: Data = {}
+  let size = 0
+  function add(path: string, value: unknown) {
+    const length = (JSON.stringify(value)?.length ?? 0) + path.length + 5
+    if (size + length > 192000 && size) {
+      page.setData(batch)
+      batch = {}
+      size = 0
+    }
+    if (length > 192000 && value && typeof value === 'object') {
+      const array = Array.isArray(value)
+      page.setData({ [path]: array ? [] : {} })
+      for (const [key, child] of Object.entries(value))
+        add(array ? path + '[' + key + ']' : path + '.' + key, child)
+    } else {
+      batch[path] = value
+      size += length
+    }
+  }
+  for (const [key, value] of Object.entries(patch)) add('model.' + key, value)
+  page.setData(batch, ready)
+}
+
 function projectFailure(page: Binding) {
   const failure = page.failure
   if (!failure) return {}
@@ -356,7 +388,9 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
           const priorAction = !signal && this.failure?.action ? this.failure : undefined
           this.reset()
           if (reason === 'forbidden' && this.visible) {
-            if (signal && denial) this.denial = { signal, token: denial }
+            // File downloads have no HTTP-client token. Keep their refusal
+            // through a grant refresh without replaying the protected request.
+            if (signal) this.denial = { signal, token: denial }
             this.failure = priorAction ?? { key: 'error.forbidden' }
             const model =
               name === 'subject'
@@ -524,6 +558,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
           const { form, flags, ...data } = patch
           Object.assign(model, data)
           if (form) this.setData({ form, flags }, ready)
+          else if (options.incremental) patchModel(this, data, ready)
           else if (name === 'feed' && Object.hasOwn(data, 'images'))
             this.setData({ 'model.images': data.images }, ready)
           else this.setData({ model }, ready)

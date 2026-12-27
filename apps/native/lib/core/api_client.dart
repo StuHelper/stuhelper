@@ -91,6 +91,13 @@ ProblemMeta? problemMeta(Object? error) {
 typedef _Scope = (String, String?, String, String);
 typedef _Entry = ({String tag, Object? data});
 
+// A reader owns only its own streams. Closing it must not close previews in
+// another route or a modal.
+class PreviewCancellation {
+  final _token = CancelToken();
+  void cancel() => _token.cancel();
+}
+
 class StuHelperApiClient {
   StuHelperApiClient({
     required this.origin,
@@ -365,6 +372,7 @@ class StuHelperApiClient {
   Future<Stream<Uint8List>> _binary(
     String path, {
     required bool download,
+    PreviewCancellation? cancellation,
   }) async {
     final uri = Uri.parse(path);
     final rawPath = path.split('?').first;
@@ -415,7 +423,7 @@ class StuHelperApiClient {
 
     Stream<Uint8List> read() async* {
       checkStream();
-      final token = CancelToken();
+      final token = cancellation?._token ?? CancelToken();
       if (!download) {
         if (previewGeneration != _previewGeneration) {
           throw StateError('Expired preview');
@@ -432,6 +440,10 @@ class StuHelperApiClient {
           cancelToken: token,
           options: Options(
             responseType: ResponseType.stream,
+            headers: {
+              if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage)
+                'Cache-Control': 'no-store',
+            },
             validateStatus: (status) =>
                 status == 200 || singleFile && status == 307,
           ),
@@ -494,10 +506,18 @@ class StuHelperApiClient {
     return read();
   }
 
-  Future<Uint8List> preview(String path, String mime) async {
+  Future<Uint8List> preview(
+    String path,
+    String mime, {
+    PreviewCancellation? cancellation,
+  }) async {
     if (!isPreviewableMime(mime)) throw const FormatException();
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in await _binary(path, download: false)) {
+    await for (final chunk in await _binary(
+      path,
+      download: false,
+      cancellation: cancellation,
+    )) {
       bytes.add(chunk);
     }
     return bytes.takeBytes();

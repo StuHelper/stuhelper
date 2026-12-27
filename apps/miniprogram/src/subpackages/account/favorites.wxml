@@ -25,8 +25,8 @@
       <view class="card" wx:for="{{model.items}}" wx:key="id">
         <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
           <view class="row"><text class="tag info">{{msg['search.kinds.'+item.target_kind]}}</text><text wx:if="{{!item.available}}" class="tag warn">{{msg['favorites.unavailable']}}</text></view>
-          <t-checkbox data-field="{{item.id}}" checked="{{!!flags[item.id]}}" label="{{item.title_snapshot}}" bind:change="change"/>
-          <t-button wx:if="{{item.available}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
+          <t-checkbox data-field="{{item.id}}" checked="{{!!flags[item.id]}}" label="{{item.title_snapshot || msg['favorites.unavailable']}}" bind:change="change"/>
+          <t-button wx:if="{{item.available && item.target_code && (item.target_kind !== 'wiki' || item.school_slug)}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
         </t-form>
       </view>
       <view wx:if="{{model.items.length}}" class="card">

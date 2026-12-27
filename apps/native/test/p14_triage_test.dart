@@ -17,6 +17,7 @@ const _spec = KindSpec(
 const _task = {
   'id': 'task',
   'target_id': 'target',
+  'group_id': '*',
   'revision': 1,
   'target_revision': 1,
   'school': 'east',

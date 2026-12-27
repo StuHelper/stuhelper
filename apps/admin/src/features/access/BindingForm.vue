@@ -3,13 +3,13 @@ import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Select } from 'ant-design-vue'
 import { useErrorText } from '@stuhelper/vue-core'
-import { useBind, type Role } from './api'
+import { useBind, type AssignableRole } from './api'
 import type { Scope } from '../../shared/scope'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import ScopeTags from './ScopeTags.vue'
 const props = defineProps<{
   scope: Scope
-  roles: Role[]
+  roles: AssignableRole[]
   blocked?: boolean
   reload: () => Promise<unknown>
 }>()

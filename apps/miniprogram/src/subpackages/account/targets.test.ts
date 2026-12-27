@@ -35,6 +35,17 @@ it('routes owner-only targets by their contract identifier', () => {
   expect(notificationTarget({ ...owner, target_kind: 'unregistered' })).toBeUndefined()
 })
 
+it('opens Wiki notifications only in their validated source school', () => {
+  const item = { ...base, target_kind: 'wiki_page', params: { school: 'east' } }
+  expect(notificationTarget(item)).toEqual({
+    route: 'wikiPage',
+    params: { school: 'east', code: base.target_code },
+  })
+  expect(notificationTarget({ ...item, target_status: 'owner_only' })).toBeUndefined()
+  expect(notificationTarget({ ...item, params: { school: '../west' } })).toBeUndefined()
+  expect(notificationTarget({ ...item, target_code: '1' })).toBeUndefined()
+})
+
 it('does not convert a missing identifier or an external target into a navigation request', () => {
   for (const target_kind of [
     'community_post',

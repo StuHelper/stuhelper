@@ -20,6 +20,7 @@ const spec: Schema['KindSpec'] = {
 const task = {
   id: 'task',
   target_id: 'target',
+  group_id: '*',
   state: 'waiting',
   revision: 1,
   target_revision: 1,

@@ -242,6 +242,7 @@ class _HomeState extends State<_Home> {
         ('recentCourses', Icons.history),
         ('compare', Icons.compare_arrows),
         ('groups', Icons.groups_outlined),
+        ('wiki', Icons.menu_book_outlined),
       ])
         if (c.enabled(name))
           ShIconTile(

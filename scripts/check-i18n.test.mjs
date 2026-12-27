@@ -208,12 +208,14 @@ test('moderation keys follow exported task kinds, field aliases and closed value
   const dynamic = read('packages/i18n/dynamic-i18n-keys.gen.json')
   for (const [tier, required] of Object.entries({
     user: [
+      'quick.taskKind.wiki_submit', 'quick.fields.wiki.version_no',
       'quick.taskKind.group_report', 'quick.fields.profiles.pending_display_name',
       'quick.fields.groups.tags', 'quick.fields.teacher_homepage.page_visibility',
       'quick.values.teacher_homepage.page_visibility.stopped', 'groups.visibilities.campus',
       'groups.joinModes.approval', 'teacherHomepage.kinds.correction', 'resources.unknown',
     ],
     admin: [
+      'page.moderation.taskKind.wiki_report', 'page.moderation.fields.wiki.base_title',
       'page.moderation.taskKind.group_report', 'page.moderation.fields.community.time_hint',
       'page.moderation.fields.groups.join_mode', 'page.moderation.values.groups.kind.study',
       'page.moderation.values.groups.visibility.campus', 'page.moderation.fields.teacher_homepage.reason',
@@ -237,16 +239,16 @@ test('moderation keys follow exported task kinds, field aliases and closed value
   }
 })
 
-test('public notification labels are distinct from the 30 event keys', () => {
+test('public notification labels are distinct from the 36 event keys', () => {
   const { notifications } = read('packages/i18n/dynamic-i18n-keys.gen.json')
   const keys = localeKeys(root + '/user/zh-CN')
   checkNotificationKeys(keys, notifications, 'zh-CN')
   assert(keys.has('notifications.ownerOnlyStatus'))
   const extra = 'notifications.system.extra'
   assert.throws(() => checkNotificationKeys(new Set([...keys, extra]), notifications, 'zh-CN'), /orphan/)
-  assert.throws(() => checkNotificationKeys(keys, [...notifications, extra], 'zh-CN'), /30/)
+  assert.throws(() => checkNotificationKeys(keys, [...notifications, extra], 'zh-CN'), /36/)
   const duplicate = [...notifications.slice(1), notifications[1]]
-  assert.throws(() => checkNotificationKeys(keys, duplicate, 'zh-CN'), /30/)
+  assert.throws(() => checkNotificationKeys(keys, duplicate, 'zh-CN'), /36/)
 })
 
 test('static or dynamic references are required even for a key present in every locale', () => {

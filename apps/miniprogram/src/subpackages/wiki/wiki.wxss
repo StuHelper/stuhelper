@@ -1,0 +1,9 @@
+.choices { display: flex; flex-wrap: wrap; }
+.branch {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+  padding: 10rpx 18rpx;
+  border-inline-start: 4rpx solid var(--accent-soft);
+  color: var(--accent);
+}

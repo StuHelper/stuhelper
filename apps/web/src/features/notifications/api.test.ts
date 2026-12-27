@@ -43,6 +43,15 @@ describe('notification targets', () => {
   })
 })
 
+it('only links a visible Wiki notification to its own school', () => {
+  const item = { target_kind: 'wiki_page', target_code: '1234567890', target_status: 'accessible' as const,
+    target_id: null, params: { school: 'east' } }
+  expect(targetRoute(item)).toBe('/schools/east/wiki/p/1234567890')
+  expect(targetRoute({ ...item, params: {} })).toBeNull()
+  expect(targetRoute({ ...item, target_status: 'unavailable' })).toBeNull()
+  expect(targetRoute({ ...item, params: { school: '../west' } })).toBeNull()
+})
+
 it('passes target context to extensions only after the core visibility check', () => {
   const notification = {
     target_kind: 'external_event',

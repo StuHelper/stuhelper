@@ -6,6 +6,7 @@ const report = {
   content_kind: 'group_report',
   school: 'east',
   campus: 'north',
+  group_id: '*',
   ticket_no: 'T-014',
   category: 'spam',
   reason: 'Repeated invitations',
@@ -95,4 +96,16 @@ it('only translates exact enum members of the corresponding module and field', (
     expect(show(module, field, value)).toBe(value)
     expect(translate.mock.calls.some(([key]) => key.includes(value))).toBe(false)
   }
+})
+
+it('keeps the Wiki board in the case scope and uses each client’s task labels', () => {
+  const group_id = 'wiki.00000000-1111-2222-3333-444444444444'
+  const task = { ...report, module: 'wiki', content_kind: 'wiki_submit', group_id }
+  expect(moderationCase(task, 'quick', (key) => key)).toMatchObject({
+    scope: 'east · north · ' + group_id,
+    taskKind: 'quick.taskKind.wiki_submit',
+  })
+  expect(moderationCase(task, 'page.moderation', (key) => key).taskKind).toBe(
+    'page.moderation.taskKind.wiki_submit',
+  )
 })

@@ -45,6 +45,7 @@ var validUploadPurposes = map[string]bool{
 	"profile_avatar":         true,
 	"feedback_attachment":    true,
 	"teacher_homepage_image": true,
+	"wiki_image":             true,
 }
 
 type Extension struct {

@@ -51,5 +51,11 @@
   "notifications.profile.nickname_rejected": "لم تتم الموافقة على اسمك الظاهر الجديد.",
   "notifications.feedback.replied": "ردّ فريق الإدارة على تذكرة ملاحظاتك.",
   "notifications.teacher_homepage.request_approved": "تمت الموافقة على طلب تعديل الصفحة الرسمية لعضو هيئة التدريس وتطبيقه",
-  "notifications.teacher_homepage.request_rejected": "تم رفض طلب تعديل الصفحة الرسمية لعضو هيئة التدريس"
+  "notifications.teacher_homepage.request_rejected": "تم رفض طلب تعديل الصفحة الرسمية لعضو هيئة التدريس",
+  "notifications.wiki.submission_approved": "تم قبول اقتراحك في الويكي",
+  "notifications.wiki.submission_rejected": "تم رفض اقتراحك في الويكي",
+  "notifications.wiki.submission_superseded": "حلّت نسخة جديدة محل اقتراحك في الويكي",
+  "notifications.wiki.revision_reverted": "تم التراجع عن تعديلك في الويكي",
+  "notifications.wiki.patrol_pending": "هناك تعديل في الويكي يحتاج إلى مراجعة",
+  "notifications.wiki.report_resolved": "تمت معالجة بلاغك في الويكي"
 }

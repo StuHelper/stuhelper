@@ -6,6 +6,8 @@ export function installPageTransition(router: Router) {
   trackTitleClicks()
   router.options.scrollBehavior = (to, from, saved) => {
     if (saved) return saved
+    // Wiki anchors (including non-Latin headings) exist only after the page query resolves.
+    if (to.meta.section === 'wiki' && to.hash) return false
     if (/^#[\w-]+$/.test(to.hash)) return { el: to.hash, behavior: 'smooth' }
     return to.path === from.path ? false : { top: 0 }
   }

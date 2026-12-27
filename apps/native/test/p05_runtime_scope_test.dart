@@ -282,11 +282,25 @@ void main() {
     }
     s.remember('subject', {'code': '1234567890'}, scoped: true);
     expect(s.pendingIntent!.school, isEmpty);
+    expect(routes['wiki']!.queryFor(s, {})['school'], 'east');
+    expect(routes['wiki']!.queryFor(s, {'school': 'west'})['school'], 'west');
+    s.remember('wikiPage', {'code': '1234567890'}, scoped: true);
+    expect(s.pendingIntent!.school, isEmpty);
+    s.remember('wikiPage', {
+      'school': 'west',
+      'code': '1234567890',
+      'anchor': 'section2',
+    }, scoped: true);
+    expect(s.pendingIntent!.school, 'west');
+    expect(s.pendingIntent!.params, {
+      'code': '1234567890',
+      'anchor': 'section2',
+    });
     s.remember('editor', {'school': 'west', 'draft': 'a1'}, scoped: true);
     expect(s.pendingIntent!.school, 'west');
     expect(
       routes.entries.where((e) => e.value.protectedContent).map((e) => e.key),
-      unorderedEquals(['subject', 'resource', 'review']),
+      unorderedEquals(['subject', 'resource', 'review', 'wiki', 'wikiPage']),
     );
   });
 

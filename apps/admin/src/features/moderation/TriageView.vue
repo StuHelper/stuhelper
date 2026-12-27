@@ -6,6 +6,8 @@ import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
 import { hasGrant, hasPermission, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import { filterFields, useFilter } from '../../shared/scope'
 import { useModerationPages, useQueueSummary, type ModerationScope, type Schema, type Task } from './api'
+import { queueGrant, wikiGroup } from '@stuhelper/client-core'
+import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import TriageCard from './TriageCard.vue'
 
 const { t } = useI18n()
@@ -18,32 +20,44 @@ const permission = computed(() => String(route.meta.permission))
 const [siteKey] = filterFields
 const canProfiles = computed(() => hasGrant(principal.value, permission.value, { module: 'profiles' }))
 const grants = computed(() => principal.value?.grants.filter(
-  (g) => g.permission === permission.value && g.group_id === '*' && g.module !== 'profiles',
+  (g) => g.permission === permission.value && queueGrant(g) && g.module !== 'profiles',
 ) ?? [])
 function allowedSites(slug: string) {
   if (principal.value?.is_super_admin) return ['*']
   return grants.value.filter((g) => g.school === '*' || g.school === slug).map((g) => g[siteKey])
 }
-function resolve(slug: string, site?: string, category?: string): ModerationScope {
+function allowsQueue(target: ModerationScope) {
+  if (target.module !== 'wiki') return hasGrant(principal.value, permission.value, target)
+  const board = target.group_id
+  if (board && wikiGroup(board.slice(5)) !== board) return false
+  // A Wiki collection can intersect a narrower delegation. Match all dimensions on one binding.
+  return principal.value?.is_super_admin || grants.value.some((g) =>
+    (g.school === '*' || g.school === target.school) &&
+    (!target.campus || g.campus === '*' || g.campus === target.campus) &&
+    (g.module === '*' || g.module === 'wiki') &&
+    (!board || g.group_id === '*' || g.group_id === board),
+  )
+}
+function resolve(slug: string, site?: string, category?: string, board?: string): ModerationScope {
   if (!slug) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
   const options = allowedSites(slug)
   if (!options.length) return canProfiles.value ? { school: '', module: 'profiles' } : { school: '' }
   const location = options.includes('*') || options.includes(site ?? '') ? site : options[0]
-  const target = { school: slug, [siteKey]: location }
-  return {
-    ...target,
-    module: category && category !== 'profiles' && hasGrant(principal.value, permission.value, { ...target, module: category })
-      ? category : undefined,
-  }
+  const base = { school: slug, [siteKey]: location }
+  if (!category || category === 'profiles') return base
+  const target = { ...base, module: category, group_id: category === 'wiki' && board ? board : undefined }
+  return allowsQueue(target) ? target : base
 }
 const requested = computed(() => ({
   school: selected.value.school === '*' ? '' : selected.value.school,
   campus: selected.value.campus === '*' ? undefined : selected.value.campus,
+  // An omitted board means all delegated boards, even when useFilter defaults to the first grant.
+  group_id: typeof route.query.group_id === 'string' && route.query.group_id !== '*' ? route.query.group_id : undefined,
   module: selected.value.module === '*' ? undefined : selected.value.module,
 }))
 function resolveSelection() {
   const value = requested.value
-  return resolve(value.school, value[siteKey], value.module)
+  return resolve(value.school, value[siteKey], value.module, value.group_id)
 }
 // A grants refresh must recheck the selection, not silently switch queues.
 const selection = shallowRef(resolveSelection())
@@ -54,7 +68,7 @@ watch(authSeq, () => {
 const locked = computed(() => {
   if (!hasPermission(principal.value, permission.value)) return true
   const target = selection.value
-  if (target.module) return !hasGrant(principal.value, permission.value, target)
+  if (target.module) return !allowsQueue(target)
   if (!target.school) return false
   const sites = allowedSites(target.school)
   return !sites.includes('*') && !sites.includes(target[siteKey] ?? '*')
@@ -65,6 +79,7 @@ const filters = ref(false)
 const school = ref('')
 const site = ref<string>()
 const module = ref<string>()
+const group = ref('')
 const index = ref(0)
 const notice = ref('')
 const { data: schools } = useScopedQuery(
@@ -92,10 +107,10 @@ const rows = useModerationPages(
     q: '',
   }),
 )
-const summary = useQueueSummary(() => scope.value.school ? { ...scope.value, module: undefined } : scope.value)
-const draft = computed(() => resolve(school.value, site.value, module.value))
+const summary = useQueueSummary(() => scope.value.school && !scope.value.group_id ? { ...scope.value, module: undefined } : scope.value)
+const draft = computed(() => resolve(school.value, site.value, module.value, group.value))
 const choices = useQueueSummary(() => filters.value && draft.value.school
-  ? { ...draft.value, module: undefined } : { school: '' })
+  ? { ...draft.value, module: undefined, group_id: undefined } : { school: '' })
 const tasks = computed(
   () =>
     rows.data.value?.pages
@@ -124,11 +139,13 @@ function openFilters() {
   school.value = scope.value.school
   site.value = scope.value[siteKey]
   module.value = scope.value.module
+  group.value = scope.value.group_id ?? ''
   filters.value = true
 }
 function resetSchoolFilters() {
   site.value = allowedSites(school.value).includes('*') ? undefined : siteChoices.value[0]?.slug
   module.value = undefined
+  group.value = ''
 }
 function apply() {
   filters.value = false
@@ -202,13 +219,14 @@ async function reload(conflict = false) {
           v-model:value="site"
           :disabled="!school"
           :allow-clear="allowedSites(school).includes('*')"
-          @change="module = undefined"
+          @change="module = undefined; group = ''"
           :aria-label="t('scope.campus')"
           :options="siteChoices.map((c) => ({ value: c.slug, label: c.name }))"
         />
         <label>{{ t('page.moderation.module') }}</label>
         <Select
           v-model:value="module" :disabled="!school"
+          @change="group = ''"
           allow-clear
           :aria-label="t('page.moderation.module')"
           :options="
@@ -218,6 +236,7 @@ async function reload(conflict = false) {
             }))
           "
         />
+        <WikiSectionFilter v-if="module === 'wiki' && school" v-model="group" :school="school" />
         <Button html-type="submit" type="primary" :disabled="!(draft.school || draft.module)">{{
           t('page.moderation.applyFilters')
         }}</Button>

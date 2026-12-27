@@ -232,8 +232,8 @@ export function checkNotificationKeys(keys, notifications, path) {
   const events = new Set(notifications)
   const isEvent = (key) => /^notifications\.(?!boxes\.|preferences\.)[^.]+\./.test(key)
   assert(
-    notifications.length === 30 && events.size === 30 && notifications.every(isEvent),
-    'Expected 30 distinct public notification events',
+    notifications.length === 36 && events.size === 36 && notifications.every(isEvent),
+    'Expected 36 distinct public notification events',
   )
   checkClosedKeys(keys, events, isEvent, path)
 }
@@ -256,6 +256,7 @@ export function checkModerationKeys(tier, keys, moderation, path) {
     ...kinds.map((key) => key.replace('page.moderation', prefix)),
     ...family(fields + 'profiles', 'current_display_name pending_display_name'),
     ...family(fields + 'groups', 'kind join_mode visibility tags'),
+    ...family(fields + 'wiki', 'base_title base_slug slug added_lines removed_lines category reason version_no'),
     fields + 'teacher_homepage.page_visibility',
     ...family(values + 'teacher_homepage.page_visibility', 'visible hidden stopped'),
     ...family(quick ? 'groups.kinds' : values + 'groups.kind', 'study club course project interest'),

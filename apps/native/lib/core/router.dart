@@ -13,11 +13,13 @@ import '../features/feedback/tickets.dart';
 import '../features/groups/groups.dart';
 import '../features/legal/reading.dart';
 import '../features/moderation/triage.dart';
+import '../features/moderation/rules.dart' show queueGrant;
 import '../features/notifications/inbox.dart';
 import '../features/resources/resources.dart';
 import '../features/reviews/editor.dart';
 import '../features/reviews/reviews.dart';
 import '../features/schedule/schedule.dart';
+import '../features/wiki/wiki.dart';
 import 'ui.dart';
 
 enum RouteSchoolSource { account, current, resource }
@@ -109,7 +111,7 @@ class AppRouteMeta {
     return p?.grants.any(
           (g) =>
               g.permission == permission &&
-              g.groupId == '*' &&
+              (g.groupId == '*' || (!globalScope && queueGrant(g))) &&
               (!globalScope ||
                   g.school == '*' && g.campus == '*' && g.module == '*'),
         ) ??
@@ -237,6 +239,27 @@ final routes = <String, AppRouteMeta>{
     capability: 'reviews',
     sliver: true,
     view: editorScreen,
+  ),
+  'wiki': const AppRouteMeta(
+    sliver: true,
+    protectedContent: true,
+    titleKey: 'wiki.title',
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
+    sensitive: true,
+    school: true,
+    capability: 'wiki',
+    view: wiki,
+  ),
+  'wikiPage': const AppRouteMeta(
+    sliver: true,
+    protectedContent: true,
+    titleKey: 'search.kinds.wiki',
+    schoolSource: RouteSchoolSource.resource,
+    sensitive: true,
+    school: true,
+    capability: 'wiki',
+    view: wikiPage,
   ),
   'resources': const AppRouteMeta(
     sliver: true,

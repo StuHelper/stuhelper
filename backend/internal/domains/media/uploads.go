@@ -35,6 +35,7 @@ func (*Extension) RegisterPolicies(r *app.Registry) {
 }
 
 type Upload struct {
+	schoolID string
 	ID       string `json:"id"`
 	State    string `json:"state"`
 	Uploaded int64  `json:"uploaded_bytes"`
@@ -49,7 +50,7 @@ type createUpload struct {
 	School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	Key    string `header:"Idempotency-Key" required:"true"`
 	Body   struct {
-		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment,teacher_homepage_image"`
+		Purpose  string `json:"purpose" enum:"resource_file,community_image,profile_avatar,feedback_attachment,teacher_homepage_image,wiki_image"`
 		Filename string `json:"filename"`
 		Size     int64  `json:"declared_size" minimum:"1"`
 		SHA      string `json:"expected_sha256,omitempty" pattern:"^[0-9a-f]{64}$"`
@@ -173,6 +174,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 			row, err := sqlc.New(tx).LockReusableBlob(ctx, sqlc.LockReusableBlobParams{
 				Uid:             uid,
 				Purpose:         b.Purpose,
+				SchoolID:        sid,
 				Sha:             b.SHA,
 				Size:            b.Size,
 				Driver:          e.Storage.Kind(),
@@ -186,7 +188,17 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 				if !allowsUpload(l, u, b.Purpose) {
 					return u, unsupported()
 				}
-				if err = attach(ctx, tx, &u, uid, b.Purpose, blob); err != nil {
+				if b.Purpose == "wiki_image" {
+					reader, err := e.Storage.OpenBlob(ctx, tx, blob)
+					if err != nil {
+						return u, err
+					}
+					defer func() { _ = reader.Close() }()
+					if err = validateWikiUpload(reader, u); err != nil {
+						return u, err
+					}
+				}
+				if err = attach(ctx, tx, &u, sqlc.CreateMediaAssetParams{Uid: uid, Purpose: b.Purpose, SchoolID: sid, Blob: blob}); err != nil {
 					return u, err
 				}
 			}
@@ -274,6 +286,9 @@ func (u *Upload) validateFile(f *os.File, limits attachment.Limits, purpose stri
 	if !allowsUpload(limits, *u, purpose) {
 		return unsupported()
 	}
+	if purpose == "wiki_image" {
+		return validateWikiUpload(io.NewSectionReader(f, 0, u.Size), *u)
+	}
 	return nil
 }
 
@@ -286,7 +301,7 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 		return true
 	case "community_image", "profile_avatar":
 		return attachment.RasterImage(u.MIME)
-	case "teacher_homepage_image":
+	case "teacher_homepage_image", "wiki_image":
 		return u.MIME == "image/jpeg" || u.MIME == "image/png"
 	case "feedback_attachment":
 		return attachment.RasterImage(u.MIME) || u.MIME == "application/pdf" || u.MIME == "text/plain"
@@ -295,18 +310,14 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 	}
 }
 
-func attach(ctx context.Context, tx pgx.Tx, u *Upload, uid, purpose, blob string) error {
-	u.State = "ready"
-	u.Uploaded = u.Size
-	var err error
-	u.Asset, err = sqlc.New(tx).CreateMediaAsset(ctx, sqlc.CreateMediaAssetParams{
-		Uid:      uid,
-		Purpose:  purpose,
-		Filename: u.Filename,
-		Mime:     u.MIME,
-		Blob:     blob,
-	})
-	return err
+func attach(ctx context.Context, tx pgx.Tx, u *Upload, asset sqlc.CreateMediaAssetParams) error {
+	asset.Filename, asset.Mime = u.Filename, u.MIME
+	id, err := sqlc.New(tx).CreateMediaAsset(ctx, asset)
+	if err != nil {
+		return err
+	}
+	u.Asset, u.State, u.Uploaded = id, "ready", u.Size
+	return nil
 }
 
 type timedReader struct{ *chunk }
@@ -345,6 +356,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 		}
 		row, err := sqlc.New(tx).ClaimMediaUpload(ctx, sqlc.ClaimMediaUploadParams{ID: in.ID, Uid: uid, Uploaded: in.Offset})
 		u.ID, u.Filename, u.Size, u.Uploaded = row.ID, row.Filename, row.DeclaredSize, row.UploadedBytes
+		u.schoolID = row.SchoolID
 		u.SHA, purpose, key, school = row.ExpectedSha256, row.Purpose, row.StagingKey, row.School
 		if err != nil {
 			return err
@@ -456,4 +468,14 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 	completing = true
 	err = e.complete(ctx, pool, &u, f, uid, purpose)
 	return u, err
+}
+
+func validateWikiUpload(reader io.Reader, u Upload) error {
+	info, err := attachment.ValidateStaticImageReader(reader, attachment.WikiStaticImageOptions)
+	ext := strings.ToLower(filepath.Ext(u.Filename))
+	if err != nil || info.ContentType != u.MIME || info.SizeBytes != u.Size || info.SHA256 != u.SHA ||
+		(info.Format == "png" && ext != ".png") || (info.Format == "jpeg" && ext != ".jpg" && ext != ".jpeg") {
+		return unsupported()
+	}
+	return nil
 }

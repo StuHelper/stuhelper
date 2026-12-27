@@ -11,6 +11,7 @@
   "permission.platform.audit.read": "View audit logs",
   "permission.profiles.pii.read": "View sensitive identity information",
   "permission.reviews.moderate": "Moderate reviews",
+  "permission.wiki.moderate": "Manage wiki visibility and restricted history",
   "permission.moderation.configure": "Configure moderation rules",
   "permission.moderation.decide": "Decide moderation tasks",
   "permission.reviews.author.read": "Reveal anonymous review authors",
@@ -25,5 +26,8 @@
   "permission.feedback.manage": "Triage, assign, and reply to feedback tickets",
   "permission.teacher_homepage.read": "Read teacher official homepage governance",
   "permission.teacher_homepage.manage": "Manage teacher official homepage sites, matches, and controls",
-  "permission.teacher_homepage.refresh": "Trigger teacher official homepage refresh runs"
+  "permission.teacher_homepage.refresh": "Trigger teacher official homepage refresh runs",
+  "permission.wiki.edit.trusted": "Trusted wiki editor",
+  "permission.wiki.manage": "Manage wiki structure",
+  "permission.wiki.delegate": "Delegate wiki section permissions"
 }

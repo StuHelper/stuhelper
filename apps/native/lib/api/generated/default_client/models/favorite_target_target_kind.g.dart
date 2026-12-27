@@ -12,4 +12,5 @@ const _$FavoriteTargetTargetKindEnumMap = {
   FavoriteTargetTargetKind.resource: 'resource',
   FavoriteTargetTargetKind.post: 'post',
   FavoriteTargetTargetKind.review: 'review',
+  FavoriteTargetTargetKind.wiki: 'wiki',
 };

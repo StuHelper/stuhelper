@@ -13,5 +13,9 @@
   "error.entitlement_required": "Entitlement required for this resource",
   "error.reading_required": "Mandatory reading confirmation required",
   "error.schedule_incomplete": "The term timetable is incomplete or contains unparsed schedules",
-  "error.encryption_unavailable": "Storage encryption is temporarily unavailable. Please try again later."
+  "error.encryption_unavailable": "Storage encryption is temporarily unavailable. Please try again later.",
+  "error.wiki_base_changed": "A newer revision is available. Compare changes before resubmitting.",
+  "error.wiki_draft_changed": "Your draft was updated elsewhere. Reload it to continue.",
+  "error.wiki_page_changed": "Page settings changed. Reload the page.",
+  "error.wiki_task_stale": "This review task changed. Refresh and try again."
 }

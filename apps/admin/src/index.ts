@@ -138,6 +138,21 @@ export function createAdminApp(options: AppOptions = {}) {
         },
       },
       {
+        path: '/wiki',
+        component: () => import('./features/wiki/Manage.vue'),
+        meta: { title: 'wiki.title', group: 'community', icon: BookOpen, permission: 'wiki.moderate', menu: true, capability: 'wiki' },
+      },
+      {
+        path: '/wiki/sections',
+        component: () => import('./features/wiki/SectionsView.vue'),
+        meta: { title: 'wiki.sections', group: 'community', icon: FolderTree, permission: 'wiki.manage', menu: true, capability: 'wiki' },
+      },
+      {
+        path: '/wiki/delegations',
+        component: () => import('./features/wiki/DelegationsView.vue'),
+        meta: { title: 'wiki.delegationsTitle', group: 'community', icon: UserCheck, permission: 'wiki.delegate', menu: true, capability: 'wiki' },
+      },
+      {
         path: '/community',
         component: () => import('./features/community/Manage.vue'),
         meta: {

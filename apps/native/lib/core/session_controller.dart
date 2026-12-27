@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/generated/api.dart';
-import '../features/moderation/rules.dart' show Scope, moderationScopes;
+import '../features/moderation/rules.dart' show QueueScope, moderationScopes;
 import '../platform/auth_launcher.dart';
 import '../platform/file_bridge.dart';
 import '../platform/secure_vault.dart';
@@ -115,7 +115,8 @@ class SessionController extends Notifier<Principal?>
       route,
       Map.unmodifiable({
         for (final e in params.entries)
-          if (fields.contains(e.key) &&
+          if ((fields.contains(e.key) ||
+                  (route == 'wikiPage' && e.key == 'anchor')) &&
               RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(e.value))
             e.key: e.value,
       }),
@@ -630,8 +631,8 @@ class SessionController extends Notifier<Principal?>
 
   Future<void>? _confirming;
   bool _recoverUnread = false;
-  ({int schoolEpoch, Scope scope})? _waiting;
-  ({int schoolEpoch, Scope scope})? get _waitingKey {
+  ({int schoolEpoch, QueueScope scope})? _waiting;
+  ({int schoolEpoch, QueueScope scope})? get _waitingKey {
     if (!member || !capabilities.contains('moderation')) return null;
     final scope = moderationScopes(user, http.school).firstOrNull;
     return scope == null ? null : (schoolEpoch: schoolEpoch, scope: scope);

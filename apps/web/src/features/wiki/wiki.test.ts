@@ -1,0 +1,208 @@
+// @vitest-environment jsdom
+import { defineComponent, h, nextTick, shallowRef } from 'vue'
+import { afterEach, expect, it, vi } from 'vitest'
+import { createShell, useRuntime } from '@stuhelper/vue-core'
+import messages from '@stuhelper/i18n/user'
+import type { Schema } from '../../shared/school'
+import { wikiTree } from './api'
+import { wikiFeedback, wikiPath } from './paths'
+import WikiAstRenderer from './WikiAstRenderer.vue'
+import WikiTreeNav from './WikiTreeNav.vue'
+
+type Node = Schema['WikiNode']
+type Page = Schema['WikiPage']
+const asset = '12345678-1234-4123-8123-123456789012'
+const revision = '45678901-1234-4123-8123-123456789012'
+const school = 'east'
+const code = '1234567890'
+const path = `/api/v1/schools/east/wiki/pages/${code}/revisions/${revision}/images/${asset}`
+const markup = '<script>alert("text")</script>'
+function fixture(): Page {
+  const nodes: Node[] = []
+  function add(type: Node['type'], parent_index = 0, attrs: Partial<Node> = {}) {
+    const index = nodes.length
+    nodes.push({ index, parent_index, type, ...attrs })
+    return index
+  }
+  const text = (parent: number, text: string) => add('text', parent, { text })
+  add('document', -1)
+  for (let level = 1; level <= 6; level++)
+    text(add('heading', 0, { level, anchor: 'part-' + level }), 'Part ' + level)
+  const paragraph = add('paragraph', add('blockquote'))
+  text(add('emphasis', paragraph), 'italic')
+  text(add('strong', paragraph), 'bold')
+  text(add('strikethrough', paragraph), 'old')
+  text(paragraph, markup)
+  const item = add('list_item', add('list', 0, { ordered: true, start: 4 }))
+  add('task', item, { checked: true })
+  add('image', add('paragraph', item), { asset_id: asset, alt: 'nested' })
+  add('image', 0, { asset_id: asset, alt: 'block' })
+  add('code', add('list_item', add('list')), { text: markup })
+  add('code_block', 0, { language: 'html', text: markup })
+  add('rule')
+  const table = add('table')
+  text(add('table_cell', add('table_header', table), { align: 'left' }), 'column')
+  const row = add('table_row', table)
+  const cell = add('table_cell', row, { align: 'center' })
+  text(cell, 'one')
+  add('line_break', cell)
+  text(cell, 'two')
+  text(add('table_cell', row, { align: 'right' }), 'end')
+  add('link', paragraph, { href: 'https://example.org/', text: 'AutoLink' })
+  text(add('link', paragraph, { href: 'http://example.org/' }), 'ordinary')
+  add('link', paragraph, { href: 'mailto:test@example.org', text: 'mail' })
+  for (const href of ['javascript:alert(1)', 'data:text/html,test', '//example.org', 'mailto:a%0aBcc:b', 'https://u:p@example.org'])
+    add('link', paragraph, { href, text: 'plain' })
+  text(add('wiki_link', paragraph, { short_code: code, fragment: '目录' }), 'visible')
+  const unavailable = add('wiki_link', paragraph, { short_code: '2234567890' })
+  text(add('strong', unavailable), 'unavailable')
+  add('image', unavailable, { asset_id: asset, alt: 'label only' })
+  add('wiki_link', paragraph, { short_code: '3234567890' })
+  return {
+    school, short_code: code, id: 'page', protection: 'open', ai_hold: false,
+    campus: '', breadcrumbs: [], toc: [], nodes,
+    section: { id: 'a', slug: 'section', names: {}, nav_group: '', sort_order: 0 },
+    revision: { id: revision, title: 'Page', slug: 'guide', version_no: 1, summary: '', origin: 'import', published_at: '' },
+    images: [{ asset_id: asset, url: path, mime_type: 'image/png', filename: 'map.png', size_bytes: 12 }],
+    resolved_links: [
+      { short_code: code, available: true, slug: 'guide' },
+      { short_code: '2234567890', available: false, title: 'redacted' },
+    ],
+  }
+}
+
+let stop: (() => void) | undefined
+afterEach(() => {
+  stop?.()
+  stop = undefined
+  vi.unstubAllGlobals()
+  localStorage.clear()
+})
+function mount(content: () => ReturnType<typeof h>) {
+  let rt!: ReturnType<typeof useRuntime>
+  const root = defineComponent(() => {
+    rt = useRuntime()
+    return content
+  })
+  const app = createShell(root, [
+    { path: '/:pathMatch(.*)*', component: root, meta: { title: 'wiki.title' } },
+  ], messages, {})
+  const host = document.createElement('div')
+  app.mount(host)
+  stop = () => app.unmount()
+  return { host, rt }
+}
+function renderPage() {
+  let count = 0
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = () => 'blob:preview-' + ++count
+    static revokeObjectURL = revoke
+  })
+  const transport = vi.fn(async (request: Request) => {
+    if (request.url.endsWith('/auth/session')) return new Response(null, { status: 401 })
+    return new Response('png', { headers: { 'Content-Type': 'image/png' } })
+  })
+  vi.stubGlobal('fetch', transport)
+  const page = shallowRef(fixture())
+  return { ...mount(() => h(WikiAstRenderer, { page: page.value })), page, transport, revoke }
+}
+
+it('renders every Wiki node via a fixed element set, including both link shapes and nested images', async () => {
+  const { host, transport } = renderPage()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  for (let level = 1; level <= 6; level++)
+    expect(host.querySelector(`h${level}#part-${level} a`)?.getAttribute('href')).toContain('#part-' + level)
+  expect(host.querySelector('blockquote p em')?.textContent).toBe('italic')
+  expect(host.querySelector('strong')?.textContent).toBe('bold')
+  expect(host.querySelector('del')?.textContent).toBe('old')
+  expect(host.querySelector('ol[start="4"] li input:disabled:checked')).toBeTruthy()
+  expect(host.querySelector('ol li p img')?.getAttribute('alt')).toBe('nested')
+  expect(host.querySelector('.wiki-body > img')?.getAttribute('alt')).toBe('block')
+  for (const [request] of transport.mock.calls) {
+    expect(new URL(request.url).pathname).toBe(path)
+    expect(request.credentials).toBe('same-origin')
+    expect(request.cache).toBe('no-store')
+  }
+  expect(host.querySelector('ul li code')?.textContent).toBe(markup)
+  expect(host.querySelector('pre small')?.textContent).toBe('html')
+  expect(host.querySelector('pre code')?.textContent).toBe(markup)
+  expect(host.querySelector('blockquote')?.textContent).toContain(markup)
+  expect(host.querySelector('script')).toBeNull()
+  expect(host.querySelector('hr')).toBeTruthy()
+  expect(host.querySelector('.wide table thead tr th')?.textContent).toBe('column')
+  expect(host.querySelector('tbody td br')).toBeTruthy()
+  expect([...host.querySelectorAll<HTMLElement>('th,td')].map((c) => c.style.textAlign)).toEqual(['left', 'center', 'right'])
+  const links = host.querySelectorAll('blockquote a')
+  expect([...links].map((a) => a.textContent)).toEqual(['AutoLink', 'ordinary', 'mail', 'visible'])
+  for (const link of [...links].slice(0, 3)) {
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  }
+  expect(decodeURI(links[3].getAttribute('href')!)).toBe('/schools/east/wiki/p/1234567890/guide#目录')
+  expect(host.textContent).toContain('unavailablelabel only')
+  expect(host.querySelectorAll('strong')).toHaveLength(1)
+  expect(host.querySelector('img[alt="label only"]')).toBeNull()
+  expect(host.textContent).not.toContain('redacted')
+  expect(host.querySelectorAll('[href^="javascript:"]')).toHaveLength(0)
+})
+
+it('releases previews on revision changes, unmount and session loss, and rejects mismatched assets', async () => {
+  const { page, host, rt, revoke, transport } = renderPage()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  const next = revision.replace('4567', '9999')
+  page.value = { ...page.value, revision: { ...page.value.revision, id: next } }
+  await nextTick()
+  expect(revoke).toHaveBeenCalledTimes(2)
+  expect(host.querySelector('img')).toBeNull()
+  expect(host.textContent).toContain('图片加载失败')
+  expect(transport).toHaveBeenCalledTimes(2)
+  page.value = fixture()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  rt.http.revokeBinaries()
+  await nextTick()
+  expect(revoke).toHaveBeenCalledTimes(4)
+  expect(host.querySelector('img')).toBeNull()
+  page.value = { ...fixture(), images: [] }
+  await nextTick()
+  page.value = fixture()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  await expect(rt.http.api().GET('/api/v1/auth/session')).rejects.toMatchObject({ status: 401 })
+  expect(revoke).toHaveBeenCalledTimes(6)
+  page.value = { ...fixture(), nodes: [] }
+  await nextTick()
+  page.value = fixture()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  stop?.()
+  stop = undefined
+  expect(revoke).toHaveBeenCalledTimes(8)
+})
+
+it('revokes Wiki images on a scoped denial without waiting for a session change', async () => {
+  const { host, rt, revoke, transport } = renderPage()
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  transport.mockResolvedValueOnce(new Response(null, { status: 403 }))
+  await expect(rt.http.api().GET('/api/v1/schools')).rejects.toMatchObject({ status: 403 })
+  expect(revoke).toHaveBeenCalledTimes(2)
+  expect(host.querySelector('img')).toBeNull()
+})
+
+it('links a cross-section child regardless of sort order and lifts it when its parent is absent', () => {
+  const entry = { school, short_code: code, id: 'root', campus: '', section_id: 's1', sort_order: 1,
+    title: 'Root', slug: 'root', published_at: '' }
+  const child = { ...entry, id: 'child', parent_id: 'root', title: 'Child', slug: 'child', short_code: '2234567890', section_id: 's2' }
+  const branches = wikiTree([child, entry])
+  const { host } = mount(() => h(WikiTreeNav, { branches, school, current: child.short_code }))
+  expect(host.querySelector('li li a')?.textContent).toBe('Child')
+  expect(host.querySelector('[aria-current="page"]')?.getAttribute('href')).toBe(wikiPath(school, child.short_code, child.slug))
+  expect(wikiTree([child])).toEqual([{ page: child, children: [] }])
+})
+
+it('accepts only a single well-formed school, code and version for a suggestion', () => {
+  const query = { category: 'suggestion', wikiSchool: school, wikiCode: code, wikiVersion: '12' }
+  expect(wikiFeedback({ ...query, subject: markup, body: markup })).toEqual({ school, code, version: '12' })
+  for (const bad of [{ wikiSchool: '../west' }, { wikiCode: [code, code] }, { wikiCode: '0234567890' },
+    { wikiVersion: '0' }, { category: 'abuse' }, { wikiVersion: markup }])
+    expect(wikiFeedback({ ...query, ...bad })).toBeUndefined()
+  expect(wikiFeedback({})).toBeUndefined()
+})

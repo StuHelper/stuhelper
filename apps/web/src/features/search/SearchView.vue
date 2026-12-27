@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-vue-next'
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, onActivated, ref, watch, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, useRuntime } from '@stuhelper/vue-core'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -34,7 +34,7 @@ import CourseCardLine from '../academic/CourseCardLine.vue'
 
 const { t } = useI18n()
 const page = usePageFilters(['q', 'kind', 'school', 'campus'] as const)
-const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post', 'review']
+const kinds: readonly SearchKind[] = ['school', 'course', 'teacher', 'resource', 'post', 'review', 'wiki']
 const icons: Record<SearchKind, Component> = {
   school: Building2,
   course: BookOpen,
@@ -42,6 +42,7 @@ const icons: Record<SearchKind, Component> = {
   resource: FileText,
   post: MessagesSquare,
   review: MessageSquareText,
+  wiki: BookOpen,
 }
 const { activeSchool } = useRuntime()
 const { data: schools, error: schoolError, refetch } = useSchools()
@@ -78,7 +79,16 @@ const list = useSearch(() => ({
   school: school.value || undefined,
   campus: campus.value || undefined,
 }))
-const items = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+const hits = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
+// SearchView is kept alive while reading a result. Recheck Wiki visibility on return.
+onActivated(() => {
+  if (!list.isFetching.value && hits.value.some((hit) => hit.kind === 'wiki')) void list.refetch()
+})
+const items = computed(() =>
+  list.isRefetching.value || list.isRefetchError.value
+    ? hits.value.filter((hit) => hit.kind !== 'wiki')
+    : hits.value,
+)
 watch(q, (value) => {
   draft.value = value
 })
@@ -217,7 +227,7 @@ function clear() {
       </div>
       <PagedState
         v-else
-        :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
+        :status="list.error.value ? 'error' : list.isPending.value || list.isRefetching.value ? 'loading' : 'ready'"
         :error="errorCode(list.error.value)"
         :count="items.length"
         :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"

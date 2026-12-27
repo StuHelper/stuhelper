@@ -10,7 +10,8 @@ enum CreateUploadBodyPurpose {
   communityImage("community_image"),
   profileAvatar("profile_avatar"),
   feedbackAttachment("feedback_attachment"),
-  teacherHomepageImage("teacher_homepage_image");
+  teacherHomepageImage("teacher_homepage_image"),
+  wikiImage("wiki_image");
 
   const CreateUploadBodyPurpose(this.value);
 

@@ -14,7 +14,7 @@ import (
 )
 
 type FavoriteTarget struct {
-	Kind   string `json:"target_kind" enum:"course,teacher,resource,post,review"`
+	Kind   string `json:"target_kind" enum:"course,teacher,resource,post,review,wiki"`
 	Target string `json:"target_id" format:"uuid"`
 }
 type FavoriteItem struct {
@@ -33,7 +33,7 @@ type FavoritePage struct {
 }
 type itemList struct {
 	Folder  string `query:"folder_id" format:"uuid"`
-	Kind    string `query:"kind" enum:"course,teacher,resource,post,review"`
+	Kind    string `query:"kind" enum:"course,teacher,resource,post,review,wiki"`
 	Q       string `query:"q" maxLength:"150"`
 	Sort    string `query:"sort" enum:"newest,name" default:"newest"`
 	Targets string `query:"target_ids" maxLength:"3699" doc:"Up to 100 UUIDs of one kind. Set limit=100 for a single batch."`
@@ -138,6 +138,21 @@ type setFavoriteInput struct {
 	}
 }
 
+// Never replay a previously visible Wiki title after moderation or a rename.
+func checkWikiReplay(ctx context.Context, tx pgx.Tx, cached FavoriteItem) error {
+	if cached.Kind != "wiki" || !cached.Available {
+		return nil
+	}
+	v, err := sqlc.New(tx).VisibleFavoriteTarget(ctx, sqlc.VisibleFavoriteTargetParams{Kind: cached.Kind, Target: cached.Target})
+	if err != nil {
+		return app.ResourceError(err)
+	}
+	if v.Title != cached.Title {
+		return app.Conflict()
+	}
+	return nil
+}
+
 func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteItem], error) {
 	uid := app.Current(ctx).ID
 	var canonicalTarget FavoriteTarget
@@ -167,7 +182,14 @@ func set(ctx context.Context, a *app.API, i *setFavoriteInput) (*out[FavoriteIte
 		}
 		return nil
 	}
-	return runScoped(ctx, a, "set", i.Key, i, check, nil, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
+	checkReplay := func(tx pgx.Tx, body []byte) error {
+		var cached FavoriteItem
+		if err := json.Unmarshal(body, &cached); err != nil {
+			return err
+		}
+		return checkWikiReplay(ctx, tx, cached)
+	}
+	return runScoped(ctx, a, "set", i.Key, i, check, checkReplay, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
 		var item FavoriteItem
 		folder := i.Body.Folder
 		if folder == "" {
@@ -270,6 +292,8 @@ func resolveFavoriteRoute(kind, school, code string) string {
 		return "/schools/" + school + "/resources/" + code
 	case "post":
 		return "/community/" + code
+	case "wiki":
+		return "/schools/" + school + "/wiki/p/" + code
 	case "review":
 		return "/reviews/" + code
 	default:
@@ -378,7 +402,7 @@ func (*Extension) items(a *app.API) {
 			}
 			return nil
 		}
-		checkReplay := func(_ pgx.Tx, body []byte) error {
+		checkReplay := func(tx pgx.Tx, body []byte) error {
 			var cached FavoriteItem
 			if err := json.Unmarshal(body, &cached); err != nil {
 				return err
@@ -386,7 +410,7 @@ func (*Extension) items(a *app.API) {
 			if prob := a.CheckGuardScope(ctx, "refreshFavoriteItem", cached.School); prob != nil {
 				return prob
 			}
-			return nil
+			return checkWikiReplay(ctx, tx, cached)
 		}
 		return runScoped(ctx, a, "refresh", i.Key, i, check, checkReplay, func(tx pgx.Tx, o owner) (FavoriteItem, error) {
 			return app.DecodeRow[FavoriteItem](sqlc.New(tx).RefreshFavoriteItem(ctx, sqlc.RefreshFavoriteItemParams{Uid: o.uid, ID: i.ID}))

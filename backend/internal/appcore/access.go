@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -65,6 +66,20 @@ func (in *updateInput) AuthorizationScope() Scope {
 	return SchoolScope(in.Body.School)
 }
 
+var wikiGroup = regexp.MustCompile(`^wiki[.][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ValidBindingScope reserves the wiki. namespace for school-specific Wiki sections.
+// Other modules retain their own group identifiers, including bare UUIDs.
+func ValidBindingScope(s Scope) bool {
+	if !s.Valid() {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(s.GroupID), "wiki.") || (s.Module == "wiki" && s.GroupID != "*") {
+		return s.Module == "wiki" && s.School != "*" && wikiGroup.MatchString(s.GroupID)
+	}
+	return true
+}
+
 func Covers(own, target Scope) bool {
 	match := func(a, b string) bool { return a == "*" || a == b }
 	return match(own.School, target.School) && match(own.Campus, target.Campus) &&
@@ -82,8 +97,16 @@ func (s Session) Allows(permission string, target Scope) bool {
 	})
 }
 
+// PermissionProvider contributes permissions used outside Admin routes.
+type PermissionProvider interface{ ExtraPermissions() []string }
+
 func (a *API) Permissions() []string {
 	var names []string
+	for _, e := range a.extensions {
+		if p, ok := e.(PermissionProvider); ok {
+			names = append(names, p.ExtraPermissions()...)
+		}
+	}
 	for _, entry := range a.adapter.routes {
 		if entry.policy.Auth == Admin {
 			names = append(names, entry.policy.Permission)
@@ -97,17 +120,34 @@ func (s *Session) loadGrants(ctx context.Context, a *API) error {
 	return s.readGrants(ctx, a.store.queries)
 }
 
-// Recheck after acquiring resource locks, including before returning an idempotent replay.
-func SessionInTx(ctx context.Context, tx pgx.Tx, reason string) (Session, error) {
+// Refresh the principal from the transaction, discarding all request-time
+// grants for an inactive account. Collections can then return an empty result.
+func activeSessionInTx(ctx context.Context, tx pgx.Tx) (Session, bool, error) {
 	s := CurrentSession(ctx)
-	active, err := sqlc.New(tx).SessionUserActive(ctx, s.ID)
-	if err != nil {
-		return Session{}, err
+	q := sqlc.New(tx)
+	active, err := q.SessionUserActive(ctx, s.ID)
+	if err != nil || !active {
+		return Session{}, false, err
 	}
-	if !active {
+	if err := s.readGrants(ctx, q); err != nil {
+		return Session{}, false, err
+	}
+	return s, true, nil
+}
+
+// SessionGrantsInTx rechecks account status and grants after resource locks,
+// including before returning an idempotent replay.
+func SessionGrantsInTx(ctx context.Context, tx pgx.Tx) (Session, error) {
+	s, active, err := activeSessionInTx(ctx, tx)
+	if err == nil && !active {
 		return Session{}, Forbidden()
 	}
-	if err := s.readGrants(ctx, sqlc.New(tx)); err != nil {
+	return s, err
+}
+
+func SessionInTx(ctx context.Context, tx pgx.Tx, reason string) (Session, error) {
+	s, err := SessionGrantsInTx(ctx, tx)
+	if err != nil {
 		return Session{}, err
 	}
 	if !s.IsSuperAdmin && strings.TrimSpace(reason) == "" {

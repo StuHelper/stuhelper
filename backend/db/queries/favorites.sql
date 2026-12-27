@@ -41,8 +41,15 @@ WITH locked AS MATERIALIZED (
 DELETE FROM core.favorite_folders WHERE owner_id=sqlc.arg(uid)::text::uuid AND id=sqlc.arg(id)::text::uuid AND NOT is_default;
 
 -- name: ListFavoriteItemsName :many
-WITH page AS MATERIALIZED (
- SELECT * FROM core.favorite_items f WHERE owner_id=sqlc.arg(uid)::text::uuid AND (sqlc.arg(folder)::text=''
+WITH items AS (
+ SELECT f.id,f.folder_id,f.target_kind,f.target_id,f.target_code,f.school_slug,f.revision,
+        CASE WHEN f.target_kind='wiki' THEN coalesce(
+          (SELECT v.title FROM core.visible_wiki_pages v WHERE v.id=f.target_id),'')
+          ELSE f.title_snapshot END AS title_snapshot
+ FROM core.favorite_items f
+ WHERE f.owner_id=sqlc.arg(uid)::text::uuid
+), page AS MATERIALIZED (
+ SELECT * FROM items f WHERE (sqlc.arg(folder)::text=''
     OR folder_id=nullif(sqlc.arg(folder)::text,'')::uuid)
  AND (sqlc.arg(kind)::text='' OR target_kind=sqlc.arg(kind)::text) AND (sqlc.arg(query)::text=''
     OR strpos(lower(title_snapshot),lower(sqlc.arg(query)::text))>0)
@@ -56,8 +63,15 @@ WITH page AS MATERIALIZED (
 ) v ON true ORDER BY f.title_snapshot COLLATE "C",f.id;
 
 -- name: ListFavoriteItemsNewest :many
-WITH page AS MATERIALIZED (
- SELECT * FROM core.favorite_items f WHERE owner_id=sqlc.arg(uid)::text::uuid AND (sqlc.arg(folder)::text=''
+WITH items AS (
+ SELECT f.id,f.folder_id,f.target_kind,f.target_id,f.target_code,f.school_slug,f.revision,
+        CASE WHEN f.target_kind='wiki' THEN coalesce(
+          (SELECT v.title FROM core.visible_wiki_pages v WHERE v.id=f.target_id),'')
+          ELSE f.title_snapshot END AS title_snapshot
+ FROM core.favorite_items f
+ WHERE f.owner_id=sqlc.arg(uid)::text::uuid
+), page AS MATERIALIZED (
+ SELECT * FROM items f WHERE (sqlc.arg(folder)::text=''
     OR folder_id=nullif(sqlc.arg(folder)::text,'')::uuid)
  AND (sqlc.arg(kind)::text='' OR target_kind=sqlc.arg(kind)::text) AND (sqlc.arg(query)::text=''
     OR strpos(lower(title_snapshot),lower(sqlc.arg(query)::text))>0)
@@ -118,6 +132,7 @@ SELECT coalesce(
         WHEN 'course' THEN (SELECT s.slug FROM core.courses c JOIN core.schools s ON s.id = c.school_id WHERE c.id = sqlc.arg(target)::text::uuid)
         WHEN 'teacher' THEN (SELECT s.slug FROM core.teachers t JOIN core.schools s ON s.id = t.school_id WHERE t.id = sqlc.arg(target)::text::uuid)
         WHEN 'resource' THEN (SELECT s.slug FROM core.resources r JOIN core.schools s ON s.id = r.school_id WHERE r.id = sqlc.arg(target)::text::uuid)
+        WHEN 'wiki' THEN (SELECT s.slug FROM core.wiki_pages p JOIN core.schools s ON s.id = p.school_id WHERE p.id = sqlc.arg(target)::text::uuid)
         WHEN 'post' THEN (SELECT s.slug FROM core.community_posts p JOIN core.schools s ON s.id = p.school_id WHERE p.id = sqlc.arg(target)::text::uuid)
         WHEN 'review' THEN (SELECT s.slug FROM core.reviews r JOIN core.schools s ON s.id = r.school_id WHERE r.id = sqlc.arg(target)::text::uuid)
     END,
@@ -157,7 +172,8 @@ WITH current AS (
     revision=f.revision+1,updated_at=now()
  FROM current c WHERE f.id=c.id AND c.short_code IS NOT NULL RETURNING f.*)
  SELECT (to_jsonb(r)-'owner_id'||'{"available":true}'::jsonb)::jsonb FROM refreshed r
- UNION ALL SELECT (to_jsonb(c)-'owner_id'||'{"available":false}'::jsonb)::jsonb FROM current c WHERE c.short_code IS NULL;
+ UNION ALL SELECT (to_jsonb(c)-'owner_id'||jsonb_build_object('available',false,
+    'title_snapshot',CASE WHEN c.target_kind='wiki' THEN '' ELSE c.title_snapshot END))::jsonb FROM current c WHERE c.short_code IS NULL;
 
 -- name: DeleteDuplicateFavorites :exec
 WITH locked AS MATERIALIZED (
@@ -190,9 +206,9 @@ SELECT
     f.target_id::text AS target_id,
     f.target_code,
     f.school_slug,
-    f.title_snapshot,
+    (CASE WHEN f.target_kind='wiki' THEN coalesce(v.title,'') ELSE f.title_snapshot END)::text AS title_snapshot,
     (v.target_id IS NOT NULL)::boolean AS available,
-    coalesce(v.title, f.title_snapshot)::text AS current_title,
+    coalesce(v.title, CASE WHEN f.target_kind='wiki' THEN '' ELSE f.title_snapshot END)::text AS current_title,
     coalesce(v.short_code, f.target_code)::text AS current_code,
     f.created_at,
     f.updated_at

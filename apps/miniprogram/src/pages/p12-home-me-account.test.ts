@@ -304,6 +304,29 @@ it('recovers just the visible scoped workbench after a favorites denial', async 
   page.onUnload()
 })
 
+it('projects the Wiki board grant and redacts unavailable favorites on the workbench', async () => {
+  const group_id = 'wiki.00000000-1111-2222-3333-444444444444'
+  const { page, state, next } = await mount(
+    () => import('./me'),
+    ['moderation', 'favorites', 'wiki'],
+    { ...member, grants: [{ ...grant, module: 'wiki', group_id }] },
+  )
+  const summary = await next('/moderation/summary')
+  expect(Object.fromEntries(new URL(summary.url).searchParams)).toEqual({
+    school: 'east', campus: 'main', module: 'wiki', group_id,
+  })
+  respond(summary, { waiting: 1 })
+  respond(await next('/favorites/items'), {
+    items: [{ target_kind: 'wiki', available: false, title_snapshot: 'secret', target_code: '1234567890' }],
+  })
+  await flush()
+  expect(state.model).toMatchObject({
+    workbench: true,
+    favorites: [{ target_kind: 'wiki', title_snapshot: '', target_code: '' }],
+  })
+  page.onUnload()
+})
+
 it('recovers a cancelled workbench once, never retrying a refused summary', async () => {
   const user = { ...member, grants: [{ ...grant, campus: '*', module: '*' }] }
   const { page, state, next, reads } = await mount(

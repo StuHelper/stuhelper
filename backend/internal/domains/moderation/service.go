@@ -25,6 +25,7 @@ type Task struct {
 	School           string     `json:"school"`
 	Campus           string     `json:"campus"`
 	Module           string     `json:"module"`
+	GroupID          string     `json:"group_id"`
 	ContentKind      string     `json:"content_kind"`
 	TargetID         string     `json:"target_id" format:"uuid"`
 	TargetRevision   int32      `json:"target_revision"`
@@ -72,6 +73,9 @@ type TaskDetail struct {
 }
 
 func Enqueue(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string, error) {
+	if args.GroupID == "" {
+		args.GroupID = "*"
+	}
 	if strings.HasSuffix(args.Kind, "_appeal") {
 		id, err := sqlc.New(tx).AppealDecision(ctx, sqlc.AppealDecisionParams{
 			Module: args.Module, Target: args.Target, Sid: args.Sid, Revision: args.Revision,

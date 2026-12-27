@@ -57,18 +57,23 @@ class _TriageState extends State<ModerationTriageScreen> {
   bool direct = false, loading = false, locked = false;
   int index = 0, version = 0;
   ({Uint8List bytes, String mime})? attachment;
-  late Scope scope;
+  late QueueScope scope;
 
-  Set<Scope> get scopes => moderationScopes(s.user, s.http.school);
+  Set<QueueScope> get scopes => moderationScopes(s.user, s.http.school);
 
   @override
   void initState() {
     super.initState();
     s.sensitive.addListener(clear);
-    scope =
-        target?.scope ??
-        scopes.firstOrNull ??
-        (school: '', campus: '', module: '');
+    scope = target == null
+        ? scopes.firstOrNull ??
+              (school: '', campus: '', module: '', groupId: '')
+        : (
+            school: target!.scope.school,
+            campus: target!.scope.campus,
+            module: target!.scope.module,
+            groupId: '',
+          );
     direct =
         target != null &&
         (target!.direct(s.user) ||
@@ -135,12 +140,7 @@ class _TriageState extends State<ModerationTriageScreen> {
       if (target != null && !target!.decide(s.user) ||
           target == null &&
               !(s.user?.isSuperAdmin == true ||
-                  s.user?.grants.any(
-                        (g) =>
-                            g.permission == 'moderation.decide' &&
-                            g.groupId == '*',
-                      ) ==
-                      true)) {
+                  s.user?.grants.any(queueGrant) == true)) {
         error = 'error.forbidden';
         return;
       }
@@ -151,6 +151,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           school: filter(scope.school),
           campus: filter(scope.campus),
           module: filter(scope.module),
+          groupId: filter(scope.groupId),
         );
         if (!mounted || !current(v)) return;
         kinds = summary.kinds;
@@ -160,6 +161,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           school: filter(scope.school),
           campus: filter(scope.campus),
           module: filter(scope.module),
+          groupId: filter(scope.groupId),
           targetId: target?.id,
           state: ListModerationTasksState.waiting,
           afterId: after,
@@ -186,7 +188,12 @@ class _TriageState extends State<ModerationTriageScreen> {
         return;
       }
       if (kind == null ||
-          !allows(s.user, 'moderation.decide', scopeOfTask) ||
+          !allows(
+            s.user,
+            'moderation.decide',
+            scopeOfTask,
+            groupId: data.groupId,
+          ) ||
           (target != null &&
               (target!.id != data.targetId ||
                   target!.scope.school != data.school ||
@@ -214,7 +221,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           school: data.school,
           campus: data.campus,
           module: data.module,
-        ))) {
+        ), groupId: data.groupId)) {
       return null;
     }
     for (final path in ['reviews', 'community/posts', 'community/comments']) {
@@ -421,6 +428,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                       option.module.isEmpty
                           ? c.tr('common.all')
                           : moderationModuleLabel(c, option.module),
+                      if (option.groupId.isNotEmpty) option.groupId,
                     ].join(' · '),
                 },
                 (value) {
@@ -634,6 +642,7 @@ Widget _caseCard(BuildContext c, TaskDetail data) {
   final scope = [
     data.school,
     data.campus,
+    if (data.module == 'wiki') data.groupId,
   ].where((s) => s.isNotEmpty).join(' · ');
   final kindKey = 'quick.taskKind.${data.contentKind}';
   final kind = c.tr(kindKey);

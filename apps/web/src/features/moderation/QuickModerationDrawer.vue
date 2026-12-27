@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRuntime, useScopedMutation, useScopedQuery, useErrorText } from '@stuhelper/vue-core'
-import { HttpError, VIOLATION_CATEGORIES, type components } from '@stuhelper/client-core'
+import { HttpError, wikiGroup, VIOLATION_CATEGORIES, type components } from '@stuhelper/client-core'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue'
 import SideDrawer from '../../shared/ui/SideDrawer.vue'
@@ -34,6 +34,7 @@ const scope = computed(() => ({
   school: props.target.school,
   campus: props.target.campus || undefined,
   module: props.module,
+  group_id: props.module === 'wiki' ? wikiGroup(props.target.section_id) : undefined,
 }))
 const triage = computed(
   () =>
@@ -41,6 +42,7 @@ const triage = computed(
     new URLSearchParams({
       school: props.target.school,
       module: props.module,
+      ...(scope.value.group_id ? { group_id: scope.value.group_id } : {}),
       ...(props.target.campus ? { campus: props.target.campus } : {}),
     }),
 )
@@ -61,8 +63,13 @@ const { data, error, isFetching, refetch } = useScopedQuery(
 )
 const task = computed(() => data.value?.items.find((item) => item.id === selected.value))
 const spec = computed(() => data.value?.kinds.find((k) => k.kind === task.value?.content_kind))
+const TextDiffView = defineAsyncComponent(() => import('@stuhelper/vue-core/diff'))
+const wikiTask = useScopedQuery('quick-wiki-task', async api => {
+  if (task.value?.module !== 'wiki') return null
+  return (await api().GET('/api/v1/admin/moderation/tasks/{id}', { params: { path: { id: task.value.id } } })).data!
+}, () => [scope.value, task.value?.id, task.value?.revision])
 const actions = computed(() =>
-  selected.value
+  task.value?.module === 'wiki' && wikiTask.data.value?.revision !== task.value.revision ? [] : selected.value
     ? (spec.value?.actions ?? [])
     : props.rights.direct
       ? directActions(props.module, props.target)
@@ -70,6 +77,7 @@ const actions = computed(() =>
 )
 const needsReason = computed(() => !principal.value?.is_super_admin && !reason.value.trim())
 const needsCategory = computed(() => {
+  if (spec.value?.kind === 'wiki_submit' && action.value === 'approve') return false
   if (selected.value && spec.value?.quick_approve && action.value === spec.value.quick_approve)
     return false
   return (
@@ -127,6 +135,7 @@ function refreshContent() {
     community: 'community',
     resources: 'resource',
     groups: 'group',
+    wiki: 'wiki',
   }[props.module]
   void client.invalidateQueries({
     predicate: (q) =>
@@ -167,7 +176,7 @@ function submit() {
   <SideDrawer open :title="t('quick.title')" @close="close">
     <form class="stack quick-form" @submit.prevent="submit">
       <button
-        v-if="rights.direct"
+        v-if="rights.direct && module !== 'wiki'"
         type="button"
         class="btn"
         :aria-pressed="!selected"
@@ -175,6 +184,7 @@ function submit() {
       >
         {{ t('quick.direct') }}
       </button>
+      <a v-if="module === 'wiki' && rights.direct" :href="'/admin/wiki?school=' + target.school">{{ t('wiki.title') }}</a>
       <template v-if="rights.decide">
         <p v-if="isFetching">{{ t('common.loading') }}</p>
         <p v-else-if="error" role="alert">
@@ -190,9 +200,15 @@ function submit() {
           :aria-pressed="selected === row.id"
           @click="selected = row.id"
         >
-          {{ t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
+          {{ row.module === 'wiki' ? t('wiki.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
         </button>
-        <p v-if="task?.reason" dir="auto">{{ task.reason }}</p>
+        <div v-if="wikiTask.data.value" class="stack">
+          <strong>{{ wikiTask.data.value.preview.title }}</strong>
+          <p>{{ wikiTask.data.value.preview.body }}</p>
+          <TextDiffView v-if="task?.content_kind === 'wiki_submit'" :before="wikiTask.data.value.preview.original_body ?? ''" :after="wikiTask.data.value.preview.proposed_body ?? ''" />
+        </div>
+        <p v-if="wikiTask.error.value" role="alert">{{ errorText(wikiTask.error.value) }}</p>
+        <p v-if="task?.reason"  dir="auto">{{ task.reason }}</p>
         <a :href="triage">{{ t('quick.triage') }}</a>
       </template>
       <label v-if="actions.length" class="field">

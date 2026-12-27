@@ -2,6 +2,7 @@ import { createShell, type AppOptions } from '@stuhelper/vue-core'
 import type { ProfileSectionSlot } from '@stuhelper/client-core'
 import messages from '@stuhelper/i18n/user'
 import {
+  LibraryBig,
   MessagesSquare,
   BookOpen,
   Compass,
@@ -192,6 +193,49 @@ export function createWebApp(options: AppOptions = {}) {
           member: true,
           capability: 'resources',
         },
+      },
+      {
+        path: '/wiki',
+        component: () => import('./features/wiki/WikiIndex.vue'),
+        meta: {
+          title: 'wiki.title',
+          section: 'wiki',
+          product: 'home',
+          member: true,
+          capability: 'wiki',
+          menu: true,
+          tab: 'wiki.title',
+          shortcut: 'wiki.title',
+          homeShortcut: 'mobile',
+          desktopOnly: true,
+          preserveSchool: true,
+          icon: LibraryBig,
+        },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki',
+        component: () => import('./features/wiki/WikiHomeView.vue'),
+        meta: { title: 'wiki.title', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/new',
+        component: () => import('./features/wiki/WikiEditorView.vue'),
+        meta: { title: 'wiki.new', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/edit',
+        component: () => import('./features/wiki/WikiEditorView.vue'),
+        meta: { title: 'wiki.edit', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/history',
+        component: () => import('./features/wiki/WikiHistoryView.vue'),
+        meta: { title: 'wiki.history', section: 'wiki', member: true, capability: 'wiki' },
+      },
+      {
+        path: '/schools/:school([a-z0-9][a-z0-9-]{1,47})/wiki/p/:code([1-9]\\d{9})/:slug?',
+        component: () => import('./features/wiki/WikiPageView.vue'),
+        meta: { title: 'wiki.title', section: 'wiki', member: true, capability: 'wiki' },
       },
       {
         path: '/community',

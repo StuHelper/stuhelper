@@ -10,6 +10,13 @@ export function notificationTarget(item: NotificationTarget): Destination | unde
   const { target_code: code, target_id: id } = item
   const school: Record<string, string> = item.params?.school ? { school: item.params.school } : {}
   switch (item.target_kind) {
+    case 'wiki_page': {
+      const school = item.params?.school
+      return item.target_status === 'accessible' && school &&
+        /^[a-z0-9][a-z0-9-]{1,47}$/.test(school) && /^[1-9]\d{9}$/.test(code)
+        ? { route: 'wikiPage', params: { school, code } }
+        : undefined
+    }
     case 'role_binding':
       return { route: 'me' }
     case 'account':

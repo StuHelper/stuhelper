@@ -13,6 +13,7 @@ String? targetPage(String kind) => switch (kind) {
   'review' => 'review',
   'post' => 'post',
   'group' => 'group',
+  'wiki' || 'wiki_page' => 'wikiPage',
   _ => null,
 };
 
@@ -22,6 +23,10 @@ void openTarget(BuildContext c, String kind, String code, String school) {
     return;
   }
   final page = targetPage(kind);
+  if (page == 'wikiPage' &&
+      (school.isEmpty || !RegExp(r'^[1-9]\d{9}$').hasMatch(code))) {
+    return;
+  }
   if (page != null) {
     c.visit(page, {'school': school, 'kind': kind, 'code': code});
   }
@@ -186,6 +191,7 @@ Widget search(BuildContext c) => Filtered(
                     'post',
                     'resource',
                     'review',
+                    if (c.school.isNotEmpty && c.allowed('wikiPage')) 'wiki',
                   ])
                     TextButton(
                       onPressed: () => openTarget(c, kind, q, c.school),
@@ -208,7 +214,12 @@ Widget search(BuildContext c) => Filtered(
             },
             (t, _) => Tile(
               t.name,
-              caption: [t.school, t.shortCode ?? '', t.title ?? ''].join(' '),
+              caption: [
+                if (t.kind == SearchHitKind.wiki) c.tr('search.kinds.wiki'),
+                t.school,
+                t.shortCode ?? '',
+                t.title ?? '',
+              ].join(' '),
               onTap: () =>
                   openTarget(c, t.kind.value, t.shortCode ?? '', t.school),
             ),

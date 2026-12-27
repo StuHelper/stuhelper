@@ -63,6 +63,12 @@ html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant
   transition: transform 0.14s var(--sh-ease), background-color 0.14s var(--sh-ease), border-color 0.14s var(--sh-ease);
 }
 
+/* An asynchronously enabled primary button must switch its fill and label
+   together, without showing white text over the disabled background. */
+.ant-btn.ant-btn-primary {
+  transition-property: transform, border-color;
+}
+
 .ant-btn:not(.ant-btn-circle, .ant-btn-link, .ant-btn-text) {
   border-radius: 8px;
 }
@@ -254,6 +260,6 @@ html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant
 
 @media (prefers-reduced-motion: reduce) {
   .ant-btn {
-    transition-duration: 0.01ms;
+    transition: none;
   }
 }

@@ -51,5 +51,11 @@
   "notifications.profile.nickname_rejected": "Tu nuevo nombre visible no fue aprobado.",
   "notifications.feedback.replied": "El equipo respondió a tu ticket de comentarios.",
   "notifications.teacher_homepage.request_approved": "Tu solicitud de modificación de la página oficial del docente fue aprobada y aplicada",
-  "notifications.teacher_homepage.request_rejected": "Tu solicitud de modificación de la página oficial del docente fue rechazada"
+  "notifications.teacher_homepage.request_rejected": "Tu solicitud de modificación de la página oficial del docente fue rechazada",
+  "notifications.wiki.submission_approved": "Tu propuesta para la wiki se ha aprobado",
+  "notifications.wiki.submission_rejected": "Tu propuesta para la wiki se ha rechazado",
+  "notifications.wiki.submission_superseded": "Una nueva versión ha sustituido tu propuesta para la wiki",
+  "notifications.wiki.revision_reverted": "Se ha revertido tu edición de la wiki",
+  "notifications.wiki.patrol_pending": "Una edición de la wiki necesita revisión",
+  "notifications.wiki.report_resolved": "Se ha resuelto tu denuncia de la wiki"
 }

@@ -1,4 +1,4 @@
-import { access, type Module, type Target } from '@stuhelper/client-core'
+import { access, queueGrant, type Module, type Target } from '@stuhelper/client-core'
 import { routes, targets, corePath, isTab, type Route } from './core-routes'
 export { targets, isTab, type Route, type RootTab } from './core-routes'
 import { cancelIntent, pendingIntent, rememberIntent, stageTab } from './intent'
@@ -26,6 +26,7 @@ export function meta(route: string): ResolvedRouteMeta | undefined {
   return extensionRouteMeta(route)
 }
 export function openTarget(kind: string, code: string, school = session.school, id = '') {
+  if ((kind === 'wiki' || kind === 'wiki_page') && (!school || !/^[1-9]\d{9}$/.test(code))) return
   const route =
     (Object.hasOwn(targets, kind) ? targets[kind as keyof typeof targets] : undefined) ??
     extensionTargetRoute(kind)
@@ -69,7 +70,7 @@ export function allowed(route: string, school = session.school) {
       !!p?.grants.some(
         (g) =>
           g.permission === info.permission &&
-          g.group_id === '*' &&
+          (g.group_id === '*' || (route === 'triage' && queueGrant(g))) &&
           (g.school === '*' || !school || g.school === school),
       ))
   )

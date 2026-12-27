@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/db"
+	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
 	"github.com/jackc/pgx/v5"
@@ -116,8 +117,46 @@ func TestCatalog(t *testing.T) {
 	if err = testpg.VerifyAuditImmutability(ctx, runtime); err != nil {
 		t.Fatal(err)
 	}
+	checkWikiRevisionGrants(t, owner, runtime, d.Role)
 	checkDefaults(t, owner, cfg)
 	t.Logf("PG18: %d classified objects, append-only audit verified", len(db.Grants))
+}
+
+func checkWikiRevisionGrants(t *testing.T, owner, runtime *pgxpool.Pool, role string) {
+	t.Helper()
+	ctx := t.Context()
+	who := pgx.Identifier{role}.Sanitize()
+	check := func(want bool) {
+		t.Helper()
+		if ok, err := sqlc.New(runtime).CheckRuntimeRole(ctx, role); err != nil || ok != want {
+			t.Fatalf("runtime role check = %t, want %t: %v", ok, want, err)
+		}
+		if err := app.New().VerifyCatalogGrants(ctx, runtime, role); (err == nil) != want {
+			t.Fatalf("catalog check, want valid=%t: %v", want, err)
+		}
+	}
+	check(true)
+	for _, right := range []string{"SELECT", "INSERT", "UPDATE", "UPDATE (markdown)", "DELETE", "TRUNCATE"} {
+		add := "GRANT " + right + " ON core.wiki_revisions TO " + who
+		remove := "REVOKE " + right + " ON core.wiki_revisions FROM " + who
+		missing := right == "SELECT" || right == "INSERT"
+		if missing {
+			add, remove = remove, add
+		}
+		if _, err := owner.Exec(ctx, add); err != nil {
+			t.Fatal(err)
+		}
+		check(false)
+		if !missing {
+			if err := testpg.VerifyAuditImmutability(ctx, runtime); err == nil || !strings.Contains(err.Error(), "core.wiki_revisions") {
+				t.Fatalf("missed %s: %v", right, err)
+			}
+		}
+		if _, err := owner.Exec(ctx, remove); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
 }
 
 // These probes check PostgreSQL's future-object defaults. The role matrix above

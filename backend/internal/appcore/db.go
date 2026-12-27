@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db"
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -311,7 +313,20 @@ func (b *Builder) Migrate(ctx context.Context, c Config) error {
 		return err
 	}
 	q := sqlc.New(p)
-	if err = q.SeedPermissions(ctx, api.Permissions()); err != nil {
+	permissions := api.Permissions()
+	if err = pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+		if err := sqlc.New(tx).SeedPermissions(ctx, permissions); err != nil {
+			return err
+		}
+		if slices.Contains(permissions, "wiki.delegate") {
+			for _, template := range WikiRoleTemplates() {
+				if _, err := LockWikiTemplate(ctx, tx, template.Template); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	if c.DevSeed {

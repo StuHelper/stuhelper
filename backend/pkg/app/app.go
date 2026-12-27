@@ -21,6 +21,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/resources"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/reviews"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/wiki"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -47,6 +48,7 @@ func builtins(c Config) []Extension {
 		&groups.Extension{},
 		&resources.Extension{Storage: s},
 		&reviews.Extension{},
+		&wiki.Extension{Storage: s},
 		&favorites.Extension{},
 		&media.Extension{Storage: s},
 		&notifications.Extension{},
@@ -268,6 +270,35 @@ func IngestFeedbackEmail(ctx context.Context, a *API, in FeedbackEmailInbound) (
 
 func ReadAccountCoreSummary(ctx context.Context, tx Tx, userID string) (AccountCoreSummary, error) {
 	return appcore.ReadAccountCoreSummary(ctx, tx, userID)
+}
+
+// NewPublishedWikiReader uses the primary runtime pool, independently of any caller transaction.
+func NewPublishedWikiReader(pool *pgxpool.Pool) PublishedWikiReader {
+	return wiki.PublishedReader{Pool: pool}
+}
+
+type (
+	PublishedWikiReader   = appcore.PublishedWikiReader
+	PublishedWikiScope    = appcore.PublishedWikiScope
+	WikiRevisionRef       = appcore.WikiRevisionRef
+	WikiEvidenceRef       = appcore.WikiEvidenceRef
+	PublishedWikiEntry    = appcore.PublishedWikiEntry
+	PublishedWikiPage     = appcore.PublishedWikiPage
+	PublishedWikiNode     = appcore.PublishedWikiNode
+	PublishedWikiHeading  = appcore.PublishedWikiHeading
+	UnverifiedRelatedPage = appcore.UnverifiedRelatedPage
+
+	WikiSnapshotInput   = appcore.WikiSnapshotInput
+	WikiImportSection   = appcore.WikiImportSection
+	WikiImportPage      = appcore.WikiImportPage
+	WikiImportImage     = appcore.WikiImportImage
+	WikiImageDerivative = appcore.WikiImageDerivative
+	WikiSnapshotStats   = appcore.WikiSnapshotStats
+)
+
+// ImportWikiSnapshot imports one offline school snapshot in a single transaction.
+func ImportWikiSnapshot(ctx context.Context, a *API, in WikiSnapshotInput) (WikiSnapshotStats, error) {
+	return appcore.ImportWikiSnapshot(ctx, a, in)
 }
 
 func UpsertTeacherHomepageSnapshot(ctx context.Context, a *API, in TeacherHomepageSnapshotInput) (TeacherHomepageSnapshotStats, error) {

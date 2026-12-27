@@ -1,4 +1,4 @@
-import { screen, pagination } from '../../runtime/page'
+import { screen, pagination, visibleFavorite } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import type { Schema } from '../../runtime/session'
@@ -11,16 +11,13 @@ const initial = () => ({
 Page(
   screen('favorites', (v) => {
     let folders: Schema['FavoriteFolder'][] = []
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/favorites/items', {
-            signal: v.signal,
-            params: { query: { cursor, folder_id: v.form.folder || undefined } },
-          })
-        ).data!,
-    )
+    const list = pagination(v, async (cursor) => {
+      const { data } = await api().GET('/api/v1/favorites/items', {
+        signal: v.signal,
+        params: { query: { cursor, folder_id: v.form.folder || undefined } },
+      })
+      return { ...data!, items: data!.items.map(visibleFavorite) }
+    })
     async function refresh() {
       v.set({ editable: selected()?.is_default === false })
       v.fill({}, Object.fromEntries(Object.keys(v.flags).map((k) => [k, false])))

@@ -97,7 +97,7 @@ WITH done AS (
     UPDATE platform.moderation_tasks SET state='decided',revision=revision+1,updated_at=now(),decided_at=now(),
         decision_action=$4,decision_reason=$5,decided_by=$6::text::uuid
     WHERE id=$7::text::uuid AND state='waiting' AND revision=$8
-    RETURNING id, search_text, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at, appeal_decision_id
+    RETURNING id, search_text, ticket_no, school_id, campus_id, module, content_kind, target_id, target_revision, reporter_id, state, category, reason, payload, decision_action, decision_reason, decided_by, decided_at, revision, created_at, updated_at, appeal_decision_id, group_id
 )
 INSERT INTO platform.moderation_decisions(task_id,school_id,module,content_kind,target_id,target_revision,action,category,reason,actor_id,applied_revision,adverse)
 SELECT id,school_id,module,content_kind,target_id,target_revision,decision_action,
@@ -538,13 +538,27 @@ const moderationSummary = `-- name: ModerationSummary :many
 SELECT t.category,count(*) FILTER(WHERE t.state='waiting') AS waiting,count(*) FILTER(WHERE t.state='decided') AS decided,
  count(*) FILTER(WHERE t.state='failed') AS failed
 FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE ($1::bool OR t.module = ANY($2::text[]))
- AND ($3::text='' OR s.slug=$3)
- AND ($4::text='' OR c.slug=$4)
+WHERE EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = $1::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
+ AND ($2::text IN ('','*') OR t.group_id=$2)
+ AND ($3::bool OR t.module = ANY($4::text[]))
+ AND ($5::text='' OR s.slug=$5)
+ AND ($6::text='' OR c.slug=$6)
 GROUP BY t.category
 `
 
 type ModerationSummaryParams struct {
+	ActorID    string   `json:"actor_id"`
+	GroupID    string   `json:"group_id"`
 	AllModules bool     `json:"all_modules"`
 	Modules    []string `json:"modules"`
 	School     string   `json:"school"`
@@ -560,6 +574,8 @@ type ModerationSummaryRow struct {
 
 func (q *Queries) ModerationSummary(ctx context.Context, arg ModerationSummaryParams) ([]ModerationSummaryRow, error) {
 	rows, err := q.db.Query(ctx, moderationSummary,
+		arg.ActorID,
+		arg.GroupID,
 		arg.AllModules,
 		arg.Modules,
 		arg.School,
@@ -629,20 +645,34 @@ SELECT (to_jsonb(t)-'reporter_id'-'decided_by'-'payload'-'search_text'||jsonb_bu
  'campus',CASE WHEN t.school_id IS NULL THEN '*' ELSE coalesce(c.slug,'') END
 ))::jsonb
 FROM platform.moderation_tasks t LEFT JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses c ON c.id=t.campus_id
-WHERE ($1::bool OR t.module = ANY($2::text[]))
- AND ($3::text='' OR s.slug=$3)
- AND ($4::text='' OR c.slug=$4)
- AND ($5::text='' OR t.state=$5)
- AND ($6::text='' OR t.content_kind=$6)
- AND ($7::text='' OR t.category=$7)
- AND ($8::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($8))>0
-      OR strpos(lower(t.search_text),lower($8))>0)
- AND ($9::text='' OR t.target_id=nullif($9,'')::uuid)
- AND ($10::text='' OR t.id>nullif($10,'')::uuid)
-ORDER BY t.id LIMIT $11
+WHERE EXISTS (
+    SELECT FROM platform.role_bindings b
+    JOIN platform.role_permissions rp ON rp.role_id = b.role_id
+    JOIN identity.users u ON u.id = b.user_id AND u.status = 'active'
+      AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
+    WHERE b.user_id = $1::text::uuid AND rp.permission = 'moderation.decide'
+      AND (b.module = '*' OR b.module = t.module)
+      AND (b.school = '*' OR b.school = s.slug)
+      AND (b.campus = '*' OR b.campus = c.slug)
+      AND (b.group_id = '*' OR b.group_id = t.group_id)
+  )
+ AND ($2::text IN ('','*') OR t.group_id=$2)
+ AND ($3::bool OR t.module = ANY($4::text[]))
+ AND ($5::text='' OR s.slug=$5)
+ AND ($6::text='' OR c.slug=$6)
+ AND ($7::text='' OR t.state=$7)
+ AND ($8::text='' OR t.content_kind=$8)
+ AND ($9::text='' OR t.category=$9)
+ AND ($10::text='' OR strpos(lower(t.ticket_no || ' ' || t.reason),lower($10))>0
+      OR strpos(lower(t.search_text),lower($10))>0)
+ AND ($11::text='' OR t.target_id=nullif($11,'')::uuid)
+ AND ($12::text='' OR t.id>nullif($12,'')::uuid)
+ORDER BY t.id LIMIT $13
 `
 
 type ModerationTasksParams struct {
+	ActorID    string   `json:"actor_id"`
+	GroupID    string   `json:"group_id"`
 	AllModules bool     `json:"all_modules"`
 	Modules    []string `json:"modules"`
 	School     string   `json:"school"`
@@ -658,6 +688,8 @@ type ModerationTasksParams struct {
 
 func (q *Queries) ModerationTasks(ctx context.Context, arg ModerationTasksParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, moderationTasks,
+		arg.ActorID,
+		arg.GroupID,
 		arg.AllModules,
 		arg.Modules,
 		arg.School,
@@ -711,12 +743,12 @@ func (q *Queries) OwnDecisionUnderAppeal(ctx context.Context, arg OwnDecisionUnd
 }
 
 const queueTask = `-- name: QueueTask :one
-INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,content_kind,target_id,target_revision,
+INSERT INTO platform.moderation_tasks(ticket_no,school_id,campus_id,module,group_id,content_kind,target_id,target_revision,
  reporter_id,category,reason,payload,search_text,appeal_decision_id)
 VALUES ($1,nullif($2::text,'')::uuid,nullif($3::text,'')::uuid,$4,
- $5,$6::text::uuid,$7,nullif($8::text,'')::uuid,
- $9,$10,$11,$12,
- nullif($13::text,'')::uuid)
+ coalesce(nullif($5::text,''),'*'),$6,$7::text::uuid,$8,nullif($9::text,'')::uuid,
+ $10,$11,$12,$13,
+ nullif($14::text,'')::uuid)
 RETURNING id::text
 `
 
@@ -725,6 +757,7 @@ type QueueTaskParams struct {
 	Sid              string `json:"sid"`
 	Campus           string `json:"campus"`
 	Module           string `json:"module"`
+	GroupID          string `json:"group_id"`
 	Kind             string `json:"kind"`
 	Target           string `json:"target"`
 	Revision         int32  `json:"revision"`
@@ -742,6 +775,7 @@ func (q *Queries) QueueTask(ctx context.Context, arg QueueTaskParams) (string, e
 		arg.Sid,
 		arg.Campus,
 		arg.Module,
+		arg.GroupID,
 		arg.Kind,
 		arg.Target,
 		arg.Revision,

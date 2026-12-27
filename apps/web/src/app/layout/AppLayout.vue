@@ -118,8 +118,9 @@ const mobileSection = computed(() =>
 )
 const visibleSubnav = computed(() => visibleTabs.value.filter((link) => link.campus))
 function destination(link: { to: string; preserveSchool?: boolean }) {
-  return route.query.school && link.preserveSchool
-    ? { path: link.to, query: { school: route.query.school } }
+  const school = route.params.school || route.query.school
+  return school && link.preserveSchool
+    ? { path: link.to, query: { school } }
     : link.to
 }
 
