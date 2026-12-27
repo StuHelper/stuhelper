@@ -26,6 +26,8 @@ test('the WeChat preset qualifies both constructors and global', () => {
 })
 
 for (const [expression, name, column] of [
+  ['WebAssembly.instantiate()', 'WebAssembly', 1],
+  ['typeof WebAssembly', 'WebAssembly', 8],
   ['new URL(path)', 'URL', 5],
   ['new URLSearchParams()', 'URLSearchParams', 5],
   ['const X = URL', 'URL', 11],
@@ -91,7 +93,7 @@ test('keeps local values, declarations and non-computed names intact', (t) => {
     'subpackages/local.js':
       'const { URL, URLSearchParams } = globalThis; use({ URL, URLSearchParams })',
   })
-  assert.deepEqual(checkWeappGlobals(dist), { files: 3, URL: 0, URLSearchParams: 0 })
+  assert.deepEqual(checkWeappGlobals(dist), { files: 3, URL: 0, URLSearchParams: 0, WebAssembly: 0, asyncEdges: [] })
 })
 
 test('checks every chunk independently including npm, subpackages and unused dependencies', (t) => {
@@ -156,6 +158,8 @@ test('isolates VMs and caches and shadows sync and async dependencies', async (t
   await runWeappModes(dist, async ({ mode, context, modules, app, load }) => {
     modes.push(mode)
     assert.equal(context.starts, 1)
+    assert.equal(context.WebAssembly, undefined)
+    assert.equal(typeof context.WXWebAssembly.instantiate, 'function')
     for (const name of ['URL', 'URLSearchParams', 'fetch', 'Blob', 'FileReader']) {
       assert.equal(name in context, false)
     }
@@ -176,4 +180,14 @@ test('synchronous subpackage dependencies still fail', async (t) => {
     runWeappModes(dist, () => {}, ['sub/']),
     /app\.js synchronously requires sub\/a\.js/,
   )
+})
+
+test('audits literal require.async edges even in non-entry chunks', (t) => {
+  const dist = fixture(t, {
+    'app.js': 'App({})',
+    'sub/lazy.js': "require.async('../feature/loader.js')",
+  })
+  assert.deepEqual(checkWeappGlobals(dist).asyncEdges, [['sub/lazy.js', '../feature/loader.js']])
+  writeFileSync(join(dist, 'sub/lazy.js'), 'require.async(moduleName)')
+  assert.throws(() => checkWeappGlobals(dist), /literal relative path/)
 })

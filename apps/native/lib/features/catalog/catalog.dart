@@ -304,8 +304,10 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
             if (profile.photo case final photo?)
               Load(
                 () => c.session.http.preview(photo.url, 'image/png'),
-                (bytes, _) => Image.memory(
-                  bytes,
+                (bytes, _) => ShScopedImage(
+                  bytes: bytes,
+                  purpose: DeliveryPurpose.memoryOnly,
+                  maxLongEdge: shMainstreamThumbnailLongEdgePx,
                   width: 120,
                   height: 150,
                   fit: BoxFit.contain,

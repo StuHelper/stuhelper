@@ -13,7 +13,9 @@
         <text class="title">{{item.payload ? (item.payload.title || msg['academic.editor.untitled']) : (item.title || item.target_name)}}</text>
         <text wx:if="{{item.payload}}" class="muted">{{item.context}}</text>
         <view class="row"><text class="tag info">{{msg['academic.kind.'+item.kind]}}</text><text class="caption">{{item.updated}}</text></view>
-        <include src="./review-body.wxml"/>
+        <text style="direction: {{dir}};" wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
+        <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>
+        <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
         <view class="row" wx:if="{{item.payload}}">
           <t-button wx:if="{{!closing && item.available}}" data-school="{{item.school}}" data-kind="{{item.target_kind}}" data-id="{{item.target_id}}" data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
           <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>

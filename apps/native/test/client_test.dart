@@ -434,4 +434,55 @@ void main() {
       expect(parts, [chunkBytes, 27]);
     },
   );
+
+  test(
+    '304 with Cache-Control: no-store evicts cache and refetches without stale data',
+    () async {
+      var calls = 0;
+      const emptyFacets = {
+        'departments': <Object>[],
+        'campuses': <Object>[],
+        'categories': <Object>[],
+        'natures': <Object>[],
+      };
+      final s = controller(
+        Transport((o) async {
+          calls++;
+          if (calls == 1) {
+            return response(
+              {
+                'items': <Object>[],
+                'facets': emptyFacets,
+                'total': 0,
+                'next_cursor': 'old-cursor',
+              },
+              tag: '"v1"',
+            );
+          }
+          if (calls == 2) {
+            expect(o.headers['If-None-Match'], '"v1"');
+            return response(null, status: 304, cache: 'no-store');
+          }
+          expect(o.headers['If-None-Match'], isNull);
+          return response(
+            {
+              'items': <Object>[],
+              'facets': emptyFacets,
+              'total': 0,
+              'next_cursor': 'fresh-cursor',
+            },
+            cache: 'no-store',
+          );
+        }),
+      );
+      final first = await s.api.listSchoolCourses(school: 'east');
+      expect(first.nextCursor, 'old-cursor');
+      expect(s.http.cacheSize, 1);
+
+      final second = await s.api.listSchoolCourses(school: 'east');
+      expect(second.nextCursor, 'fresh-cursor');
+      expect(calls, 3);
+      expect(s.http.cacheSize, 0);
+    },
+  );
 }

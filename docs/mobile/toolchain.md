@@ -8,9 +8,9 @@
 
 | 变更类型 | 本地必需工具 | 触发的构建与验证 |
 | --- | --- | --- |
-| **Phase 0A（当前）：仅改文档、规格或常规前端/Flutter** | 既有 Go、Node 24、pnpm、`.flutter-version`（`3.50.4`） | `make check-mobile-spec`、`make test-mobile`、`make check`，**零 Rust 工具链依赖** |
-| **Phase 1A+：普通改 Dart / TypeScript UI** | 既有前端与 Flutter 工具链 | 命中按内容摘要索引的制品缓存，不重新编译 Rust，不触发移动交叉编译 |
-| **Phase 1A+：修改 Rust 纯计算逻辑** | 额外安装 `rust-toolchain.toml` 锁定的 Rust Stable + `wasm32-unknown-unknown`（`wasm32v1-none` 对应 WebAssembly Core 1.0 且默认启用 `+mutable-globals`，仅作为 `#![no_std]` 候选构建路径，仍须通过最终严格 MVP 校验）目标 | `cargo test`、Linux 宿主 `.so` 供 `flutter test` 实际调用 `dart:ffi`、Node 24 原生 Brotli 产出 `.wasm.br` 供 Node VM 实测 |
+| **仅改文档、规格** | Node.js 24 | `make check-mobile-spec` 独立执行，零 Rust 工具链依赖 |
+| **普通 Dart / TypeScript UI 调试** | 既有前端与 Flutter 工具链，首次构建安装 rustup | `make build-core-wasm` 和 `make test-rust-core` 准备本机测试制品。Cargo 复用增量缓存，无需移动端交叉编译工具链。 |
+| **Phase 1A+：修改 Rust 纯计算逻辑** | 额外安装 `rust-toolchain.toml` 锁定的 Rust Stable + `wasm32v1-none`（`wasm32v1-none` 对应 WebAssembly Core 1.0 且默认启用 `+mutable-globals`，仅作为 `#![no_std]` 候选构建路径，仍须通过最终严格 MVP 校验）目标 | `cargo test`、Linux 宿主 `.so` 供 `flutter test` 实际调用 `dart:ffi`、Node 24 原生 Brotli 产出 `.wasm.br` 供 Node VM 实测 |
 | **Phase 1A+：修改 C ABI 头文件或导出签名** | 额外使用固定版 `cbindgen` + `ffigen`（依赖 `libclang`） | 执行 `make generate` 重新生成 `.h` 与 `*.gen.dart` 并通过生成差异检查防止漂移（`git diff --exit-code`）；日常未改 ABI 时直接消费已提交的生成文件 |
 | **Phase 1A 最小链接 / Phase 1B 正式原生制品发布** | 对应平台的 Android NDK / macOS Xcode / OpenHarmony SDK | Phase 1A 在删除任意平台原有 Dart 生产算法前完成该平台最小原生链接与宿主装配验证；Phase 1B 上线独立按需工作流 `rust-mobile-artifacts.yml` 完成正式制品发布与性能验收 |
 
@@ -30,8 +30,8 @@
 | `.github/workflows/mobile-spec.yml` | Phase 0A（`current`） | 轻量工作流，当 `AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`THIRD_PARTY_NOTICES.md`、`Makefile`、`docs/**`、`spec/**`、小程序配置、规格检查与验证脚本或工作流变更时直接调用 `make check-mobile-spec`，填补主 `ci.yml` 忽略纯 `.md` 改动的检查盲区 |
 | `.github/workflows/ci.yml` | Phase 0A（`current`） | `verify` 任务同步执行 `make check-mobile-spec` 与 `scripts/p01-weapp-globals.test.mjs`，确保代码与文档改动在完整 CI 中一致受检 |
 | `make generate` | `current` → Phase 1A 扩展 | 保留现有设计令牌、`sqlc`、OpenAPI、TS/Dart 客户端与多语言生成；Phase 1A 追加 `cbindgen` 头文件、`ffigen` Dart 绑定与 WASM 导出清单生成并校验连续两次执行无差异 |
-| `make kernel-host` | Phase 1A（`required`） | 构建当前 Linux 宿主测试用动态库 `.so` 并输出内容摘要，供 `flutter test` 实际调用 `dart:ffi` |
-| `make kernel-wasm` | Phase 1A（`required`） | 构建 `.wasm`，运行 `wasm-tools validate --features=mvp`（或等价 `wasmparser` 配置）校验严格 MVP 特性集、零 `imports`、零导出 `Global` 与内存页上限，通过 Node 24 `zlib` 生成确定性 `.wasm.br` 及制品清单 |
+| `make test-rust-core` | Phase 1A（`current`） | 运行 Rust 内核与 FFI 单测，构建 Linux 宿主动态库并审计工作区、依赖特性与 C 符号。`make test-native` 先执行此目标。 |
+| `make build-core-wasm` | Phase 1A（`current`） | 构建 `.wasm`，运行 `wasm-tools validate --features=mvp`（或等价 `wasmparser` 配置）校验严格 MVP 特性集、零 `imports`、零导出 `Global` 与内存页上限，通过 Node 24 `zlib` 生成确定性 `.wasm.br` 及制品清单 |
 | `make test-kernel` | Phase 1A（`required`） | 运行 Rust 单元测试、黄金向量、非法输入、内存上界及宿主 FFI 与 WASM 逐项比较两端的测试结果 |
 | `rust-mobile-artifacts.yml` | Phase 1B（`required`） | 独立按需工作流，仅在 `crates/**`、`Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml` 变更、发版标签或手动触发时运行三端移动交叉编译并输出带 SHA-256 的制品清单 |
 
@@ -63,7 +63,7 @@ compression_parameters                 # Brotli quality 等压缩参数
 
 | 目标平台 | Rust Target Triple | 产物形态 | 强制校验项 |
 | --- | --- | --- | --- |
-| **Linux 宿主测试与 CI** | `x86_64-unknown-linux-gnu` | `libstuhelper_core.so` | `cargo test`、`flutter test` 真实 `dart:ffi` 加载、符号与 ABI 版本、黄金向量一致 |
+| **Linux 宿主测试与 CI** | `x86_64-unknown-linux-gnu` | `libstuhelper_core_ffi.so` | `cargo test`、`flutter test` 真实 `dart:ffi` 加载、符号与 ABI 版本、黄金向量一致 |
 | **Android** | `aarch64-linux-android`（按发行需求扩展 `armeabi-v7a`） | `jniLibs/<abi>/libstuhelper_core.so` | NDK 链接、最小 SDK 兼容、**16 KiB ELF 页对齐校验**、APK/AAB 打包实测与真机调用 |
 | **iOS** | `aarch64-apple-ios` + 模拟器目标 | 静态库打包为 `.xcframework` | 通过符号引用表防止 Xcode 死代码裁剪（配合 `DynamicLibrary.process()`）、签名 Release 包真机与模拟器验证 |
 | **OpenHarmony NEXT** | `aarch64-unknown-linux-ohos` | `ohos/entry/libs/arm64-v8a/libstuhelper_core.so` | 显式使用 OHOS SDK Clang 与 sysroot 编译；`readelf -h/-d` 与 `nm -D` 校验目标 ABI 及仅依赖 OHOS musl libc；HAP 打包与真机加载验证 |
@@ -75,7 +75,7 @@ compression_parameters                 # Brotli quality 等压缩参数
 
 ## 5. 容器镜像构建同步要求
 
-当前公开核心仓库根目录的 `Dockerfile` 在前端构建阶段仅包含 Node.js 工具链（状态：`current`）。一旦 Phase 1A 正式启用 Web 端 `.wasm` 资产，必须在同一阶段（Phase 1A）同步在 `Dockerfile` 中增加独立的 Rust WASM Builder Stage（或消费同版本经摘要校验的构建制品），确保干净检出下 `docker compose build` 与 GitHub CI 的完整构建路径一致，杜绝因本地缓存掩盖容器构建缺失 `.wasm` 的问题（状态：`required`，Phase 1A）。
+`Dockerfile` 的 `wasm` 阶段独立编译并验证共享内核，`ui` 阶段从该阶段复制 `wiki.wasm`。构建上下文排除本机 `target/` 和生成的 Web 制品。
 
 ## 6. 第三方组件与许可证管理
 

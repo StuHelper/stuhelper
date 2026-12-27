@@ -11,7 +11,7 @@ Page({
     (v) => {
       const path = { school: v.school, short_code: v.query.code }
       const signal = v.signal
-      let body: ReturnType<typeof article> | undefined
+      let body: Awaited<ReturnType<typeof article>> | undefined
       let images: Record<string, { path?: string; failed?: boolean }> = {}
       let target = ''
       let revision = ''
@@ -122,10 +122,16 @@ Page({
           signal.throwIfAborted()
           if (page.school !== path.school || page.short_code !== path.short_code)
             throw new HttpError(400, 'invalid')
+          const current = await article(page, t('wiki.unavailable'), signal).catch((error) => {
+            signal.throwIfAborted()
+            if (error instanceof HttpError) throw error
+            // Never pass bridge error details or article contents to the shared page logger.
+            throw new HttpError(0, 'internal')
+          })
+          signal.throwIfAborted()
           target = page.id
           revision = page.revision.id
-          body = article(page, t('wiki.unavailable'))
-          const current = body
+          body = current
           const names = page.section.names
           const toc = page.toc.flatMap(({ anchor }) => {
             const heading = current.headings.get(anchor)

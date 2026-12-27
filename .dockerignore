@@ -4,6 +4,8 @@
 *.local
 **/node_modules
 **/dist
+target
+apps/web/src/generated/wiki.wasm
 bin
 test-results
 playwright-report

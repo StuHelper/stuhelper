@@ -1,7 +1,7 @@
 export GOWORK := off
 export PATH := $(or $(STUHELPER_TOOLS_DIR),$(HOME)/.cache/stuhelper-tools)/bin:$(PATH)
 
-.PHONY: setup generate check check-mobile-spec check-security test-go test-web test-native test-mobile test-e2e
+.PHONY: setup generate check build-core-wasm test-rust-core check-mobile-spec check-security test-go test-web test-native test-mobile test-e2e
 setup:
 	cd apps/native && flutter pub get --enforce-lockfile
 	go mod download
@@ -23,6 +23,15 @@ generate: require-sqlc
 check: require-actionlint check-mobile-spec test-go test-web test-native
 	actionlint
 
+build-core-wasm:
+	node scripts/build-core-wasm.mjs --copy-web-generated
+	node --test scripts/build-core-wasm.test.mjs
+
+test-rust-core:
+	cargo test --locked -p stuhelper-core-rs -p stuhelper-core-ffi
+	cargo build --locked --release -p stuhelper-core-ffi
+	node scripts/check-rust-core.mjs
+
 check-mobile-spec:
 	node scripts/check-mobile-spec.mjs
 	node --test scripts/check-mobile-spec.test.mjs
@@ -37,7 +46,7 @@ test-go: require-golangci-lint
 	go test -race -count=1 ./...
 	golangci-lint run ./...
 
-test-web:
+test-web: build-core-wasm
 	node --test scripts/check-i18n.test.mjs
 	pnpm run check:i18n
 	pnpm run typecheck
@@ -51,10 +60,10 @@ test-web:
 	grep -F 'src="/admin/assets/' apps/admin/dist/index.html
 	grep -F 'href="/admin/assets/' apps/admin/dist/index.html
 
-test-native:
+test-native: test-rust-core
 	cd apps/native && flutter analyze --fatal-infos && flutter test
 
-test-mobile: check-mobile-spec
+test-mobile: check-mobile-spec build-core-wasm
 	node --test scripts/p01-weapp-globals.test.mjs
 	pnpm --filter @stuhelper/miniprogram typecheck
 	pnpm exec vitest run apps/miniprogram

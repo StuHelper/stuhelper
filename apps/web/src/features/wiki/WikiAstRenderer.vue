@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { h, type VNodeChild } from 'vue'
+import { h, nextTick, ref, shallowRef, watch, type VNodeChild } from 'vue'
+import type { WikiStructureIndex } from '@stuhelper/client-core'
+import WikiWorker from './wiki.worker?worker'
+import AsyncState from '../../shared/ui/AsyncState.vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { Schema } from '../../shared/school'
@@ -13,6 +16,38 @@ type Body = Pick<Schema['WikiPage'], 'school' | 'short_code' | 'nodes' | 'resolv
 }
 const props = defineProps<{ page: Body; draft?: string; submission?: string; uploads?: Map<string, string> }>()
 const { t } = useI18n()
+const emit = defineEmits<{ ready: [] }>()
+const structure = shallowRef<WikiStructureIndex | null>()
+const retry = ref(0)
+
+watch([
+  () => props.page.nodes, () => props.page.school, () => props.page.short_code,
+  () => props.page.revision.id, retry,
+], ([nodes], _, onCleanup) => {
+  structure.value = undefined
+  let active = true
+  let worker: Worker | undefined
+  const finish = (result: WikiStructureIndex | null) => {
+    if (!active) return
+    worker?.terminate()
+    structure.value = result
+    if (result) void nextTick(() => { if (active) emit('ready') })
+  }
+  onCleanup(() => {
+    active = false
+    worker?.terminate()
+  })
+  try {
+    worker = new WikiWorker()
+    worker.onmessage = ({ data }) => finish(data)
+    worker.onerror = worker.onmessageerror = () => finish(null)
+    // Project only the wire fields. Vue proxies and authorized body text stay here.
+    worker.postMessage(nodes.map(({ index, parent_index, type, level, anchor }) =>
+      ({ index, parent_index, type, level, anchor })))
+  } catch {
+    finish(null)
+  }
+}, { immediate: true })
 
 function external(raw?: string) {
   if (!raw || /[\s\\<>\p{Cc}]/u.test(raw)) return
@@ -28,11 +63,12 @@ function external(raw?: string) {
 
 function Content() {
   const page = props.page
+  const index = structure.value
+  if (!index) return null
   const children = new Map<number, Node[]>()
   const links = new Map(page.resolved_links.map((item) => [item.short_code, item]))
   const images = new Map(page.images.map((item) => [item.asset_id, item]))
   for (const node of page.nodes) {
-    if (node.parent_index >= node.index) continue
     const siblings = children.get(node.parent_index) ?? []
     siblings.push(node)
     children.set(node.parent_index, siblings)
@@ -49,7 +85,6 @@ function Content() {
     const nested = children.get(node.index) ?? []
     const body = () => nested.map((child) => render(child, node.type === 'table_header'))
     switch (node.type) {
-      case 'document': return body()
       case 'heading': {
         const tag = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'][(node.level ?? 1) - 1] ?? 'h2'
         return h(tag, { id: node.anchor }, [
@@ -114,12 +149,17 @@ function Content() {
       }
     }
   }
-  return h('div', { class: 'wiki-body' }, (children.get(-1) ?? []).map((node) => render(node)))
+  return h('div', { class: 'wiki-body' }, index.blocks.map((block) => render(page.nodes[block.rootNodeIndex])))
 }
 </script>
 
 <template>
-  <Content />
+  <AsyncState
+    :status="structure === undefined ? 'loading' : structure ? 'ready' : 'error'"
+    skeleton="detail" error="internal" @retry="retry++"
+  >
+    <Content />
+  </AsyncState>
 </template>
 
 <style scoped>

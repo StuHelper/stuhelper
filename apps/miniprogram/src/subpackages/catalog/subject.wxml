@@ -121,7 +121,9 @@
           <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>
           <text wx:if="{{item.teacher_gender}}">{{item.teacher_gender}}</text>
           <text wx:if="{{item.assessment_method}}" class="tag info">{{msg['academic.assessment.methods.'+item.assessment_method]}}</text>
-          <include src="./review-body.wxml"/>
+          <text style="direction: {{dir}};" wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
+          <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>
+          <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
           <t-button data-route="review" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}">{{msg['browse.viewDetails']}}</t-button>
         </view>
         <text wx:if="{{!busy && !model.items.length}}">{{msg['academic.feed.empty']}}</text>

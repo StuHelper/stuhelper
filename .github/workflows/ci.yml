@@ -67,6 +67,8 @@ jobs:
           make generate
           git diff --exit-code
           test -z "$(git ls-files --others --exclude-standard)"
+      - name: Build and validate the shared Wiki WASM
+        run: make build-core-wasm
       - name: Flutter analysis, widgets and PG18 integration
         run: make test-native
       - name: Check i18n and untranslated source text

@@ -66,6 +66,10 @@
       ]
     },
     {
+      "root": "subpackages/core-wasm",
+      "pages": []
+    },
+    {
       "root": "subpackages/locales",
       "pages": []
     }

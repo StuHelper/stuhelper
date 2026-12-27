@@ -30,7 +30,7 @@
       "phase": "Phase 1A",
       "triple": "x86_64-unknown-linux-gnu",
       "artifactKind": "shared_library",
-      "artifactName": "libstuhelper_core.so",
+      "artifactName": "libstuhelper_core_ffi.so",
       "requiredInStandardCi": true,
       "checks": [
         "cargo_test_golden_vectors",
@@ -42,7 +42,7 @@
       "id": "wasm-web-and-miniprogram",
       "status": "required",
       "phase": "Phase 1A",
-      "triple": "wasm32-unknown-unknown",
+      "triple": "wasm32v1-none",
       "targetFeatures": "mvp",
       "artifactKind": "wasm_and_brotli",
       "artifactName": "wiki.wasm / wiki.wasm.br",

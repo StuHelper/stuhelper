@@ -4,6 +4,11 @@
   "compileType": "miniprogram",
   "miniprogramRoot": "dist/",
   "srcMiniprogramRoot": "src/",
+  "packOptions": {
+    "include": [
+      { "type": "file", "value": "subpackages/core-wasm/wiki.wasm.br" }
+    ]
+  },
   "setting": {
     "es6": true,
     "minified": true,

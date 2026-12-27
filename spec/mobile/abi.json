@@ -206,7 +206,7 @@
     "memoryOwnership": "explicit_ptr_len_and_paired_alloc_free_with_null_safe_free"
   },
   "wasmLinearMemoryAbi": {
-    "target": "wasm32-unknown-unknown",
+    "target": "wasm32v1-none",
     "allowedExportValueTypes": ["i32"],
     "requiredExports": [
       "memory",

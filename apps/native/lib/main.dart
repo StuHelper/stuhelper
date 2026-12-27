@@ -31,6 +31,7 @@ class _AppState extends ConsumerState<StuHelperApp> {
   @override
   void initState() {
     super.initState();
+    configureStuHelperImageCache();
     unawaited(s.start());
   }
 

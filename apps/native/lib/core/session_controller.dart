@@ -464,6 +464,9 @@ class SessionController extends Notifier<Principal?>
     return sessionEpoch == epoch ? pair.accessToken : null;
   }
 
+  @override
+  void didHaveMemoryPressure() => http.releaseMemory();
+
   void clearSensitive() {
     sensitive.value++;
     cleanup = files.clear();

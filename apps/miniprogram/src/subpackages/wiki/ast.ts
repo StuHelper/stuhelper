@@ -1,3 +1,4 @@
+import { indexWikiWithCoreWasm } from './wasm'
 import type { paths } from '@stuhelper/client-core'
 import type { Schema } from '../../runtime/session'
 
@@ -67,22 +68,11 @@ function revisionImage(page: Article, asset: Schema['WikiImage']) {
 }
 
 // Only display values cross the WXML bridge. Keep URLs and original nodes out of setData.
-export function article(page: Article, unavailable: string) {
+export async function article(page: Article, unavailable: string, signal?: AbortSignal) {
+  const index = await indexWikiWithCoreWasm(page.nodes, signal)
+  signal?.throwIfAborted()
   const children = new Map<number, Node[]>()
-  const depth: number[] = []
   for (const n of page.nodes) {
-    if (
-      n.index !== depth.length ||
-      n.parent_index < -1 ||
-      n.parent_index >= n.index ||
-      !Number.isInteger(n.parent_index) ||
-      (n.parent_index === -1) !== (n.index === 0) ||
-      n.index >= 20000
-    )
-      throw new Error('Invalid Wiki tree')
-    const d = n.parent_index === -1 ? 0 : depth[n.parent_index] + 1
-    if (d > 64) throw new Error('Invalid Wiki depth')
-    depth.push(d)
     const group = children.get(n.parent_index) ?? []
     group.push(n)
     children.set(n.parent_index, group)
@@ -92,6 +82,7 @@ export function article(page: Article, unavailable: string) {
   const assets = new Map(page.images.map((i) => [i.asset_id, i]))
   const images = new Map<string, Schema['WikiImage']>()
   const actions = new Map<number, Action>()
+  const headingIndex = new Map(index.headings.map((entry) => [entry.nodeIndex, entry]))
   const headings = new Map<string, { id: string; level: number; text: string }>()
   const blocks: Block[] = []
 
@@ -170,9 +161,6 @@ export function article(page: Article, unavailable: string) {
     const sub = nested(node)
     const base = { index: node.index, indent: Math.min(indent, 6), quote }
     switch (node.type) {
-      case 'document':
-        for (const child of sub) visit(child, indent, quote)
-        break
       case 'blockquote':
         for (const child of sub) visit(child, indent + 1, true)
         break
@@ -198,9 +186,10 @@ export function article(page: Article, unavailable: string) {
       case 'heading': {
         const runs = inline(sub)
         const id = 'heading-' + node.index
-        const level = Math.max(1, Math.min(6, node.level ?? 1))
-        if (node.anchor)
-          headings.set(node.anchor, {
+        const heading = headingIndex.get(node.index)
+        const level = heading?.level ?? node.level ?? 1
+        if (heading)
+          headings.set(heading.anchor, {
             id,
             level,
             text: runs.map((s) => s.alt || s.text).join(''),
@@ -248,8 +237,6 @@ export function article(page: Article, unavailable: string) {
       }
     }
   }
-  const root = page.nodes[0]
-  if (root?.type !== 'document') throw new Error('Invalid Wiki root')
-  visit(root)
+  for (const block of index.blocks) visit(page.nodes[block.rootNodeIndex])
   return { blocks, headings, images, actions }
 }

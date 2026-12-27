@@ -1,0 +1,290 @@
+//! Thin versioned C ABI wrapper over `stuhelper-core-rs` (`sh_core_*` symbols).
+
+use std::alloc::{Layout, alloc_zeroed, dealloc};
+use std::ptr;
+use std::slice;
+use zeroize::Zeroize;
+
+use stuhelper_core_rs::cancel::ShCancelToken;
+use stuhelper_core_rs::error::ShErrorCode;
+use stuhelper_core_rs::sha256::{
+    SHA256_DIGEST_LEN, SHA256_MAX_CHUNK_BYTES, SHA256_MAX_ONESHOT_BYTES, Sha256State,
+    sha256_oneshot,
+};
+use stuhelper_core_rs::wiki::{WIKI_MAX_INPUT_BYTES, encode_wiki_index, validate_and_index_wiki};
+use stuhelper_core_rs::{SH_CORE_ABI_VERSION, SH_CORE_CAPABILITIES, SH_CORE_MAX_ALLOC_BYTES};
+
+#[repr(C)]
+pub struct ShSha256Ctx {
+    inner: Sha256State,
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_abi_version() -> u32 {
+    SH_CORE_ABI_VERSION
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_capabilities() -> u64 {
+    SH_CORE_CAPABILITIES
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_alloc(byte_len: u32) -> *mut u8 {
+    let len = byte_len as usize;
+    if len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
+        return ptr::null_mut();
+    }
+    let Ok(layout) = Layout::from_size_align(len, 8) else {
+        return ptr::null_mut();
+    };
+    // SAFETY: layout size > 0 and align is power of two.
+    unsafe { alloc_zeroed(layout) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_free(ptr_val: *mut u8, byte_len: u32) {
+    let len = byte_len as usize;
+    if ptr_val.is_null() || len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
+        return;
+    }
+    if let Ok(layout) = Layout::from_size_align(len, 8) {
+        // SAFETY: caller passes pointer allocated by sh_core_alloc with matching byte_len.
+        unsafe {
+            slice::from_raw_parts_mut(ptr_val, len).zeroize();
+            dealloc(ptr_val, layout);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_cancel_token_new() -> *mut ShCancelToken {
+    Box::into_raw(Box::new(ShCancelToken::new()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_cancel_token_cancel(token: *mut ShCancelToken) {
+    if token.is_null() {
+        return;
+    }
+    // SAFETY: caller provides a valid ShCancelToken pointer created by sh_core_cancel_token_new.
+    unsafe { (*token).cancel() };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_cancel_token_free(token: *mut ShCancelToken) {
+    if token.is_null() {
+        return;
+    }
+    // SAFETY: caller transfers ownership after all worker threads stop referencing token.
+    let _ = unsafe { Box::from_raw(token) };
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_wiki_index_v1(
+    in_ptr: *const u8,
+    in_len: u32,
+    out_ptr: *mut u8,
+    out_cap: u32,
+    out_len: *mut u32,
+    cancel_token: *const ShCancelToken,
+) -> i32 {
+    if out_len.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let len = in_len as usize;
+    if len == 0 || in_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    if len > WIKI_MAX_INPUT_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    // SAFETY: caller guarantees valid buffer [in_ptr, in_ptr + len).
+    let input = unsafe { slice::from_raw_parts(in_ptr, len) };
+    // SAFETY: cancel_token is either null or a valid ShCancelToken pointer.
+    let cancel = if cancel_token.is_null() {
+        None
+    } else {
+        Some(unsafe { &*cancel_token })
+    };
+
+    let indexed = match validate_and_index_wiki(input, cancel) {
+        Ok(v) => v,
+        Err(e) => return e.as_i32(),
+    };
+    let encoded = match encode_wiki_index(&indexed) {
+        Ok(v) => zeroize::Zeroizing::new(v),
+        Err(e) => return e.as_i32(),
+    };
+
+    let required = encoded.len() as u32;
+    // SAFETY: out_len checked non-null above.
+    unsafe { *out_len = required };
+
+    if (out_cap as usize) < encoded.len() {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    // SAFETY: caller guarantees valid writable buffer [out_ptr, out_ptr + out_cap) >= encoded.len().
+    unsafe {
+        ptr::copy_nonoverlapping(encoded.as_ptr(), out_ptr, encoded.len());
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_oneshot(
+    in_ptr: *const u8,
+    in_len: u32,
+    out32_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    let len = in_len as usize;
+    if len > SHA256_MAX_ONESHOT_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    if len > 0 && in_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    if (out_cap as usize) < SHA256_DIGEST_LEN {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out32_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let input = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: non-null and valid for len bytes per caller contract.
+        unsafe { slice::from_raw_parts(in_ptr, len) }
+    };
+    let digest = sha256_oneshot(input);
+    // SAFETY: out32_ptr non-null and out_cap >= 32.
+    unsafe {
+        ptr::copy_nonoverlapping(digest.as_ptr(), out32_ptr, SHA256_DIGEST_LEN);
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_sha256_stream_init() -> *mut ShSha256Ctx {
+    Box::into_raw(Box::new(ShSha256Ctx {
+        inner: Sha256State::new(),
+    }))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_update(
+    ctx: *mut ShSha256Ctx,
+    chunk_ptr: *const u8,
+    chunk_len: u32,
+) -> i32 {
+    if ctx.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let len = chunk_len as usize;
+    if len > SHA256_MAX_CHUNK_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    if len > 0 && chunk_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let chunk = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: non-null and valid for len bytes.
+        unsafe { slice::from_raw_parts(chunk_ptr, len) }
+    };
+    // SAFETY: ctx checked non-null and owned by caller.
+    let ok = unsafe { (*ctx).inner.update(chunk) };
+    if ok {
+        ShErrorCode::Ok.as_i32()
+    } else {
+        ShErrorCode::InvalidArg.as_i32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
+    ctx: *mut ShSha256Ctx,
+    out32_ptr: *mut u8,
+    out_cap: u32,
+) -> i32 {
+    if ctx.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    if (out_cap as usize) < SHA256_DIGEST_LEN {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out32_ptr.is_null() {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let mut digest = [0u8; SHA256_DIGEST_LEN];
+    // SAFETY: ctx checked non-null.
+    let ok = unsafe { (*ctx).inner.finalize_into(&mut digest) };
+    if !ok {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    // SAFETY: out32_ptr non-null and out_cap >= 32.
+    unsafe {
+        ptr::copy_nonoverlapping(digest.as_ptr(), out32_ptr, SHA256_DIGEST_LEN);
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx: *mut ShSha256Ctx) {
+    if ctx.is_null() {
+        return;
+    }
+    // SAFETY: Drop zeroes internal Sha256State before freeing memory.
+    let _ = unsafe { Box::from_raw(ctx) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn c_abi_roundtrip_sha256_and_cancel() {
+        assert_eq!(sh_core_abi_version(), 1);
+        assert_eq!(sh_core_capabilities(), 3);
+
+        let buf = sh_core_alloc(64);
+        assert!(!buf.is_null());
+        assert!(sh_core_alloc(0).is_null());
+        unsafe { sh_core_free(buf, 64) };
+        unsafe { sh_core_free(ptr::null_mut(), 0) };
+
+        let mut out = [0u8; 32];
+        let rc = unsafe { sh_core_sha256_oneshot(b"abc".as_ptr(), 3, out.as_mut_ptr(), 32) };
+        assert_eq!(rc, 0);
+        assert_eq!(out[0], 0xba);
+        assert_eq!(out[31], 0xad);
+
+        let ctx = sh_core_sha256_stream_init();
+        assert!(!ctx.is_null());
+        assert_eq!(
+            unsafe { sh_core_sha256_stream_update(ctx, b"ab".as_ptr(), 2) },
+            0
+        );
+        assert_eq!(
+            unsafe { sh_core_sha256_stream_update(ctx, b"c".as_ptr(), 1) },
+            0
+        );
+        let mut stream_out = [0u8; 32];
+        assert_eq!(
+            unsafe { sh_core_sha256_stream_finalize(ctx, stream_out.as_mut_ptr(), 32) },
+            0
+        );
+        assert_eq!(stream_out, out);
+        unsafe { sh_core_sha256_stream_free(ctx) };
+
+        let tok = sh_core_cancel_token_new();
+        assert!(!tok.is_null());
+        unsafe { sh_core_cancel_token_cancel(tok) };
+        unsafe { sh_core_cancel_token_free(tok) };
+    }
+}

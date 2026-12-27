@@ -1,0 +1,210 @@
+//! Bare `wasm32v1-none` `#![no_std]` linear-memory ABI wrapper for `stuhelper-core-rs`.
+//! Zero host imports, zero exported globals, strictly i32 export types, strict MVP bytecode.
+
+#![no_std]
+
+extern crate alloc;
+
+use alloc::boxed::Box;
+use core::alloc::Layout;
+use core::slice;
+
+use stuhelper_core_rs::error::ShErrorCode;
+use stuhelper_core_rs::sha256::{
+    SHA256_DIGEST_LEN, SHA256_MAX_CHUNK_BYTES, SHA256_MAX_ONESHOT_BYTES, Sha256State,
+    sha256_oneshot,
+};
+use stuhelper_core_rs::wiki::{WIKI_MAX_INPUT_BYTES, encode_wiki_index, validate_and_index_wiki};
+use stuhelper_core_rs::{SH_CORE_ABI_VERSION, SH_CORE_CAPABILITIES, SH_CORE_MAX_ALLOC_BYTES};
+
+#[cfg(target_arch = "wasm32")]
+#[panic_handler]
+fn panic_abort(_: &core::panic::PanicInfo<'_>) -> ! {
+    core::arch::wasm32::unreachable()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static ALLOCATOR: dlmalloc::GlobalDlmalloc = dlmalloc::GlobalDlmalloc;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_abi_version() -> u32 {
+    SH_CORE_ABI_VERSION
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_capabilities() -> u32 {
+    SH_CORE_CAPABILITIES as u32
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_alloc(byte_len: u32) -> u32 {
+    let len = byte_len as usize;
+    if len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
+        return 0;
+    }
+    let Ok(layout) = Layout::from_size_align(len, 8) else {
+        return 0;
+    };
+    let ptr_val = unsafe { alloc::alloc::alloc(layout) };
+    ptr_val as usize as u32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_free(ptr_val: u32, byte_len: u32) {
+    let len = byte_len as usize;
+    if ptr_val == 0 || len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
+        return;
+    }
+    if let Ok(layout) = Layout::from_size_align(len, 8) {
+        unsafe { alloc::alloc::dealloc(ptr_val as usize as *mut u8, layout) };
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_wiki_index_v1(
+    in_ptr: u32,
+    in_len: u32,
+    out_ptr: u32,
+    out_cap: u32,
+    out_len_ptr: u32,
+    _cancel_token: u32,
+) -> i32 {
+    if out_len_ptr == 0 || in_ptr == 0 || in_len == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let len = in_len as usize;
+    if len > WIKI_MAX_INPUT_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    let input = unsafe { slice::from_raw_parts(in_ptr as usize as *const u8, len) };
+    let indexed = match validate_and_index_wiki(input, None) {
+        Ok(v) => v,
+        Err(e) => return e.as_i32(),
+    };
+    let encoded = match encode_wiki_index(&indexed) {
+        Ok(v) => zeroize::Zeroizing::new(v),
+        Err(e) => return e.as_i32(),
+    };
+    unsafe { *(out_len_ptr as usize as *mut u32) = encoded.len() as u32 };
+    if (out_cap as usize) < encoded.len() {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let dst = out_ptr as usize as *mut u8;
+    let mut i = 0;
+    while i < encoded.len() {
+        unsafe { *dst.add(i) = encoded[i] };
+        i += 1;
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_oneshot(
+    in_ptr: u32,
+    in_len: u32,
+    out32_ptr: u32,
+    out_cap: u32,
+) -> i32 {
+    let len = in_len as usize;
+    if len > SHA256_MAX_ONESHOT_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    if len > 0 && in_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    if (out_cap as usize) < SHA256_DIGEST_LEN {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out32_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let input = if len == 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(in_ptr as usize as *const u8, len) }
+    };
+    let digest = sha256_oneshot(input);
+    let dst = out32_ptr as usize as *mut u8;
+    let mut i = 0;
+    while i < SHA256_DIGEST_LEN {
+        unsafe { *dst.add(i) = digest[i] };
+        i += 1;
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn sh_core_sha256_stream_init() -> u32 {
+    let boxed = Box::new(Sha256State::new());
+    Box::into_raw(boxed) as usize as u32
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_update(
+    ctx_ptr: u32,
+    chunk_ptr: u32,
+    chunk_len: u32,
+) -> i32 {
+    if ctx_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let len = chunk_len as usize;
+    if len > SHA256_MAX_CHUNK_BYTES {
+        return ShErrorCode::LimitExceeded.as_i32();
+    }
+    if len > 0 && chunk_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let chunk = if len == 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(chunk_ptr as usize as *const u8, len) }
+    };
+    let ctx = unsafe { &mut *(ctx_ptr as usize as *mut Sha256State) };
+    if ctx.update(chunk) {
+        ShErrorCode::Ok.as_i32()
+    } else {
+        ShErrorCode::InvalidArg.as_i32()
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
+    ctx_ptr: u32,
+    out32_ptr: u32,
+    out_cap: u32,
+) -> i32 {
+    if ctx_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    if (out_cap as usize) < SHA256_DIGEST_LEN {
+        return ShErrorCode::BufferTooSmall.as_i32();
+    }
+    if out32_ptr == 0 {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let mut digest = [0u8; SHA256_DIGEST_LEN];
+    let ctx = unsafe { &mut *(ctx_ptr as usize as *mut Sha256State) };
+    if !ctx.finalize_into(&mut digest) {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
+    let dst = out32_ptr as usize as *mut u8;
+    let mut i = 0;
+    while i < SHA256_DIGEST_LEN {
+        unsafe { *dst.add(i) = digest[i] };
+        i += 1;
+    }
+    ShErrorCode::Ok.as_i32()
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx_ptr: u32) {
+    if ctx_ptr == 0 {
+        return;
+    }
+    let _ = unsafe { Box::from_raw(ctx_ptr as usize as *mut Sha256State) };
+}

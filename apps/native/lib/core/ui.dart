@@ -16,6 +16,7 @@ export 'package:go_router/go_router.dart';
 export '../api/generated/api.dart' hide Page;
 export '../l10n/localizations.dart';
 export 'api_client.dart';
+export 'scoped_image.dart';
 export 'surfaces.dart';
 export '../theme/app_theme.dart';
 export 'extensions.dart';

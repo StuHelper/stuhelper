@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../../api/binary.gen.dart';
 import '../../core/ui.dart';
@@ -40,7 +41,7 @@ class RevisionImage extends StatefulWidget {
 class _RevisionImageState extends State<RevisionImage> {
   late final session = context.session;
   PreviewCancellation? pending;
-  MemoryImage? provider;
+  Uint8List? bytes;
   bool failed = false;
 
   @override
@@ -59,9 +60,7 @@ class _RevisionImageState extends State<RevisionImage> {
   void release() {
     pending?.cancel();
     pending = null;
-    final old = provider;
-    provider = null;
-    if (old != null) PaintingBinding.instance.imageCache.evict(old);
+    bytes = null;
   }
 
   void clear() {
@@ -89,7 +88,7 @@ class _RevisionImageState extends State<RevisionImage> {
       );
       if (!mounted || pending != request) return;
       if (data.length != image.sizeBytes) throw const FormatException();
-      setState(() => provider = MemoryImage(data));
+      setState(() => bytes = data);
     } catch (_) {
       if (mounted && pending == request) clear();
     } finally {
@@ -112,16 +111,17 @@ class _RevisionImageState extends State<RevisionImage> {
   @override
   Widget build(BuildContext context) {
     if (failed) return retry();
-    final value = provider;
+    final value = bytes;
     if (value == null) return const Center(child: CircularProgressIndicator());
-    return Image(
-      image: value,
+    return ShScopedImage(
+      bytes: value,
+      purpose: DeliveryPurpose.memoryOnly,
+      maxLongEdge: shMainstreamInlineLongEdgePx,
       semanticLabel: widget.alt,
       fit: BoxFit.contain,
-      errorBuilder: (_, _, _) {
-        PaintingBinding.instance.imageCache.evict(value);
+      errorBuilder: (_, _) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && provider == value) clear();
+          if (mounted && identical(bytes, value)) clear();
         });
         return retry();
       },

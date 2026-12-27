@@ -50,13 +50,13 @@ watch([page, () => route.params.slug, () => route.hash], async ([value, slug, ha
     })
     return
   }
-  if (!hash || !value.toc.some((item) => '#' + item.anchor === hash)) return
   await nextTick()
   if (page.value !== value || route.hash !== hash) return
   scrollToHeading(hash)
 }, { immediate: true, flush: 'post' })
 
 function scrollToHeading(hash: string) {
+  if (!hash || !page.value?.toc.some((item) => '#' + item.anchor === hash)) return
   const heading = Array.from(article.value?.querySelectorAll('[id]') ?? []).find((el) => el.id === hash.slice(1))
   heading?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
 }
@@ -108,7 +108,7 @@ function scrollToHeading(hash: string) {
               @click="route.hash === '#' + heading.anchor && scrollToHeading(route.hash)"
             >{{ heading.text }}</RouterLink>
           </nav>
-          <WikiAstRenderer :key="page.revision.id" :page="page" />
+          <WikiAstRenderer :key="page.revision.id" :page="page" @ready="scrollToHeading(route.hash)" />
         </article>
         <WikiEntries :school="school" :backlink-to="code" :sections="sections" />
       </template>

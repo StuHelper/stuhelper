@@ -48,7 +48,9 @@
       <text wx:if="{{item.teacher_name && item.teacher_name!==item.displayName}}">{{item.teacher_name}}</text>
       <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>
       <text wx:if="{{item.teacher_gender}}">{{item.teacher_gender}}</text>
-      <include src="./review-body.wxml"/>
+      <text style="direction: {{dir}};" wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
+      <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>
+      <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
       <t-button size="small" data-route="review" data-code="{{item.short_code}}" data-id="{{item.id}}" data-mine="{{item.mine?'1':'0'}}" data-school="{{item.school}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
       <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button>
     </view>

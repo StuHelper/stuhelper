@@ -1,6 +1,6 @@
 # StuHelper 微信小程序
 
-在仓库根目录执行 `pnpm install --frozen-lockfile`、`make generate` 和 `pnpm --filter @stuhelper/miniprogram build`。微信开发者工具导入 `apps/miniprogram`，项目配置指向 `dist/`。构建器解析原生页面中的 TDesign 标签并打包依赖。开发时可运行 `pnpm --filter @stuhelper/miniprogram dev`。
+安装 rustup，仓库会按 `rust-toolchain.toml` 选择工具链。在仓库根目录执行 `pnpm install --frozen-lockfile`、`make generate` 和 `pnpm --filter @stuhelper/miniprogram build`。微信开发者工具导入 `apps/miniprogram`，项目配置指向 `dist/`。构建器解析原生页面中的 TDesign 标签并打包依赖。开发时可运行 `pnpm --filter @stuhelper/miniprogram dev`。
 
 项目使用测试占位 AppID，默认 API 为本机回环地址。通过构建环境变量 `VITE_API_ORIGIN` 指定测试服务的源站，例如 `https://api.example.org`。真机需在微信后台配置相应的请求、下载域名，并使用单独的测试应用配置。微信 AppSecret 只在服务端配置。后端启用 `auth.wechat_mp` 后显示微信登录。绑定已有账号前，在该账号的设备页签发一次性绑定码。开发口令登录只在启用 `auth.local` 的隔离服务可用。
 
@@ -17,7 +17,7 @@
 
 `CI=true make check` 包含独立类型检查、单测、真实 PG18 契约测试和构建体积门禁。契约测试通过 `go run ./e2e/miniprogram` 创建隔离数据库、迁移、授予运行角色权限并启动真实 Go HTTP 服务。只模拟微信平台交换码和设备 API。可单独执行 `pnpm exec vitest run apps/miniprogram`。
 
-构建后按未压缩文件字节统计主包和所有分包：项目当前强制执行主包小于 1.2 MiB、主包增长预留不少于 100 KiB 以及总包小于 20 MiB（对应微信平台单包 2 MiB 与总包 20 MiB 上限）。脚本在没有浏览器全局变量的 JS 环境中加载构建产物，检查组件路径、七个异步语言包的内容和请求体转换。
+构建后按未压缩文件字节统计主包和所有分包：项目当前强制执行主包小于 1.2 MiB、主包增长预留不少于 100 KiB 以及总包小于 20 MiB（对应微信平台单包 2 MiB 与总包 20 MiB 上限）。脚本在没有浏览器全局变量的 JS 环境中加载构建产物，检查组件路径、七个异步语言包的内容和请求体转换。Wiki 首次读取时异步加载普通分包 `subpackages/core-wasm`。构建脚本校验真实 Brotli 制品、两种实例返回格式、加载重试、撤销和分配回收。
 
 真机验收覆盖 iOS 和 Android 的登录与绑定、资料选择和预览、审核退页删除、撤权与远程下线、RTL 胶囊避让和系统暗色外观。自动化测试无法覆盖微信客户端的原生窗口行为。
 

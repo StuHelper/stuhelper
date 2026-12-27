@@ -15,7 +15,7 @@
       "explicitExportDistinctFromCacheReuse": true
     },
     "imageDownsampling": {
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "evictOutermostImageProviderKey": true,
       "tier0BypassSharedImageCacheViaCodec": true,
@@ -164,11 +164,26 @@
     },
     {
       "id": "MOB-CACHE-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/client_test.dart",
+      "verifier": [
+        "apps/native/test/client_test.dart",
+        "apps/native/test/architecture_test.dart",
+        "apps/native/test/scoped_image_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/client_test.dart": [
+          "304 with Cache-Control: no-store evicts cache and refetches without stale data",
+          "private validators, LRU eviction, school + locale + principal, no-store and binary"
+        ],
+        "apps/native/test/architecture_test.dart": [
+          "all four protected image consumers use memory-only scoped decoding"
+        ],
+        "apps/native/test/scoped_image_test.dart": [
+          "ShScopedImage Tier 0 (memoryOnly) bypasses shared ImageCache"
+        ]
+      },
       "summary": "Server Cache-Control: no-store and memory_only always override client media tier classification (including current community post images from community/read.go:413); responses carrying no-store are never reused on 200 or 304, and 304 + no-store deletes the stale entry without returning cached data.",
       "negativeCase": "Return 200 or 304 with Cache-Control: no-store for a community post image or JSON endpoint and verify it never enters reusable Tier 1 binary LRU and never returns stale cached data."
     },
@@ -194,12 +209,25 @@
     },
     {
       "id": "MOB-MEDIA-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/architecture_test.dart",
-      "summary": "Tier 0 volatile/no-store images bypass shared ImageCache via ui.instantiateImageCodec (Future<Codec>) -> Codec.getNextFrame() -> FrameInfo.image with explicit Codec.dispose() and ui.Image.dispose() (including stale late completions); Tier 1/2 images decode via ShScopedImage + ResizeImage with outermost ImageProvider key eviction, bounded ImageCache limits, and didHaveMemoryPressure cleanup across all 3 public downsampling sites and posts.dart:262.",
+      "verifier": [
+        "apps/native/test/architecture_test.dart",
+        "apps/native/test/scoped_image_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/architecture_test.dart": [
+          "all four protected image consumers use memory-only scoped decoding"
+        ],
+        "apps/native/test/scoped_image_test.dart": [
+          "ShScopedImage Tier 0 (memoryOnly) bypasses shared ImageCache",
+          "evicts the outer ResizeImage key when a cacheable view exits",
+          "memory pressure invalidates pending direct decodes without logout",
+          "configureStuHelperImageCache enforces mainstream and low-memory caps"
+        ]
+      },
+      "summary": "Tier 0 volatile/no-store images bypass shared ImageCache via ui.instantiateImageCodecWithSize (Future<Codec>) -> Codec.getNextFrame() -> FrameInfo.image with explicit Codec.dispose() and ui.Image.dispose() (including stale late completions); Tier 1/2 images decode via ShScopedImage + ResizeImage with outermost ImageProvider key eviction, bounded ImageCache limits, and didHaveMemoryPressure cleanup across the Wiki, memory preview, catalog and community image consumers.",
       "negativeCase": "Use raw Image.memory or MemoryImage in lib/features, insert Tier 0 no-store images into shared ImageCache, or evict only an inner MemoryImage key and verify tests fail."
     },
     {
@@ -317,11 +345,27 @@
     },
     {
       "id": "KERNEL-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/kernel.md",
-      "verifier": null,
-      "plannedVerifier": "Cargo.toml",
+      "verifier": [
+        "Makefile",
+        "scripts/check-rust-core.mjs"
+      ],
+      "verifierAnchors": {
+        "Makefile": [
+          "test-rust-core:",
+          "cargo build --locked --release -p stuhelper-core-ffi",
+          "node scripts/check-rust-core.mjs"
+        ],
+        "scripts/check-rust-core.mjs": [
+          "kernel.workspace.forbiddenDependencies",
+          "ffi-exports",
+          "--defined-only",
+          "abi.cAbi.operations",
+          "AGPL-3.0-only"
+        ]
+      },
       "summary": "Public core Rust workspace builds standalone under AGPL-3.0 with ffi-exports gating verified by resolved feature and symbol audits, zero downstream references, and no tokio/HTTP/image codec dependencies.",
       "negativeCase": "Add tokio, reqwest, image, or a repo-escaping path to public Cargo.toml or export unexpected symbols when ffi-exports is disabled and verify audits fail."
     },
@@ -367,51 +411,135 @@
     },
     {
       "id": "WASM-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/wasm.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "main package cannot contain WASM",
+          "AGFzbQEAAA",
+          "WXWebAssembly|sh_core_|core-wasm|createCoreWasmClient"
+        ]
+      },
       "summary": "Mini Program main package adds 0 B of WASM binaries and caps main-package loader glue at 4 KiB; no Base64-inlined WASM is allowed.",
       "negativeCase": "Import a .wasm.br file into main package JS or place a .wasm.br outside declared async subpackages and verify build checks fail."
     },
     {
       "id": "WASM-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/wasm.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "scripts/check-weapp-globals.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "assert.deepEqual(binaries, [wasmFile])",
+          "project.packOptions.include.some",
+          "assert(!core.independent)",
+          "assert.deepEqual(core?.pages, [])",
+          "assert.deepEqual(asyncEdges.sort()"
+        ],
+        "scripts/check-weapp-globals.mjs": [
+          "asset.compressedSha256",
+          "asset.rawSha256",
+          "counts.asyncEdges.push"
+        ]
+      },
       "summary": "Mini Program WASM lives in an ordinary async subpackage (pages: [], never independent: true), preserved via project.config.json packOptions.include, audited across all emitted JS files, and verified by manifest hashes.",
       "negativeCase": "Set independent: true on subpackages/core-wasm or omit .wasm.br from packOptions.include and verify checks fail."
     },
     {
       "id": "WASM-03",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/wasm.md",
-      "verifier": null,
-      "plannedVerifier": "Makefile",
+      "verifier": [
+        "scripts/build-core-wasm.mjs",
+        "crates/stuhelper-core-wasm/examples/validate-mvp.rs",
+        "scripts/build-core-wasm.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/build-core-wasm.mjs": [
+          "export function validateWasmBinaryStrictMvp(",
+          "WebAssembly.Module.imports(mod).length",
+          "assert.deepEqual(validation.memoryLimits"
+        ],
+        "crates/stuhelper-core-wasm/examples/validate-mvp.rs": [
+          "Validator::new_with_features(WasmFeatures::MVP)",
+          "ValType::I32",
+          "EntityType::Memory"
+        ],
+        "scripts/build-core-wasm.test.mjs": [
+          "DataCount",
+          "i32.extend8_s",
+          "exported global",
+          "non-i32 function"
+        ]
+      },
       "summary": "Final emitted .wasm artifacts pass strict wasm-tools validate --features=mvp (or equivalent wasmparser config) rejecting all post-MVP proposals (with deterministic #![no_std]+alloc fallback if precompiled std emits non-MVP instructions), with empty imports, zero exported Global, and bounded initial/maximum memory pages.",
       "negativeCase": "Emit SIMD, reference-types, multivalue, bulk-memory, sign-extension, mutable-globals, tail-call, non-empty imports, or an exported Global and verify final binary validation fails."
     },
     {
       "id": "WASM-04",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/wasm.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-weapp-globals.mjs",
+      "verifier": [
+        "scripts/check-weapp-globals.mjs",
+        "scripts/check-miniprogram.mjs",
+        "scripts/p01-weapp-globals.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-weapp-globals.mjs": [
+          "node.text === 'WebAssembly'",
+          "WebAssembly: undefined",
+          "loadedPackages.has(root)",
+          "brotliDecompressSync(payload",
+          "WebAssembly.instantiate(module, imports)"
+        ],
+        "scripts/check-miniprogram.mjs": [
+          "await assert.rejects(host.instantiate(asset, {}), /not loaded/)",
+          "await checkWikiWasm(vm, runtime)"
+        ],
+        "scripts/p01-weapp-globals.test.mjs": [
+          "WebAssembly.instantiate()",
+          "audits literal require.async edges even in non-entry chunks"
+        ]
+      },
       "summary": "Node VM blocks standard WebAssembly, rejects free global WebAssembly in AST checks, verifies WXWebAssembly object + instantiate method check, enforces subpackage readiness before instantiate, and runs real Brotli-decompressed .wasm.br binaries.",
       "negativeCase": "Call WXWebAssembly.instantiate before require.async loads the subpackage, reference global WebAssembly, or mischeck typeof WXWebAssembly !== 'function' and verify Node VM fails."
     },
     {
       "id": "WASM-05",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/wasm.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/p01-weapp-globals.test.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "apps/miniprogram/src/subpackages/wiki/wasm.test.ts"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "assert.deepEqual(vm.instantiations, [])",
+          "await Promise.all([checkPage(true), checkPage(true)])",
+          "assert.deepEqual(instantiations, [asset])",
+          "assert.deepEqual(asyncLoads, [spec.loaderPath, spec.loaderPath])",
+          "policy blocked",
+          "sh_core_abi_version: () => 99",
+          "Buffer.from('broken')",
+          "late.page.onUnload()",
+          "real.activeAllocations()"
+        ],
+        "apps/miniprogram/src/subpackages/wiki/wasm.test.ts": [
+          "clears each rejected promise and retries only on a new call",
+          "discards a load after scope invalidation"
+        ]
+      },
       "summary": "Full 9-scenario WASM failure matrix passes: cold-start zero load, targeted single-subpackage load, concurrent load dedup, fetch retry recovery, unsupported/blocked fail-closed, ABI mismatch fail-closed, corrupt binary fail-closed, cancel/revocation non-writeback, and zero active handles after repeated open/close.",
       "negativeCase": "Fail any of the 9 failure matrix scenarios (e.g., cache rejected fetch Promise, render unvalidated AST on corrupt binary, or leak handles) and verify Node VM tests fail."
     },

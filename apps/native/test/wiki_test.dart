@@ -559,43 +559,35 @@ void main() {
   testWidgets('covering a reader disposes its article and images offstage', (
     tester,
   ) async {
+    PaintingBinding.instance.imageCache.clear();
     final api = ReaderApi();
     api.overrides[path] = () => response(article(full: true));
     api.overrides[imagePath] = () => binary();
     await api.mount(tester, '/wikiPage?school=east&code=$code');
-    final providers = tester
-        .widgetList<Image>(find.byType(Image))
-        .map((img) => img.image)
-        .toList();
-    expect(providers, hasLength(2));
+    expect(find.byType(ShScopedImage), findsNWidgets(2));
+    expect(PaintingBinding.instance.imageCache.currentSize, 0);
     await tap(tester, find.text('Destination'));
     expect(find.text('Heading 2'), findsOneWidget);
     expect(find.text('Second article', skipOffstage: false), findsOneWidget);
     expect(find.text('Article', skipOffstage: false), findsNothing);
     expect(find.byType(WikiReader, skipOffstage: false), findsOneWidget);
     expect(find.byType(RevisionImage, skipOffstage: false), findsNothing);
-    for (final provider in providers) {
-      expect(
-        PaintingBinding.instance.imageCache.statusForKey(provider).untracked,
-        isTrue,
-      );
-    }
+    expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
+    expect(PaintingBinding.instance.imageCache.currentSize, 0);
   });
 
   testWidgets(
     'a history 403 unloads the article and images until manual retry',
     (tester) async {
+      PaintingBinding.instance.imageCache.clear();
       final api = ReaderApi();
       api.overrides[path] = () => response(article(full: true));
       api.overrides[imagePath] = () => binary();
       final denied = Completer<ResponseBody>();
       api.overrides['$path/history'] = () => denied.future;
       await api.mount(tester, '/wikiPage?school=east&code=$code');
-      final providers = tester
-          .widgetList<Image>(find.byType(Image))
-          .map((img) => img.image)
-          .toList();
-      expect(providers, hasLength(2));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
       await tester.tap(find.text(tr('wiki.history')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
@@ -605,13 +597,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 10));
       expect(find.byType(WikiReader, skipOffstage: false), findsNothing);
       expect(find.byType(RevisionImage, skipOffstage: false), findsNothing);
+      expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
       expect(find.text('Article', skipOffstage: false), findsNothing);
-      for (final provider in providers) {
-        expect(
-          PaintingBinding.instance.imageCache.statusForKey(provider).untracked,
-          isTrue,
-        );
-      }
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
       await tester.pumpAndSettle();
       expect(find.text(tr('error.forbidden')), findsOneWidget);
       expect(find.text(tr('common.retry')), findsOneWidget);
@@ -625,28 +613,30 @@ void main() {
   testWidgets('a failed decode releases its image and can be retried', (
     tester,
   ) async {
+    PaintingBinding.instance.imageCache.clear();
     var count = 0;
     final s = controller(Transport((o) => binary(corrupt: ++count == 1)));
     await tester.pumpWidget(shell(s, RevisionImage(image, '')));
-    await tester.pump(const Duration(milliseconds: 20));
-    final failed = tester.widget<Image>(find.byType(Image)).image;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
     await tester.pumpAndSettle();
     expect(find.text(tr('wiki.imageFailed')), findsOneWidget);
-    expect(find.byType(Image, skipOffstage: false), findsNothing);
-    expect(
-      PaintingBinding.instance.imageCache.statusForKey(failed).untracked,
-      isTrue,
-    );
+    expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
+    expect(PaintingBinding.instance.imageCache.currentSize, 0);
     expect(count, 1);
     await tap(tester, find.text(tr('common.retry')));
-    expect(tester.widget<Image>(find.byType(Image)).image, isNot(failed));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.pumpAndSettle();
+    expect(find.byType(ShScopedImage), findsOneWidget);
+    expect(find.byType(RawImage), findsOneWidget);
     expect(find.text(tr('wiki.imageFailed')), findsNothing);
+    expect(PaintingBinding.instance.imageCache.currentSize, 0);
     expect(count, 2);
   });
 
   testWidgets(
     'downloads in memory, retries and evicts its own provider on dispose',
     (tester) async {
+      PaintingBinding.instance.imageCache.clear();
       var count = 0;
       final s = controller(
         Transport((o) {
@@ -660,14 +650,14 @@ void main() {
       await tester.pumpWidget(shell(s, RevisionImage(image, 'Figure')));
       await tester.pumpAndSettle();
       await tap(tester, find.text(tr('common.retry')));
-      final provider = tester.widget<Image>(find.byType(Image)).image;
-      expect(provider, isA<MemoryImage>());
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShScopedImage), findsOneWidget);
+      expect(find.byType(RawImage), findsOneWidget);
       expect(s.http.cacheSize, 0);
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
       await tester.pumpWidget(const SizedBox());
-      expect(
-        PaintingBinding.instance.imageCache.statusForKey(provider).untracked,
-        isTrue,
-      );
+      expect(PaintingBinding.instance.imageCache.currentSize, 0);
     },
   );
 
@@ -675,6 +665,7 @@ void main() {
     testWidgets(
       'terminal $status clears mounted Wiki bytes and removes cached images',
       (tester) async {
+        PaintingBinding.instance.imageCache.clear();
         final s = controller(
           Transport(
             (o) => o.uri.path == imagePath
@@ -683,19 +674,19 @@ void main() {
           ),
         );
         await tester.pumpWidget(shell(s, RevisionImage(image, 'Figure')));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
         await tester.pumpAndSettle();
-        final provider = tester.widget<Image>(find.byType(Image)).image;
+        expect(find.byType(ShScopedImage), findsOneWidget);
+        expect(PaintingBinding.instance.imageCache.currentSize, 0);
         final denied = expectLater(
           s.api.getSchoolWikiPage(school: 'east', shortCode: code),
           throwsA(anything),
         );
         await tester.pumpAndSettle();
         await denied;
-        expect(find.byType(Image), findsNothing);
-        expect(
-          PaintingBinding.instance.imageCache.statusForKey(provider).untracked,
-          isTrue,
-        );
+        expect(find.byType(ShScopedImage), findsNothing);
+        expect(find.byType(RawImage), findsNothing);
+        expect(PaintingBinding.instance.imageCache.currentSize, 0);
         expect(s.sensitive.value, greaterThan(0));
       },
     );

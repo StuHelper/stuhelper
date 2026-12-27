@@ -4,7 +4,7 @@
 
 ## 1. 选型依据：为何拒绝 `flutter_rust_bridge` 与 `wasm-bindgen`
 
-本架构明确采用 `extern "C"` + `cbindgen` + `ffigen` + `dart:ffi` 与裸 `wasm32-unknown-unknown` 线性内存接口（状态：`required`，Phase 1A），拒绝将 `flutter_rust_bridge` 或 `wasm-bindgen` 作为核心计算内核的默认桥接方案：
+本架构明确采用 `extern "C"` + `cbindgen` + `ffigen` + `dart:ffi` 与裸 `wasm32v1-none` 线性内存接口（状态：`required`，Phase 1A），拒绝将 `flutter_rust_bridge` 或 `wasm-bindgen` 作为核心计算内核的默认桥接方案：
 
 | 被放弃方案 | 放弃的技术依据 |
 | --- | --- |

@@ -259,11 +259,12 @@ class _PostImageState extends State<_PostImage> {
         (bytes, _) => widget.compact
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(ShSharedTokens.radiusXs),
-                child: Image.memory(
-                  bytes,
+                child: ShScopedImage(
+                  bytes: bytes,
+                  purpose: DeliveryPurpose.memoryOnly,
                   fit: BoxFit.cover,
                   height: 168,
-                  cacheWidth: 720,
+                  maxLongEdge: shMainstreamThumbnailLongEdgePx,
                 ),
               )
             : MemoryPreview(bytes, widget.image.mimeType),

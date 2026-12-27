@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkWeappGlobals, checkWeappRuntime, runWeappModes } from './check-weapp-globals.mjs'
+import { checkWeappGlobals, checkWeappRuntime, createWXWebAssembly, runWeappModes } from './check-weapp-globals.mjs'
 import { tiers } from './i18n-diff.mjs'
 
 const root = fileURLToPath(new URL('../apps/miniprogram/', import.meta.url))
@@ -10,6 +10,11 @@ const dist = join(root, 'dist')
 const read = (file) => readFileSync(file, 'utf8')
 const app = JSON.parse(read(join(dist, 'app.json')))
 const subpackages = app.subPackages.map((p) => p.root + '/')
+const spec = JSON.parse(read(join(root, '../../spec/mobile/wasm.json'))).miniprogram.modules[0]
+const manifest = JSON.parse(read(join(root, '../../target/stuhelper-wasm/core-wasm.manifest.json')))
+const wasmFile = spec.packageAssetPath.slice(1)
+const assets = { [spec.packageAssetPath]: { ...spec, ...manifest } }
+const binaries = []
 let main = 0,
   total = 0
 function scan(dir) {
@@ -21,14 +26,33 @@ function scan(dir) {
       continue
     }
     const path = relative(dist, file)
-    assert(!/wevu/i.test(path) && !/wevu/i.test(read(file)), file + ' uses a non-native framework')
+    const binary = /\.wasm(?:\.br)?$/i.test(path)
+    const source = binary ? '' : read(file)
+    assert(!/wevu/i.test(path) && !/wevu/i.test(source), file + ' uses a non-native framework')
     if (path.startsWith('..')) continue
     const size = statSync(file).size
     total += size
-    if (!subpackages.some((prefix) => path.startsWith(prefix))) main += size
+    if (binary) binaries.push(path)
+    if (path.endsWith('.js')) assert.doesNotMatch(source, /data:application\/wasm|AGFzbQEAAA/)
+    if (!subpackages.some((prefix) => path.startsWith(prefix))) {
+      assert(!binary, 'main package cannot contain WASM')
+      if (path.endsWith('.js')) {
+        assert.doesNotMatch(source, /WXWebAssembly|sh_core_|core-wasm|createCoreWasmClient/)
+      }
+      main += size
+    }
   }
 }
 scan(root)
+assert.deepEqual(binaries, [wasmFile])
+const size = statSync(join(dist, wasmFile)).size
+assert(size > 0 && size <= 32 * 1024 && size <= spec.maxCompressedBytes)
+assert.equal(size, manifest.compressedBytes)
+assert.equal(manifest.abiVersion, spec.abiVersion)
+assert.equal(manifest.moduleId, spec.id)
+const project = JSON.parse(read(join(root, 'project.config.json')))
+assert(project.packOptions.include.some((item) => item.type === 'file' && item.value === wasmFile))
+console.log('WASM main=0 B,', wasmFile, size, 'bytes')
 for (const [name, size, limit] of [
   ['main', main, 1.2],
   ['total', total, 20],
@@ -56,6 +80,9 @@ for (const [file, manifest] of [
   ['src/app.json', JSON.parse(read(join(root, 'src/app.json')))],
   ['dist/app.json', app],
 ]) {
+  const core = manifest.subPackages.find((pkg) => pkg.root === spec.subpackageRoot)
+  assert.deepEqual(core?.pages, [])
+  assert(!core.independent)
   for (const name of sheets) {
     assert(!Object.hasOwn(manifest.usingComponents, name), file + ' globally registers ' + name)
   }
@@ -107,15 +134,32 @@ for (const path of [...paths, ...shell]) {
   }
 }
 const entries = [...paths, ...shell].map((path) => path + '.js')
-checkWeappGlobals(dist, ['common.js', ...entries])
-assert.equal((read(join(dist, 'common.js')).match(/require\.async\(/g) || []).length, 7)
+const { asyncEdges } = checkWeappGlobals(dist, ['common.js', ...entries])
+assert.deepEqual(asyncEdges.sort(), [
+  ...tiers.user.slice(1).map((locale) => ['common.js', './subpackages/locales/' + locale + '.js']),
+  ['subpackages/wiki/page.js', '../core-wasm/loader.js'],
+].sort())
+const failedLoads = new Set()
+const options = {
+  wasm: { assets },
+  beforeRequireAsync(target, mode) {
+    if (target === spec.loaderPath && !failedLoads.has(mode)) {
+      failedLoads.add(mode)
+      throw new Error('offline')
+    }
+  },
+}
 await runWeappModes(dist, async (vm) => {
   const { mode, load, modules } = vm
   const runtime = load(join(dist, 'common.js'))
   await checkWeappRuntime(vm, runtime)
+  assert.deepEqual(vm.instantiations, [])
+  assert.deepEqual(vm.asyncLoads, [])
+  assert.equal(vm.context.WebAssembly, undefined)
   for (const entry of entries) load(join(dist, entry))
   assert.equal(runtime.ui.loadedLocale, 'zh-CN')
   assert(![...modules.keys()].some((file) => file.includes('/subpackages/locales/')))
+  await checkWikiWasm(vm, runtime)
   for (const locale of tiers.user.slice(1)) {
     await runtime.setLocale(locale)
     const folder = join(root, '../../packages/i18n/locales/user', locale)
@@ -127,6 +171,113 @@ await runWeappModes(dist, async (vm) => {
     assert.equal(runtime.ui.dir, locale === 'ar-EG' ? 'rtl' : 'ltr')
   }
   console.log(
-    `WeChat VM [${mode}] startup, components, locales, navigation, UTF-8, form, 401 and files OK`,
+    `WeChat VM [${mode}] startup, components, locales, navigation, UTF-8, form, 401, files and WASM matrix OK`,
   )
-}, subpackages)
+}, subpackages, options)
+
+// Exercise the emitted screen and its own request, cancellation and retry paths.
+async function checkWikiWasm(vm, runtime) {
+  const { context, loadedPackages, asyncLoads, instantiations } = vm
+  const host = context.WXWebAssembly
+  const asset = spec.packageAssetPath
+  await assert.rejects(host.instantiate(asset, {}), /not loaded/)
+  assert(!loadedPackages.has(spec.subpackageRoot))
+  const config = vm.pages.get('wikiPage')
+  assert(config)
+  Object.assign(runtime.session, {
+    access: 'test', school: 'east', capabilities: ['wiki', 'favorites'],
+    principal: { id: 'member', permissions: [], grants: [] },
+  })
+  const nodes = [
+    { type: 'document', index: 0, parent_index: -1 },
+    { type: 'heading', index: 1, parent_index: 0, level: 2, anchor: 'intro' },
+    { type: 'text', index: 2, parent_index: 1, text: 'Title' },
+  ]
+  const article = {
+    school: 'east', short_code: '1234567890', id: 'entry', revision: { id: 'r', title: 'Article' },
+    section: { names: {} }, nodes, toc: [{ anchor: 'intro' }], images: [], resolved_links: [],
+  }
+  vm.serve((_, url) => [200, url.pathname.endsWith('/1234567890') ? article : { items: [] }])
+  function open() {
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const state = {}
+    const page = {
+      ...config,
+      setData(patch, ready) {
+        Object.assign(state, patch)
+        ready?.()
+      },
+      perform(action) {
+        return config.perform.call(this, action).then(resolve, reject)
+      },
+    }
+    page.onLoad({ school: 'east', code: article.short_code })
+    page.onShow()
+    return { page, state, finished: promise }
+  }
+  async function checkPage(expectSuccess) {
+    const { page, state, finished } = open()
+    await finished
+    assert.equal(state.loadState, expectSuccess ? 'ready' : 'error')
+    assert.equal(state['model.blocks'].length, expectSuccess ? 1 : 0)
+    if (expectSuccess) assert.equal(state['model.toc'][0].text, 'Title')
+    else assert(state.error && !state['model.title'])
+    page.onUnload()
+    assert.equal(page.context, undefined)
+  }
+
+  await checkPage(false)
+  assert.deepEqual(asyncLoads, [spec.loaderPath])
+  assert.equal(instantiations.length, 0)
+  assert(!loadedPackages.has(spec.subpackageRoot))
+  await Promise.all([checkPage(true), checkPage(true)])
+  assert.deepEqual(asyncLoads, [spec.loaderPath, spec.loaderPath])
+  assert.deepEqual(instantiations, [asset])
+  const loader = vm.load(join(dist, spec.loaderPath))
+  const real = await loader.loadCoreWasm()
+  assert.equal(real.activeAllocations(), 0)
+  for (let i = 0; i < 5; i++) {
+    await checkPage(true)
+    assert.equal(real.activeAllocations(), 0)
+  }
+
+  // All failures must leave the page empty, with the rejected singleton cleared.
+  loader.resetCoreWasmLoader()
+  const makeHost = (options) => createWXWebAssembly(dist, { loadedPackages, assets, ...options })
+  for (const failed of [
+    undefined,
+    {},
+    makeHost({ beforeInstantiate() { throw new Error('policy blocked') } }),
+    makeHost({ transformBytes: () => Buffer.from('broken') }),
+    makeHost({ transformBytes: () => Buffer.alloc(spec.maxCompressedBytes + 1) }),
+    makeHost({ transformInstance: (instance) => ({
+      exports: { ...instance.exports, sh_core_abi_version: () => 99 },
+    }) }),
+  ]) {
+    context.WXWebAssembly = failed
+    await checkPage(false)
+  }
+  context.WXWebAssembly = makeHost({ returnShape: 'raw' })
+  await checkPage(true)
+  const client = await loader.loadCoreWasm()
+  assert.notEqual(client, real)
+  assert.throws(() => client.indexWiki([{ ...nodes[0], type: 'text' }]), { code: 5 })
+  assert.throws(() => client.indexWiki(Array(20001).fill(nodes[0])), { code: 3 })
+  assert.equal(client.activeAllocations(), 0)
+
+  loader.resetCoreWasmLoader()
+  const started = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  context.WXWebAssembly = makeHost({
+    beforeInstantiate() { started.resolve(); return resume.promise },
+  })
+  const late = open()
+  await started.promise
+  late.page.onUnload()
+  resume.resolve()
+  await late.finished
+  assert.equal(late.state['model.blocks'].length, 0)
+  assert.equal(late.page.context, undefined)
+  assert.equal((await loader.loadCoreWasm()).activeAllocations(), 0)
+  context.WXWebAssembly = host
+}

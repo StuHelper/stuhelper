@@ -17,6 +17,26 @@ void main() {
       }
     }
   });
+  test(
+    'all four protected image consumers use memory-only scoped decoding',
+    () {
+      for (final path in [
+        'lib/features/wiki/revision_image.dart',
+        'lib/platform/memory_preview.dart',
+        'lib/features/catalog/catalog.dart',
+        'lib/features/community/posts.dart',
+      ]) {
+        final source = File(path).readAsStringSync();
+        expect(source, contains('ShScopedImage('), reason: path);
+        expect(source, contains('DeliveryPurpose.memoryOnly'), reason: path);
+        expect(
+          source,
+          isNot(matches(RegExp(r'Image\.memory\(|MemoryImage\('))),
+          reason: path,
+        );
+      }
+    },
+  );
   test('features only use the shared transport', () {
     expect(Api.specVersion, startsWith('3.1.'));
     expect(ViolationCategory.values, hasLength(24));

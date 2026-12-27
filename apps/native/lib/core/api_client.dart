@@ -199,6 +199,12 @@ class StuHelperApiClient {
   final _cache = <_Scope, _Entry>{};
   int get cacheSize => _cache.length;
 
+  void releaseMemory() {
+    closePreviews();
+    _cache.clear();
+    onSensitiveClear();
+  }
+
   void clear({bool denied = false}) {
     sessionEpoch++;
     if (denied) denialEpoch++;
@@ -690,6 +696,7 @@ class _SessionDio extends DioForNative {
     final baseHeaders = Map<String, Object?>.from(request.headers);
     var rotatedOnce = false;
     var challengedOnce = false;
+    var refetchedNoStore304 = false;
     final recovery = Zone.current[_inRecovery] == true;
     final validate = request.validateStatus;
     request.validateStatus = (status) =>
@@ -810,13 +817,20 @@ class _SessionDio extends DioForNative {
             c._cache[key] == entry &&
             generation == c.denialEpoch) {
           c._cache.remove(key);
-          if (!(e.response!.headers['cache-control']
+          final noStore =
+              e.response!.headers['cache-control']
                   ?.join(',')
                   .toLowerCase()
                   .contains('no-store') ??
-              false)) {
-            c._cache[key] = entry;
+              false;
+          if (noStore) {
+            if (!refetchedNoStore304) {
+              refetchedNoStore304 = true;
+              continue;
+            }
+            reject();
           }
+          c._cache[key] = entry;
           return Response<T>(
             requestOptions: request,
             statusCode: 200,

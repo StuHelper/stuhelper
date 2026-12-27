@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
 import type { Binding, screen } from '../../runtime/page'
 
 afterEach(() => {
@@ -38,6 +39,7 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
     pageScrollTo = vi.fn()
   const requests: WechatRequestOptions[] = []
   const downloads: WechatMiniprogram.DownloadFileOption[] = []
+  vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki })
   vi.stubGlobal('Page', register)
   vi.stubGlobal('wx', {
     reLaunch: vi.fn(),

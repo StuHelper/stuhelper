@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+export function validateWasmBinaryStrictMvp(
+  wasmBytes,
+  {
+    expectedExports,
+    maxInitialPages = 16,
+    maxPages = 128,
+    maxRawBytes = 393216,
+  } = {},
+) {
+  const buf = Buffer.isBuffer(wasmBytes) ? wasmBytes : Buffer.from(wasmBytes)
+  assert(buf.length >= 8, 'WASM binary too short')
+  assert.equal(buf.subarray(0, 4).toString('hex'), '0061736d', 'Invalid WASM magic')
+  assert.equal(buf.readUInt32LE(4), 1, 'Unsupported WASM binary version')
+  assert(
+    buf.length <= maxRawBytes,
+    `WASM raw size ${buf.length} exceeds budget ${maxRawBytes}`,
+  )
+
+  const limits = execFileSync(
+    'cargo',
+    ['run', '--quiet', '--locked', '-p', 'stuhelper-core-wasm', '--example', 'validate-mvp'],
+    { cwd: repoRoot, input: buf, encoding: 'utf8', stdio: 'pipe' },
+  )
+  const [min, max] = limits.trim().split(' ').map(Number)
+  assert(min <= maxInitialPages, 'WASM initial memory exceeds budget')
+  assert(max <= maxPages, 'WASM maximum memory exceeds budget')
+  const mod = new WebAssembly.Module(buf)
+  assert.equal(WebAssembly.Module.imports(mod).length, 0, 'WASM module must have 0 imports')
+  const exports = WebAssembly.Module.exports(mod).map((e) => e.name).sort()
+  if (expectedExports) {
+    assert.deepEqual(exports, [...expectedExports].sort(), 'WASM export list drifted from ABI')
+  }
+  return { rawBytes: buf.length, memoryLimits: { min, max }, exports }
+}
+
+export function buildCoreWasm(repoRoot, { copyMpDist = false, copyWebGenerated = false } = {}) {
+  const root = resolve(repoRoot)
+  const abiSpec = JSON.parse(readFileSync(join(root, 'spec/mobile/abi.json'), 'utf8'))
+  const wasmSpec = JSON.parse(readFileSync(join(root, 'spec/mobile/wasm.json'), 'utf8'))
+  const target = wasmSpec.compilerProfile.target
+  assert.equal(target, abiSpec.wasmLinearMemoryAbi.target)
+  execFileSync(
+    'cargo',
+    ['build', '--locked', '--release', '--target', target, '-p', 'stuhelper-core-wasm'],
+    { cwd: root, stdio: 'inherit' },
+  )
+
+  const rawPath = join(root, 'target', target, 'release/stuhelper_core_wasm.wasm')
+  const rawBytes = readFileSync(rawPath)
+  const modSpec = wasmSpec.miniprogram.modules[0]
+
+  const validation = validateWasmBinaryStrictMvp(rawBytes, {
+    expectedExports: abiSpec.wasmLinearMemoryAbi.requiredExports,
+    maxInitialPages: modSpec.initialLinearMemoryPages,
+    maxPages: modSpec.maxLinearMemoryPages,
+    maxRawBytes: modSpec.maxRawBytes,
+  })
+
+  assert.deepEqual(validation.memoryLimits, {
+    min: modSpec.initialLinearMemoryPages,
+    max: modSpec.maxLinearMemoryPages,
+  })
+  const compressed = brotliCompressSync(rawBytes, {
+    params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+  })
+  assert(
+    compressed.length <= modSpec.maxCompressedBytes && compressed.length <= 32 * 1024,
+    `Compressed wiki.wasm.br (${compressed.length} B) exceeds budget ${modSpec.maxCompressedBytes} B`,
+  )
+
+  const outDir = join(root, 'target/stuhelper-wasm')
+  mkdirSync(outDir, { recursive: true })
+  const outWasm = join(outDir, 'wiki.wasm')
+  const outBr = join(outDir, 'wiki.wasm.br')
+  writeFileSync(outWasm, rawBytes)
+  writeFileSync(outBr, compressed)
+
+  const manifest = {
+    schemaVersion: 1,
+    moduleId: modSpec.id,
+    abiVersion: abiSpec.abiVersion,
+    rawBytes: rawBytes.length,
+    compressedBytes: compressed.length,
+    rawSha256: createHash('sha256').update(rawBytes).digest('hex'),
+    compressedSha256: createHash('sha256').update(compressed).digest('hex'),
+    memoryLimits: validation.memoryLimits,
+    exports: validation.exports,
+  }
+  writeFileSync(join(outDir, 'core-wasm.manifest.json'), JSON.stringify(manifest, null, 2) + '\n')
+
+  if (copyMpDist) {
+    const mpDest = join(root, 'apps/miniprogram/dist/subpackages/core-wasm/wiki.wasm.br')
+    mkdirSync(dirname(mpDest), { recursive: true })
+    copyFileSync(outBr, mpDest)
+  }
+  if (copyWebGenerated) {
+    const webDest = join(root, 'apps/web/src/generated/wiki.wasm')
+    mkdirSync(dirname(webDest), { recursive: true })
+    copyFileSync(outWasm, webDest)
+  }
+
+  console.log(
+    `Built core WASM OK: raw=${manifest.rawBytes}B (${(manifest.rawBytes / 1024).toFixed(2)} KiB), ` +
+      `brotli=${manifest.compressedBytes}B (${(manifest.compressedBytes / 1024).toFixed(2)} KiB), ` +
+      `exports=${manifest.exports.length}, imports=0, exported globals=0, MVP, pages=${validation.memoryLimits.min}..${validation.memoryLimits.max}.`,
+  )
+  return manifest
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = new Set(process.argv.slice(2))
+  buildCoreWasm(repoRoot, {
+    copyMpDist: args.has('--copy-mp-dist'),
+    copyWebGenerated: args.has('--copy-web-generated'),
+  })
+}

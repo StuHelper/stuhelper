@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
+import { createCoreWasmClient, type CoreWasmExports, type WikiStructureNodeInput } from '@stuhelper/client-core/core-wasm'
+import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import type { Schema } from '../../shared/school'
@@ -8,6 +10,23 @@ import { wikiTree } from './api'
 import { wikiFeedback, wikiPath } from './paths'
 import WikiAstRenderer from './WikiAstRenderer.vue'
 import WikiTreeNav from './WikiTreeNav.vue'
+
+// jsdom has no Worker. Only replace the message transport, using the real WASM.
+vi.mock('./wiki.worker?worker', () => ({
+  default: class {
+    onmessage!: (event: { data: unknown }) => void
+    async postMessage(nodes: WikiStructureNodeInput[]) {
+      const { instance } = await instantiateWiki()
+      const core = createCoreWasmClient(instance.exports as unknown as CoreWasmExports)
+      try {
+        this.onmessage({ data: core.indexWiki(nodes) })
+      } catch {
+        this.onmessage({ data: null })
+      }
+    }
+    terminate() {}
+  },
+}))
 
 type Node = Schema['WikiNode']
 type Page = Schema['WikiPage']
@@ -33,6 +52,16 @@ function fixture(): Page {
   text(add('strong', paragraph), 'bold')
   text(add('strikethrough', paragraph), 'old')
   text(paragraph, markup)
+  add('link', paragraph, { href: 'https://example.org/', text: 'AutoLink' })
+  text(add('link', paragraph, { href: 'http://example.org/' }), 'ordinary')
+  add('link', paragraph, { href: 'mailto:test@example.org', text: 'mail' })
+  for (const href of ['javascript:alert(1)', 'data:text/html,test', '//example.org', 'mailto:a%0aBcc:b', 'https://u:p@example.org'])
+    add('link', paragraph, { href, text: 'plain' })
+  text(add('wiki_link', paragraph, { short_code: code, fragment: '目录' }), 'visible')
+  const unavailable = add('wiki_link', paragraph, { short_code: '2234567890' })
+  text(add('strong', unavailable), 'unavailable')
+  add('image', unavailable, { asset_id: asset, alt: 'label only' })
+  add('wiki_link', paragraph, { short_code: '3234567890' })
   const item = add('list_item', add('list', 0, { ordered: true, start: 4 }))
   add('task', item, { checked: true })
   add('image', add('paragraph', item), { asset_id: asset, alt: 'nested' })
@@ -48,16 +77,6 @@ function fixture(): Page {
   add('line_break', cell)
   text(cell, 'two')
   text(add('table_cell', row, { align: 'right' }), 'end')
-  add('link', paragraph, { href: 'https://example.org/', text: 'AutoLink' })
-  text(add('link', paragraph, { href: 'http://example.org/' }), 'ordinary')
-  add('link', paragraph, { href: 'mailto:test@example.org', text: 'mail' })
-  for (const href of ['javascript:alert(1)', 'data:text/html,test', '//example.org', 'mailto:a%0aBcc:b', 'https://u:p@example.org'])
-    add('link', paragraph, { href, text: 'plain' })
-  text(add('wiki_link', paragraph, { short_code: code, fragment: '目录' }), 'visible')
-  const unavailable = add('wiki_link', paragraph, { short_code: '2234567890' })
-  text(add('strong', unavailable), 'unavailable')
-  add('image', unavailable, { asset_id: asset, alt: 'label only' })
-  add('wiki_link', paragraph, { short_code: '3234567890' })
   return {
     school, short_code: code, id: 'page', protection: 'open', ai_hold: false,
     campus: '', breadcrumbs: [], toc: [], nodes,
@@ -155,7 +174,7 @@ it('releases previews on revision changes, unmount and session loss, and rejects
   await nextTick()
   expect(revoke).toHaveBeenCalledTimes(2)
   expect(host.querySelector('img')).toBeNull()
-  expect(host.textContent).toContain('图片加载失败')
+  await vi.waitFor(() => expect(host.textContent).toContain('图片加载失败'))
   expect(transport).toHaveBeenCalledTimes(2)
   page.value = fixture()
   await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
@@ -205,4 +224,16 @@ it('accepts only a single well-formed school, code and version for a suggestion'
     { wikiVersion: '0' }, { category: 'abuse' }, { wikiVersion: markup }])
     expect(wikiFeedback({ ...query, ...bad })).toBeUndefined()
   expect(wikiFeedback({})).toBeUndefined()
+})
+
+it('never mounts an invalid or stale Wiki revision and accepts a later valid one', async () => {
+  const { page, host, transport } = renderPage()
+  const invalid = fixture()
+  invalid.nodes[0].type = 'paragraph'
+  page.value = invalid
+  await vi.waitFor(() => expect(host.querySelector('[role=alert]')).toBeTruthy())
+  expect(host.querySelector('.wiki-body')).toBeNull()
+  expect(transport).not.toHaveBeenCalled()
+  page.value = fixture()
+  await vi.waitFor(() => expect(host.querySelector('h1#part-1')).toBeTruthy())
 })

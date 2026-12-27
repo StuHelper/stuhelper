@@ -8,3 +8,5 @@ playwright-report/
 .env
 *.local
 /data/
+/target/
+/apps/web/src/generated/wiki.wasm

@@ -4,9 +4,10 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "build": "vite build",
+    "dev": "node ../../scripts/build-core-wasm.mjs --copy-web-generated && vite",
+    "build": "node ../../scripts/build-core-wasm.mjs --copy-web-generated && vite build",
     "typecheck": "vue-tsc --noEmit",
-    "test": "vitest run --root ../.. apps/web",
+    "test": "node ../../scripts/build-core-wasm.mjs && vitest run --root ../.. apps/web",
     "preview": "vite preview"
   },
   "dependencies": {

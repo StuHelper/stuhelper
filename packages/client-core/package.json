@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./core-wasm": "./src/core-wasm.ts",
     "./miniprogram": "./src/miniprogram.ts"
   },
   "dependencies": {

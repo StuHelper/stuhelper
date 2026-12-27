@@ -1,0 +1,12 @@
+[package]
+name = "stuhelper-core-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+stuhelper-core-rs = { path = "../stuhelper-core-rs", default-features = false }

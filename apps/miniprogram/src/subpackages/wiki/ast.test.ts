@@ -1,6 +1,10 @@
-import { expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Schema } from '../../runtime/session'
+import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
 import { article, external } from './ast'
+
+beforeEach(() => { vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki }) })
+afterEach(() => { vi.unstubAllGlobals() })
 
 type Node = Schema['WikiNode']
 const asset = 'abcde123-0000-0000-0000-000000000000'
@@ -55,10 +59,10 @@ function fixture() {
   }
 }
 
-it('renders all 22 node kinds, six levels, safe links, nested markers and table breaks', () => {
+it('renders all 22 node kinds, six levels, safe links, nested markers and table breaks', async () => {
   const page = fixture()
   expect(new Set(page.nodes.map((n) => n.type)).size).toBe(22)
-  const { blocks, actions, images, headings } = article(page, 'unavailable')
+  const { blocks, actions, images, headings } = await article(page, 'unavailable')
   expect([...headings.values()].map((h) => h.level)).toEqual([1, 2, 3, 4, 5, 6])
   const quote = blocks.find((b) => b.quote)!
   expect(quote.runs?.map((r) => r.text)).toEqual([
@@ -94,7 +98,7 @@ it('renders all 22 node kinds, six levels, safe links, nested markers and table 
   expect(blocks).toContainEqual(expect.objectContaining({ code: 'let n = 0', language: 'ts' }))
 })
 
-it('caps even placeholder markers for deeply nested lists at six levels', () => {
+it('caps even placeholder markers for deeply nested lists at six levels', async () => {
   const page = fixture()
   page.nodes = [{ type: 'document', index: 0, parent_index: -1 }]
   for (let i = 1; i <= 8; i++) {
@@ -104,7 +108,7 @@ it('caps even placeholder markers for deeply nested lists at six levels', () => 
       { type: 'list_item', index: index + 1, parent_index: index },
     )
   }
-  const { blocks } = article(page, 'unavailable')
+  const { blocks } = await article(page, 'unavailable')
   expect(blocks.map((b) => b.indent)).toEqual([1, 2, 3, 4, 5, 6, 6, 6])
 })
 
@@ -123,7 +127,7 @@ it('rejects unsafe schemes, credentials, injection and non-absolute external lin
   expect(external('http://example.org/')).toBe('http://example.org/')
 })
 
-it('requires the current school, page, revision, asset, MIME and exact manifest path', () => {
+it('requires the current school, page, revision, asset, MIME and exact manifest path', async () => {
   for (const bad of [
     url.replace('east', 'west'),
     url.replace('1234567890', '2234567890'),
@@ -135,23 +139,23 @@ it('requires the current school, page, revision, asset, MIME and exact manifest 
   ]) {
     const page = fixture()
     page.images[0].url = bad
-    expect(article(page, 'none').images.size).toBe(0)
+    expect((await article(page, 'none')).images.size).toBe(0)
   }
   const page = fixture()
   page.images[0].mime_type = 'image/svg+xml'
-  expect(article(page, 'none').images.size).toBe(0)
+  expect((await article(page, 'none')).images.size).toBe(0)
   page.images = []
-  expect(article(page, 'none').images.size).toBe(0)
+  expect((await article(page, 'none')).images.size).toBe(0)
 })
 
-it('rejects cyclic or oversized parent chains', () => {
+it('rejects cyclic or oversized parent chains', async () => {
   const page = fixture()
   page.nodes[2].parent_index = 2
-  expect(() => article(page, 'none')).toThrow()
+  await expect(article(page, 'none')).rejects.toThrow()
   page.nodes = Array.from({ length: 67 }, (_, i) => ({
-    type: 'document',
+    type: i ? 'blockquote' : 'document',
     index: i,
     parent_index: i - 1,
   }))
-  expect(() => article(page, 'none')).toThrow()
+  await expect(article(page, 'none')).rejects.toThrow()
 })

@@ -1,11 +1,13 @@
 # 第三方组件
 
-下表列出 StuHelper 直接使用的组件及其许可证。具体版本与传递依赖见 `go.mod`、`go.sum`、各工作区的 `package.json` 和 `pnpm-lock.yaml`。命令行工具的版本和校验值见 `scripts/install-tools.sh`。
+下表列出 StuHelper 直接使用的组件及其许可证。具体版本与传递依赖见 `go.mod`、`go.sum`、`Cargo.lock`、各工作区的 `package.json` 和 `pnpm-lock.yaml`。命令行工具的版本和校验值见 `scripts/install-tools.sh`。
 
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |
 | Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
 | Wiki 变更行数统计 | `github.com/aymanbagabas/go-udiff` v0.4.2 | MIT、BSD-3-Clause |
+| 共享内核 SHA-256 与 WASM 分配器 | RustCrypto `sha2`、`zeroize`、`dlmalloc` | MIT OR Apache-2.0 |
+| 构建期 WebAssembly MVP 校验 | `wasmparser` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | 文本差异与行内标记 | `diff` (jsdiff) 10.0.1 | BSD-3-Clause |
 | Wiki Markdown 编辑器 | CodeMirror 6（`@codemirror/view`、`state`、`lang-markdown`、`language`、`autocomplete`、`commands`） | MIT |
 | Markdown 解析 | `github.com/yuin/goldmark` | MIT |
@@ -37,5 +39,3 @@
 | --- | --- | --- | --- | --- |
 | 待 Phase 1A 锁定 | C ABI 头文件生成（构建期 CLI） | `cbindgen` | MPL-2.0 | 仅作为独立构建期命令行工具运行，不链接进入任何运行时二进制产物；引入时在 `scripts/install-tools.sh` 固定版本与 SHA-256 |
 | 待 Phase 1A 锁定 | Dart FFI 绑定生成（构建期工具） | `ffigen` | BSD-3-Clause | 仅在修改 C ABI 头文件时随 `make generate` 调用，不进入运行时产物 |
-| 待 Phase 1A 锁定 | 标准 SHA-256 计算原语 | `sha2` | MIT / Apache-2.0 | RustCrypto 密码哈希原语，供共享纯计算内核使用 |
-| 待 Phase 1A 锁定 | WebAssembly 二进制特性校验（构建期） | `wasmparser` / `wasm-tools` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 用于构建与持续集成阶段按严格 MVP 配置（`wasm-tools validate --features=mvp` 或等价 `wasmparser` 配置）校验 WASM 特性集与零 `imports` 约束，不进入客户端运行时 |

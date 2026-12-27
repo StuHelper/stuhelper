@@ -239,7 +239,6 @@ page,
 .sh-page t-button {
   max-width: 100%;
 }
-.sh-page t-button[size="small"]:not([block]),
 .sh-page .t-button--size-small:not(.t-button--block) {
   margin-inline: 0;
 }

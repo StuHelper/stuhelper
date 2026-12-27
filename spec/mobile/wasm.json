@@ -5,7 +5,7 @@
   "duplicateTsFallbackAllowed": false,
   "perPlatformDeletionPrerequisite": "A target platform may delete its legacy TS or Dart production algorithm only after completing real native library or WASM linking, host assembly, runtime loading, golden vector parity, and device acceptance.",
   "compilerProfile": {
-    "target": "wasm32-unknown-unknown",
+    "target": "wasm32v1-none",
     "rustflags": ["-C", "target-cpu=mvp"],
     "targetCpuMvpAloneGuaranteesStdMvp": false,
     "optLevel": "z",
@@ -54,14 +54,14 @@
     "modules": [
       {
         "id": "core-wiki-wasm",
-        "status": "required",
+        "status": "current",
         "phase": "Phase 1A",
         "subpackageRoot": "subpackages/core-wasm",
         "independent": false,
         "pages": [],
         "loaderPath": "subpackages/core-wasm/loader.js",
         "packageAssetPath": "/subpackages/core-wasm/wiki.wasm.br",
-        "maxCompressedBytes": 98304,
+        "maxCompressedBytes": 32768,
         "maxRawBytes": 393216,
         "initialLinearMemoryPages": 16,
         "maxLinearMemoryPages": 128,

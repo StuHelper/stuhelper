@@ -94,7 +94,7 @@ Web 端与微信小程序共享同一份 Rust 编译得到的原始 `.wasm` 二�
 
 ## 6. Node VM 真实 `.wasm.br` 执行门禁与故障矩阵
 
-现有 `scripts/check-weapp-globals.mjs` 检查自由全局 `URL` 与 `URLSearchParams`，`scripts/check-miniprogram.mjs` 将异步边固定为 7 条语言边（状态：`current`）。Phase 1A 须按以下规范升级门禁，使 Linux CI 在无微信开发者工具条件下执行真实 `.wasm.br`（状态：`required`）：
+公开仓的 `make build-core-wasm` 采用 `wasm32v1-none`、`no_std` 和 `alloc`。锁定工具链的 `wasm32-unknown-unknown` 构建曾产生 `memory.copy`，即使未生成 DataCount 段也无法通过 MVP 校验。现由宿主 `wasmparser` 按 `WasmFeatures::MVP` 校验每次最终产物，压缩预算为 32 KiB。`scripts/check-miniprogram.mjs` 在四种隔离环境中检查实际产物和页面。
 
 1. **AST 全局禁令扩展**：`checkWeappGlobals` 新增禁止自由全局 `WebAssembly`（小程序代码只允许经 `WXWebAssembly` 访问），并在 `runWeappModes` 沙箱上下文中显式屏蔽 Node 原生 `WebAssembly`，防止加载胶水误走浏览器路径；另设隔离测试验证在缺少 `TextDecoder`、`TextEncoder`、`fetch`、`URL` 时加载器仍可工作。
 2. **执行真实二进制的微信运行环境模拟**：

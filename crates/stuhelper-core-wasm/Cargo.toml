@@ -1,0 +1,18 @@
+[package]
+name = "stuhelper-core-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
+stuhelper-core-rs = { path = "../stuhelper-core-rs", default-features = false }
+
+[dev-dependencies]
+wasmparser = { version = "0.264.0", default-features = false, features = ["validate", "features", "prefer-btree-collections"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dlmalloc = { version = "0.2.14", features = ["global"] }

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { brotliDecompressSync } from 'node:zlib'
 import { dirname, join, relative, resolve } from 'node:path'
 import { createContext, runInContext } from 'node:vm'
 import ts from 'typescript'
@@ -60,7 +62,7 @@ export function checkWeappGlobals(dist, entries = []) {
   for (const name of required) assert(files.includes(name), name + ':1:1 missing entry')
 
   const errors = []
-  const counts = { files: files.length, URL: 0, URLSearchParams: 0 }
+  const counts = { files: files.length, URL: 0, URLSearchParams: 0, WebAssembly: 0, asyncEdges: [] }
   for (const name of files) {
     const file = join(dist, name)
     const program = ts.createProgram([file], compilerOptions)
@@ -78,11 +80,22 @@ export function checkWeappGlobals(dist, entries = []) {
     function visit(node) {
       if (
         ts.isIdentifier(node) &&
-        (node.text === 'URL' || node.text === 'URLSearchParams') &&
+        (node.text === 'URL' || node.text === 'URLSearchParams' || node.text === 'WebAssembly') &&
         isFreeValue(node, checker)
       ) {
         counts[node.text]++
         report(node.getStart(source), 'free ' + node.text)
+      }
+      if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+          ts.isIdentifier(node.expression) && node.expression.text === 'require' &&
+          (node.name?.text ?? node.argumentExpression?.text) === 'async') {
+        const call = node.parent
+        if (!ts.isCallExpression(call) || call.expression !== node || call.arguments.length !== 1 ||
+            !ts.isStringLiteral(call.arguments[0]) || !/^\.\.?\//.test(call.arguments[0].text)) {
+          report(node.getStart(source), 'require.async needs one literal relative path')
+        } else {
+          counts.asyncEdges.push([name, call.arguments[0].text])
+        }
       }
       ts.forEachChild(node, visit)
     }
@@ -90,25 +103,84 @@ export function checkWeappGlobals(dist, entries = []) {
   }
   const summary =
     `WeChat AST ${counts.files} JS files, free URL=${counts.URL} ` +
-    `URLSearchParams=${counts.URLSearchParams}`
+    `URLSearchParams=${counts.URLSearchParams} WebAssembly=${counts.WebAssembly}`
   if (errors.length) throw new Error([summary, ...errors].join('\n'))
   console.log(summary)
   return counts
 }
 
+// Asset descriptors combine the module limits and the build manifest. Only the
+// outer host has V8 WebAssembly. Hooks may inject load, byte or ABI faults.
+export function createWXWebAssembly(dist, {
+  loadedPackages, assets = {}, returnShape = 'wrapped',
+  beforeInstantiate, transformBytes, transformInstance,
+} = {}) {
+  assert(['raw', 'wrapped'].includes(returnShape), 'Invalid WXWebAssembly return shape')
+  const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
+  return {
+    async instantiate(assetPath, imports = {}) {
+      assert(/^\/subpackages\/[\w-]+\/[\w.-]+\.wasm(?:\.br)?$/.test(assetPath), 'Invalid WASM path')
+      assert(Object.hasOwn(assets, assetPath), 'Undeclared WASM asset')
+      const asset = assets[assetPath]
+      const root = dirname(assetPath).slice(1)
+      assert(loadedPackages.has(root), root + ' is not loaded')
+      await beforeInstantiate?.(assetPath, imports)
+      const file = join(dist, assetPath)
+      const compressed = assetPath.endsWith('.br')
+      const budget = compressed ? asset.maxCompressedBytes : asset.maxRawBytes
+      assert(statSync(file).size <= budget, 'WASM file exceeds budget')
+      const input = readFileSync(file)
+      if (compressed) {
+        assert.equal(input.length, asset.compressedBytes)
+        assert.equal(sha256(input), asset.compressedSha256, 'Compressed WASM digest mismatch')
+      }
+      const payload = transformBytes ? transformBytes(input, assetPath) : input
+      assert(payload.length <= budget, 'WASM payload exceeds budget')
+      const bytes = compressed
+        ? brotliDecompressSync(payload, { maxOutputLength: asset.maxRawBytes })
+        : payload
+      assert.equal(bytes.length, asset.rawBytes)
+      assert.equal(sha256(bytes), asset.rawSha256, 'Raw WASM digest mismatch')
+      const module = await WebAssembly.compile(bytes)
+      assert.deepEqual(WebAssembly.Module.imports(module), [])
+      assert(!WebAssembly.Module.exports(module).some((item) => item.kind === 'global'))
+      const real = await WebAssembly.instantiate(module, imports)
+      const version = asset.abiVersionExport ?? 'sh_core_abi_version'
+      assert.equal(real.exports[version](), asset.abiVersion, 'WASM ABI mismatch')
+      const instance = transformInstance ? transformInstance(real, assetPath) : real
+      return returnShape === 'raw' ? instance : { module, instance }
+    },
+  }
+}
+
 // The callback receives a registered App before onLaunch. Pass subpackage root
 // prefixes (with trailing slashes) to enforce synchronous import boundaries.
-export async function runWeappModes(dist, check, subpackages = []) {
+export async function runWeappModes(dist, check, subpackages = [], options = {}) {
   for (const shadows of [[], ['URL'], ['URLSearchParams'], ['URL', 'URLSearchParams']]) {
     const mode = shadows.join('+') || 'control'
     const parameters = ['require', 'module', 'exports', ...shadows].join(',')
     const modules = new Map()
+    const loadedPackages = new Set()
+    const pages = new Map()
+    const asyncLoads = []
+    const instantiations = []
+    const wasm = createWXWebAssembly(dist, {
+      ...options.wasm, loadedPackages,
+      beforeInstantiate(path, imports) {
+        instantiations.push(path)
+        return options.wasm?.beforeInstantiate?.(path, imports)
+      },
+    })
     let app
     const context = createContext({
       App(value) {
         app = value
       },
-      Page() {},
+      Page(value) {
+        if (value.data?.routeName) pages.set(value.data.routeName, value)
+      },
+      WebAssembly: undefined,
+      WXWebAssembly: options.wasm === false ? undefined : wasm,
       Component() {},
       wx: {
         getStorageSync() {
@@ -141,15 +213,33 @@ export async function runWeappModes(dist, check, subpackages = []) {
         )
         return load(dependency)
       }
-      require.async = async (path) => load(resolve(dirname(file), path))
+      require.async = async (path) => {
+        const dependency = resolve(dirname(file), path)
+        const target = relative(dist, dependency)
+        assert(!target.startsWith('..'), 'Async module outside dist')
+        asyncLoads.push(target)
+        await options.beforeRequireAsync?.(target, mode)
+        const result = load(dependency)
+        const prefix = subpackages.find((prefix) => target.startsWith(prefix))
+        if (prefix) loadedPackages.add(prefix.slice(0, -1))
+        return result
+      }
       const source = readFileSync(file, 'utf8')
       const fn = runInContext(`(function(${parameters}){${source}\n})`, context, { filename: file })
-      fn(require, module, module.exports, ...shadows.map(() => undefined))
+      try {
+        fn(require, module, module.exports, ...shadows.map(() => undefined))
+      } catch (error) {
+        modules.delete(file)
+        throw error
+      }
       return module.exports
     }
     load(join(dist, 'app.js'))
     assert.equal(typeof app.onLaunch, 'function')
-    await check({ mode, context, modules, app, load })
+    await check({
+      mode, context, modules, app, load, pages, loadedPackages, asyncLoads, instantiations,
+      serve: (respond) => serve(context.wx, respond),
+    })
   }
 }
 
