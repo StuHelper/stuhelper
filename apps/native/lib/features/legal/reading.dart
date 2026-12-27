@@ -63,7 +63,13 @@ TextSpan legalBody(String html) {
 }
 
 class LegalReading extends StatefulWidget {
-  const LegalReading({super.key, required this.slug, this.clock});
+  final bool readOnly;
+  const LegalReading({
+    this.readOnly = false,
+    super.key,
+    required this.slug,
+    this.clock,
+  });
 
   final String slug;
   final DateTime Function()? clock;
@@ -167,7 +173,7 @@ class _LegalReadingState extends State<LegalReading> {
         throw const FormatException();
       }
       final content = legalBody(doc.html);
-      if (doc.requiresReading && !await start(doc)) {
+      if (doc.requiresReading && !widget.readOnly && !await start(doc)) {
         if (!mounted) return;
         if (!conflict) {
           await load(conflict: true);
@@ -266,7 +272,7 @@ class _LegalReadingState extends State<LegalReading> {
     final doc = document;
     if (doc == null) return const Center(child: CircularProgressIndicator());
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(ShSharedTokens.spacePage),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -303,7 +309,7 @@ class _LegalReadingState extends State<LegalReading> {
             ),
           ),
           if (notice != null) Text(context.tr(notice!)),
-          if (doc.requiresReading) ...[
+          if (doc.requiresReading && !widget.readOnly) ...[
             if (!scrolled) Text(context.tr('legal.readingGate.scrollHint')),
             FilledButton(
               onPressed: sending || !scrolled || seconds > 0 || deadline == null

@@ -4,11 +4,12 @@ import {
   directActions,
   HttpError,
   moderate,
+  moderationCase,
   type Module,
   type Action,
 } from '@stuhelper/client-core'
 import { api, http, mutation } from '../../runtime/http'
-import { t } from '../../runtime/i18n'
+import { t, ui } from '../../runtime/i18n'
 import { access, session, type Schema } from '../../runtime/session'
 import { options, violations, type View } from '../../runtime/page'
 import { context, needsCategory, validDecision } from './rules'
@@ -50,6 +51,7 @@ export function queue(v: View, quick = false) {
     v.fill({ category: '', decision: '', reason: '' })
     v.set({
       task: null,
+      details: null,
       author: null,
       actions: [],
       reveal: false,
@@ -107,6 +109,8 @@ export function queue(v: View, quick = false) {
     task = item
     spec = kind
     actions = kind.actions
+    const positive = kind.quick_approve || (item.module === 'wiki' ? '' : 'approve')
+    const negative = kind.quick_reject || kind.quick_hide
     const preview = item.preview
     if (
       preview.author_reveal_permission === item.module + '.author.read' &&
@@ -115,12 +119,13 @@ export function queue(v: View, quick = false) {
       revealPath = preview.author_reveal_path
     v.set({
       task,
+      details: moderationCase(item, 'quick', (key) => ui.msg[key]),
       reveal: !!revealPath,
       actions: options('quick.', actions),
       first: index === 0,
       only: rows.length < 2 && !next,
-      positive: kind.quick_approve || '',
-      negative: kind.quick_reject || kind.quick_hide,
+      positive: actions.includes(positive) ? positive : '',
+      negative: actions.includes(negative) ? negative : '',
     })
   }
   async function tasks() {
@@ -150,13 +155,27 @@ export function queue(v: View, quick = false) {
         },
       },
     })
+    v.signal.throwIfAborted()
     specs = data!.kinds
     v.set({
       waiting: data!.waiting,
-      boards: [{ value: '', label: t('common.all') }, ...Array.from(new Set(grants
-        .filter(g => g.school === filter.school && g.group_id.startsWith('wiki.'))
-        .map(g => g.group_id)), value => ({ value, label: value.slice(5) }))],
-      scope: [filter.school, filter.campus, filter.module, filter.group_id].filter(Boolean).join(' · '),
+      boards: [
+        { value: '', label: t('common.all') },
+        ...Array.from(
+          new Set(grants
+            .filter((g) => g.school === filter.school && g.group_id.startsWith('wiki.'))
+            .map((g) => g.group_id)),
+          (value) => ({ value, label: value.slice(5) }),
+        ),
+      ],
+      scope: [
+        filter.school || t('common.all'),
+        filter.campus,
+        filter.module && t('quick.modules.' + filter.module),
+        filter.group_id,
+      ]
+        .filter(Boolean)
+        .join(' · '),
       modules: [
         { value: '', label: t('common.all') },
         ...data!.modules.map((value) => ({ label: t('quick.modules.' + value), value })),

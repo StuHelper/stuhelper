@@ -1,26 +1,82 @@
+import { HttpError } from '@stuhelper/client-core'
 import { screen, pagination, favorite, violations } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
+import { t } from '../../runtime/i18n'
 import type { Schema } from '../../runtime/session'
 import { labels, reviewActions, reviewExpansion } from './actions'
+
+const initial = () => ({
+  form: { body: '', parent: '', reason: '', content: '', category: 'wrong_info' },
+  flags: { signed: false },
+  model: {
+    review: null,
+    displayName: '',
+    items: [],
+    expanded: {},
+    actions: [],
+    categories: [],
+    discussion: false,
+    edit: false,
+    more: false,
+    selected: '',
+    confirmation: '',
+    actionKey: '',
+    replyPlaceholder: t('community.replyPlaceholder'),
+  },
+})
+
+function displayName(item: Schema['Review']) {
+  if (!item.signed) return t('academic.author.anonymous')
+  return item.author?.display_name || item.teacher_name || t('academic.author.unavailable')
+}
+
 Page(
   screen('review', (v) => {
     const path = { short_code: v.query.code }
     let review: Schema['Review']
     let own = v.query.mine === '1' ? v.query.id : ''
     let selected: Schema['ReviewAction']['action'] | undefined
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/reviews/{short_code}/replies', {
-            params: { path, query: { cursor } },
-          })
-        ).data!,
-    )
+    function target({ id, name = t('academic.author.anonymous') }: Record<string, string> = {}) {
+      v.fill({ parent: id || '' })
+      v.set({
+        replyPlaceholder: id
+          ? t('academic.replies.placeholder', { name })
+          : t('community.replyPlaceholder'),
+      })
+    }
+    const list = pagination(v, async (cursor) => {
+      // On refresh the target may still exist beyond the first page of replies.
+      const focus = cursor ? undefined : v.form.parent || undefined
+      const { data } = await api()
+        .GET('/api/v1/reviews/{short_code}/replies', {
+          params: { path, query: { cursor, focus_id: focus } },
+          signal: v.signal,
+        })
+        .catch((error) => {
+          if (focus && error instanceof HttpError && error.status === 404) target()
+          throw error
+        })
+      if (focus) {
+        const parent =
+          data!.focused_chain?.find((item) => item.id === focus) ??
+          data!.items.find((item) => item.id === focus)
+        target(parent ? { id: parent.id, name: displayName(parent) } : {})
+      }
+      return {
+        next_cursor: data!.next_cursor,
+        items: data!.items.map((item) => ({ ...item, displayName: displayName(item) })),
+      }
+    })
     async function load() {
       review = own
-        ? (await api().GET('/api/v1/me/reviews/{id}', { params: { path: { id: own } } })).data!
-        : (await api().GET('/api/v1/reviews/{short_code}', { params: { path } })).data!
+        ? (
+            await api().GET('/api/v1/me/reviews/{id}', {
+              params: { path: { id: own } },
+              signal: v.signal,
+            })
+          ).data!
+        : (await api().GET('/api/v1/reviews/{short_code}', { params: { path }, signal: v.signal }))
+            .data!
       path.short_code = review.short_code
       if (review.mine) own = review.id
       selected = undefined
@@ -28,6 +84,7 @@ Page(
       const discussion = review.state === 'published' && review.kind !== 'reply'
       v.set({
         review,
+        displayName: displayName(review),
         discussion,
         edit: available.edit,
         items: [],
@@ -44,6 +101,7 @@ Page(
       })
       v.fill({ reason: '', content: '', category: 'wrong_info' })
       if (discussion) await list()
+      else if (v.form.parent) target()
     }
     return {
       load,
@@ -94,19 +152,22 @@ Page(
         )
           return v.done('error.invalid')
         const { data } = await api().POST('/api/v1/reviews/{short_code}/actions', {
+          signal: v.signal,
           params: { path, ...mutation() },
           body,
         })
         v.done('academic.review.requestSent')
-        if (data?.state === 'deleted') return v.back()
+        if (data?.state === 'deleted') {
+          target()
+          return v.back()
+        }
         await load()
       },
-      target({ id }) {
-        v.fill({ parent: id || '' })
-      },
+      target,
       async vote({ vote }) {
         const value = vote === '1' ? 1 : -1
         await api().PUT('/api/v1/reviews/{short_code}/vote', {
+          signal: v.signal,
           params: { path },
           body: { vote: review.my_vote === value ? 0 : value },
         })
@@ -115,6 +176,7 @@ Page(
       async reply() {
         const official = review.can_teacher_reply
         await api().POST('/api/v1/reviews/{short_code}/replies', {
+          signal: v.signal,
           params: { path, ...mutation() },
           body: {
             parent_id: v.form.parent || undefined,
@@ -123,7 +185,8 @@ Page(
             teacher_reply: official || undefined,
           },
         })
-        v.fill({ body: '', parent: '' })
+        target()
+        v.fill({ body: '' })
         await load()
       },
       async save() {
@@ -131,5 +194,5 @@ Page(
         v.done('favorites.saved')
       },
     }
-  }),
+  }, { initial }),
 )

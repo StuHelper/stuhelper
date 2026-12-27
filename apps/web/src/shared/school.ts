@@ -6,7 +6,12 @@ import { useProfile } from '../features/account/api'
 
 export type Schema = components['schemas']
 export function useSchools() {
-  return useScopedQuery('schools', async (api) => (await api().GET('/api/v1/schools')).data!)
+  return useScopedQuery(
+    'schools',
+    async (api) => (await api().GET('/api/v1/schools')).data!,
+    undefined,
+    { publicDirectory: true, retryOnMount: false },
+  )
 }
 
 export function useActiveSchool() {

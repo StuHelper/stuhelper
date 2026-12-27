@@ -1,6 +1,7 @@
 {
   "compare.title": "비교",
   "compare.description": "최대 4개의 과목 또는 교수를 5가지 항목으로 나란히 비교합니다.",
+  "compare.mobileDescription": "강의를 최대 4개까지 선택해 5개 항목의 평가 등급과 평가 수를 비교하세요.",
   "compare.add": "비교에 추가",
   "compare.added": "비교 담김",
   "compare.open": "비교 보기",
@@ -16,6 +17,7 @@
   "compare.range": "집계 기간",
   "compare.rangeAll": "전체 기간",
   "compare.emptyHint": "위에서 검색해 추가하거나 강의 또는 교수 페이지에서 ‘비교에 추가’를 선택하세요.",
+  "compare.mobileEmpty": "강의를 검색해 비교 목록에 추가하세요. 강의 상세 페이지에서도 추가할 수 있습니다.",
   "compare.browseCourses": "강의 둘러보기",
   "compare.browseTeachers": "교수 찾아보기"
 }

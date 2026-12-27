@@ -3,7 +3,7 @@ import { api, mutation } from '../../runtime/http'
 import { myPost } from './owner'
 import { upload } from '../../runtime/files'
 import { t } from '../../runtime/i18n'
-import type { Schema } from '../../runtime/session'
+import { publishSession, session, type Schema } from '../../runtime/session'
 
 const CORE_CHANNELS = ['campus', 'market', 'team', 'errand', 'agency'] as const
 
@@ -27,7 +27,14 @@ Page(
       async load() {
         const { data } = await api().GET('/api/v1/schools/{school}/community/meta', {
           params: { path: { school } },
+          signal: v.signal,
         })
+        v.signal.throwIfAborted()
+        if (school === session.school) {
+          session.postsEnabled = data!.posts_enabled
+          publishSession()
+        }
+        if (data!.posts_enabled === false) return v.set({ disabled: true })
         const extChannels = (data?.extension_channels ?? []).filter(
           (spec) => !(CORE_CHANNELS as readonly string[]).includes(spec.channel),
         )

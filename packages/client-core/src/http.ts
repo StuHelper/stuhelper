@@ -2,7 +2,7 @@ import createClient from 'openapi-fetch'
 import { PREVIEW_MAX_BYTES, isPreviewableMime } from './content'
 import type { paths, components } from './generated/openapi.gen'
 import type { QueryFunctionContext } from '@tanstack/query-core'
-import { markNoStore } from './query'
+import { DenialCancellation, markNoStore } from './query'
 
 export interface Scope {
   principal: string
@@ -14,15 +14,30 @@ export interface HttpErrorMeta {
   entitlementFeature?: string
   readingSlug?: string
 }
+/** Identity shared by the synchronous header notification and the final error.
+ * Epochs describe the originating HTTP scope. No query string or body is retained. */
+export interface TerminalDenial {
+  readonly status: 401 | 403
+  readonly source: 'response' | 'refresh'
+  readonly pathname?: string
+  readonly method?: string
+  readonly sessionCheck: boolean
+  readonly sessionEpoch: number
+  readonly cacheEpoch: number
+}
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     readonly handled = false,
     readonly meta?: HttpErrorMeta,
+    readonly denial?: TerminalDenial,
   ) {
     super(code)
   }
+}
+export function isTerminalDenial(error: unknown): error is HttpError & { status: 401 | 403 } {
+  return error instanceof HttpError && (error.status === 401 || error.status === 403)
 }
 export class EtagMemoryCache {
   private entries = new Map<string, { tag: string; body: string }>()
@@ -202,6 +217,7 @@ export interface HttpClientOptions {
   csrf?: () => string
   onAuthError: (status: 401 | 403) => void
   onSessionDenied?: () => void
+  onTerminalDenial?: (denial: TerminalDenial) => void
   onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
   extraHeaders?: () => Record<string, string>
@@ -219,6 +235,7 @@ export class HttpClient {
   private readonly transport: (r: Request) => Promise<Response>
   private readonly onAuthError: (status: 401 | 403) => void
   private readonly onSessionDenied?: () => void
+  private readonly onTerminalDenial?: HttpClientOptions['onTerminalDenial']
   private readonly bearer: boolean
   private readonly getAccessToken?: HttpClientOptions['getAccessToken']
   private readonly refreshAccessToken?: HttpClientOptions['refreshAccessToken']
@@ -241,6 +258,7 @@ export class HttpClient {
     this.onSessionMismatch = options.onSessionMismatch
     this.onAuthError = options.onAuthError
     this.onSessionDenied = options.onSessionDenied
+    this.onTerminalDenial = options.onTerminalDenial
     this.guard = options.guard ?? new GuardChallengeCoordinator()
     this.extraHeaders = options.extraHeaders
     this.transport = options.transport ?? ((r) => fetch(r))
@@ -355,12 +373,12 @@ export class HttpClient {
     check()
     session.throwIfAborted()
     void response.body?.cancel().catch(() => {})
-    const fresh = await this.refreshBearer(token)
+    const fresh = await this.refreshBearer(token, request)
     session.throwIfAborted()
     return send(fresh)
   }
   // Native downloads share the same rotation as JSON and binary requests.
-  async refreshBearer(token: string | undefined) {
+  async refreshBearer(token: string | undefined, request?: Pick<Request, 'url' | 'method'>) {
     const session = this.sessionController.signal
     const latest = this.getAccessToken?.()
     // A late 401 may arrive after another request has already finished rotating.
@@ -377,8 +395,13 @@ export class HttpClient {
           .catch(() => null)
           .then((value) => {
             if (!value && !session.aborted) {
-              this.clear()
-              this.onAuthError(401)
+              const denial = this.terminalDenial(
+                401,
+                request && new URL(request.url).pathname,
+                request?.method,
+                'refresh',
+              )
+              throw new HttpError(401, 'unauthorized', true, undefined, denial)
             }
             return value
           })
@@ -404,15 +427,37 @@ export class HttpClient {
     }
     return response
   }
-  private handleErrorHeaders(response: Response, sessionCheck = false) {
+  private handleErrorHeaders(response: Response, pathname: string, method = 'GET') {
     const { status } = response
     if (status === 429) this.rate.record(response.headers.get('Retry-After'))
-    if (status !== 401 && status !== 403) return false
+    if (status === 401 || status === 403)
+      return this.terminalDenial(status, pathname, method, 'response')
+  }
+  private terminalDenial(
+    status: 401 | 403,
+    pathname: string | undefined,
+    method: string | undefined,
+    source: TerminalDenial['source'],
+  ) {
+    const sessionCheck = pathname === '/api/v1/auth/session'
+    const denial: TerminalDenial = {
+      status,
+      source,
+      pathname,
+      method,
+      sessionCheck,
+      sessionEpoch: this.sessionEpoch,
+      cacheEpoch: this.cacheEpoch,
+    }
     if (status === 401 || sessionCheck) this.clear()
     else this.purgeCache()
-    if (status === 403 && sessionCheck && this.onSessionDenied) this.onSessionDenied()
-    else this.onAuthError(status)
-    return true
+    try {
+      this.onTerminalDenial?.(denial)
+    } finally {
+      if (status === 403 && sessionCheck && this.onSessionDenied) this.onSessionDenied()
+      else this.onAuthError(status)
+    }
+    return denial
   }
   private guardResponse(response: Response, expectedSession: number, signal: AbortSignal) {
     if (signal.aborted || expectedSession !== this.sessionEpoch)
@@ -548,7 +593,7 @@ export class HttpClient {
       // A response belonging to a previous session cannot invalidate its successor.
       if (session.aborted) session.throwIfAborted()
       const cancelled = abort.aborted
-      const handled = this.handleErrorHeaders(response)
+      const terminal = this.handleErrorHeaders(response, url.pathname)
       // Session recovery can remount the preview before the error body arrives.
       if (response.status === 403 && !signal.aborted) onForbidden?.()
       // A synchronous consumer may abort its own controller in response to clear().
@@ -557,7 +602,7 @@ export class HttpClient {
       const meta = problemMeta(response)
       if (response.status !== 401) signal.throwIfAborted()
       else if (!cancelledByClear) abort.throwIfAborted()
-      throw new HttpError(response.status, code, handled, meta)
+      throw new HttpError(response.status, code, !!terminal, meta, terminal)
     }
     signal.throwIfAborted()
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
@@ -620,13 +665,13 @@ export class HttpClient {
     if (!response.ok) {
       if (session.aborted) session.throwIfAborted()
       const cancelled = abort.aborted
-      const handled = this.handleErrorHeaders(response)
+      const terminal = this.handleErrorHeaders(response, url.pathname)
       const cancelledByClear = !cancelled && abort.aborted
       const code = await problemCode(response)
       const meta = problemMeta(response)
       if (response.status !== 401) signal.throwIfAborted()
       else if (!cancelledByClear) abort.throwIfAborted()
-      throw new HttpError(response.status, code, handled, meta)
+      throw new HttpError(response.status, code, !!terminal, meta, terminal)
     }
     const bytes = await response.arrayBuffer()
     signal.throwIfAborted()
@@ -707,8 +752,15 @@ export class HttpClient {
       const detachSession = () => sessionSignal.removeEventListener('abort', abortRequest)
       // The query may be cancelled by its own 403 purge. Keep its cancellation
       // detachable from the session signal until we know the response status.
+      let cancelled: DenialCancellation | undefined
+      const onQueryAbort = () => {
+        const c = contexts[0]
+        const error = c?.client.getQueryCache().find({ queryKey: c.queryKey })?.state.error
+        if (error instanceof DenialCancellation) cancelled = error
+        abortRequest()
+      }
       if (querySignal?.aborted) abortRequest()
-      else querySignal?.addEventListener('abort', abortRequest, { once: true })
+      else querySignal?.addEventListener('abort', onQueryAbort, { once: true })
       const signal = !querySignal && request.signal
         ? AbortSignal.any([requestAbort.signal, request.signal])
         : requestAbort.signal
@@ -753,14 +805,22 @@ export class HttpClient {
         // Keep this response's own error body readable (e.g. login invalid_credentials)
         // while clear() aborts all other requests in the ended session.
         detachSession()
-        const handled = this.handleErrorHeaders(response, sessionCheck)
+        const terminal = this.handleErrorHeaders(response, parsed.pathname, request.method)
         const errorSession = this.sessionEpoch
         const code = await problemCode(response)
         checkSession(errorSession)
-        throw new HttpError(response.status, code, handled)
+        throw new HttpError(response.status, code, !!terminal, problemMeta(response), terminal)
       }
+      // A concurrent purge can abort a read whose 403 headers have already
+      // arrived. Only its own still-current cancellation may become a denial.
+      const denied =
+        response.status === 403
+          ? contexts
+              .map((c) => c.client.getQueryCache().find({ queryKey: c.queryKey }))
+              .filter((q): q is NonNullable<typeof q> => !!q)
+          : []
       try {
-        checkEpoch()
+        if (!cancelled || !denied.some((q) => q.state.error === cancelled)) checkEpoch()
       } catch (err) {
         detachSession()
         throw err
@@ -780,32 +840,26 @@ export class HttpClient {
       }
       if (!response.ok) {
         // Mark denied observers before a fast session recheck can select them for recovery.
-        const denied =
-          response.status === 403
-            ? contexts
-                .map((c) => c.client.getQueryCache().find({ queryKey: c.queryKey }))
-                .filter((q): q is NonNullable<typeof q> => !!q)
-            : []
         const meta = problemMeta(response)
         const denial = denied.length ? new HttpError(403, 'forbidden', true, meta) : undefined
         if (denial) {
           // Purge immediately, but let the problem body refine the inline error.
           // Ending the session still aborts the read.
-          querySignal?.removeEventListener('abort', abortRequest)
+          querySignal?.removeEventListener('abort', onQueryAbort)
           for (const q of denied) {
             q.setState({ data: undefined, status: 'error', error: denial })
             const onDenied = q.meta?.onDenied
             if (typeof onDenied === 'function') onDenied(denial, q.queryKey)
           }
         }
-        const handled = this.handleErrorHeaders(response)
+        const terminal = this.handleErrorHeaders(response, parsed.pathname, request.method)
         const errorSession = this.sessionEpoch
         const errorCache = this.cacheEpoch
         try {
           const code = await problemCode(response)
           if (denial) checkSession(errorSession)
           else checkEpoch(errorSession, errorCache)
-          const error = new HttpError(response.status, code, handled, meta)
+          const error = new HttpError(response.status, code, !!terminal, meta, terminal)
           if (denial)
             for (const q of denied)
               if (q.state.error === denial) {

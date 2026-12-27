@@ -4,6 +4,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/api/generated/api.dart';
 
 void main() {
+  test('native pagination uses the owning viewport', () {
+    for (final file in Directory(
+      'lib',
+    ).listSync(recursive: true).whereType<File>()) {
+      if (file.path.endsWith('.dart')) {
+        expect(
+          file.readAsStringSync(),
+          isNot(matches(RegExp(r'shrinkWrap\s*:\s*true'))),
+          reason: file.path,
+        );
+      }
+    }
+  });
   test('features only use the shared transport', () {
     expect(Api.specVersion, startsWith('3.1.'));
     expect(ViolationCategory.values, hasLength(24));

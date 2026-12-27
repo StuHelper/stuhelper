@@ -20,6 +20,18 @@ abstract final class ShSharedTokens {
   static const easeOut = Cubic(0.22, 1, 0.36, 1);
   static const double controlTouch = 40;
   static const double subnavHeight = 48;
+  static const double spacePage = 12;
+  static const double spaceSection = 12;
+  static const double spaceCard = 12;
+  static const double spaceItem = 8;
+  static const double radiusXs = 8;
+  static const double dockHeight = 56;
+  static const double composeSize = 40;
+  static const double textXs = 11;
+  static const double textSm = 12.5;
+  static const double textBody = 14;
+  static const double textTitle = 16;
+  static const double textHeadline = 20;
   static const double reading = 736;
 }
 
@@ -128,21 +140,164 @@ abstract final class ShDarkTokens {
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final accent = dark ? ShDarkTokens.accent : ShLightTokens.accent;
-  return ThemeData(
+  final accentSoft = dark ? ShDarkTokens.accentSoft : ShLightTokens.accentSoft;
+  final surface = dark ? ShDarkTokens.surface : ShLightTokens.surface;
+  final label = dark ? ShDarkTokens.label : ShLightTokens.label;
+  final secondary = dark ? ShDarkTokens.label2 : ShLightTokens.label2;
+  final fill = dark ? ShDarkTokens.fill : ShLightTokens.fill;
+  final separator = dark ? ShDarkTokens.separator : ShLightTokens.separator;
+  final colors = ColorScheme.fromSeed(
     brightness: brightness,
+    seedColor: accent,
+    surface: surface,
+    onSurface: label,
+    onSurfaceVariant: secondary,
+    primary: dark ? ShDarkTokens.buttonFill : ShLightTokens.buttonFill,
+    onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
+    error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
+  );
+  final disabled = dark ? ShDarkTokens.label3 : ShLightTokens.label3;
+  TextStyle text(double size, {Color? color, FontWeight? weight}) => TextStyle(
+    fontFamilyFallback: ShSharedTokens.font,
+    fontSize: size,
+    fontWeight: weight,
+    color: color ?? label,
+  );
+  final title = text(ShSharedTokens.textTitle, weight: FontWeight.w600);
+  final body = text(ShSharedTokens.textBody);
+  final small = text(ShSharedTokens.textSm);
+  final chipLabel = text(
+    ShSharedTokens.textSm,
+    color: WidgetStateColor.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) return disabled;
+      return states.contains(WidgetState.selected) ? accent : label;
+    }),
+  );
+  const buttonShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radiusSm)),
+  );
+  const input = OutlineInputBorder(
+    borderRadius: BorderRadius.all(Radius.circular(ShSharedTokens.radius)),
+    borderSide: BorderSide.none,
+  );
+  final errorBorder = input.copyWith(borderSide: BorderSide(color: colors.error));
+  Color destinationColor(Set<WidgetState> states) {
+    if (states.contains(WidgetState.disabled)) {
+      return disabled;
+    }
+    return states.contains(WidgetState.selected) ? accent : secondary;
+  }
+
+  return ThemeData(
+    colorScheme: colors,
     fontFamilyFallback: ShSharedTokens.font,
     scaffoldBackgroundColor: dark ? ShDarkTokens.bg : ShLightTokens.bg,
-    colorScheme: ColorScheme.fromSeed(
-      brightness: brightness, seedColor: accent,
-      surface: dark ? ShDarkTokens.surface : ShLightTokens.surface,
-      onSurface: dark ? ShDarkTokens.label : ShLightTokens.label,
-      primary: dark ? ShDarkTokens.buttonFill : ShLightTokens.buttonFill,
-      onPrimary: dark ? ShDarkTokens.onAccent : ShLightTokens.onAccent,
-      error: dark ? ShDarkTokens.danger : ShLightTokens.danger,
+    textTheme: TextTheme(
+      titleLarge: text(ShSharedTokens.textHeadline, weight: FontWeight.w700),
+      titleMedium: title,
+      bodyLarge: body,
+      bodyMedium: body,
+      bodySmall: small,
+      labelSmall: text(ShSharedTokens.textXs),
+    ),
+    appBarTheme: AppBarThemeData(
+      backgroundColor: surface,
+      foregroundColor: label,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      titleTextStyle: title,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: ShSharedTokens.dockHeight,
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      indicatorColor: accentSoft,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => text(ShSharedTokens.textXs, color: destinationColor(states)),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (states) => IconThemeData(color: destinationColor(states)),
+      ),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelColor: accent,
+      unselectedLabelColor: secondary,
+      labelStyle: body.copyWith(fontWeight: FontWeight.w600, color: accent),
+      unselectedLabelStyle: body.copyWith(color: secondary),
+      indicatorColor: accent,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: separator,
+      dividerHeight: 0.5,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: surface,
+      modalBackgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(ShSharedTokens.radiusLg)),
+      ),
     ),
     cardTheme: CardThemeData(
+      color: surface,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ShSharedTokens.radius)),
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(ShSharedTokens.radius),
+        side: BorderSide(color: separator, width: 0.5),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      shape: const StadiumBorder(),
+      side: BorderSide.none,
+      backgroundColor: fill,
+      selectedColor: accentSoft,
+      secondarySelectedColor: accentSoft,
+      checkmarkColor: accent,
+      // RawChip otherwise uses selectedColor even when the chip is disabled.
+      color: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled)) return surface;
+        return states.contains(WidgetState.selected) ? accentSoft : fill;
+      }),
+      labelStyle: chipLabel,
+      secondaryLabelStyle: chipLabel,
+      labelPadding: const EdgeInsets.symmetric(horizontal: ShSharedTokens.spaceItem),
+      padding: EdgeInsets.zero,
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      isDense: true,
+      filled: true,
+      fillColor: fill,
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: ShSharedTokens.spaceCard, vertical: ShSharedTokens.spaceItem,
+      ),
+      border: input,
+      focusedBorder: input.copyWith(borderSide: BorderSide(color: accent)),
+      errorBorder: errorBorder,
+      focusedErrorBorder: errorBorder,
+    ),
+    dividerTheme: DividerThemeData(color: separator, thickness: 0.5, space: 1),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.primary,
+        foregroundColor: colors.onPrimary,
+        minimumSize: const Size(ShSharedTokens.controlMain, ShSharedTokens.controlMain),
+        shape: buttonShape,
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: accent),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: accent,
+        side: BorderSide(color: separator),
+        minimumSize: const Size(ShSharedTokens.controlTouch, ShSharedTokens.controlTouch),
+        shape: buttonShape,
+      ),
     ),
   );
 }

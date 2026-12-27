@@ -23,6 +23,8 @@ async function mount(
   vi.stubGlobal('getCurrentPages', () => [{}, {}])
   vi.stubGlobal('wx', {
     reLaunch: vi.fn(),
+    switchTab: vi.fn(),
+    setStorageSync: vi.fn(),
     navigateTo: vi.fn(),
     showToast: vi.fn(),
     navigateBack: vi.fn(),
@@ -42,10 +44,31 @@ async function mount(
   })
   await load()
   const { session } = await import('./session')
+  session.capabilities = [
+    'catalog',
+    'community',
+    'reviews',
+    'resources',
+    'groups',
+    'open_platform',
+    'feedback',
+    'favorites',
+    'legal',
+    'notifications',
+    'moderation',
+    'search',
+  ]
+  session.school = 'east'
   if (code || options.query) {
     session.principal = {
-      id: 'member', username: 'test', display_name: 'test', permissions: [], grants: [],
-      closure_effective_at: null, consent_required: options.consent ?? false, is_super_admin: false,
+      id: 'member',
+      username: 'test',
+      display_name: 'test',
+      permissions: [],
+      grants: [],
+      closure_effective_at: null,
+      consent_required: options.consent ?? false,
+      is_super_admin: false,
     }
   }
   const state: Record<string, unknown> = {}
@@ -54,10 +77,17 @@ async function mount(
     busy: false,
     createSelectorQuery() {
       return {
-        select() { return this },
-        boundingClientRect() { return this },
+        select() {
+          return this
+        },
+        boundingClientRect() {
+          return this
+        },
         exec(callback: (nodes: object[]) => void) {
-          callback([{ height: 300, bottom: 400 }, { height: 200, bottom: options.bottom?.() ?? 300 }])
+          callback([
+            { height: 300, bottom: 400 },
+            { height: 200, bottom: options.bottom?.() ?? 300 },
+          ])
         },
       } as unknown as WechatMiniprogram.SelectorQuery
     },
@@ -80,21 +110,28 @@ it('keeps the login form interactive and preserves the error from each failed at
   let status = 429
   const { page, state, change } = await mount(
     () => import('../pages/auth'),
-    (o) => o.url.endsWith('/capabilities') ? [200, { enabled: ['auth.local'] }] : [status, {}],
+    (o) => (o.url.endsWith('/capabilities') ? [200, { enabled: ['auth.local'] }] : [status, {}]),
   )
   const { t } = await import('./i18n')
   change('username', 'member')
   for (const [code, error] of [
-    [429, 'rate_limited'], [403, 'forbidden'], [422, 'invalid'],
-    [401, 'unauthorized'], [0, 'network'], [204, 'unauthorized'],
+    [429, 'rate_limited'],
+    [403, 'forbidden'],
+    [422, 'invalid'],
+    [401, 'unauthorized'],
+    [0, 'network'],
+    [204, 'unauthorized'],
   ] as const) {
     status = code
     const attempt = page.perform('local')
     expect(state).toMatchObject({ active: true, busy: true, form: { username: 'member' } })
     await attempt
     expect(state).toMatchObject({
-      active: true, busy: false, error: t('error.' + error),
-      model: { local: true }, form: { username: 'member' },
+      active: true,
+      busy: false,
+      error: t('error.' + error),
+      model: { local: true },
+      form: { username: 'member' },
     })
   }
   expect(wx.reLaunch).not.toHaveBeenCalled()
@@ -107,12 +144,20 @@ it('omits the optional assessment when a review radio is unchecked', async () =>
     () => import('../subpackages/catalog/editor'),
     (o) => {
       if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
-      return [200, {
-        short_code: 'review', target_kind: 'course', revision: 1, body: 'ok', term_id: 'term',
-        ratings: { quality: 4, difficulty: 4, grading: 4, workload: 4, recommendation: 4 },
-      }]
+      return [
+        200,
+        {
+          short_code: 'review',
+          target_kind: 'course',
+          revision: 1,
+          body: 'ok',
+          term_id: 'term',
+          ratings: { quality: 4, difficulty: 4, grading: 4, workload: 4, recommendation: 4 },
+        },
+      ]
     },
-    '', { query: { review: 'review-id' } },
+    '',
+    { query: { review: 'review-id' } },
   )
   change('assessment', 'mixed')
   change('assessment', null)
@@ -128,18 +173,24 @@ it('publishes a mentor review without any course fields', async () => {
   const { page, state, change } = await mount(
     () => import('../subpackages/catalog/editor'),
     (o) => {
-      if (o.url.includes('/composer')) return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
+      if (o.url.includes('/composer'))
+        return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
       if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
       return [200, {}]
     },
-    '', { query: { school: 'east', kind: 'teacher', id: 'supervisor' } },
+    '',
+    { query: { school: 'east', kind: 'teacher', id: 'supervisor' } },
   )
   expect(state.model).toMatchObject({ isCourse: false })
   change('body', 'Mentoring')
   await page.perform('publish')
   expect(submitted).toEqual({
-    kind: 'mentor', target_kind: 'teacher', target_id: 'supervisor',
-    body: 'Mentoring', title: '', signed: false,
+    kind: 'mentor',
+    target_kind: 'teacher',
+    target_id: 'supervisor',
+    body: 'Mentoring',
+    title: '',
+    signed: false,
   })
   page.onUnload()
 })
@@ -151,10 +202,15 @@ it('replaces loaded post images on retry', async () => {
     (o) => {
       if (o.url.endsWith('/meta')) return [200, {}]
       if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
-      return [200, {
-        body: 'ok', channel: 'campus', revision: 1,
-        images: [{ media_asset_id: 'asset', mime_type: 'image/png' }],
-      }]
+      return [
+        200,
+        {
+          body: 'ok',
+          channel: 'campus',
+          revision: 1,
+          images: [{ media_asset_id: 'asset', mime_type: 'image/png' }],
+        },
+      ]
     },
     'post',
   )
@@ -197,10 +253,17 @@ it('M4: locks review enrollment in miniprogram only when enrollment_verified is 
     })
     await import('../subpackages/catalog/editor')
     const { session } = await import('./session')
+    session.capabilities = ['catalog', 'reviews', 'resources']
     session.school = 'east'
     session.principal = {
-      id: 'member', username: 'test', display_name: 'test', permissions: [], grants: [],
-      closure_effective_at: null, consent_required: false, is_super_admin: false,
+      id: 'member',
+      username: 'test',
+      display_name: 'test',
+      permissions: [],
+      grants: [],
+      closure_effective_at: null,
+      consent_required: false,
+      is_super_admin: false,
     }
     const state: Record<string, unknown> = {}
     const page = Object.assign(register.mock.calls[0][0], {
@@ -279,11 +342,18 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
     })
     await import('../subpackages/catalog/subject')
     const { clearViews, session } = await import('./session')
+    session.capabilities = ['catalog', 'reviews', 'resources']
     session.school = 'east'
     session.access = 'tok'
     session.principal = {
-      id: 'member', username: 'test', display_name: 'test', permissions: [], grants: [],
-      closure_effective_at: null, consent_required: false, is_super_admin: false,
+      id: 'member',
+      username: 'test',
+      display_name: 'test',
+      permissions: [],
+      grants: [],
+      closure_effective_at: null,
+      consent_required: false,
+      is_super_admin: false,
     }
     const state: Record<string, unknown> = {}
     const page = Object.assign(register.mock.calls[0][0], {
@@ -296,7 +366,10 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
     page.onLoad({ kind: 'teacher', code: '1000000001', school: 'east' })
     page.onShow()
     await vi.waitFor(() =>
-      expect(state.model).toMatchObject({ homepagePhoto: '/tmp/portrait.png', revealContacts: false }),
+      expect(state.model).toMatchObject({
+        homepagePhoto: '/tmp/portrait.png',
+        revealContacts: false,
+      }),
     )
     await page.perform('toggleContacts')
     expect(state.model).toMatchObject({
@@ -320,14 +393,22 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
 })
 
 const guide = {
-  title: 'Review guide', slug: 'review-faq', locale: 'zh-CN', html: '<p>Read this</p>',
-  requires_reading: true, status: 'published', effective_date: '2026-12-01',
-  version: 'v1', digest: 'a'.repeat(64),
+  title: 'Review guide',
+  slug: 'review-faq',
+  locale: 'zh-CN',
+  html: '<p>Read this</p>',
+  requires_reading: true,
+  status: 'published',
+  effective_date: '2026-12-01',
+  version: 'v1',
+  digest: 'a'.repeat(64),
 }
 
 it('requires a measured bottom AND the server deadline, resyncs 422 and resets on 409', async () => {
   vi.useFakeTimers()
-  let bottom = 900, starts = 0, reads = 0
+  let bottom = 900,
+    starts = 0,
+    reads = 0
   let doc = guide
   const confirmations: object[] = []
   const { page, state } = await mount(
@@ -342,9 +423,13 @@ it('requires a measured bottom AND the server deadline, resyncs 422 and resets o
       if (o.url.endsWith('/start')) {
         starts++
         expect(body).toEqual({ locale: 'zh-CN' })
-        return [200, {
-          ...doc, available_at: new Date(Date.now() + (starts === 2 ? 3000 : 20000)).toISOString(),
-        }]
+        return [
+          200,
+          {
+            ...doc,
+            available_at: new Date(Date.now() + (starts === 2 ? 3000 : 20000)).toISOString(),
+          },
+        ]
       }
       expect(o.url).toMatch(/\/legal\/reading\/review-faq\/confirm$/)
       confirmations.push(body)
@@ -356,7 +441,8 @@ it('requires a measured bottom AND the server deadline, resyncs 422 and resets o
       }
       return [200, { confirmed: true }]
     },
-    '', { query: { slug: guide.slug }, bottom: () => bottom },
+    '',
+    { query: { slug: guide.slug }, bottom: () => bottom },
   )
   const { t } = await import('./i18n')
   expect(state.model).toMatchObject({ doc: guide })
@@ -390,7 +476,10 @@ it('requires a measured bottom AND the server deadline, resyncs 422 and resets o
   vi.advanceTimersByTime(1000)
   await page.perform('confirmReading')
   expect(confirmations.at(-1)).toEqual({
-    locale: 'zh-CN', version: 'v2', digest: doc.digest, scrolled_to_end: true,
+    locale: 'zh-CN',
+    version: 'v2',
+    digest: doc.digest,
+    scrolled_to_end: true,
   })
   expect(wx.navigateBack).toHaveBeenCalledOnce()
   page.onUnload()
@@ -400,10 +489,12 @@ it('allows short reading and normal documents during consent, cleans timers on e
   vi.useFakeTimers()
   const { page, state } = await mount(
     () => import('../subpackages/account/legalReading'),
-    (o) => o.url.endsWith('/start')
-      ? [200, { ...guide, available_at: new Date(Date.now() + 20000).toISOString() }]
-      : [200, guide],
-    '', { query: { slug: guide.slug }, consent: true },
+    (o) =>
+      o.url.endsWith('/start')
+        ? [200, { ...guide, available_at: new Date(Date.now() + 20000).toISOString() }]
+        : [200, guide],
+    '',
+    { query: { slug: guide.slug }, consent: true },
   )
   expect(state.flags).toMatchObject({ scrolled: true, ready: false })
   vi.advanceTimersByTime(20000)
@@ -413,9 +504,11 @@ it('allows short reading and normal documents during consent, cleans timers on e
   expect(vi.getTimerCount()).toBe(0)
   const { go } = await import('./routes')
   go('legalReading', { slug: 'terms' })
-  expect(wx.navigateTo).toHaveBeenCalledWith({ url: '/subpackages/account/legalReading?slug=terms&school=' })
+  expect(wx.navigateTo).toHaveBeenCalledWith({
+    url: '/subpackages/account/legalReading?slug=terms&school=east',
+  })
   go('profile')
-  expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/consent?school=' })
+  expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/consent?school=east' })
 })
 
 it('opens an ordinary terms document without starting a mandatory reading attempt', async () => {
@@ -425,7 +518,8 @@ it('opens an ordinary terms document without starting a mandatory reading attemp
       expect(o.url).toContain('/legal/documents/terms')
       return [200, { ...guide, slug: 'terms', requires_reading: false }]
     },
-    '', { query: { slug: 'terms' }, consent: true },
+    '',
+    { query: { slug: 'terms' }, consent: true },
   )
   expect(state.model).toMatchObject({ doc: { html: guide.html, requires_reading: false } })
   await page.perform('back')
@@ -437,20 +531,36 @@ it('routes reading_required by the response slug and retains the unsent review o
   const { page, state, change } = await mount(
     () => import('../subpackages/catalog/editor'),
     (o) => {
-      if (o.url.includes('/composer')) return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
-      if (o.url.endsWith('/session')) return [200, {
-        id: 'member', username: 'test', display_name: 'test', permissions: [], grants: [],
-        closure_effective_at: null, consent_required: false, is_super_admin: false,
-      }]
+      if (o.url.includes('/composer'))
+        return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
+      if (o.url.endsWith('/unread-count')) return [200, { count: 1 }]
+      if (o.url.endsWith('/session'))
+        return [
+          200,
+          {
+            id: 'member',
+            username: 'test',
+            display_name: 'test',
+            permissions: [],
+            grants: [],
+            closure_effective_at: null,
+            consent_required: false,
+            is_super_admin: false,
+          },
+        ]
       return [403, { code: 'reading_required' }, { 'X-Reading-Slug': 'new-guide' }]
     },
-    '', { query: { school: 'east', kind: 'course', id: 'one' } },
+    '',
+    { query: { school: 'east', kind: 'course', id: 'one' } },
   )
   change('body', 'Unsent review')
   change('term', 'term')
-  for (const key of ['quality', 'difficulty', 'grading', 'workload', 'recommendation']) change(key, '4')
+  for (const key of ['quality', 'difficulty', 'grading', 'workload', 'recommendation'])
+    change(key, '4')
   await page.perform('publish')
-  expect(wx.navigateTo).toHaveBeenCalledWith({ url: '/subpackages/account/legalReading?slug=new-guide&school=east' })
+  expect(wx.navigateTo).toHaveBeenCalledWith({
+    url: '/subpackages/account/legalReading?slug=new-guide&school=east',
+  })
   page.onHide()
   page.onShow()
   expect(state.form).toMatchObject({ body: 'Unsent review' })
@@ -460,13 +570,29 @@ it('routes reading_required by the response slug and retains the unsent review o
 it('uses each profile receipt revision and refreshes without repeating a conflicted write', async () => {
   const revisions: number[] = []
   const profile = {
-    username: 'test', display_name: 'Name', avatar_url: '', bio: 'Initial',
-    preferred_school: '', profile_revision: 1, group_card_consent: {}, privacy_settings: {},
+    username: 'test',
+    display_name: 'Name',
+    avatar_url: '',
+    bio: 'Initial',
+    preferred_school: '',
+    profile_revision: 1,
+    group_card_consent: {},
+    privacy_settings: {},
   }
   const { page, state } = await mount(
     () => import('../subpackages/account/profile'),
     (o) => {
-      if (o.url.endsWith('/session')) return [200, { id: 'member', grants: [], is_super_admin: false }]
+      if (o.url.endsWith('/session'))
+        return [
+          200,
+          {
+            id: 'member',
+            grants: [],
+            is_super_admin: false,
+            consent_required: false,
+            closure_effective_at: null,
+          },
+        ]
       if (!o.data) return [200, profile]
       revisions.push(JSON.parse(new TextDecoder().decode(o.data)).expected_revision)
       if (revisions.length === 2) {
@@ -476,7 +602,8 @@ it('uses each profile receipt revision and refreshes without repeating a conflic
       }
       return [200, { ...profile, profile_revision: 2 }]
     },
-    '', { query: {} },
+    '',
+    { query: {} },
   )
   await page.perform('save')
   await page.perform('save')
@@ -500,12 +627,17 @@ it('reloads the current terms after a consent conflict and requires a new select
         version = 'v2'
         return [409, { code: 'conflict' }]
       }
-      return [200, {
-        version, accepted: false,
-        documents: [{ document_key: 'terms', title: 'Terms', version, accepted: false }],
-      }]
+      return [
+        200,
+        {
+          version,
+          accepted: false,
+          documents: [{ document_key: 'terms', title: 'Terms', version, accepted: false }],
+        },
+      ]
     },
-    '', { query: {}, consent: true },
+    '',
+    { query: {}, consent: true },
   )
   change('agree', true)
   await page.perform('agree')
@@ -521,9 +653,10 @@ it('reloads the current terms after a consent conflict and requires a new select
 it('expands folded reviews and replies independently and collapses them again', async () => {
   const { page, state } = await mount(
     () => import('../subpackages/catalog/review'),
-    (o) => o.url.includes('/replies')
-      ? [200, { items: [{ id: 'reply', folded: true, body: 'Reply' }] }]
-      : [200, { id: 'root', state: 'published', short_code: '123', folded: true, body: 'Body' }],
+    (o) =>
+      o.url.includes('/replies')
+        ? [200, { items: [{ id: 'reply', folded: true, body: 'Reply' }] }]
+        : [200, { id: 'root', state: 'published', short_code: '123', folded: true, body: 'Body' }],
     '123',
   )
   expect(state.model).toMatchObject({ expanded: {} })
@@ -642,27 +775,30 @@ it('keeps partial grant removal distinct from full revocation and binds the gran
   page.onUnload()
 })
 
-it.each(['spam', 'resolved'])('blocks replies and file selection on a %s ticket', async (status) => {
-  const methods: string[] = []
-  const { page, state, change } = await mount(
-    () => import('../subpackages/account/feedback'),
-    (o) => {
-      methods.push(o.method)
-      return [200, { id: 'ticket', state: status, messages: [] }]
-    },
-    '',
-    { query: { id: 'ticket' } },
-  )
-  expect(state.model).toMatchObject({ canReply: false })
-  const chooseMessageFile = vi.fn()
-  Object.assign(wx, { chooseMessageFile })
-  change('body', 'Follow-up')
-  await page.perform('send')
-  await page.perform('attach')
-  expect(chooseMessageFile).not.toHaveBeenCalled()
-  expect(methods).toEqual(['GET'])
-  page.onUnload()
-})
+it.each(['spam', 'resolved'])(
+  'blocks replies and file selection on a %s ticket',
+  async (status) => {
+    const methods: string[] = []
+    const { page, state, change } = await mount(
+      () => import('../subpackages/account/feedback'),
+      (o) => {
+        methods.push(o.method)
+        return [200, { id: 'ticket', state: status, messages: [] }]
+      },
+      '',
+      { query: { id: 'ticket' } },
+    )
+    expect(state.model).toMatchObject({ canReply: false })
+    const chooseMessageFile = vi.fn()
+    Object.assign(wx, { chooseMessageFile })
+    change('body', 'Follow-up')
+    await page.perform('send')
+    await page.perform('attach')
+    expect(chooseMessageFile).not.toHaveBeenCalled()
+    expect(methods).toEqual(['GET'])
+    page.onUnload()
+  },
+)
 
 it('enforces the ZIP count and byte limits independently before requesting a ticket', async () => {
   vi.stubGlobal('wx', {})
@@ -733,7 +869,7 @@ it('limits note edits to the verified teacher returned for this course', async (
         ]
       }
       if (o.url.endsWith('/visit')) return [200, {}]
-      if (o.url.includes('/reviews?')) return [200, { items: [] }]
+      if (o.url.includes('/reviews')) return [200, { items: [] }]
       return [200, []]
     },
     '1000000001',
@@ -747,5 +883,470 @@ it('limits note edits to the verified teacher returned for this course', async (
   await page.perform('note')
   await page.perform('deleteNote')
   expect(writes).toEqual(['PUT', 'DELETE'])
+  page.onUnload()
+})
+
+it('uses the school review list for text queries when search is disabled', async () => {
+  const reads: string[] = []
+  const { page, change } = await mount(
+    () => import('../pages/catalog'),
+    (o) => {
+      reads.push(new URL(o.url).pathname)
+      return [200, { items: [] }]
+    },
+    '',
+    { query: { tab: 'review' } },
+  )
+  const { session } = await import('./session')
+  session.capabilities = ['reviews']
+  change('q', 'Physics')
+  await page.perform('load')
+  expect(reads.at(-1)).toBe('/api/v1/schools/east/reviews')
+  session.capabilities.push('search')
+  await page.perform('load')
+  expect(reads.at(-1)).toBe('/api/v1/search')
+  page.onUnload()
+})
+
+it.each(['session', 'school', 'access', 'denied', 'forbidden', 'background'] as const)(
+  'keeps a hidden tab alive only until %s',
+  async (reason) => {
+    const { page, state, change } = await mount(
+      () => import('../pages/catalog'),
+      () => [
+        200,
+        {
+          items: [{ id: 'c', name: 'Physics', short_code: '1000000001' }],
+          facets: { departments: [] },
+        },
+      ],
+      'member',
+    )
+    change('q', 'Physics')
+    const { clearViews } = await import('./session')
+    const before = state.model
+    page.onHide()
+    expect(state.model).toBe(before)
+    expect(state.form).toMatchObject({ q: 'Physics' })
+    page.onShow()
+    await vi.waitFor(() =>
+      expect(state.model).toMatchObject({ items: [expect.objectContaining({ name: 'Physics' })] }),
+    )
+    expect(state.form).toMatchObject({ q: 'Physics' })
+    page.onHide()
+    clearViews(reason)
+    expect(state.model).toEqual({})
+    expect(state.form).toEqual({})
+    page.onUnload()
+  },
+)
+it.each(['discover', 'catalog', 'feed', 'me'])(
+  'renders %s as a guest without protected requests',
+  async (name) => {
+    const requests: string[] = []
+    const { page, state } = await mount(
+      () => import('../pages/' + name + '.ts'),
+      (o) => {
+        requests.push(o.url)
+        return [200, {}]
+      },
+    )
+    expect(state.guest).toBe(true)
+    expect(requests).toEqual([])
+    expect(wx.navigateTo).not.toHaveBeenCalled()
+    page.onUnload()
+  },
+)
+it('distinguishes inactive capabilities, closing accounts and guest creation shortcuts', async () => {
+  const { page } = await mount(
+    () => import('../pages/me'),
+    () => [200, {}],
+  )
+  const { session, selectSchool } = await import('./session')
+  const { creationActions } = await import('./routes')
+  expect(creationActions()).toHaveLength(3)
+  session.capabilities = []
+  expect(creationActions()).toHaveLength(0)
+  session.principal = {
+    id: 'a',
+    username: 'a',
+    display_name: 'A',
+    closure_effective_at: '2030-01-01',
+    consent_required: false,
+    is_super_admin: false,
+    grants: [],
+    permissions: [],
+  }
+  session.capabilities = ['catalog', 'reviews', 'community', 'resources']
+  expect(creationActions()).toHaveLength(0)
+  session.access = 'current'
+  const epoch = session.sessionEpoch
+  selectSchool('west')
+  expect(session.sessionEpoch).toBe(epoch)
+  expect(session.access).toBe('current')
+  page.onUnload()
+})
+
+it('keeps a protected short code through login, consent and first school choice, once', async () => {
+  const { page } = await mount(
+    () => import('../pages/me'),
+    () => [200, { count: 1 }],
+  )
+  const { session, selectSchool } = await import('./session')
+  const { go, restoreIntent } = await import('./routes')
+  const { pendingIntent, rememberIntent, cancelIntent, takeTab } = await import('./intent')
+  const { finishAuthentication } = await import('./boot')
+  session.school = ''
+  go('editor', {
+    mode: 'pick',
+    password: 'secret',
+    url: 'https://example.org',
+    access_token: 'secret',
+    target: 'preview',
+  })
+  expect(wx.navigateTo).toHaveBeenCalledWith({ url: '/pages/auth?school=' })
+  page.onHide() // The auth page now owns the visible stack.
+  const first = pendingIntent()!
+  expect(first.params).toEqual({ mode: 'pick' })
+  session.principal = {
+    id: 'x',
+    username: 'x',
+    display_name: 'x',
+    is_super_admin: false,
+    grants: [],
+    permissions: [],
+    consent_required: true,
+    closure_effective_at: null,
+  }
+  await finishAuthentication()
+  expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/consent?school=' })
+  session.principal.consent_required = false
+  await finishAuthentication()
+  expect(wx.switchTab).toHaveBeenCalledWith({ url: '/pages/discover' })
+  expect(pendingIntent()).toBe(first)
+  selectSchool('east')
+  restoreIntent(first.attempt)
+  expect(wx.reLaunch).toHaveBeenLastCalledWith({
+    url: '/subpackages/catalog/editor?mode=pick&school=east',
+  })
+  expect(pendingIntent()).toBeUndefined()
+  restoreIntent(first.attempt)
+  expect(wx.reLaunch).toHaveBeenCalledTimes(2)
+  go('feed', { section: 'posts', mine: '1' })
+  expect(takeTab('feed')).toEqual({ section: 'posts', mine: '1' })
+  expect(takeTab('feed')).toBeUndefined()
+  rememberIntent('quick', { target: 'private' }, 'east')
+  expect(pendingIntent()).toBeUndefined()
+  rememberIntent('subject', { code: '1000000001', kind: 'course', mode: 'secret' }, 'east')
+  expect(pendingIntent()?.params).toEqual({ kind: 'course', code: '1000000001' })
+  selectSchool('west')
+  expect(pendingIntent()).toBeUndefined()
+  rememberIntent('post', { code: '1000000002' }, 'west')
+  cancelIntent()
+  expect(pendingIntent()).toBeUndefined()
+  page.onUnload()
+})
+
+it('discards a cancelled login response without installing tokens or restoring old navigation', async () => {
+  const { page } = await mount(
+    () => import('../pages/me'),
+    () => [200, {}],
+  )
+  const { session } = await import('./session')
+  const { go } = await import('./routes')
+  const { pendingIntent, cancelIntent } = await import('./intent')
+  const { login } = await import('./http')
+  go('subject', { code: '1234567890', kind: 'course' })
+  const result = login(async () => ({
+    data: {
+      access_token: 'unused',
+      refresh_token: 'unused',
+      expires_in: 1,
+      refresh_expires_in: 1,
+      token_type: 'Bearer',
+    },
+  }))
+  cancelIntent()
+  await result
+  expect(pendingIntent()).toBeUndefined()
+  expect(session.refresh).toBe('')
+  expect(session.principal).toBeUndefined()
+  expect(wx.reLaunch).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it.each([
+  ['east', 'west', 2, 'east', 0],
+  ['invalid', 'west', 2, 'west', 1],
+  ['', 'inactive', 2, '', 1],
+  ['', 'inactive', 1, 'east', 1],
+] as const)(
+  'selects a school from local %s and preferred %s with %i active schools',
+  async (stored, preferred, count, chosen, reads) => {
+    const requests: string[] = []
+    const { page } = await mount(
+      () => import('../pages/me'),
+      (o) => {
+        requests.push(o.url)
+        if (new URL(o.url).pathname.endsWith('/favorites/items')) return [200, { items: [] }]
+        return [200, { preferred_school: preferred }]
+      },
+      'member',
+    )
+    page.onUnload()
+    const { session } = await import('./session')
+    const { chooseInitialSchool } = await import('./boot')
+    session.schools = ['east', 'west']
+      .slice(0, count)
+      .map((slug) => ({ slug, name: slug, status: 'active' })) as typeof session.schools
+    session.school = stored
+    await chooseInitialSchool()
+    expect(session.school).toBe(chosen)
+    expect(requests.filter((url) => url.endsWith('/profile/me'))).toHaveLength(reads)
+  },
+)
+
+it('shares one unread source across tabs and clears its count synchronously on denial', async () => {
+  const reads: string[] = []
+  const { page, state } = await mount(
+    () => import('../pages/me'),
+    (o) => {
+      reads.push(o.url)
+      return [200, { count: 103 }]
+    },
+  )
+  const { session, clearViews, clearSession } = await import('./session')
+  const { refreshUnread } = await import('./http')
+  await refreshUnread()
+  session.principal = {
+    id: 'u',
+    username: 'u',
+    display_name: 'U',
+    closure_effective_at: null,
+    consent_required: false,
+    is_super_admin: false,
+    grants: [],
+    permissions: [],
+  }
+  session.capabilities = []
+  await refreshUnread()
+  expect(reads).toEqual([])
+  session.capabilities = ['notifications']
+  await refreshUnread()
+  expect(state).toMatchObject({ unread: 103, unreadKnown: true })
+  expect(session.unreadCount).toBe(103)
+  expect(reads).toHaveLength(1)
+  page.onHide()
+  clearViews('forbidden')
+  expect(state).toMatchObject({ unreadKnown: false, unreadLabel: '' })
+  const response = refreshUnread()
+  clearViews('background')
+  await response
+  expect(session.unreadStatus).toBe('unknown')
+  await refreshUnread()
+  clearSession(true)
+  expect(session.unreadStatus).toBe('unknown')
+  expect(state).toMatchObject({ unreadKnown: false, unreadLabel: '' })
+  page.onUnload()
+})
+
+it('marks an unavailable notification read on open, then refreshes on deletion and read-all', async () => {
+  const reads: string[] = []
+  const { page } = await mount(
+    () => import('../subpackages/account/notifications'),
+    (o) => {
+      const path = new URL(o.url).pathname
+      reads.push(o.method + ' ' + path)
+      if (path.endsWith('/unread-count')) return [200, { count: 2, by_box: { system: 2 } }]
+      if (path.endsWith('/preferences'))
+        return [200, { revision: 2, like_enabled: true, reply_enabled: true }]
+      if (path.endsWith('/notifications'))
+        return [200, { items: [{ id: 'note', target_status: 'unavailable', read_at: null }] }]
+      return [204]
+    },
+    'member',
+  )
+  await page.perform('open', { id: 'note' })
+  expect(reads).toContain('POST /api/v1/notifications/note/read')
+  expect(wx.navigateTo).not.toHaveBeenCalled()
+  await page.perform('remove', { id: 'note' })
+  await page.perform('all')
+  expect(reads.filter((r) => r.endsWith('/unread-count'))).toHaveLength(4)
+  page.onUnload()
+})
+
+it('keeps completed lessons, distinguishes unavailable schedules and uses the server time zone', async () => {
+  const lesson = {
+    course_id: 'c',
+    course_name: 'Example',
+    course_short_code: '1234567890',
+    starts_at: '2026-12-22T02:00:00Z',
+    ends_at: '2026-12-22T03:00:00Z',
+    teachers: [],
+    location: '302',
+    start_period: 1,
+    end_period: 2,
+  }
+  const day = {
+    state: 'empty' as const,
+    reason: '',
+    date: null,
+    items: [],
+    today_date: '2026-12-22',
+    tomorrow_date: '2026-12-23',
+    today_items: [lesson],
+    tomorrow_items: [],
+    time_zone: 'Asia/Shanghai',
+  }
+  const { page, state } = await mount(
+    () => import('../pages/discover'),
+    (o) => (o.url.includes('next-class-day') ? [200, day] : [200, { items: [] }]),
+    'member',
+  )
+  const { classDays } = await import('../pages/discover')
+  const days = classDays(day, Date.parse('2026-12-22T04:00:00Z'))
+  expect(days[0].items[0]).toMatchObject({
+    clock: '10:00',
+    finished: true,
+    course_short_code: '1234567890',
+  })
+  expect(state.model).toMatchObject({ state: 'empty', day: 0 })
+  expect(classDays({ ...day, state: 'unavailable', time_zone: '' })).toEqual([])
+  expect(classDays({ ...day, time_zone: '', today_items: [] })).toEqual([])
+  expect(
+    classDays({ ...day, state: 'available', date: '2026-12-28', items: [lesson] }),
+  ).toHaveLength(3)
+  page.onUnload()
+})
+
+it('does not turn group-only grants into a workbench and wipes a loaded waiting count on revocation', async () => {
+  let summaries = 0
+  const { page, state } = await mount(
+    () => import('../pages/me'),
+    (o) => {
+      if (o.url.includes('/moderation/summary')) {
+        summaries++
+        return [200, { waiting: 8 }]
+      }
+      return [200, { items: [] }]
+    },
+    'member',
+  )
+  const { session, clearViews } = await import('./session')
+  const grant = {
+    permission: 'moderation.decide',
+    school: 'east',
+    campus: '*',
+    module: 'groups',
+    group_id: 'specific',
+  }
+  session.principal!.grants = [grant]
+  await page.perform('load')
+  expect(summaries).toBe(0)
+  expect(state.model).toMatchObject({ workbench: false })
+  session.principal!.grants = [{ ...grant, group_id: '*' }]
+  await page.perform('load')
+  expect(summaries).toBe(1)
+  expect(state.model).toMatchObject({ workbench: true, waiting: expect.any(String) })
+  page.onHide()
+  session.principal!.grants = []
+  clearViews('access')
+  expect(state.model).toEqual({})
+  page.onUnload()
+})
+
+it('uses the physical right capsule inset in both directions and measures it after resize', async () => {
+  const register = vi.fn()
+  vi.stubGlobal('Component', register)
+  let windowWidth = 375
+  vi.stubGlobal('wx', {
+    getWindowInfo: () => ({ windowWidth, statusBarHeight: 24 }),
+    getMenuButtonBoundingClientRect: () => ({ left: 281, top: 30, height: 32 }),
+  })
+  await import('../components/sh-navbar/index')
+  const { lifetimes, methods, pageLifetimes } = register.mock.calls[0][0]
+  const setData = vi.fn()
+  const nav = { ...methods, setData, data: { dir: 'ltr' } }
+  lifetimes.attached.call(nav)
+  expect(setData).toHaveBeenCalledWith({ height: 44, top: 24, rightReserve: 102 })
+  nav.data.dir = 'rtl'
+  windowWidth = 430
+  pageLifetimes.resize.call(nav)
+  expect(setData).toHaveBeenLastCalledWith({ height: 44, top: 24, rightReserve: 157 })
+})
+
+it('shows four real tabs plus one independent create action and sends re-taps to the current root', async () => {
+  const register = vi.fn()
+  vi.stubGlobal('Component', register)
+  const { bindTabHost, releaseTabHost } = await import('./tab-host')
+  const current = { setData: vi.fn(), compose: vi.fn(), retap: vi.fn(), chooseSchool: vi.fn() }
+  bindTabHost(current, 'me')
+  vi.stubGlobal('wx', { switchTab: vi.fn() })
+  const { session } = await import('./session')
+  session.capabilities = ['catalog', 'community', 'reviews', 'resources', 'notifications']
+  await import('../custom-tab-bar/index')
+  const { methods, lifetimes } = register.mock.calls[0][0]
+  const setData = vi.fn()
+  const bar = { ...methods, setData }
+  lifetimes.attached.call(bar)
+  expect(setData).toHaveBeenNthCalledWith(1, { current: 'me', hidden: false })
+  const values = () => setData.mock.lastCall![0].items.map((i: { value: string }) => i.value)
+  expect(values()).toEqual(['discover', 'catalog', 'create', 'feed', 'me'])
+  for (const route of ['create', 'me'])
+    methods.select.call(bar, { currentTarget: { dataset: { route } } })
+  expect(current.retap).toHaveBeenCalledOnce()
+  expect(current.compose).toHaveBeenCalledOnce()
+  expect(wx.switchTab).not.toHaveBeenCalled()
+  session.principal = {
+    id: 'a',
+    username: 'a',
+    display_name: 'A',
+    closure_effective_at: '2030-01-01',
+    consent_required: false,
+    is_super_admin: false,
+    grants: [],
+    permissions: [],
+  }
+  bar.sync()
+  expect(values()).toEqual(['discover', 'catalog', 'feed', 'me'])
+  session.capabilities = ['groups']
+  bar.sync()
+  expect(values()).toEqual(['discover', 'feed', 'me'])
+  lifetimes.detached.call(bar)
+  releaseTabHost(current)
+})
+
+it('keeps the school preference write separate and sends the latest profile revision', async () => {
+  const writes: object[] = []
+  const { page, state } = await mount(
+    () => import('../pages/me'),
+    (o) => {
+      if (o.data) writes.push(JSON.parse(new TextDecoder().decode(o.data)))
+      return [200, { profile_revision: 42, items: [] }]
+    },
+    'member',
+  )
+  const register = vi.fn()
+  vi.stubGlobal('Component', register)
+  await import('../components/sh-school-sheet/index')
+  const { session } = await import('./session')
+  session.school = 'west'
+  page.chooseSchool()
+  const id = state.panelId
+  expect(id).toBeGreaterThan(0)
+  const { data, methods, observers } = register.mock.calls[0][0]
+  const sheetData = { ...data, visible: true, panelId: id }
+  const sheet = {
+    ...methods,
+    data: sheetData,
+    triggerEvent: vi.fn(),
+    setData: (patch: object) => Object.assign(sheetData, patch),
+  }
+  observers['visible, panelId'].call(sheet, true, id)
+  sheet.choose({ currentTarget: { dataset: { school: 'east' } } })
+  expect(sheet.triggerEvent).toHaveBeenCalledWith('select', { school: 'east', id })
+  expect(writes).toHaveLength(0)
+  await sheet.save()
+  expect(writes).toEqual([{ preferred_school: 'west', expected_revision: 42 }])
   page.onUnload()
 })

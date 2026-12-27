@@ -1,6 +1,7 @@
 {
   "compare.title": "Compare",
   "compare.description": "Compare up to 4 courses or teachers side by side across all 5 dimensions.",
+  "compare.mobileDescription": "Choose up to 4 courses to compare ratings and review counts across five criteria.",
   "compare.add": "Compare",
   "compare.added": "In compare",
   "compare.open": "Compare now",
@@ -16,6 +17,7 @@
   "compare.range": "Time period",
   "compare.rangeAll": "All time",
   "compare.emptyHint": "Use the search above to add items, or select “Compare” on a course or teacher page.",
+  "compare.mobileEmpty": "Search for courses to add to the comparison, or add one from its details page.",
   "compare.browseCourses": "Browse courses",
   "compare.browseTeachers": "Browse teachers"
 }

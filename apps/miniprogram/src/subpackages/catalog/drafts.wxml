@@ -3,19 +3,24 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <t-tabs data-field="section" value="{{form.section}}" bind:change="change" data-action="load">
+    <t-tabs wx:if="{{ready}}" data-field="section" value="{{form.section}}" bind:change="change" data-action="load">
       <t-tab-panel value="entries" label="{{msg['me.reviewTabs.entries']}}"/>
       <t-tab-panel value="drafts" label="{{msg['me.reviewTabs.drafts']}}"/>
     </t-tabs>
-    <view wx:for="{{model.items}}" wx:key="id" class="card">
-      <text class="title">{{item.title || item.target_name || item.payload.title || msg['academic.editor.untitled']}}</text>
-      <include src="./review-body.wxml"/>
-      <view class="row" wx:if="{{item.payload}}">
-        <t-button data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
-        <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
+    <block wx:if="{{ready && !error}}">
+      <view class="empty" wx:if="{{!busy && !model.items.length}}">{{form.section==='drafts'?msg['me.reviewEmpty.drafts']:msg['me.reviewEmpty.entries']}}</view>
+      <view wx:for="{{model.items}}" wx:key="id" class="card">
+        <text class="title">{{item.payload ? (item.payload.title || msg['academic.editor.untitled']) : (item.title || item.target_name)}}</text>
+        <text wx:if="{{item.payload}}" class="muted">{{item.context}}</text>
+        <view class="row"><text class="tag info">{{msg['academic.kind.'+item.kind]}}</text><text class="caption">{{item.updated}}</text></view>
+        <include src="./review-body.wxml"/>
+        <view class="row" wx:if="{{item.payload}}">
+          <t-button wx:if="{{!closing && item.available}}" data-school="{{item.school}}" data-kind="{{item.target_kind}}" data-id="{{item.target_id}}" data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
+          <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
+        </view>
+        <t-button data-route="review" bind:tap="link" size="small" variant="outline" wx:else data-id="{{item.id}}" data-mine="1" data-school="{{item.school}}">{{msg['browse.viewDetails']}}</t-button>
       </view>
-      <t-button data-route="review" bind:tap="link" size="small" variant="outline" wx:else data-id="{{item.id}}" data-mine="1" data-school="{{item.school}}">{{msg['browse.viewDetails']}}</t-button>
-    </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

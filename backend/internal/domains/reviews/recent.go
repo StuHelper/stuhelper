@@ -68,14 +68,13 @@ func (a *routes) myDrafts(ctx context.Context, in *recentInput) (*output[ReviewD
 	if err != nil {
 		return nil, err
 	}
-	items, err := reviewService(ctx, a.Queries()).Drafts(ctx, pos, in.Limit+1)
+	items, more, err := reviewService(ctx, a.Queries()).Drafts(ctx, pos, in.Limit, a.API)
 	if err != nil {
 		return nil, contentError(err)
 	}
 	page := ReviewDraftPage{Items: items}
-	if len(items) > int(in.Limit) {
-		page.Items = items[:in.Limit]
-		last := page.Items[in.Limit-1]
+	if more {
+		last := items[len(items)-1]
 		page.NextCursor, err = codec.Encode(recentPosition{pgtype.Timestamptz{Time: last.UpdatedAt, Valid: true}, last.ID})
 	}
 	return contentOutput(page, err)

@@ -12,7 +12,7 @@ import {
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { errorCode, isolate, useRuntime, useFormat } from '@stuhelper/vue-core'
+import { errorCode, isolate, useFormat } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -24,10 +24,10 @@ import MeLayout from '../account/MeLayout.vue'
 import NotificationPreferences from './NotificationPreferences.vue'
 import {
   boxes,
-  targetRoute,
   useDeleteNotification,
   useMarkAllRead,
   useMarkRead,
+  useNotificationRoute,
   useNotifications,
   useUnreadCount,
   type Notification,
@@ -35,7 +35,7 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
-const { extensions } = useRuntime()
+const destination = useNotificationRoute()
 const format = useFormat()
 const toast = useToast()
 const preferences = ref(false)
@@ -64,6 +64,7 @@ const {
   fetchNextPage,
 } = useNotifications(() => ({ box: activeBox.value, unread_only: unreadOnly.value }))
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
+const entries = computed(() => rows.value.map((item) => ({ item, linked: !!destination(item) })))
 const hasUnread = computed(() => rows.value.some((item) => !item.read_at))
 const mark = useMarkRead()
 const markAll = useMarkAllRead()
@@ -119,18 +120,22 @@ watch([box, unreadOnly], () => {
   failure.value = undefined
 })
 const onError = (error: unknown) => {
+  if (error instanceof DOMException && error.name === 'AbortError') return
   failure.value = error
 }
-function read(item: Notification, open = false) {
+function read(id: string, open = false) {
+  const item = rows.value.find((row) => row.id === id)
+  if (!item || writing.value) return
   const visit = () => {
     if (!open) return
-    const to = targetRoute(item, extensions)
+    // Visibility and route permissions can change while the read receipt is pending.
+    const current = rows.value.find((row) => row.id === id)
+    const to = current && destination(current)
     if (to) void router.push(to)
-    else toast(t('notifications.unavailable'))
   }
   failure.value = undefined
   if (item.read_at) visit()
-  else mark.mutate(item.id, { onSuccess: visit, onError })
+  else mark.mutate(id, { onSuccess: visit, onError })
 }
 function readAll() {
   failure.value = undefined
@@ -222,8 +227,18 @@ function roleDetails({ params }: Notification) {
         />
       </template>
       <ul class="group">
-        <li v-for="item in rows" :key="item.id" class="group-row has-icon notification-row">
-          <button class="note" type="button" :disabled="writing" @click="read(item, true)">
+        <li
+          v-for="{ item, linked } in entries"
+          :key="item.id"
+          class="group-row has-icon notification-row"
+        >
+          <button
+            class="note"
+            type="button"
+            :disabled="writing || (!linked && !!item.read_at)"
+            :title="!linked && !item.read_at ? t('notifications.markRead') : undefined"
+            @click="read(item.id, linked)"
+          >
             <span class="icon-tile" :style="{ '--tile': looks[item.box].tile }">
               <component :is="looks[item.box].icon" aria-hidden="true" />
             </span>
@@ -253,9 +268,9 @@ function roleDetails({ params }: Notification) {
                 roleDetails(item)
               }}</span>
               <StatusTag v-if="item.target_status === 'owner_only'" tone="info">{{
-                t('notifications.ownerOnly')
+                t(linked ? 'notifications.ownerOnly' : 'notifications.ownerOnlyStatus')
               }}</StatusTag>
-              <StatusTag v-else-if="!targetRoute(item, extensions)">{{
+              <StatusTag v-else-if="item.target_status === 'unavailable'">{{
                 t('notifications.unavailable')
               }}</StatusTag>
               <time class="subtle" :datetime="item.updated_at">{{
@@ -271,7 +286,7 @@ function roleDetails({ params }: Notification) {
               :aria-label="t('notifications.markRead')"
               :title="t('notifications.markRead')"
               :disabled="writing"
-              @click="read(item)"
+              @click="read(item.id)"
             >
               <Check aria-hidden="true" />
             </button>
@@ -329,9 +344,11 @@ function roleDetails({ params }: Notification) {
   border: 0;
   font: inherit;
   color: inherit;
+}
+.note:enabled {
   cursor: pointer;
 }
-.note:hover .group-title {
+.note:enabled:hover .group-title {
   color: var(--accent);
 }
 .note .group-body {

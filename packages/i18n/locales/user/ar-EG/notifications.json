@@ -20,6 +20,7 @@
   "notifications.count": "عدد التفاعلات: {count}",
   "notifications.unavailable": "لم يعد هذا المحتوى متاحًا",
   "notifications.ownerOnly": "هذا المحتوى ظاهر لك فقط. انتقل إلى إدارته",
+  "notifications.ownerOnlyStatus": "هذا المحتوى ظاهر لك فقط",
   "notifications.role": "الدور: {role}",
   "notifications.school": "المؤسسة التعليمية: {school}",
   "notifications.module": "الوحدة: {module}",

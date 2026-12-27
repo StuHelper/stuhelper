@@ -10,6 +10,33 @@ bool queueGrant(Grant g) =>
 
 typedef Scope = ({String school, String campus, String module});
 
+typedef QueueScope = ({
+  String school,
+  String campus,
+  String module,
+  String groupId,
+});
+
+Set<QueueScope> moderationScopes(Principal? user, String school) {
+  final grants = user?.grants.where(queueGrant) ?? <Grant>[];
+  String specific(String v) => v == '*' ? '' : v;
+  QueueScope scope(Grant g, String slug) => (
+    school: slug,
+    campus: specific(g.campus),
+    module: specific(g.module),
+    groupId: specific(g.groupId),
+  );
+  return {
+    if (user?.isSuperAdmin == true)
+      (school: school, campus: '', module: '', groupId: ''),
+    for (final g in grants.where((g) => g.school == '*' || g.school == school))
+      scope(g, school),
+    for (final g in grants) scope(g, specific(g.school)),
+    if (user?.isSuperAdmin == true)
+      (school: '', campus: '', module: '', groupId: ''),
+  };
+}
+
 bool allows(
   Principal? user,
   String permission,

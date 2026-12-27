@@ -354,6 +354,48 @@ test('M3c • a fresh inbox reconciles a zero badge and opens a hidden comment f
   }
 })
 
+test('Web • accessible notices can be read without a route and teacher links use the projected school', async ({ page }) => {
+  await noticeLogin(page, 'notice_projection')
+  await expect.poll(() => notices(page), notificationPoll).toHaveLength(2)
+  await page.goto(web + '/campus?school=west')
+  await expect(page.locator('.school-picker button')).toContainText('西部示例学校')
+  const list = response(page, 'GET', 'notifications')
+  await bell(page).click()
+  const { items } = await (await list).json()
+  const teacher = items.find((item) => item.target_kind === 'teacher_homepage')
+  const unlinked = items.find((item) => item.target_kind === 'campus_notice')
+  expect(teacher).toMatchObject({
+    title_key: 'teacher_homepage.request_approved', target_status: 'accessible',
+    target_code: expect.stringMatching(/^[1-9]\d{9}$/), params: { school: 'east' }, read_at: null,
+  })
+  expect(unlinked).toMatchObject({ target_status: 'accessible', target_code: '', read_at: null })
+  await expect(badge(page)).toHaveText('2')
+  const rows = notificationRows(page)
+  await expect(rows).toHaveCount(2)
+  const plain = rows.filter({ hasText: '你的内容已通过审核' })
+  await expect(plain).not.toContainText('相关内容已无法查看')
+  const markOnly = plain.locator('.note')
+  await expect(markOnly).toHaveAttribute('title', '标为已读')
+  const first = response(page, 'POST', 'notifications/' + unlinked.id + '/read')
+  await markOnly.click()
+  expect((await (await first).json()).count).toBe(1)
+  await expect(markOnly).toBeDisabled()
+  await expect(page).toHaveURL(web + inboxPath)
+  await expect(plain).not.toContainText('相关内容已无法查看')
+
+  const linked = rows.filter({ hasText: '你的教师官方主页修改申请已通过审核并生效' })
+  await expect(linked).toContainText(teacher.target_title)
+  await expect(linked.locator('.dot')).toBeVisible()
+  const receipt = response(page, 'POST', 'notifications/' + teacher.id + '/read')
+  const detail = response(page, 'GET', 'catalog/teachers/' + teacher.target_code)
+  await linked.locator('.note').click()
+  expect((await (await receipt).json()).count).toBe(0)
+  expect((await (await detail).json()).teacher.id).toBe(teacher.target_id)
+  await expect(page).toHaveURL(web + '/teachers/' + teacher.target_code + '?school=east')
+  await expect(page.locator('.subject-head h1')).toHaveText(teacher.target_title)
+  await expect(badge(page)).toHaveCount(0)
+})
+
 test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer logout', async ({
   page,
   browser,

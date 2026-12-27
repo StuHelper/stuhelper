@@ -165,79 +165,90 @@ class _WikiReaderState extends State<WikiReader> {
     );
   }
 
-  Widget history(BuildContext c) => ExpansionTile(
-    title: Text(c.tr('wiki.history')),
-    children: [
-      Pages<WikiVersion>(
-        (cursor) async {
-          final result = await api.listSchoolWikiHistory(
-            school: page.school,
-            shortCode: page.shortCode,
-            cursor: cursor,
-          );
-          return (items: result.items, next: result.nextCursor);
-        },
-        (r, _) => Tile(
-          c.tr('wiki.version', {'version': r.versionNo}),
-          caption: [
-            if (r.summary.isNotEmpty) r.summary,
-            if (r.addedLines != null && r.removedLines != null)
-              '+${r.addedLines} −${r.removedLines}',
-            r.author?.displayName.isNotEmpty == true
-                ? r.author!.displayName
-                : c.tr('academic.author.anonymous'),
-            c.date(r.publishedAt),
-          ].join(' · '),
-        ),
-      ),
-    ],
+  bool showHistory = false;
+
+  Widget history(BuildContext c) => Pages<WikiVersion>(
+    (cursor) async {
+      final result = await api.listSchoolWikiHistory(
+        school: page.school,
+        shortCode: page.shortCode,
+        cursor: cursor,
+      );
+      return (items: result.items, next: result.nextCursor);
+    },
+    (r, _) => Tile(
+      c.tr('wiki.version', {'version': r.versionNo}),
+      caption: [
+        if (r.summary.isNotEmpty) r.summary,
+        if (r.addedLines != null && r.removedLines != null)
+          '+${r.addedLines} −${r.removedLines}',
+        r.author?.displayName.isNotEmpty == true
+            ? r.author!.displayName
+            : c.tr('academic.author.anonymous'),
+        c.date(r.publishedAt),
+      ].join(' · '),
+    ),
   );
 
   @override
   Widget build(BuildContext context) {
     final c = context, names = page.section.names, theme = Theme.of(c);
-    return StackList([
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          TextButton(
-            onPressed: () => c.visit('wiki'),
-            child: Text(c.tr('wiki.title')),
+    return slivers([
+      box(
+        StackList([
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(
+                onPressed: () => c.visit('wiki', {'school': page.school}),
+                child: Text(c.tr('wiki.title')),
+              ),
+              for (final ref in page.breadcrumbs) ...[
+                const Text('/'),
+                TextButton(
+                  onPressed: () => follow(ref.shortCode),
+                  child: Text(ref.title),
+                ),
+              ],
+            ],
           ),
-          for (final ref in page.breadcrumbs) ...[
-            const Text('/'),
-            TextButton(
-              onPressed: () => follow(ref.shortCode),
-              child: Text(ref.title),
-            ),
-          ],
-        ],
+          Text(page.revision.title, style: theme.textTheme.headlineMedium),
+          Text(
+            [
+              names[session.http.locale] ?? names['zh-CN'] ?? page.section.slug,
+              c.tr('wiki.version', {'version': page.revision.versionNo}),
+              c.date(page.revision.publishedAt),
+            ].join(' · '),
+            style: theme.textTheme.bodySmall,
+          ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (page.toc.isNotEmpty)
+                Run(c.tr('wiki.toc'), outline, filled: true),
+              _Favorite(page.id),
+              Run(c.tr('wiki.report'), reportIssue),
+            ],
+          ),
+          ListTile(
+            title: Text(c.tr('wiki.history')),
+            trailing: Icon(showHistory ? Icons.expand_less : Icons.expand_more),
+            onTap: () => setState(() => showHistory = !showHistory),
+          ),
+        ]),
       ),
-      Text(page.revision.title, style: theme.textTheme.headlineMedium),
-      Text(
-        [
-          names[session.http.locale] ?? names['zh-CN'] ?? page.section.slug,
-          c.tr('wiki.version', {'version': page.revision.versionNo}),
-          c.date(page.revision.publishedAt),
-        ].join(' · '),
-        style: theme.textTheme.bodySmall,
+      if (showHistory) history(c),
+      box(
+        StackList([
+          WikiAstRenderer(
+            document: widget.document,
+            anchors: anchors,
+            follow: follow,
+          ),
+          const Divider(),
+          Text(c.tr('wiki.backlinks'), style: theme.textTheme.titleLarge),
+        ]),
       ),
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          if (page.toc.isNotEmpty) Run(c.tr('wiki.toc'), outline, filled: true),
-          _Favorite(page.id),
-          Run(c.tr('wiki.report'), reportIssue),
-        ],
-      ),
-      history(c),
-      WikiAstRenderer(
-        document: widget.document,
-        anchors: anchors,
-        follow: follow,
-      ),
-      const Divider(),
-      Text(c.tr('wiki.backlinks'), style: theme.textTheme.titleLarge),
       Pages<WikiEntry>((cursor) async {
         final result = await api.listSchoolWikiBacklinks(
           school: page.school,

@@ -1,23 +1,25 @@
-import { screen, pagination } from '../../runtime/page'
+import { screen, pagination, visibleFavorite } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
+import { t } from '../../runtime/i18n'
 import type { Schema } from '../../runtime/session'
+
+const initial = () => ({
+  form: { folder: '', destination: '', name: '' },
+  model: { folders: [], items: [], editable: false },
+})
+
 Page(
   screen('favorites', (v) => {
     let folders: Schema['FavoriteFolder'][] = []
     const list = pagination(v, async (cursor) => {
       const { data } = await api().GET('/api/v1/favorites/items', {
+        signal: v.signal,
         params: { query: { cursor, folder_id: v.form.folder || undefined } },
       })
-      return {
-        ...data!,
-        items: data!.items.map((item) =>
-          item.target_kind === 'wiki' && !item.available
-            ? { ...item, title_snapshot: '', target_code: '' }
-            : item,
-        ),
-      }
+      return { ...data!, items: data!.items.map(visibleFavorite) }
     })
     async function refresh() {
+      v.set({ editable: selected()?.is_default === false })
       v.fill({}, Object.fromEntries(Object.keys(v.flags).map((k) => [k, false])))
       await list()
     }
@@ -26,16 +28,25 @@ Page(
       let cursor: string | undefined
       do {
         const page: Schema['FavoriteFolders'] = (
-          await api().GET('/api/v1/favorites/folders', { params: { query: { cursor } } })
+          await api().GET('/api/v1/favorites/folders', {
+            params: { query: { cursor } },
+            signal: v.signal,
+          })
         ).data!
         folders.push(...page.items)
         cursor = page.next_cursor
       } while (cursor)
       if (!folders.some((f) => f.id === v.form.folder)) v.fill({ folder: folders[0]?.id || '' })
-      v.set({ folders: folders.map((f) => ({ label: f.name, value: f.id })) })
+      if (!folders.some((f) => f.id === v.form.destination)) v.fill({ destination: '' })
+      v.set({
+        folders: folders.map((f) => ({
+          label: f.is_default ? t('favorites.default') : f.name,
+          value: f.id,
+        })),
+      })
       await refresh()
     }
-    const selected = () => folders.find((f) => f.id === v.form.folder)!
+    const selected = () => folders.find((f) => f.id === v.form.folder)
     const ids = () => Object.keys(v.flags).filter((k) => v.flags[k])
     return {
       load,
@@ -69,7 +80,9 @@ Page(
         await load()
       },
       async rename() {
-        const { id, revision } = selected()
+        const folder = selected()
+        if (!folder || folder.is_default) return
+        const { id, revision } = folder
         await api().PATCH('/api/v1/favorites/folders/{id}', {
           params: { path: { id }, ...mutation() },
           body: { name: v.form.name, expected_revision: revision },
@@ -77,7 +90,9 @@ Page(
         await load()
       },
       async remove() {
-        const { id, revision } = selected()
+        const folder = selected()
+        if (!folder || folder.is_default) return
+        const { id, revision } = folder
         await api().DELETE('/api/v1/favorites/folders/{id}', {
           params: { path: { id }, ...mutation() },
           body: { expected_revision: revision },
@@ -99,5 +114,5 @@ Page(
         await refresh()
       },
     }
-  }),
+  }, { initial }),
 )

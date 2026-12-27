@@ -8,7 +8,7 @@ import PagedState from '../../shared/ui/PagedState.vue'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import TabBar from '../../shared/ui/TabBar.vue'
 import MeLayout from '../account/MeLayout.vue'
-import { useReviewAPI, useDrafts, useMyReviews, type Draft, type Review } from './api'
+import { useReviewAPI, useDrafts, useMyReviews, useSchools, type Draft, type Review } from './api'
 import RowMore from '../../shared/ui/RowMore.vue'
 import { ChevronRight, Trash2 } from 'lucide-vue-next'
 import { stateTone } from './presentation'
@@ -21,6 +21,8 @@ const route = useRoute()
 const router = useRouter()
 const { remaining } = useDraftExpiry()
 const api = useReviewAPI()
+const { data: schools } = useSchools()
+const schoolNames = computed(() => new Map(schools.value?.map((s) => [s.slug, s.name])))
 const drafts = useDrafts()
 const entries = useMyReviews()
 const editing = shallowRef<Draft>()
@@ -40,7 +42,11 @@ const tabs = computed(() => [
 ])
 const shownRows = computed(() =>
   tab.value === 'drafts'
-    ? (drafts.data.value?.pages.flatMap((page) => page.items) ?? []).map((draft) => ({ kind: 'draft' as const, draft }))
+    ? (drafts.data.value?.pages.flatMap((page) => page.items) ?? []).map((draft) => ({
+        kind: 'draft' as const,
+        draft,
+        target: draft.target_name.trim(),
+      }))
     : (entries.data.value?.pages.flatMap((page) => page.items) ?? []).map((review) => ({
         kind: 'review' as const,
         review,
@@ -131,6 +137,18 @@ function edited(review: Review) {
                       {{ row.draft.payload.title || t('academic.editor.untitled') }}
                     </span>
                     <p class="row-meta">
+                      <bdi class="wrap">{{
+                        t('academic.draft.context', {
+                          school: schoolNames.get(row.draft.school) ?? row.draft.school,
+                          target: row.target || t('academic.draft.targetUnavailable'),
+                        })
+                      }}</bdi>
+                    </p>
+                    <details v-if="!row.target && row.draft.payload.body" class="small">
+                      <summary>{{ t('academic.editor.body') }}</summary>
+                      <p class="prewrap ugc" dir="auto">{{ row.draft.payload.body }}</p>
+                    </details>
+                    <p class="row-meta">
                       <span>{{ t(`academic.kind.${row.draft.kind}`) }}</span>
                       <span :class="{ urgent: row.draft.withdrawn }">
                         {{ t(row.draft.withdrawn ? 'me.draftWithdrawn' : 'me.draftNormal') }}
@@ -142,6 +160,7 @@ function edited(review: Review) {
                   </div>
                   <div class="row-end">
                     <button
+                      v-if="row.target"
                       class="btn btn-sm btn-primary"
                       type="button"
                       :disabled="write.isPending.value"

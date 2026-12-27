@@ -11,6 +11,7 @@ class NextLesson {
   const NextLesson({
     required this.courseId,
     required this.courseName,
+    required this.courseShortCode,
     required this.endPeriod,
     required this.endsAt,
     required this.location,
@@ -26,6 +27,9 @@ class NextLesson {
 
   @JsonKey(name: "course_name", required: true, disallowNullValue: true)
   final String courseName;
+
+  @JsonKey(name: "course_short_code", required: true, disallowNullValue: true)
+  final String courseShortCode;
 
   @JsonKey(
     name: "end_period",

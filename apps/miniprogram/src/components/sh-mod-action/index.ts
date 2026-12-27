@@ -1,7 +1,6 @@
 import type { Module, Target } from '@stuhelper/client-core'
-import { access, session } from '../../runtime/session'
-import { t } from '../../runtime/i18n'
-import { go } from '../../runtime/routes'
+import { t, ui } from '../../runtime/i18n'
+import { canModerate, go } from '../../runtime/routes'
 
 Component({
   properties: { module: String, target: Object },
@@ -9,9 +8,9 @@ Component({
   observers: {
     'target,module'(target: Target, module: Module) {
       if (!target || !module) return
-      const rights = access(session.principal, module, target)
       this.setData({
-        visible: rights.direct || rights.decide || !!rights.reveal,
+        visible: canModerate(module, target),
+        dir: ui.dir,
         caption: t('quick.title'),
       })
     },
@@ -19,6 +18,7 @@ Component({
   methods: {
     open() {
       const module = this.data.module as Module
+      if (!canModerate(module, this.data.target as Target)) return
       const {
         id,
         school,

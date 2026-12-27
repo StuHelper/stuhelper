@@ -50,14 +50,20 @@ const product = computed(() => {
   const landing = owner && routes.find(({ meta }) => meta.section === owner && meta.menu)
   return landing ? allProducts.find(({ to }) => to === landing.path)?.product ?? 'account' : 'account'
 })
-const canWriteReview = computed(
-  () =>
-    product.value === 'campus' &&
-    principal.value &&
-    !principal.value.consent_required &&
-    capabilities.has('reviews') &&
-    !writingReview.value,
-)
+const launcherScope = computed<number | undefined>((mounted) => {
+  if (
+    product.value !== 'campus' ||
+    !principal.value ||
+    principal.value.consent_required ||
+    !capabilities.has('reviews') ||
+    writingReview.value
+  ) return
+  // Both launchers read schools on mount. Wait for campus capabilities before
+  // starting those reads, without remounting on every same-session school change.
+  if (capabilities.isPending.value && mounted !== accountScope.value) return
+  return accountScope.value
+})
+const showReviewFab = computed(() => launcherScope.value !== undefined && !route.meta.hasLocalComposeAction)
 const promotional = computed(() => ['portal', 'api', 'store'].includes(product.value))
 const portal = routes.find((item) => item.meta.section === 'portal')!
 const campus = routes.find((item) => item.meta.section === 'home')!
@@ -203,7 +209,7 @@ watch(
   <a class="skip-link" href="#main-content">{{ t('shell.skip') }}</a>
   <div
     class="shell"
-    :class="{ 'has-tabbar': !promotional, 'has-review-launcher': canWriteReview }"
+    :class="{ 'has-tabbar': !promotional, 'has-review-launcher': showReviewFab }"
     :data-product="product"
   >
     <header class="nav" :class="{ scrolled }">
@@ -286,16 +292,16 @@ watch(
             </RouterLink>
           </div>
           <ReviewLauncher
-            v-if="canWriteReview"
-            :key="accountScope"
+            v-if="launcherScope !== undefined"
+            :key="launcherScope"
             variant="bar"
-            :secondary="!!route.params.code"
+            :secondary="!!route.meta.hasLocalComposeAction"
           />
         </div>
       </nav>
     </header>
-    <div v-if="canWriteReview" class="launcher-phone">
-      <ReviewLauncher :key="accountScope" variant="fab" />
+    <div v-if="showReviewFab" class="launcher-phone">
+      <ReviewLauncher :key="launcherScope" variant="fab" />
     </div>
     <main id="main-content" class="container shell-main" tabindex="-1">
       <slot />

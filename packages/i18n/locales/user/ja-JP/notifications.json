@@ -20,6 +20,7 @@
   "notifications.count": "リアクション {count} 件",
   "notifications.unavailable": "このコンテンツは現在閲覧できません",
   "notifications.ownerOnly": "本人のみ閲覧可能・管理画面を開く",
+  "notifications.ownerOnlyStatus": "本人のみ閲覧可能",
   "notifications.role": "ロール：{role}",
   "notifications.school": "学校：{school}",
   "notifications.module": "モジュール：{module}",

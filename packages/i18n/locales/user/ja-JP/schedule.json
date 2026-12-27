@@ -26,6 +26,7 @@
   "schedule.unscheduled": "未定・未解析の時間割",
   "schedule.lessonLabel": "{course}、{day} {start}-{end}限、場所：{location}",
   "schedule.allDays": "すべて",
+  "schedule.weekdayFilter": "曜日で絞り込む",
   "schedule.periodsRange": "{start}-{end}限",
   "schedule.weeksLabel": "第 {weeks} 週",
   "schedule.nextClassDay": "次の授業日",

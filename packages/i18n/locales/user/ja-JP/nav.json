@@ -9,10 +9,17 @@
   "nav.primary": "メインナビゲーション",
   "nav.products": "プロダクト",
   "nav.teachers": "教員",
+  "nav.create": "投稿",
+  "nav.home": "ホーム",
+  "nav.settings": "設定",
+  "nav.study": "学習",
   "shell.contact": "お問い合わせ・フィードバック",
   "shell.footer": "授業情報や評価、学習資料を集めた学内ポータル",
   "shell.skip": "メインコンテンツへ移動",
   "shell.themeDark": "ダーク表示に切り替える",
   "shell.themeLight": "ライト表示に切り替える",
-  "shell.themeSystem": "システムの外観に合わせる"
+  "shell.themeSystem": "システムの外観に合わせる",
+  "compose.post": "投稿を作成",
+  "compose.resource": "資料をアップロード",
+  "compose.review": "レビューを書く"
 }

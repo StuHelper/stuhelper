@@ -5,16 +5,16 @@
     <include src="../components/status.wxml"/>
     <view class="card">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <text class="title">{{msg['consent.title']}}</text>
+        <view class="line"><view class="tile"><t-icon name="secured"/></view><text class="title">{{msg['consent.title']}}</text></view>
         <view wx:for="{{model.documents}}" wx:key="document_key" class="stack">
           <text class="title">{{item.title}}</text>
-          <text class="muted">{{item.version}}</text>
+          <view class="row"><text class="tag">{{item.version}}</text><t-icon wx:if="{{item.accepted}}" name="check-circle" class="good"/></view>
           <t-button size="small" data-route="legalReading" data-slug="{{item.document_key}}" bind:tap="link">{{msg['legal.readFull']}}</t-button>
         </view>
         <text wx:if="{{model.accepted}}">{{msg['consent.allAccepted']}}</text>
         <block wx:else>
           <t-checkbox label="{{model.agreement}}" checked="{{flags.agree}}" data-field="agree" bind:change="change"/>
-          <t-button data-action="agree" bind:tap="act" size="small" disabled="{{!flags.agree}}" theme="primary">{{msg['consent.submit']}}</t-button>
+          <t-button data-action="agree" bind:tap="act" block disabled="{{!flags.agree}}" theme="primary">{{msg['consent.submit']}}</t-button>
           <text>{{msg['consent.decline']}}</text>
         </block>
         <t-button data-action="logout" bind:tap="act" size="small">{{msg['auth.logout']}}</t-button>

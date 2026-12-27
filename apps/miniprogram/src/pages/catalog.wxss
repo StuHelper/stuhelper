@@ -1,1 +1,22 @@
-/* Shared layout in app.wxss. */
+.study-head {
+  background: var(--surface);
+  margin: calc(-1 * var(--space-page)) calc(-1 * var(--space-page)) 0;
+  padding: var(--space-page);
+  gap: 4px;
+}
+.teacher {
+  align-items: center;
+  text-align: center;
+}
+.teacher:nth-child(4n + 2) .avatar,
+.teacher:nth-child(4n + 3) .avatar {
+  background: linear-gradient(135deg, var(--c-green), var(--c-blue));
+}
+.file {
+  font-size: var(--text-xs);
+  width: var(--control-main);
+  height: var(--control-main);
+}
+.list-row .column {
+  gap: 4px;
+}

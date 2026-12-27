@@ -20,6 +20,7 @@
   "notifications.count": "Всего реакций: {count}",
   "notifications.unavailable": "Материал больше недоступен",
   "notifications.ownerOnly": "Видно только вам. Перейти к управлению",
+  "notifications.ownerOnlyStatus": "Видно только вам",
   "notifications.role": "Роль: {role}",
   "notifications.school": "Учебное заведение: {school}",
   "notifications.module": "Модуль: {module}",

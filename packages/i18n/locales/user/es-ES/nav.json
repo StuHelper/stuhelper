@@ -9,10 +9,17 @@
   "nav.primary": "Navegación principal",
   "nav.products": "Productos",
   "nav.teachers": "Profesores",
+  "nav.create": "Crear",
+  "nav.home": "Inicio",
+  "nav.settings": "Ajustes",
+  "nav.study": "Estudio",
   "shell.contact": "Contacto y comentarios",
   "shell.footer": "Portal universitario de cursos, reseñas y materiales de estudio",
   "shell.skip": "Ir al contenido principal",
   "shell.themeDark": "Cambiar a apariencia oscura",
   "shell.themeLight": "Cambiar a apariencia clara",
-  "shell.themeSystem": "Seguir la apariencia del sistema"
+  "shell.themeSystem": "Seguir la apariencia del sistema",
+  "compose.post": "Crear publicación",
+  "compose.resource": "Subir material",
+  "compose.review": "Escribir reseña"
 }

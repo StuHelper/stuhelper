@@ -18,61 +18,82 @@ Map<String, String> categories(BuildContext c, Meta meta) => {
 
 Widget resources(BuildContext c) {
   final api = c.session.api, school = c.school;
-  return Load(() => api.resourceMeta(school: school), (meta, reload) {
+  return Load.sliver(() => api.resourceMeta(school: school), (meta, reload) {
     String? category;
-    var mine = false;
+    var mine = c.param('mine') == '1';
     return StatefulBuilder(
-      builder: (context, set) => StackList([
-        if (meta.uploadEnabled)
-          FilledButton(
-            onPressed: () => c.visit('upload'),
-            child: Text(c.tr('resources.new')),
-          ),
-        SwitchListTile(
-          value: mine,
-          onChanged: (v) => set(() => mine = v),
-          title: Text(c.tr('resources.mine')),
-        ),
-        if (!mine)
-          Choice(c.tr('resources.category'), category, {
-            '': c.tr('common.all'),
-            ...categories(c, meta),
-          }, (v) => set(() => category = v)),
-        Filtered(
-          (q) => Pages<Resource>(
-            (cursor) async {
-              final page = mine
-                  ? await api.myResources(cursor: cursor)
-                  : await api.browseResources(
-                      school: school,
-                      cursor: cursor,
-                      categoryId: category == '' ? null : category,
-                      q: q == '' ? null : q,
-                    );
-              return (items: page.items, next: page.nextCursor);
-            },
-            (r, refresh) => Tile(
-              r.version.title,
-              caption: '${r.courseName} · ${r.shortCode}',
-              menu: moderationMenu(c, r, refresh),
-              onTap: () async {
-                await c.push<void>(
-                  c.route('resource', {
-                    'code': r.shortCode,
-                    'school': r.school,
-                    if (mine) 'mine': '1',
-                  }),
-                );
-                if (mine) refresh();
-              },
+      builder: (context, set) => slivers([
+        box(
+          StackList([
+            if (meta.uploadEnabled && !c.session.closing)
+              FilledButton(
+                onPressed: () => c.visit('upload'),
+                child: Text(c.tr('resources.new')),
+              ),
+            SwitchListTile(
+              value: mine,
+              onChanged: (v) => set(() => mine = v),
+              title: Text(c.tr('resources.mine')),
             ),
-            key: ValueKey((mine, category)),
-          ),
+            if (!mine)
+              Choice(c.tr('resources.category'), category, {
+                '': c.tr('common.all'),
+                ...categories(c, meta),
+              }, (v) => set(() => category = v)),
+          ]),
+        ),
+        Filtered(
+          (q) => resourceRows(c, query: q, mine: mine, category: category),
           key: ValueKey(mine),
         ),
       ]),
     );
   });
+}
+
+Widget resourceRows(
+  BuildContext c, {
+  String query = '',
+  String? school,
+  String? courseId,
+  String? category,
+  bool mine = false,
+}) {
+  final api = c.session.api, slug = school ?? c.school;
+  return Pages<Resource>(
+    (cursor) async {
+      final page = mine
+          ? await api.myResources(cursor: cursor)
+          : await api.browseResources(
+              school: slug,
+              cursor: cursor,
+              courseId: courseId,
+              categoryId: category == '' ? null : category,
+              q: query.isEmpty ? null : query,
+            );
+      return (items: page.items, next: page.nextCursor);
+    },
+    (r, refresh) => ShCard(
+      ShCompactRow(
+        r.version.title,
+        icon: Icons.description_outlined,
+        caption: [r.courseName, r.shortCode, ...?r.version.tags].join(' · '),
+        trailing: moderationMenu(c, r, refresh),
+        onTap: () async {
+          await c.push<void>(
+            c.route('resource', {
+              'code': r.shortCode,
+              'school': r.school,
+              if (mine) 'mine': '1',
+            }),
+          );
+          if (mine) refresh();
+        },
+      ),
+      inset: 0,
+    ),
+    key: ValueKey((mine, category, query, courseId)),
+  );
 }
 
 class ResourceScreen extends StatefulWidget {
@@ -109,6 +130,7 @@ class _ResourceState extends State<ResourceScreen> {
         code = c.param('code'),
         mine = c.param('mine') == '1';
     return Load(
+      protectedContent: false,
       () async => mine
           ? (await api.myResources(shortCode: code)).items.first
           : await api.resourceDetail(id: code),
@@ -144,7 +166,8 @@ class _ResourceState extends State<ResourceScreen> {
             ].whereType<String>().join('\n'),
             menu: moderationMenu(c, r, refresh),
             actions: [
-              favorite(c, 'resource', r.id),
+              if (c.allowed('favorites') && !session.closing)
+                favorite(c, 'resource', r.id),
               if (!r.mine && r.state == 'published')
                 report(
                   c,
@@ -153,7 +176,8 @@ class _ResourceState extends State<ResourceScreen> {
                   label: 'resources.report',
                 ),
               if (r.mine) ...[
-                if (version.state != 'pending' &&
+                if (!session.closing &&
+                    version.state != 'pending' &&
                     (r.state == 'draft' || r.state == 'published'))
                   Run(c.tr('resources.edit'), () async {
                     await c.push<void>(
@@ -222,6 +246,7 @@ class _ResourceState extends State<ResourceScreen> {
                     title: Text(c.tr('resources.files')),
                     children: [
                       Load(
+                        protectedContent: true,
                         () => session.http.preview(
                           '/api/v1/resources/$code/files/${file.id}/preview',
                           file.mimeType,
@@ -309,11 +334,12 @@ Widget assetPicker(
         maxFiles != null && files.length >= maxFiles
             ? null
             : () async {
-                final epoch = s.sessionEpoch;
+                final epoch = s.sessionEpoch, schoolEpoch = s.schoolEpoch;
                 final file = await s.picker.pick(image: image);
                 if (file == null ||
                     !context.mounted ||
-                    epoch != s.sessionEpoch) {
+                    epoch != s.sessionEpoch ||
+                    schoolEpoch != s.schoolEpoch) {
                   return;
                 }
                 try {
@@ -323,6 +349,7 @@ Widget assetPicker(
                         (image
                             ? CreateUploadBodyPurpose.communityImage
                             : CreateUploadBodyPurpose.resourceFile),
+                    schoolSlug: c.school.isEmpty ? null : c.school,
                     progress: (n) {
                       if (context.mounted) set(() => progress = n / file.size);
                     },
@@ -339,6 +366,7 @@ Widget assetPicker(
 
 Widget upload(BuildContext c) {
   final api = c.session.api, school = c.school, code = c.param('code');
+  final initialCourse = c.param('course');
   return Load<StatefulWidgetBuilder>(() async {
     var meta = await api.resourceMeta(school: school);
     final r = code.isEmpty
@@ -349,7 +377,8 @@ Widget upload(BuildContext c) {
       for (final f in version?.files ?? <ResourceFile>[])
         if (f.mediaAssetId != null) f.mediaAssetId!: f.displayName,
     };
-    String? category = version?.categoryId, course = r?.courseId;
+    String? category = version?.categoryId,
+        course = r?.courseId ?? (initialCourse.isEmpty ? null : initialCourse);
     var title = version?.title ?? '',
         description = version?.description ?? '',
         origin = version?.originKind.value ?? 'original';
@@ -456,7 +485,7 @@ Widget upload(BuildContext c) {
           categories(c, meta),
           (v) => set(() => category = v),
         ),
-        Filtered(
+        Filtered.form(
           (q) => Load(
             () => api.listSchoolCourses(
               school: school,
@@ -546,13 +575,13 @@ Future<List<ResourceFile>?> choosePackageFiles(
         title: Text(d.tr('resources.zip')),
         content: SizedBox(
           width: double.maxFinite,
+          height: MediaQuery.sizeOf(d).height * .5,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(d.tr('resources.selectBatches')),
               Flexible(
                 child: ListView.builder(
-                  shrinkWrap: true,
                   itemCount: files.length,
                   itemBuilder: (_, index) {
                     final f = files[index];

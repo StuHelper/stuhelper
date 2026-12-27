@@ -26,6 +26,7 @@
   "schedule.unscheduled": "مواعيد غير محددة أو غير محللة",
   "schedule.lessonLabel": "{course}، {day} الفترات {start}-{end}، المكان: {location}",
   "schedule.allDays": "الكل",
+  "schedule.weekdayFilter": "تصفية حسب يوم الأسبوع",
   "schedule.periodsRange": "الفترات {start}-{end}",
   "schedule.weeksLabel": "الأسابيع {weeks}",
   "schedule.nextClassDay": "اليوم الدراسي التالي",

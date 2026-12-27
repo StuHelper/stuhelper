@@ -3,7 +3,7 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card">
+    <view class="card" wx:if="{{!closing}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
         <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" bind:change="change"/></t-form-item>
@@ -22,9 +22,9 @@
         <t-button data-action="save" bind:tap="act" size="small" theme="primary">{{msg['profile.save']}}</t-button>
       </t-form>
     </view>
-    <view class="card">
+    <view class="card" id="closure">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <text class="title">{{msg['security.closure.title']}}</text>
+        <view class="line error"><t-icon name="secured"/><text class="strong">{{msg['security.closure.title']}}</text></view>
         <text>{{msg['security.closure.hint']}}</text>
         <block wx:if="{{!model.closing}}">
           <text>{{model.hint}}</text>

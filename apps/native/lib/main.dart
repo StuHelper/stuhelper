@@ -4,13 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router.dart';
 import 'core/ui.dart';
-import 'theme/app_theme.dart';
 
 export 'core/extensions.dart'
     show
+        DefaultSchoolResolver,
+        ProtectedContentBuilder,
         NativeBinaryEndpointSpec,
         StuHelperNativeExtension,
-        StuHelperNativeMeEntry,
+        NativeSlotEntry,
+        MobileIcon,
+        MobileSlot,
         createStuHelperApp,
         extensionsProvider;
 
@@ -58,10 +61,8 @@ class _Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<_Shell> {
-  late final router = createRouter(
-    widget.session,
-    extensions: widget.extensions,
-  );
+  late final navigation = NativeRouter(widget.session, widget.extensions);
+  GoRouter get router => navigation.router;
   @override
   void initState() {
     super.initState();
@@ -72,11 +73,7 @@ class _ShellState extends State<_Shell> {
     final session = widget.session;
     final slug = session.readingRequired.value;
     if (slug == null) return;
-    final school = session.http.school;
-    final target = Uri(
-      path: '/legalReading',
-      queryParameters: {'slug': slug, if (school.isNotEmpty) 'school': school},
-    );
+    final target = Uri(path: '/legalReading', queryParameters: {'slug': slug});
     unawaited(
       router.push<void>(target.toString()).whenComplete(() {
         if (mounted) session.readingRequired.value = null;
@@ -87,7 +84,7 @@ class _ShellState extends State<_Shell> {
   @override
   void dispose() {
     widget.session.readingRequired.removeListener(openReading);
-    router.dispose();
+    navigation.dispose();
     super.dispose();
   }
 

@@ -52,7 +52,10 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
     },
     request(o: WechatRequestOptions) {
       requests.push(o)
-      const result = respond(new URL(o.url))
+      const url = new URL(o.url)
+      const result = url.pathname.endsWith('/unread-count')
+        ? { count: 0, by_box: { interaction: 0, review: 0, system: 0, verification: 0 } }
+        : respond(url)
       queueMicrotask(() =>
         o.success({
           header: { 'Content-Type': 'application/json' },
@@ -76,7 +79,7 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
     is_super_admin: false,
   }
   session.access = 'access'
-  session.capabilities = ['wiki']
+  session.capabilities = ['wiki', 'search', 'favorites', 'notifications']
   session.school = 'west'
   const state: Record<string, unknown> = {}
   const page: Binding & ReturnType<typeof screen> = Object.assign(register.mock.calls[0][0], {
@@ -244,6 +247,7 @@ it.each(['wiki', 'wiki_page'])(
           ...(favorite
             ? { available: ok, title_snapshot: ok ? 'Article' : 'secret', school_slug: 'east' }
             : {
+                read_at: '2026-01-01T00:00:00Z',
                 target_status: ok ? 'accessible' : 'owner_only',
                 target_title: ok ? 'Article' : 'secret',
                 params: { school: 'east' },
@@ -251,10 +255,13 @@ it.each(['wiki', 'wiki_page'])(
         })),
       }),
     )
-    const model = state.model as { items: { target_code: string }[] }
+    const model = state.model as { items: { id: string; target_code: string }[] }
     expect(JSON.stringify(model.items)).not.toMatch(/secret|9999999999/)
     const { openTarget } = await import('../../runtime/routes')
-    for (const item of model.items) openTarget(kind, item.target_code, 'east')
+    for (const item of model.items) {
+      if (favorite) openTarget(kind, item.target_code, 'east')
+      else await page.perform('open', { id: item.id })
+    }
     expect(navigateTo).toHaveBeenCalledOnce()
     expect(navigateTo.mock.calls[0][0].url).toContain('/subpackages/wiki/page?')
     page.onUnload()

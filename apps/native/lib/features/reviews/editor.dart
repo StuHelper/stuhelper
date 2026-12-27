@@ -1,34 +1,106 @@
 import '../../core/ui.dart';
+import '../catalog/catalog.dart';
+import 'reviews.dart';
+
+Widget editorScreen(BuildContext c) {
+  if (c.param('id').isNotEmpty ||
+      c.param('draft').isNotEmpty ||
+      c.param('reviewId').isNotEmpty) {
+    return box(editor(c));
+  }
+  var tab = 'courses';
+  return StatefulBuilder(
+    builder: (_, set) => slivers([
+      box(ShSectionHeader(c.tr('study.pickSubject'))),
+      box(
+        ShPillBar(
+          {'courses': c.title('courses'), 'teachers': c.title('teachers')},
+          tab,
+          (v) => set(() => tab = v),
+        ),
+      ),
+      Filtered(
+        (q) =>
+            directoryRows(c, teachers: tab == 'teachers', query: q, pick: true),
+        key: ValueKey(tab),
+      ),
+    ]),
+  );
+}
 
 Widget editor(BuildContext c) {
   final api = c.session.api,
-      school = c.school,
-      id = c.param('id'),
-      kind = c.param('kind'),
+      routeSchool = c.school,
+      routeId = c.param('id'),
+      routeKind = c.param('kind'),
       reviewId = c.param('reviewId'),
       draftId = c.param('draft');
   return Load<StatefulWidgetBuilder>(
     // Keep the fields in the loaded result so a session recheck or a visit
     // to the reading page can rebuild the parent without losing the draft.
     () async {
+      if (reviewId.isNotEmpty && draftId.isNotEmpty) {
+        throw const FormatException();
+      }
       final review = reviewId.isEmpty
           ? null
           : await api.getMyReview(id: reviewId);
-      var draft = draftId.isEmpty
+      final original = draftId.isEmpty
           ? null
           : await api.getReviewDraft(id: draftId);
+      // The route locates a saved object. Only its authorized response can
+      // select the school, composer and target of subsequent operations.
+      final school = original?.school ?? review?.school ?? routeSchool,
+          id = original?.targetId ?? review?.targetId ?? routeId,
+          kind =
+              original?.targetKind.value ??
+              review?.targetKind.value ??
+              routeKind;
       final reply =
           review?.kind == ReviewKind.reply ||
-          draft?.kind == ReviewDraftKind.reply;
+          original?.kind == ReviewDraftKind.reply;
       final course = !reply && kind == 'course';
       final withdrawn = review?.state == ReviewState.withdrawn;
-      final composer = review != null || !course
-          ? null
-          : await api.getReviewComposer(
-              school: school,
-              targetKind: GetReviewComposerTargetKind.fromJson(kind),
-              targetId: id,
-            );
+      var draft = original;
+      bool matches(ReviewDraft d) =>
+          d.targetName.trim().isNotEmpty &&
+          school.isNotEmpty &&
+          id.isNotEmpty &&
+          d.school == school &&
+          d.targetId == id &&
+          d.targetKind.value == kind &&
+          d.id.isNotEmpty &&
+          (original == null || d.id == draftId) &&
+          (reply
+              ? d.kind == ReviewDraftKind.reply &&
+                    d.rootId == original?.rootId &&
+                    d.parentId == original?.parentId
+              : d.kind ==
+                    (course ? ReviewDraftKind.course : ReviewDraftKind.mentor));
+      var unavailable = original != null && !matches(original);
+      if (original == null &&
+          (school.isEmpty ||
+              id.isEmpty ||
+              (kind != 'course' && kind != 'teacher'))) {
+        throw const FormatException();
+      }
+      Composer? composer;
+      if (!unavailable && review == null && course) {
+        try {
+          composer = await api.getReviewComposer(
+            school: school,
+            targetKind: GetReviewComposerTargetKind.fromJson(kind),
+            targetId: id,
+          );
+          if (composer.targetId != id) {
+            if (original == null) throw const FormatException();
+            unavailable = true;
+          }
+        } catch (error) {
+          if (original == null || statusOf(error) != 404) rethrow;
+          unavailable = true;
+        }
+      }
       final payload = draft?.payload;
       var title = review?.title ?? payload?.title ?? '',
           body = review?.body ?? payload?.body ?? '';
@@ -92,7 +164,7 @@ Widget editor(BuildContext c) {
               : null,
           disclosures: payload?.disclosures,
         );
-        draft = draft == null
+        final saved = draft == null
             ? await api.createReviewDraft(
                 idempotencyKey: nonce(),
                 body: NewDraft(
@@ -110,11 +182,27 @@ Widget editor(BuildContext c) {
                   payload: fields,
                 ),
               );
+        // An update can lose its target between opening and publishing.
+        unavailable =
+            !matches(saved) || (draft != null && draft!.id != saved.id);
+        if (!unavailable) draft = saved;
       }
 
       var sending = false;
       Widget buildForm(BuildContext context, StateSetter set) {
+        if (unavailable) {
+          return StackList([
+            Text(
+              draft == null
+                  ? c.tr('academic.draft.targetUnavailable')
+                  : draftContext(c, draft!, unavailable: true),
+            ),
+            if (title.isNotEmpty) SelectableText(title),
+            if (body.isNotEmpty) SelectableText(body),
+          ]);
+        }
         return StackList([
+          if (draft case final saved?) Text(draftContext(c, saved)),
           Text(
             c.tr(
               reply
@@ -239,7 +327,9 @@ Widget editor(BuildContext c) {
                       set(() => sending = true);
                       try {
                         await save();
-                        if (c.mounted) c.toast('academic.editor.draftSaved');
+                        if (c.mounted && !unavailable) {
+                          c.toast('academic.editor.draftSaved');
+                        }
                       } finally {
                         if (context.mounted) set(() => sending = false);
                       }
@@ -259,6 +349,8 @@ Widget editor(BuildContext c) {
                     if (body.trim().isEmpty ||
                         (course &&
                             (term == null ||
+                                (composer != null &&
+                                    !composer.terms.any((t) => t.id == term)) ||
                                 !dimensions.every(
                                   (k) => ratings[k] != null,
                                 )))) {
@@ -306,8 +398,14 @@ Widget editor(BuildContext c) {
                           ),
                         );
                       } else if (draft != null) {
+                        final session = c.session;
+                        final epoch = session.denialEpoch;
                         await save();
-                        if (!context.mounted) return;
+                        if (!context.mounted ||
+                            unavailable ||
+                            session.denialEpoch != epoch) {
+                          return;
+                        }
                         await api.publishReviewDraft(
                           id: draft!.id,
                           idempotencyKey: nonce(),

@@ -135,3 +135,45 @@ class _GrantCardState extends State<_GrantCard> {
     );
   }
 }
+
+Widget developerApps(BuildContext c) => Pages<OAuthApp>(
+  (cursor) async {
+    final page = await c.session.api.listMyDeveloperApps(cursor: cursor);
+    return (items: page.items, next: page.nextCursor);
+  },
+  (app, _) => ShCard(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ShCompactRow(
+          app.name,
+          icon: Icons.apps,
+          caption: c.tr('openPlatform.states.${app.state.value}'),
+        ),
+        if (app.description.isNotEmpty) Text(app.description),
+        if (app.decisionReason.isNotEmpty)
+          Text(
+            c.tr('openPlatform.developers.decisionReason', {
+              'reason': app.decisionReason,
+            }),
+          ),
+        Text(
+          c.tr('openPlatform.clientTypes.${app.clientType.value}'),
+          style: TextStyle(color: c.secondary),
+        ),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final scope in app.allowedScopes)
+              Chip(label: Text(c.tr('openPlatform.scopes.$scope'))),
+          ],
+        ),
+        Text(
+          c.date(app.updatedAt),
+          style: TextStyle(color: c.secondary, fontSize: ShSharedTokens.textSm),
+        ),
+      ],
+    ),
+  ),
+  emptyKey: 'openPlatform.developers.empty',
+);

@@ -1,53 +1,83 @@
+import { ratingLevels, ratingState } from '@stuhelper/client-core'
 import { screen } from '../../runtime/page'
 import { api } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import type { Schema } from '../../runtime/session'
+
+const dimensions = ['quality', 'grading', 'difficulty', 'recommendation', 'workload'] as const
+const initial = () => ({
+  form: { q: '' },
+  model: { items: [], rows: [], courses: [], selected: {} },
+})
+
 Page(
   screen('compare', (v) => {
-    const school = v.school
-    const selected = new Map<string, { id: string; name: string; short_code: string }>()
-    let courses: Schema['CoursesPage']['items'] = []
+    const { school, signal } = v
+    const selected = new Map<string, Schema['CourseItem']>()
+    let courses: Schema['CourseItem'][] = []
+    let seed = v.query.id
+
     async function refresh() {
       const ids = [...selected.keys()].join(',')
       const result = ids
         ? (
             await api().GET('/api/v1/schools/{school}/reviews/summaries', {
               params: { path: { school }, query: { ids, target_kind: 'course' } },
+              signal,
             })
-          ).data?.items
+          ).data!.items
         : []
-      const items = [...selected.values()].map((course) => ({
-        ...course,
-        summary: result?.find((s) => s.target_id === course.id),
-      }))
-      const rows = (
-        ['quality', 'grading', 'difficulty', 'recommendation', 'workload'] as const
-      ).map((key) => ({
-        label: t('academic.dimensions.' + key),
-        values: items.map(({ id, summary }) => ({
+      const items = [...selected.values()].map(({ id, name, short_code }) => {
+        const summary = result.find((s) => s.target_id === id)
+        const levels = ratingLevels(summary)
+        const samples = !summary
+          ? t('browse.notEnoughData')
+          : ratingState(summary) === 'empty'
+            ? t('browse.noReviews')
+            : t('academic.stats.reviews', { count: summary.review_count })
+        return { id, name, short_code, levels, samples }
+      })
+      const rows = items.some((item) => item.levels)
+        ? dimensions.map((key) => ({
+            label: t('academic.dimensions.' + key),
+            values: items.map(({ id, levels }) => ({
+              id,
+              level: levels ? t('academic.ratings.' + key + '.level' + levels[key]) : '',
+            })),
+          }))
+        : []
+      v.set({
+        items: items.map(({ id, name, short_code, samples }) => ({
           id,
-          score: summary?.rated_count ? summary.averages[key].toFixed(2) : '—',
+          name,
+          short_code,
+          samples,
         })),
-      }))
-      v.set({ items, rows })
+        rows,
+        selected: Object.fromEntries(items.map(({ id }) => [id, true])),
+      })
     }
+
     async function search() {
       courses = (
         await api().GET('/api/v1/schools/{school}/courses', {
-          params: { path: { school }, query: { q: v.form.q?.trim() || undefined, limit: 15 } },
+          params: { path: { school }, query: { q: v.form.q.trim() || undefined, limit: 15 } },
+          signal,
         })
       ).data!.items
-      v.set({ courses })
+      v.set({ courses: courses.map(({ id, name, course_code }) => ({ id, name, course_code })) })
     }
     return {
       async load() {
-        if (v.query.id) {
+        if (seed) {
           const first = (
             await api().GET('/api/v1/schools/{school}/courses', {
-              params: { path: { school }, query: { id: v.query.id } },
+              params: { path: { school }, query: { id: seed } },
+              signal,
             })
-          ).data?.items.find((c) => c.id === v.query.id)
+          ).data!.items.find((c) => c.id === seed)
           if (first) selected.set(first.id, first)
+          seed = ''
         }
         await refresh()
         await search()
@@ -55,7 +85,7 @@ Page(
       search,
       async add({ id }) {
         const course = courses.find((c) => c.id === id)
-        if (!course || selected.size >= 4) return
+        if (!course || selected.has(id) || selected.size >= 4) return
         selected.set(id, course)
         await refresh()
       },
@@ -68,5 +98,5 @@ Page(
         await refresh()
       },
     }
-  }),
+  }, { initial }),
 )

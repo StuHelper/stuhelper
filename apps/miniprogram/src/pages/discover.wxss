@@ -1,1 +1,28 @@
-/* Shared layout in app.wxss. */
+.lesson {
+  border-inline-start: 3px solid var(--c-blue);
+  padding: var(--space-item) var(--space-card);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  gap: var(--space-section);
+}
+.lesson:nth-child(3n) {
+  border-inline-start-color: var(--c-purple);
+}
+.lesson:nth-child(3n + 1) {
+  border-inline-start-color: var(--c-orange);
+}
+.lesson .column {
+  gap: 2px;
+}
+.lesson .numbers {
+  width: 4em;
+}
+.lesson.finished {
+  background: var(--fill);
+  color: var(--label-2);
+  border-inline-start-color: var(--separator);
+}
+.services {
+  align-items: flex-start;
+  padding-block: var(--space-item);
+}

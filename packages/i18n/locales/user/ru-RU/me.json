@@ -21,5 +21,13 @@
   "me.reviewVotes": "Мои голоса за и против отзывов",
   "me.voteUp": "Согласен",
   "me.voteDown": "Не согласен",
-  "me.viewThread": "Посмотреть открытое обсуждение"
+  "me.viewThread": "Посмотреть открытое обсуждение",
+  "me.appearanceLanguage": "Оформление и язык",
+  "me.helpFeedback": "Помощь и обратная связь",
+  "me.legalPrivacy": "Условия и конфиденциальность",
+  "me.profilePrivacy": "Профиль и конфиденциальность",
+  "me.published": "Публикации",
+  "me.resourceDrafts": "Управление черновиками материалов",
+  "me.waiting": "Ждут проверки: {count}",
+  "me.workbench": "Модерация"
 }

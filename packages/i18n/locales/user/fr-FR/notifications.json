@@ -20,6 +20,7 @@
   "notifications.count": "Nombre d’interactions : {count}",
   "notifications.unavailable": "Ce contenu n’est plus accessible",
   "notifications.ownerOnly": "Visible par vous uniquement. Gérer le contenu",
+  "notifications.ownerOnlyStatus": "Visible par vous uniquement",
   "notifications.role": "Rôle : {role}",
   "notifications.school": "Établissement : {school}",
   "notifications.module": "Module : {module}",

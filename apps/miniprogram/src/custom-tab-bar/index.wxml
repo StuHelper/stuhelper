@@ -1,5 +1,11 @@
-<view class="sh-tabbar {{theme}} {{dir}}" style="direction: {{dir}};">
-  <t-tab-bar value="{{current}}" bind:change="select" safe-area-inset-bottom>
-    <t-tab-bar-item wx:for="{{tabs}}" wx:key="value" value="{{item.value}}" icon="{{item.icon}}">{{item.name}}</t-tab-bar-item>
-  </t-tab-bar>
+<view class="sh-tabbar {{themeClass}} {{dir}}" hidden="{{hidden}}" style="direction: {{dir}};">
+  <view class="dock-row">
+    <view wx:for="{{items}}" wx:key="value" class="dock-item {{item.wide?'wide':''}} {{current===item.value?'active':''}}" data-route="{{item.value}}" aria-role="button" aria-label="{{item.name}}" bindtap="select">
+      <view wx:if="{{item.value==='create'}}" class="create"><t-icon name="add" size="26px"/></view>
+      <block wx:else>
+        <view class="dock-icon"><t-icon name="{{item.icon}}" size="22px"/><text wx:if="{{item.value==='me' && unread}}" class="badge"><text class="numbers">{{unread>99?'99+':unread}}</text></text></view>
+        <text class="clip">{{item.name}}</text>
+      </block>
+    </view>
+  </view>
 </view>

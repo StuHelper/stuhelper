@@ -15,6 +15,9 @@ Future<List<FavoriteFolder>> folders(ApiClient api) async {
   return rows;
 }
 
+String _folderName(BuildContext c, FavoriteFolder folder) =>
+    folder.isDefault ? c.tr('favorites.default') : folder.name;
+
 Widget favorite(BuildContext c, String kind, String id) =>
     Run(c.tr('favorites.add'), () async {
       final api = c.session.api;
@@ -26,7 +29,7 @@ Widget favorite(BuildContext c, String kind, String id) =>
         Builder(
           builder: (context) => StackList([
             for (final folder in list)
-              Run(folder.name, () async {
+              Run(_folderName(context, folder), () async {
                 await api.setFavoriteTarget(
                   idempotencyKey: nonce(),
                   body: SetFavoriteInputBody(
@@ -54,115 +57,128 @@ Widget favorite(BuildContext c, String kind, String id) =>
 
 Widget favorites(BuildContext c) {
   final api = c.session.api;
-  return Load(() => folders(api), (list, reload) {
+  return Load.sliver(() => folders(api), (list, reload) {
     FavoriteFolder? current = list.firstOrNull;
     final selected = <String>{};
     String? destination;
     return StatefulBuilder(
       builder: (context, set) {
         final folder = current;
-        return StackList([
-          Run(c.tr('favorites.export'), () async {
-            final session = c.session,
-                epoch = session.sessionEpoch,
-                generation = session.sensitive.value;
-            final export = await exportAllFavorites(api);
-            if (!c.mounted ||
-                epoch != session.sessionEpoch ||
-                generation != session.sensitive.value) {
-              return;
-            }
-            await session.files.open(Stream.value(export), 'application/json');
-          }),
-          Run(c.tr('favorites.create'), () async {
-            final name = await prompt(c, c.tr('favorites.name'));
-            if (name == null || !c.mounted) return;
-            await api.createFavoriteFolder(
-              idempotencyKey: nonce(),
-              body: FavoriteFolderFields(name: name),
-            );
-            reload();
-          }, filled: true),
-          if (folder != null) ...[
-            Choice(
-              c.tr('favorites.title'),
-              folder,
-              {for (final f in list) f: f.name},
-              (v) => set(() {
-                current = v;
-                selected.clear();
-                destination = null;
+        return slivers([
+          box(
+            StackList([
+              Run(c.tr('favorites.export'), () async {
+                final session = c.session,
+                    epoch = session.sessionEpoch,
+                    generation = session.sensitive.value;
+                final export = await exportAllFavorites(api);
+                if (!c.mounted ||
+                    epoch != session.sessionEpoch ||
+                    generation != session.sensitive.value) {
+                  return;
+                }
+                await session.files.open(
+                  Stream.value(export),
+                  'application/json',
+                );
               }),
-            ),
-            Wrap(
-              children: [
-                if (!folder.isDefault) ...[
-                  Run(c.tr('favorites.rename'), () async {
-                    final name = await prompt(
-                      c,
-                      c.tr('favorites.name'),
-                      initial: folder.name,
-                    );
-                    if (name == null || !c.mounted) return;
-                    await api.editFavoriteFolder(
-                      idempotencyKey: nonce(),
-                      id: folder.id,
-                      body: EditFavoriteFolderRequest(
-                        name: name,
-                        expectedRevision: folder.revision,
+              Run(c.tr('favorites.create'), () async {
+                final name = await prompt(c, c.tr('favorites.name'));
+                if (name == null || !c.mounted) return;
+                await api.createFavoriteFolder(
+                  idempotencyKey: nonce(),
+                  body: FavoriteFolderFields(name: name),
+                );
+                reload();
+              }, filled: true),
+              if (folder != null) ...[
+                Choice(
+                  c.tr('favorites.title'),
+                  folder,
+                  {for (final f in list) f: _folderName(context, f)},
+                  (v) => set(() {
+                    current = v;
+                    selected.clear();
+                    destination = null;
+                  }),
+                ),
+                Wrap(
+                  children: [
+                    if (!folder.isDefault) ...[
+                      Run(c.tr('favorites.rename'), () async {
+                        final name = await prompt(
+                          c,
+                          c.tr('favorites.name'),
+                          initial: folder.name,
+                        );
+                        if (name == null || !c.mounted) return;
+                        await api.editFavoriteFolder(
+                          idempotencyKey: nonce(),
+                          id: folder.id,
+                          body: EditFavoriteFolderRequest(
+                            name: name,
+                            expectedRevision: folder.revision,
+                          ),
+                        );
+                        reload();
+                      }),
+                      Run(c.tr('favorites.delete'), () async {
+                        if (!await confirm(c, 'favorites.delete') ||
+                            !c.mounted) {
+                          return;
+                        }
+                        await api.deleteFavoriteFolder(
+                          idempotencyKey: nonce(),
+                          id: folder.id,
+                          body: ExpectedRevision(
+                            expectedRevision: folder.revision,
+                          ),
+                        );
+                        reload();
+                      }),
+                    ],
+                  ],
+                ),
+                if (selected.isNotEmpty) ...[
+                  Choice(c.tr('favorites.move'), destination, {
+                    for (final f in list)
+                      if (f != folder) f.id: _folderName(context, f),
+                  }, (v) => set(() => destination = v)),
+                  Wrap(
+                    children: [
+                      Run(
+                        c.tr('favorites.move'),
+                        destination == null
+                            ? null
+                            : () async {
+                                await api.batchMoveFavoriteItems(
+                                  idempotencyKey: nonce(),
+                                  body: FavoriteMove(
+                                    itemIds: selected.toList(),
+                                    folderId: destination!,
+                                  ),
+                                );
+                                reload();
+                              },
                       ),
-                    );
-                    reload();
-                  }),
-                  Run(c.tr('favorites.delete'), () async {
-                    if (!await confirm(c, 'favorites.delete') || !c.mounted) {
-                      return;
-                    }
-                    await api.deleteFavoriteFolder(
-                      idempotencyKey: nonce(),
-                      id: folder.id,
-                      body: ExpectedRevision(expectedRevision: folder.revision),
-                    );
-                    reload();
-                  }),
+                      Run(c.tr('favorites.remove'), () async {
+                        if (!await confirm(c, 'favorites.remove') ||
+                            !c.mounted) {
+                          return;
+                        }
+                        await api.batchRemoveFavoriteItems(
+                          idempotencyKey: nonce(),
+                          body: FavoriteSelection(itemIds: selected.toList()),
+                        );
+                        reload();
+                      }),
+                    ],
+                  ),
                 ],
               ],
-            ),
-            if (selected.isNotEmpty) ...[
-              Choice(c.tr('favorites.move'), destination, {
-                for (final f in list)
-                  if (f != folder) f.id: f.name,
-              }, (v) => set(() => destination = v)),
-              Wrap(
-                children: [
-                  Run(
-                    c.tr('favorites.move'),
-                    destination == null
-                        ? null
-                        : () async {
-                            await api.batchMoveFavoriteItems(
-                              idempotencyKey: nonce(),
-                              body: FavoriteMove(
-                                itemIds: selected.toList(),
-                                folderId: destination!,
-                              ),
-                            );
-                            reload();
-                          },
-                  ),
-                  Run(c.tr('favorites.remove'), () async {
-                    if (!await confirm(c, 'favorites.remove') || !c.mounted) {
-                      return;
-                    }
-                    await api.batchRemoveFavoriteItems(
-                      idempotencyKey: nonce(),
-                      body: FavoriteSelection(itemIds: selected.toList()),
-                    );
-                    reload();
-                  }),
-                ],
-              ),
-            ],
+            ]),
+          ),
+          if (folder != null)
             Pages<FavoriteItem>(
               (cursor) async {
                 final page = await api.listFavoriteItems(
@@ -216,7 +232,6 @@ Widget favorites(BuildContext c) {
               ),
               key: ValueKey(folder.id),
             ),
-          ],
         ]);
       },
     );

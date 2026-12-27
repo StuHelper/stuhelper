@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { deferred } from '../../test-utils/deferred'
 import { useI18n } from 'vue-i18n'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, nextTick, ref } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
-import { HttpError } from '@stuhelper/client-core'
+import { DenialCancellation, HttpError, purgeQueryCache } from '@stuhelper/client-core'
 import {
   createShell,
   createStuHelperRouter,
@@ -1071,6 +1071,237 @@ describe('runtime boundaries', () => {
     consent_required: false,
     closure_effective_at: null,
   }
+  describe('public directory recovery', () => {
+    function mountBatch(
+      mode: 'recover' | 'denied' | 'both' | 'rejected-recovery' | 'pending' | 'network' = 'recover',
+    ) {
+      const session = deferred<Response>()
+      const stalled = deferred<Response>()
+      const body = deferred<{ code: string }>()
+      const visible = ref(true)
+      const args = ref(0)
+      let rt!: ReturnType<typeof useRuntime>
+      let directory!: ReturnType<typeof useScopedQuery>
+      let ordinary!: ReturnType<typeof useScopedQuery>
+      let direct!: ReturnType<typeof useScopedQuery>
+      let checks = 0
+      let schools = 0
+      let reads = 0
+      const loaded = vi.fn(async () => 'public')
+      const adjacent = vi.fn(() => stalled.promise)
+      const optOut = vi.fn(() => stalled.promise)
+      const denied = () => {
+        const response = new Response(null, { status: 403 })
+        response.json = () => body.promise
+        return response
+      }
+      vi.stubGlobal('fetch', async (request: Request) => {
+        if (request.url.endsWith('/session'))
+          return ++checks === 1 ? session.promise : Response.json(user)
+        if (request.url.endsWith('/schools')) {
+          schools++
+          if (schools === 1) return mode === 'denied' || mode === 'both' ? denied() : stalled.promise
+          if (schools === 2) {
+            if (mode === 'rejected-recovery') return denied()
+            if (mode === 'pending') return stalled.promise
+            if (mode === 'network') throw new TypeError('offline')
+          }
+          return Response.json([{ slug: 'west' }])
+        }
+        if (request.url.endsWith('/images/abc')) return new Response(null, { status: 403 })
+        if (++reads > 1) return Response.json({})
+        return denied()
+      })
+      const Directory = defineComponent(() => {
+        directory = useScopedQuery(
+          'directory',
+          async (api) => (await api().GET('/api/v1/schools')).data!,
+          () => args.value,
+          { publicDirectory: true },
+        )
+        return () => h('span')
+      })
+      const root = defineComponent(() => {
+        rt = useRuntime()
+        rt.confirmSession(user, rt.csrf())
+        rt.http.cache.set('private', 'tag', 'private')
+        rt.client.setQueryData(['private'], 'secret')
+        useScopedQuery('loaded', loaded)
+        ordinary = useScopedQuery('ordinary', adjacent)
+        useScopedQuery('opt-out', optOut, undefined, {
+          publicDirectory: true,
+          recoverAfterDenial: () => false,
+        })
+        if (mode !== 'denied')
+          direct = useScopedQuery('direct', async (api) => (await api().GET('/api/v1/admin/policies')).data!)
+        return () => h('div', visible.value && rt.principal.value?.id === user.id
+          ? [h(Directory), h(Directory)]
+          : [])
+      })
+      const app = createShell(
+        root,
+        [{ path: '/', component: root, meta: { title: 'common.home' } }],
+        { 'zh-CN': {} },
+        {},
+      )
+      app.mount(document.createElement('div'))
+      return {
+        rt, visible, args, session, body, adjacent, optOut, loaded,
+        get directory() { return directory },
+        get direct() { return direct },
+        get ordinary() { return ordinary },
+        counts: () => ({ schools, reads, checks }),
+        close() {
+          app.unmount()
+          history.replaceState({}, '', '/')
+          body.resolve({ code: 'forbidden' })
+          stalled.resolve(Response.json([]))
+          session.resolve(Response.json(user))
+          vi.unstubAllGlobals()
+        },
+      }
+    }
+
+    it('clears both caches on headers and releases exactly one sibling request after confirmation', async () => {
+      const batch = mountBatch()
+      try {
+        const { rt } = batch
+        await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+        expect(rt.http.cache.size).toBe(0)
+        expect(rt.client.getQueryCache().getAll().every((q) => q.state.data === undefined)).toBe(true)
+        expect(batch.direct.error.value).toBeInstanceOf(HttpError)
+        expect(batch.directory.error.value).toBeInstanceOf(DenialCancellation)
+        expect(batch.ordinary.error.value).toBeInstanceOf(DenialCancellation)
+        const key = batch.directory.queryKey.value
+        expect(key[2]).toEqual({ principal: user.id, locale: 'zh-CN' })
+        expect(batch.counts()).toEqual({ schools: 1, reads: 1, checks: 1 })
+        batch.session.resolve(Response.json(user))
+        await vi.waitFor(() => expect(batch.directory.data.value).toEqual([{ slug: 'west' }]))
+        expect(batch.directory.error.value).toBeUndefined()
+        expect(batch.counts()).toEqual({ schools: 2, reads: 1, checks: 1 })
+        expect(batch.adjacent).toHaveBeenCalledOnce()
+        expect(batch.optOut).toHaveBeenCalledOnce()
+        expect(batch.ordinary.error.value).toBeInstanceOf(DenialCancellation)
+        await rt.router.replace('/?school=east')
+        expect(batch.directory.queryKey.value).toEqual(key)
+        expect(batch.counts().schools).toBe(2)
+      } finally {
+        batch.close()
+      }
+    })
+
+    it.each(['denied', 'both'] as const)('never replays a directly denied directory (%s)', async (mode) => {
+      const batch = mountBatch(mode)
+      try {
+        await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+        expect(batch.directory.error.value).toBeInstanceOf(HttpError)
+        batch.session.resolve(Response.json(user))
+        await vi.waitFor(() => expect(batch.rt.authSeq.value).toBe(2))
+        batch.body.resolve({ code: 'forbidden' })
+        batch.visible.value = false
+        await nextTick()
+        batch.visible.value = true
+        await nextTick()
+        expect(batch.directory.error.value).toMatchObject({ status: 403 })
+        expect(batch.counts().schools).toBe(1)
+      } finally {
+        batch.close()
+      }
+    })
+
+    it.each(['revoked', 'switch', 'consent', 'offline', 'unmounted', 'different-key'] as const)(
+      'discards the cancelled directory budget on %s',
+      async (change) => {
+        const batch = mountBatch()
+        try {
+          await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+          if (change === 'unmounted') batch.visible.value = false
+          if (change === 'different-key') batch.args.value++
+          if (change === 'offline') batch.session.reject(new TypeError('offline'))
+          else batch.session.resolve(Response.json({
+            ...user,
+            id: change === 'switch' ? 'other' : user.id,
+            is_super_admin: change !== 'revoked',
+            consent_required: change === 'consent',
+          }))
+          await vi.waitFor(() => expect(batch.rt.authSeq.value > 1 || !batch.rt.principal.value).toBe(true))
+          await nextTick()
+          expect(batch.counts().schools).toBe(change === 'different-key' ? 2 : 1)
+          if (change === 'unmounted' || change === 'different-key') {
+            batch.visible.value = true
+            batch.args.value = 0
+            await nextTick()
+            expect(batch.directory.error.value).toBeInstanceOf(DenialCancellation)
+          }
+        } finally {
+          batch.close()
+        }
+      },
+    )
+
+    it.each(['pending', 'network', 'recover'] as const)(
+      'does not revive a spent directory budget on remount (%s)',
+      async (mode) => {
+        const batch = mountBatch(mode)
+        try {
+          await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+          batch.session.resolve(Response.json(user))
+          await vi.waitFor(() => expect(batch.counts().schools).toBe(2))
+          batch.visible.value = false
+          await nextTick()
+          batch.visible.value = true
+          await nextTick()
+          expect(batch.counts().schools).toBe(2)
+          if (mode !== 'recover') {
+            await batch.directory.refetch()
+            expect(batch.counts().schools).toBe(3)
+            expect(batch.directory.data.value).toEqual([{ slug: 'west' }])
+          }
+        } finally {
+          batch.close()
+        }
+      },
+    )
+
+    it('ignores confirmation superseded while its response body was streaming', async () => {
+      const batch = mountBatch()
+      const stream = new TransformStream<Uint8Array, Uint8Array>()
+      const writer = stream.writable.getWriter()
+      try {
+        await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+        batch.session.resolve(new Response(stream.readable, {
+          headers: { 'Content-Type': 'application/json' },
+        }))
+        await writer.write(new TextEncoder().encode(JSON.stringify({ ...user, id: 'superseded' })))
+        await expect(batch.rt.http.preview('/api/v1/groups/images/abc', new AbortController().signal))
+          .rejects.toMatchObject({ status: 403 })
+        await writer.close()
+        await vi.waitFor(() => expect(batch.counts().checks).toBe(2))
+        expect(batch.rt.principal.value?.id).toBe(user.id)
+        expect(batch.counts().schools).toBe(2)
+      } finally {
+        batch.close()
+      }
+    })
+
+    it('does not start a second recovery wave when the recovery itself returns 403', async () => {
+      const batch = mountBatch('rejected-recovery')
+      try {
+        await vi.waitFor(() => expect(batch.counts().checks).toBe(1))
+        batch.session.resolve(Response.json(user))
+        await vi.waitFor(() => expect(batch.rt.authSeq.value).toBe(3))
+        expect(batch.directory.error.value).toMatchObject({ status: 403 })
+        expect(batch.counts()).toEqual({ schools: 2, checks: 2, reads: 1 })
+        expect(batch.loaded).toHaveBeenCalledTimes(2)
+        expect(batch.adjacent).toHaveBeenCalledOnce()
+        expect(batch.optOut).toHaveBeenCalledOnce()
+        expect(batch.rt.client.getQueryData(['private'])).toBeUndefined()
+      } finally {
+        batch.close()
+      }
+    })
+  })
+
   it('requires one covering grant, including every resource dimension', () => {
     const broad = { ...user, is_super_admin: false, grants: [{ ...grant, module: '*' }] }
     expect(hasSchoolGrant(broad, grant.permission)).toBe(true)
@@ -1372,6 +1603,66 @@ describe('runtime boundaries', () => {
       }
     },
   )
+
+  it('keeps a no-store denial through its own demotion and retires it on a later privilege change', async () => {
+    let rt!: ReturnType<typeof useRuntime>
+    const visible = ref(true)
+    const member = { ...user, is_super_admin: false }
+    let permissions = ['read', 'list']
+    let reads = 0
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (request.url.endsWith('/session')) return Response.json({ ...member, permissions })
+      reads++
+      return Response.json({}, {
+        status: reads < 3 ? 403 : 200,
+        headers: { 'Cache-Control': 'no-store' },
+      })
+    })
+    const Child = defineComponent(() => {
+      useScopedQuery('status', async (api) => (await api().GET('/api/v1/admin/policies')).data!)
+      return () => h('span')
+    })
+    const root = defineComponent(() => {
+      rt = useRuntime()
+      rt.confirmSession({ ...member, permissions: [...permissions, 'edit'] }, rt.csrf())
+      return () => visible.value ? h(Child) : null
+    })
+    const app = createShell(
+      root,
+      [{ path: '/', component: root, meta: { title: 'common.home' } }],
+      { 'zh-CN': {} },
+      {},
+    )
+    async function remount() {
+      visible.value = false
+      await nextTick()
+      visible.value = true
+      await nextTick()
+    }
+    try {
+      app.mount(document.createElement('div'))
+      await vi.waitFor(() => expect(rt.authSeq.value).toBe(2))
+      await remount()
+      expect(reads).toBe(1)
+      for (const next of [['read'], []]) {
+        const before = reads
+        permissions = next
+        await rt.refreshSession()
+        await nextTick()
+        expect(rt.sessionEpoch.value).toBe(0)
+        expect(reads).toBe(before)
+        // Clearing data while the old observer is still mounted must not
+        // carry its retired denial forward into the next observer.
+        purgeQueryCache(rt.client.getQueryCache(), 403)
+        await remount()
+        await vi.waitFor(() => expect(reads).toBe(before + 1))
+        if (reads === 2) await vi.waitFor(() => expect(rt.authSeq.value).toBe(4))
+      }
+    } finally {
+      app.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('purges L1 caches and aborts in-flight reads when direct confirmSession shrinks privileges', async () => {
     const inFlight = deferred<Response>()

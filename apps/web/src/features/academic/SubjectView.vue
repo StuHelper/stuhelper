@@ -123,6 +123,7 @@ function submitted(review: Review) {
   tab.value = kind === 'course' ? 'reviews' : 'mentor'
 }
 // Additional actions require both a registered implementation and an enabled capability.
+const resources = computed(() => menus.value.find(({ path }) => path === '/resources'))
 const actions = computed(() =>
   menus.value.filter(
     ({ meta }) =>
@@ -204,6 +205,13 @@ watch(
           >
             {{ t(action.meta.title) }}
           </RouterLink>
+          <RouterLink
+            v-if="course && resources"
+            class="btn"
+            :to="{ path: resources.path, query: { course_id: course.id, school: entryData.school.slug } }"
+          >
+            {{ t(resources.meta.title) }}
+          </RouterLink>
           <button
             v-if="canReadReviews && !composing"
             class="btn btn-primary write"
@@ -215,13 +223,6 @@ watch(
           </button>
         </template>
       </PageHeader>
-      <RouterLink
-        v-if="course"
-        class="btn"
-        :to="{ path: '/resources', query: { course_id: course.id, school: entryData.school.slug } }"
-      >
-        {{ t('resources.title') }}
-      </RouterLink>
 
       <p v-if="entryData.redirected_from" class="notice notice-success" role="status">
         {{ t('catalog.redirect') }}
@@ -432,11 +433,10 @@ watch(
 </template>
 <style scoped>
 @media (max-width: 760px) {
-  .subject-head :deep(.page-actions .write) { order: -1; flex-basis: 100%; min-height: 44px; font-size: .9375rem; }
+  .subject-head :deep(.page-actions .btn.write) { order: -1; flex-basis: 100%; min-height: 44px; font-size: .9375rem; }
   .subject-head, .subject-head :deep(.page-header-main) { min-width: 0; max-width: 100%; }
   .subject-head :deep(.page-actions) { flex-wrap: wrap; width: 100%; min-width: 0; gap: .5rem; }
-  .subject-head :deep(.page-actions .btn) { flex: 1 1 auto; min-height: 40px; padding-block: .25rem; padding-inline: .875rem; font-size: .875rem; }
-
+  .subject-head :deep(.page-actions .btn) { flex: 1 1 auto; min-inline-size: 0; min-height: 40px; padding-block: .25rem; padding-inline: .875rem; font-size: .875rem; overflow-wrap: anywhere; }
 }
 .subject-layout { display: grid; grid-template-columns:minmax(0,1fr); gap: 1rem; }
 .facts-card { order: -1; padding-block: 1rem; }

@@ -7,16 +7,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/generated/api.dart';
+import '../features/moderation/rules.dart' show QueueScope, moderationScopes;
 import '../platform/auth_launcher.dart';
 import '../platform/file_bridge.dart';
 import '../platform/secure_vault.dart';
+import '../platform/school_store.dart';
 import 'api_client.dart';
 import 'extensions.dart';
+import 'router.dart' show AppRouteMeta, RouteSchoolSource, routes;
 
 const defaultCallback = 'org.stuhelper.app://auth/callback';
 final sessionProvider = NotifierProvider<SessionController, Principal?>(
   SessionController.new,
 );
+
+class PendingIntent {
+  const PendingIntent(this.route, this.params, this.school, this.attempt);
+  final String route, school;
+  final Map<String, String> params;
+  final int attempt;
+}
 
 class SessionController extends Notifier<Principal?>
     with WidgetsBindingObserver {
@@ -30,6 +40,8 @@ class SessionController extends Notifier<Principal?>
       defaultValue: defaultCallback,
     ),
     this.adapter,
+    this.resolveDefaultSchool,
+    this.schoolStore = const LocalSchoolStore(),
     SecureVault? vault,
     ExternalAuthLauncher? browser,
     DeepLinkReceiver? receiver,
@@ -41,7 +53,247 @@ class SessionController extends Notifier<Principal?>
 
   final String origin, callback;
   final HttpClientAdapter? adapter;
+  final DefaultSchoolResolver? resolveDefaultSchool;
+  late final DefaultSchoolResolver? _suggestSchools;
   final SecureVault vault;
+  final SchoolStore schoolStore;
+  final unreadCount = ValueNotifier<int?>(null);
+  final reconfirmed = ValueNotifier<({int sessionEpoch, int denialEpoch})?>(
+    null,
+  );
+  final unreadError = ValueNotifier<String?>(null);
+  final schoolChanges = ValueNotifier(0);
+  final scrollTop = ValueNotifier<String?>(null);
+  final homeRefresh = ValueNotifier(0);
+  final foreground = ValueNotifier(true);
+  int get schoolEpoch => http.schoolEpoch;
+  bool get closing => user?.closureEffectiveAt != null;
+  bool get member => user?.consentRequired == false;
+  List<SchoolSummary> schools = const [];
+  String? schoolsError;
+  bool loadingSchools = false;
+  int _loads = 0, _unreadRequest = 0;
+  PendingIntent? _pendingIntent;
+  PendingIntent? get pendingIntent =>
+      _pendingIntent?.attempt == _authSeq ? _pendingIntent : null;
+  SchoolSummary? get currentSchool =>
+      schools.where((e) => e.slug == http.school).firstOrNull;
+
+  void remember(
+    String route,
+    Map<String, String> params, {
+    required bool scoped,
+  }) {
+    const fields = {
+      'id',
+      'kind',
+      'code',
+      'draft',
+      'reviewId',
+      'slug',
+      'mine',
+      'tab',
+      'mode',
+      'category',
+      'channel',
+      'course',
+      'linked_kind',
+      'linked_id',
+    };
+    final target =
+        routes[route] ??
+        _extensions
+            .map((e) => e.routes[route])
+            .whereType<AppRouteMeta>()
+            .firstOrNull;
+    final school = switch (target?.sourceFor(params)) {
+      RouteSchoolSource.resource => params['school'] ?? '',
+      RouteSchoolSource.current => params['school'] ?? http.school,
+      _ => '',
+    };
+    _pendingIntent = PendingIntent(
+      route,
+      Map.unmodifiable({
+        for (final e in params.entries)
+          if ((fields.contains(e.key) ||
+                  (route == 'wikiPage' && e.key == 'anchor')) &&
+              RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(e.value))
+            e.key: e.value,
+      }),
+      scoped && RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$').hasMatch(school)
+          ? school
+          : '',
+      _authSeq,
+    );
+  }
+
+  int _beginLogin() {
+    final intent = pendingIntent;
+    _authSeq++;
+    if (intent != null) {
+      _pendingIntent = PendingIntent(
+        intent.route,
+        intent.params,
+        intent.school,
+        _authSeq,
+      );
+    }
+    return _authSeq;
+  }
+
+  void cancelIntent() {
+    _pendingIntent = null;
+
+    _flow = null;
+  }
+
+  void consumeIntent(String route) {
+    if (member && pendingIntent?.route == route) _pendingIntent = null;
+  }
+
+  Future<void> loadSchools() async {
+    final request = ++_loads;
+    final principal = http.principal;
+    final epoch = sessionEpoch;
+    final version = schoolEpoch;
+    final explicit = pendingIntent?.school;
+    bool current() =>
+        ref.mounted &&
+        epoch == sessionEpoch &&
+        request == _loads &&
+        http.principal == principal;
+    loadingSchools = true;
+    schoolsError = null;
+    try {
+      final rows = await api.listSchools();
+      if (!current()) return;
+      schools = [
+        for (final row in rows ?? const <SchoolSummary>[])
+          if (row.status == 'active') row,
+      ];
+      if (schools.isEmpty) {
+        _selectSchool('');
+        return;
+      }
+      bool valid(String? slug) => schools.any((item) => item.slug == slug);
+      String? selected = valid(explicit) && pendingIntent?.school == explicit
+          ? explicit
+          : null;
+      if (selected == null && valid(http.school)) selected = http.school;
+      if (selected == null) {
+        final local = await schoolStore.read(principal);
+        if (!current()) return;
+        if (valid(local)) selected = local;
+      }
+      if (selected == null && member) {
+        final profile = await api.myProfile();
+        if (!current()) return;
+        if (valid(profile.preferredSchool)) selected = profile.preferredSchool;
+      }
+      if (selected == null && schools.length == 1) {
+        selected = schools.single.slug;
+      }
+      if (selected == null && member && _suggestSchools != null) {
+        final suggestions = await _suggestSchools(this);
+        if (!current() || !member) return;
+        final candidates = suggestions.where(valid).toSet();
+        if (candidates.length == 1) selected = candidates.single;
+      }
+      if (version == schoolEpoch) _selectSchool(selected ?? '');
+    } catch (e) {
+      if (current()) schoolsError = problemKey(e);
+    } finally {
+      if (current()) {
+        loadingSchools = false;
+        navigation.value++;
+      }
+    }
+  }
+
+  Future<void> chooseSchool(String slug, {bool makeDefault = false}) async {
+    if (!schools.any((school) => school.slug == slug)) {
+      throw const FormatException();
+    }
+    final choice = ++_loads;
+    loadingSchools = false;
+    final epoch = sessionEpoch;
+    final principal = http.principal;
+    bool current() =>
+        ref.mounted &&
+        choice == _loads &&
+        epoch == sessionEpoch &&
+        principal == http.principal;
+    if (makeDefault && member) {
+      final profile = await api.myProfile();
+      if (!current()) return;
+      if (profile.preferredSchool != slug) {
+        await api.updateProfile(
+          body: ProfileInputBody(
+            expectedRevision: profile.profileRevision,
+            preferredSchool: slug,
+          ),
+        );
+      }
+    }
+    if (!current()) return;
+    await _serial(() => schoolStore.write(principal, slug));
+    if (!current()) return;
+    schoolsError = null;
+    _selectSchool(slug);
+    navigation.value++;
+  }
+
+  void _selectSchool(String slug) {
+    final previous = http.school;
+    if (previous != slug) {
+      if (pendingIntent?.school.isNotEmpty == true &&
+          pendingIntent!.school != slug) {
+        cancelIntent();
+      }
+      http.changeSchool(slug);
+      if (previous.isNotEmpty) schoolChanges.value++;
+    }
+  }
+
+  void _clearUnread() {
+    _unreadRequest++;
+    unreadCount.value = null;
+    unreadError.value = null;
+  }
+
+  Future<void> acknowledge(Future<UnreadSummary> receipt) async {
+    final request = ++_unreadRequest;
+    final result = await receipt;
+    if (ref.mounted &&
+        foreground.value &&
+        request == _unreadRequest &&
+        member &&
+        capabilities.contains('notifications')) {
+      unreadCount.value = result.count;
+      unreadError.value = null;
+    }
+  }
+
+  Future<void> refreshUnread() async {
+    if (!foreground.value ||
+        !member ||
+        !capabilities.contains('notifications')) {
+      _clearUnread();
+      return;
+    }
+    final request = ++_unreadRequest;
+    try {
+      final summary = await api.getNotificationUnreadCount();
+      if (!ref.mounted || request != _unreadRequest) return;
+      unreadCount.value = summary.count;
+      unreadError.value = null;
+    } catch (e) {
+      if (ref.mounted && request == _unreadRequest) {
+        unreadError.value = problemKey(e);
+      }
+    }
+  }
+
   final ExternalAuthLauncher browser;
   final DeepLinkReceiver receiver;
   final FilePickerPort picker;
@@ -60,7 +312,13 @@ class SessionController extends Notifier<Principal?>
   int _authSeq = 0, _checkSeq = 0;
   ({String state, String verifier, int seq})? _flow;
   StreamSubscription<Uri>? _subscription;
-  List<String> capabilities = const [];
+  List<String> _capabilities = const [];
+  List<String> get capabilities => _capabilities;
+  set capabilities(List<String> next) {
+    _capabilities = List.unmodifiable(next);
+    if (!next.contains('notifications')) _clearUnread();
+  }
+
   final loginError = ValueNotifier<String?>(null);
   Future<void> _storage = Future.value();
   late final List<StuHelperNativeExtension> _extensions;
@@ -81,8 +339,10 @@ class SessionController extends Notifier<Principal?>
     for (final ext in _extensions) {
       try {
         ext.onSessionCleared?.call();
-      } catch (_) {
-        // Extension cleanup must not interrupt session teardown.
+      } catch (error, stack) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stack, library: ext.id),
+        );
       }
     }
   }
@@ -90,6 +350,14 @@ class SessionController extends Notifier<Principal?>
   @override
   Principal? build() {
     _extensions = ref.read(extensionsProvider);
+    final resolvers = [
+      ?resolveDefaultSchool,
+      for (final ext in _extensions) ?ext.resolveDefaultSchool,
+    ];
+    if (resolvers.length > 1) {
+      throw StateError('Duplicate resolveDefaultSchool registration');
+    }
+    _suggestSchools = resolvers.firstOrNull;
     final challengeHandlers = [
       for (final ext in _extensions)
         if (ext.onChallenge != null) ext.onChallenge!,
@@ -106,13 +374,14 @@ class SessionController extends Notifier<Principal?>
       adapter: adapter,
       refresh: _refresh,
       onDenied: () => _reset(denied: true),
-      onForbidden: recheck,
+      onForbidden: _onForbidden,
       onReadingRequired: (slug) {
         if (user?.consentRequired == false && readingRequired.value == null) {
           readingRequired.value = slug;
         }
       },
       onSensitiveClear: clearSensitive,
+      onAuthorizationLost: _clearUnread,
       onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
       extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
       extraBinaryEndpoints: extraBinaryEndpoints,
@@ -125,6 +394,13 @@ class SessionController extends Notifier<Principal?>
       http.dispose();
       unawaited(files.clear());
       for (final notifier in [
+        reconfirmed,
+        unreadCount,
+        unreadError,
+        foreground,
+        schoolChanges,
+        scrollTop,
+        homeRefresh,
         sensitive,
         navigation,
         readingRequired,
@@ -160,7 +436,11 @@ class SessionController extends Notifier<Principal?>
       navigation.value++;
       if (seq != _authSeq) return;
       final token = await _refresh(sessionEpoch);
-      if (seq != _authSeq || token == null) return;
+      if (seq != _authSeq) return;
+      if (token == null) {
+        if (capabilities.contains('catalog')) await loadSchools();
+        return;
+      }
       http.access = token;
       await recheck();
     } catch (e) {
@@ -201,9 +481,15 @@ class SessionController extends Notifier<Principal?>
     _authSeq++;
     _flow = null;
     _checkSeq++;
+    _confirming = null;
+    _waiting = null;
+    cancelIntent();
+    _loads++;
+    loadingSchools = false;
+    schoolsError = null;
+    schools = const [];
     readingRequired.value = null;
     http.clear(denied: denied);
-    http.school = '';
     state = null;
     loginError.value = null;
     navigation.value++;
@@ -233,10 +519,10 @@ class SessionController extends Notifier<Principal?>
 
   Future<void> _login(Future<TokenPair> Function() issue) async {
     final seq = _authSeq + 1;
-    if (state != null || http.access != null || http.cacheSize > 0) {
+    if (state != null || http.access != null) {
       await _reset(revoke: true);
     } else {
-      _authSeq++;
+      _beginLogin();
       _flow = null;
       _checkSeq++;
       loginError.value = null;
@@ -276,7 +562,7 @@ class SessionController extends Notifier<Principal?>
       throw const FormatException();
     }
     final verifier = nonce();
-    final flow = (state: nonce(), verifier: verifier, seq: ++_authSeq);
+    final flow = (state: nonce(), verifier: verifier, seq: _beginLogin());
     _flow = flow;
     final digest = sha256.convert(ascii.encode(verifier));
     final uri = Uri.parse('$origin$path').replace(
@@ -343,40 +629,155 @@ class SessionController extends Notifier<Principal?>
     );
   }
 
-  Future<void> recheck() async {
-    if (http.access == null) return;
+  Future<void>? _confirming;
+  bool _recoverUnread = false;
+  ({int schoolEpoch, QueueScope scope})? _waiting;
+  ({int schoolEpoch, QueueScope scope})? get _waitingKey {
+    if (!member || !capabilities.contains('moderation')) return null;
+    final scope = moderationScopes(user, http.school).firstOrNull;
+    return scope == null ? null : (schoolEpoch: schoolEpoch, scope: scope);
+  }
+
+  int _unreadAtDenial = 0;
+  int _lifecycle = 0;
+
+  // A hidden workbench can claim this when it next becomes visible. Its own
+  // grants, scope and request generation must still match before publishing.
+  bool takeWaitingRecovery() {
+    final event = reconfirmed.value;
+    if (_waiting == null ||
+        _waiting != _waitingKey ||
+        !foreground.value ||
+        !member ||
+        event?.sessionEpoch != sessionEpoch ||
+        event?.denialEpoch != denialEpoch) {
+      return false;
+    }
+    _waiting = null;
+    return true;
+  }
+
+  Future<void> _onForbidden(String path, bool recovery) {
+    if (!foreground.value || !member) return Future.value();
+    if (_confirming == null) {
+      _recoverUnread = !recovery;
+      _waiting = recovery ? null : _waitingKey;
+    }
+    _unreadAtDenial = _unreadRequest;
+    if (path == '/api/v1/notifications/unread-count' || recovery) {
+      _recoverUnread = false;
+      if (path == '/api/v1/notifications/unread-count') {
+        unreadError.value = 'error.forbidden';
+      }
+    }
+    if (path == '/api/v1/admin/moderation/summary' || recovery) {
+      _waiting = null;
+    }
+    return _confirming ??= _confirm(sessionEpoch, _lifecycle, recovery);
+  }
+
+  Future<void> _confirm(int epoch, int lifecycle, bool recovery) async {
+    final id = http.principal;
+    bool current() =>
+        ref.mounted &&
+        sessionEpoch == epoch &&
+        lifecycle == _lifecycle &&
+        foreground.value;
+    try {
+      await _checkSession();
+      if (!current() || !member || user?.id != id) return;
+      final restore =
+          _recoverUnread &&
+          _unreadAtDenial == _unreadRequest &&
+          capabilities.contains('notifications');
+      _recoverUnread = false;
+      if (restore) unawaited(http.recover(refreshUnread));
+      if (!recovery) {
+        reconfirmed.value = (sessionEpoch: epoch, denialEpoch: denialEpoch);
+      }
+    } catch (error) {
+      if (current()) {
+        await _reset(denied: true);
+        if (ref.mounted && user == null) loginError.value = problemKey(error);
+      }
+    } finally {
+      if (current()) _confirming = null;
+    }
+  }
+
+  Future<void> recheck() => _confirming ?? _checkSession();
+
+  Future<void> _checkSession() async {
+    if (http.access == null) {
+      if (state != null) await _reset(denied: true);
+      return;
+    }
+    final revision = http.credentialRevision;
     final seq = ++_checkSeq;
-    final next = await api.session();
-    if (seq != _checkSeq) return;
+    final epoch = sessionEpoch;
     final previous = state;
-    if (previous != null && next.id != previous.id) return _reset(denied: true);
+    final next = await api.session();
+    if (!ref.mounted || seq != _checkSeq || epoch != sessionEpoch) return;
+    if (revision != http.credentialRevision ||
+        http.access == null ||
+        previous != null &&
+            (next.id != previous.id || http.principal != previous.id)) {
+      return _reset(denied: true);
+    }
     if (previous != null &&
         (previous.isSuperAdmin != next.isSuperAdmin ||
             previous.consentRequired != next.consentRequired ||
             jsonEncode(previous.grants) != jsonEncode(next.grants))) {
-      clearSensitive();
-      _notifyExtensionsCleared();
+      http.invalidateAuthorization();
+    }
+    if (previous == null && http.principal != next.id) {
+      http.changeSchool('');
     }
     http.principal = next.id;
     loginError.value = null;
     state = next;
+    if (member && (previous == null || previous.consentRequired)) {
+      if (capabilities.any(
+        const {
+          'catalog',
+          'community',
+          'reviews',
+          'resources',
+          'groups',
+        }.contains,
+      )) {
+        unawaited(loadSchools());
+      }
+      unawaited(refreshUnread());
+    }
     navigation.value++;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      if (_confirming != null && foreground.value) return;
+      final lifecycle = ++_lifecycle;
       unawaited(
-        recheck().catchError((Object error) {
-          if (ref.mounted) loginError.value = problemKey(error);
-        }),
+        recheck()
+            .then((_) async {
+              if (!ref.mounted || lifecycle != _lifecycle) return;
+              foreground.value = true;
+              await refreshUnread();
+            })
+            .catchError((Object error) {
+              if (ref.mounted) loginError.value = problemKey(error);
+            }),
       );
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      http.closePreviews();
-      clearSensitive();
-      _notifyExtensionsCleared();
+      _lifecycle++;
+      _checkSeq++;
+      _confirming = null;
+      _waiting = null;
+      foreground.value = false;
+      http.invalidateAuthorization();
     }
   }
 }

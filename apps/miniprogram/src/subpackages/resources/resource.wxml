@@ -5,20 +5,20 @@
     <include src="../../components/status.wxml"/>
     <view class="hero" wx:if="{{model.resource}}">
       <view class="row">
-        <text class="title">{{model.resource.version.title}}</text>
+        <text class="headline grow">{{model.resource.version.title}}</text>
         <sh-mod-action module="resources" target="{{model.resource}}"/>
       </view>
-      <text>{{model.resource.course_name}} · {{model.resource.uploader}}</text>
+      <text class="muted">{{model.resource.course_name}} · {{model.resource.uploader}}</text>
       <text>{{model.resource.version.description}}</text>
       <text>{{msg['resources.'+model.resource.state]}} · {{msg['resources.'+model.resource.version.access]}}</text>
       <text wx:if="{{model.resource.version.decision_reason}}">{{model.resource.version.decision_reason}}</text>
-      <t-button wx:if="{{model.canEdit}}" data-route="upload" data-code="{{model.resource.short_code}}" data-school="{{model.resource.school}}" bind:tap="link" size="small">{{msg['resources.edit']}}</t-button>
+      <t-button wx:if="{{model.canEdit && !closing}}" data-route="upload" data-code="{{model.resource.short_code}}" data-school="{{model.resource.school}}" bind:tap="link" size="small">{{msg['resources.edit']}}</t-button>
       <t-button wx:if="{{model.canWithdraw}}" data-action="withdraw" data-confirm="{{model.withdrawConfirm}}" bind:tap="act" size="small">{{msg['resources.withdraw']}}</t-button>
       <t-button wx:if="{{model.resource.mine && model.resource.state==='draft'}}" data-action="remove" data-confirm="resources.confirmDelete" bind:tap="act" size="small" theme="danger">{{msg['resources.delete']}}</t-button>
-      <t-button wx:if="{{model.resource.state==='published'}}" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+      <t-button wx:if="{{caps.favorites && !closing && model.resource.state==='published'}}" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
     </view>
     <view class="card" wx:for="{{model.resource.version.files}}" wx:key="id">
-      <text>{{item.display_name}}</text>
+      <view class="line"><view class="tile orange"><t-icon name="file"/></view><text class="strong grow">{{item.display_name}}</text></view>
       <text class="muted">{{item.mime_type}} · {{item.size_bytes}} B</text>
       <t-switch wx:if="{{model.canDownload && model.resource.version.files.length>1}}" value="{{flags[item.id]}}" data-field="{{item.id}}" data-action="selection" bind:change="change"/>
       <t-button wx:if="{{model.canDownload}}" data-action="download" bind:tap="act" size="small" data-id="{{item.id}}" theme="primary">{{msg['resources.download']}}</t-button>

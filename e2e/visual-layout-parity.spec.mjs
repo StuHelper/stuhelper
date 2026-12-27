@@ -208,6 +208,107 @@ async function checkWeb(page, locale, theme, mobile) {
   }
 }
 
+test('Web • 375×812 subject actions stay in the header and leave content clickable', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await prepare(page, 'member', 'zh-CN')
+  await page.goto(web + '/courses?school=east')
+  await expect(page.locator('.launcher-fab')).toBeVisible()
+  const school = web + '/api/v1/schools/east'
+  const { items: [course] } = await (await page.request.get(school + '/courses?q=MATH101')).json()
+  const { teachers: [teacher] } = await (await page.request.get(
+    web + '/api/v1/catalog/courses/' + course.short_code,
+  )).json()
+
+  for (const [kind, subject] of [['course', course], ['teacher', teacher]]) {
+    await page.goto(web + '/' + kind + 's/' + subject.short_code)
+    await expect(page.locator('.subject-head h1')).toHaveText(subject.name)
+    await expect(page.locator('.launcher-phone, .launcher-fab, .has-review-launcher')).toHaveCount(0)
+    const actions = page.locator('.subject-head.page-header .page-actions')
+    const resources = 'a[href^="/resources"]'
+    await expect(page.locator('main ' + resources)).toHaveCount(kind === 'course' ? 1 : 0)
+    if (kind === 'course') {
+      const link = actions.locator(resources)
+      await expect(link).toBeVisible()
+      const url = new URL(await link.getAttribute('href'), web)
+      expect(Object.fromEntries(url.searchParams)).toEqual({ course_id: course.id, school: 'east' })
+    }
+    // Test the actual text hit target in the body, including the rightmost tab.
+    const tab = page.locator('.subject-layout [role=tab]').last()
+    await tab.evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }))
+    await expect(tab).toBeInViewport()
+    await expect.poll(() => tab.evaluate((el) => {
+      const text = document.createRange()
+      text.selectNodeContents(el)
+      const box = text.getBoundingClientRect()
+      return box.width > 0 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })).toBe(true)
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.related .card-title').first()).toBeVisible()
+    await noOverflow(page)
+    const composer = response(page, 'GET', 'schools/east/reviews/composer')
+    await actions.locator('.write').click()
+    const result = await composer
+    expect(result.status()).toBe(200)
+    expect(Object.fromEntries(new URL(result.url()).searchParams)).toEqual({
+      target_id: subject.id, target_kind: kind,
+    })
+    await expect(page.locator('form.editor h2')).toHaveText(kind === 'course' ? '发布评课' : '写导师评论')
+    await expect(page.locator('.launcher-input')).toHaveCount(0)
+  }
+})
+
+test('Web • 1440×900 account navigation indicates overflow and reveals the last keyboard link', async ({ page }) => {
+  await page.setViewportSize(desktop)
+  await prepare(page, 'member', 'zh-CN')
+  await page.goto(web + '/me')
+  const sidebar = page.locator('.me-sidebar')
+  const links = sidebar.getByRole('link')
+  const last = links.last()
+  await expect(last).toHaveAttribute('href', '/me/feedback')
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect(sidebar.locator('.me-scroll-down, .me-scroll-up')).toHaveCount(0)
+
+  // The public menu fits at normal text size. Exercise genuine overflow at
+  // the same viewport with enlarged text, without adding links or changing the nav.
+  await page.addStyleTag({ content: ':root { font-size: 150% }' })
+  await expect(sidebar.locator('.me-scroll-down')).toBeInViewport()
+  await expect(sidebar.locator('.me-scroll-up')).toHaveCount(0)
+  await expect(last).not.toBeInViewport({ ratio: 1 })
+  await links.first().focus()
+  const count = await links.count()
+  for (let i = 1; i < count; i++) await page.keyboard.press('Tab')
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect(sidebar.locator('.me-scroll-up')).toBeInViewport()
+  await expect(sidebar.locator('.me-scroll-down')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(web + '/me/feedback')
+  await expect(last).toHaveAttribute('aria-current', 'page')
+})
+
+test('Web • the school directory keeps both options after switching west', async ({ page }) => {
+  await prepare(page, 'member', 'zh-CN')
+  for (const width of [320, 375, 1280, 1440]) {
+    await page.setViewportSize({ width, height: width < 760 ? 812 : 900 })
+    await page.goto(web + '/campus?school=east')
+    const picker = page.locator('.school-picker button')
+    for (const [school, label, course] of [
+      ['west', '西部示例学校', '基础物理'],
+      ['east', '东部示例学校', '高等数学'],
+    ]) {
+      await picker.click()
+      const options = page.getByRole('option')
+      await expect(options).toHaveCount(2)
+      await expect(options).toHaveText(['东部示例学校', '西部示例学校'])
+      await page.getByRole('option', { name: label, exact: true }).click()
+      await expect(page).toHaveURL(web + '/campus?school=' + school)
+      await expect(picker).toContainText(label)
+      await expect(page.locator('.recent-course').filter({ hasText: course })).toBeVisible()
+    }
+  }
+})
+
 test('Web • protected review and resource preview', async ({ page }) => {
   await prepare(page, 'member', 'zh-CN')
   const school = web + '/api/v1/schools/east'
@@ -387,7 +488,15 @@ async function checkAdminRoutes(page, locale, theme, mobile) {
         const dialog = page.locator('.ant-drawer-content:visible')
         await dialog.locator('.ant-select-allow-clear .ant-select-selector').click()
         await page.locator('.ant-select-dropdown:visible .ant-select-item-option').first().click()
-        await expect(dialog.locator('.ant-btn-primary.ant-btn-dangerous')).toBeEnabled()
+        const save = dialog.locator('.ant-btn-primary.ant-btn-dangerous')
+        await expect(save).toBeEnabled()
+        // The disabled fill can outlive the DOM attribute, even with reduced motion.
+        // Measure the enabled foreground and background in the same state.
+        await save.evaluate(async (el) => {
+          const transitions = el.getAnimations().filter((animation) => animation instanceof CSSTransition)
+          await Promise.all(transitions.map((transition) => transition.finished))
+        })
+        await expect(save).toBeEnabled()
         await checkAdmin(page, locale, theme)
         await page.keyboard.press('Escape')
       }

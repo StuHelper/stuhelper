@@ -1,20 +1,59 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back/>
   <view class="stack" wx:if="{{active}}">
-    <include src="../../components/status.wxml"/>
-    <view class="card">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <text class="title">{{msg['language.label']}}</text>
-        <t-radio-group value="{{form.locale}}" options="{{model.languages}}" data-field="locale" bind:change="change" data-action="language"/>
-      </t-form>
+    <block wx:if="{{loading || error}}"><include src="../../components/status.wxml"/></block>
+    <view wx:if="{{guest}}" class="notice" bindtap="login"><t-icon name="user-circle" size="20px"/><text class="grow">{{msg['account.signInHint']}}</text><text>{{msg['auth.login']}}</text><t-icon class="arrow" name="chevron-right"/></view>
+    <block wx:else>
+      <text class="strong">{{msg['security.title']}}</text>
+      <view class="group">
+        <view wx:for="{{model.account}}" wx:key="value" class="list-row" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link" hover-class="pressed">
+          <t-icon name="{{item.icon}}" size="20px"/>
+          <text class="grow">{{item.value==='profile'?msg['me.profilePrivacy']:item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+        <view class="list-row" data-route="profile" data-section="closure" bindtap="link" hover-class="pressed">
+          <t-icon name="user-clear" size="20px"/>
+          <text class="grow">{{closing?msg['security.closure.cancel']:msg['security.closure.request']}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+      </view>
+    </block>
+    <text class="strong">{{msg['me.appearanceLanguage']}}</text>
+    <view class="card" wx:if="{{ready}}">
+      <view class="line"><t-icon name="palette" size="20px"/>{{msg['account.menu.appearance']}}</view>
+      <t-radio-group value="{{form.theme}}" options="{{model.themes}}" data-field="theme" bind:change="change" data-action="appearance"/>
+      <view class="line"><t-icon name="translate" size="20px"/>{{msg['language.label']}}</view>
+      <t-radio-group value="{{form.locale}}" options="{{model.languages}}" data-field="locale" bind:change="change" data-action="language"/>
     </view>
-    <view class="card">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <text class="title">{{msg['common.theme']}}</text>
-        <t-radio-group value="{{form.theme}}" options="{{model.themes}}" data-field="theme" bind:change="change" data-action="appearance"/>
-      </t-form>
+    <view wx:if="{{!guest && caps.notifications}}" class="group">
+      <view class="list-row" data-route="notifications" data-section="preferences" bindtap="link" hover-class="pressed">
+        <t-icon name="notification" size="20px"/>
+        <text class="grow">{{msg['notifications.preferences.title']}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
     </view>
+    <block wx:if="{{caps.legal}}">
+      <text class="strong">{{msg['me.legalPrivacy']}}</text>
+      <view class="group">
+        <view class="list-row" data-route="legalReading" data-slug="terms" bindtap="link" hover-class="pressed">
+          <t-icon name="file" size="20px"/>
+          <text class="grow">{{msg['consent.documents.terms']}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+        <view class="list-row" data-route="legalReading" data-slug="privacy" bindtap="link" hover-class="pressed">
+          <t-icon name="file-safety" size="20px"/>
+          <text class="grow">{{msg['consent.documents.privacy']}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+        <view wx:if="{{!guest}}" class="list-row" data-route="consent" bindtap="link" hover-class="pressed">
+          <t-icon name="lock-on" size="20px"/>
+          <text class="grow">{{msg['me.links.privacy']}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+      </view>
+    </block>
+    <view class="group" wx:if="{{model.extras.length}}">
+      <view wx:for="{{model.extras}}" wx:key="value" class="list-row" data-route="{{item.value}}" bindtap="link" hover-class="pressed">
+        <t-icon name="{{item.icon}}" size="20px"/>
+        <text class="grow">{{item.value==='feedback'?msg['me.helpFeedback']:item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
+    </view>
+    <t-button wx:if="{{!guest}}" theme="danger" variant="outline" data-action="logout" data-confirm="auth.logout" bind:tap="act">{{msg['auth.logout']}}</t-button>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

@@ -48,8 +48,9 @@ type NotificationTitle string
 type classification struct{ box, kind string }
 
 var (
-	notificationTitlesMu sync.RWMutex
-	notificationTitles   = map[string]classification{
+	notificationRegistryMu          sync.RWMutex
+	schoolScopedNotificationTargets = make(map[string]struct{})
+	notificationTitles              = map[string]classification{
 		"wiki.submission_approved":          {"review", "business"},
 		"wiki.submission_rejected":          {"review", "business"},
 		"wiki.submission_superseded":        {"review", "business"},
@@ -107,8 +108,8 @@ func RegisterNotificationTitle(key, box, kind string) error {
 	default:
 		return fmt.Errorf("invalid notification kind %q", kind)
 	}
-	notificationTitlesMu.Lock()
-	defer notificationTitlesMu.Unlock()
+	notificationRegistryMu.Lock()
+	defer notificationRegistryMu.Unlock()
 	if _, exists := notificationTitles[key]; exists {
 		return fmt.Errorf("duplicate notification title key %q", key)
 	}
@@ -116,9 +117,24 @@ func RegisterNotificationTitle(key, box, kind string) error {
 	return nil
 }
 
+// RegisterSchoolScopedNotificationTarget allows an extension target to carry
+// the school slug resolved from its server-side object. Register once at startup.
+func RegisterSchoolScopedNotificationTarget(targetKind string) error {
+	if !notificationTargetPattern.MatchString(targetKind) {
+		return fmt.Errorf("invalid school-scoped notification target %q", targetKind)
+	}
+	notificationRegistryMu.Lock()
+	defer notificationRegistryMu.Unlock()
+	if _, exists := schoolScopedNotificationTargets[targetKind]; exists {
+		return fmt.Errorf("duplicate school-scoped notification target %q", targetKind)
+	}
+	schoolScopedNotificationTargets[targetKind] = struct{}{}
+	return nil
+}
+
 func NotificationTitleKeys() []string {
-	notificationTitlesMu.RLock()
-	defer notificationTitlesMu.RUnlock()
+	notificationRegistryMu.RLock()
+	defer notificationRegistryMu.RUnlock()
 	return slices.Sorted(maps.Keys(notificationTitles))
 }
 
@@ -142,9 +158,10 @@ func scopeCode(value string) string {
 
 // Normalize applies the same closed catalog on both sides of the queue.
 func (ev *NotificationEvent) Normalize() error {
-	notificationTitlesMu.RLock()
+	notificationRegistryMu.RLock()
 	c, ok := notificationTitles[ev.TitleKey]
-	notificationTitlesMu.RUnlock()
+	_, schoolScoped := schoolScopedNotificationTargets[ev.TargetKind]
+	notificationRegistryMu.RUnlock()
 	if !ok || ev.SourceModule == "" || (ev.TargetID == "" && ev.TargetKind != "account" && ev.TargetKind != "profile") {
 		return errors.New("invalid notification event")
 	}
@@ -187,6 +204,8 @@ func (ev *NotificationEvent) Normalize() error {
 	ev.ReasonCode = moderation.CategoryCode(ev.ReasonCode)
 	if c.kind == "security" || ev.Box == "verification" {
 		ev.Params = NotificationParams{RoleCode: scopeCode(ev.Params.RoleCode), School: scopeCode(ev.Params.School), Module: scopeCode(ev.Params.Module)}
+	} else if schoolScoped && ValidSchoolSlug(ev.Params.School) {
+		ev.Params = NotificationParams{School: ev.Params.School}
 	} else {
 		ev.Params = NotificationParams{}
 	}
@@ -280,4 +299,30 @@ func (a *API) NotifyDecision(ctx context.Context, tx pgx.Tx, n DecisionNotice) e
 		return nil
 	}
 	return send(n.OwnerID, key)
+}
+
+// CatalogTargetVisibility checks optional catalog fields on account-wide lists.
+// Cache both outcomes only for this request. A denied school must not hide the
+// user's own records, but a failed check must still fail the request.
+func CatalogTargetVisibility(ctx context.Context, a *API, operation string) func(string) (bool, error) {
+	allowed := make(map[string]bool)
+	return func(school string) (bool, error) {
+		if school == "" {
+			return false, nil
+		}
+		if ok, checked := allowed[school]; checked {
+			return ok, nil
+		}
+		prob := a.CheckGuardScope(ctx, operation, school)
+		if prob == nil {
+			prob = a.CheckEligibility(ctx, EligibilityInput{
+				Action: "content.enter", School: school, Principal: Current(ctx), Operation: operation,
+			})
+		}
+		if prob != nil && prob.Status != 403 {
+			return false, prob
+		}
+		allowed[school] = prob == nil
+		return allowed[school], nil
+	}
 }

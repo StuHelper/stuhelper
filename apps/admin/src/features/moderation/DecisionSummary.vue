@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useCategoryLabel } from './violationCategories'
+import { moderationCase } from '@stuhelper/client-core'
 import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
 import { useDirectModeration } from './api'
@@ -17,11 +17,11 @@ const props = defineProps<{
 const showDiff = defineModel<boolean>('showDiff', { required: true })
 const { t, te } = useI18n()
 const emit = defineEmits<{ preview: [file: { url: string; name: string }] }>()
-function fieldLabel(key: string) {
-  const path = `page.moderation.fields.${props.task?.module}.${key}`
-  return te(path) ? t(path) : key
-}
-const categoryLabel = useCategoryLabel()
+const details = computed(() =>
+  props.task
+    ? moderationCase(props.task, 'page.moderation', (key) => (te(key) ? t(key) : undefined))
+    : undefined,
+)
 const format = useFormat()
 const adapter = useDirectModeration()
 const append = computed(() => props.spec?.proposal_mode === 'append')
@@ -45,8 +45,8 @@ const baseline = computed(() => props.entry?.body ?? props.task?.preview.origina
   </section>
 
   <template v-if="task">
-    <div v-for="field in task.preview.fields" :key="field.key" class="break-words">
-      <strong>{{ fieldLabel(field.key) }}</strong> {{ field.value }}
+    <div v-for="field in details?.fields" :key="field.key" class="whitespace-pre-wrap break-words">
+      <strong>{{ field.label }}</strong> {{ field.value }}
     </div>
     <div
       v-for="file in task.preview.attachments"
@@ -80,30 +80,32 @@ const baseline = computed(() => props.entry?.body ?? props.task?.preview.origina
     </p>
   </section>
 
-  <Alert v-if="task" type="info" :message="t(`page.moderation.taskKind.${task.content_kind}`)">
+  <Alert v-if="task && details" type="info" :message="details.taskKind + ' · ' + details.module">
     <template #description>
-      <p v-if="task.reason" class="whitespace-pre-wrap break-words">
-        {{ task.reason }}
-      </p>
-      <p>
-        {{ t('page.moderation.category') }}:
-        {{
-          task.category
-            ? categoryLabel(task.category)
-            : t('page.moderation.uncategorized')
-        }}
-      </p>
-      <code>{{ task.ticket_no }}</code>
-      <p>
-        {{ t('page.common.status') }}:
-        {{ t(`page.moderation.taskState.${task.state}`) }}
-      </p>
-      <p v-if="task.decision_action">
-        {{ t(`page.moderation.actions.${task.decision_action}`) }}
-        <template v-if="task.decision_reason && task.decision_reason !== task.decision_action">
-          · {{ t('page.moderation.decisionNote', { reason: task.decision_reason }) }}
-        </template>
-      </p>
+      <div class="grid gap-1 break-words">
+        <p v-if="details.scope">
+          {{ t('page.moderation.scope') }} · <bdi>{{ details.scope }}</bdi>
+        </p>
+        <p>
+          {{ t('page.moderation.ticketNo') }} · <code>{{ details.ticketNo }}</code>
+        </p>
+        <p v-if="details.targetCode">
+          {{ t('page.moderation.targetCode') }} · <code>{{ details.targetCode }}</code>
+        </p>
+        <p v-if="details.originalCategory">
+          {{ t('page.moderation.originalCategory') }} · {{ details.originalCategory }}
+        </p>
+        <p v-if="task.reason" class="whitespace-pre-wrap">
+          {{ t('page.moderation.submissionNote') }} · {{ task.reason }}
+        </p>
+        <p>{{ t('page.common.status') }} · {{ t(`page.moderation.taskState.${task.state}`) }}</p>
+      </div>
     </template>
   </Alert>
+  <p v-if="task?.decision_action" class="whitespace-pre-wrap break-words">
+    {{ t('page.moderation.action') }} · {{ t(`page.moderation.actions.${task.decision_action}`) }}
+    <template v-if="task.decision_reason && task.decision_reason !== task.decision_action">
+      · {{ t('page.moderation.decisionNote', { reason: task.decision_reason }) }}
+    </template>
+  </p>
 </template>

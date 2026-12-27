@@ -1,10 +1,35 @@
-.heading {
-  display: flex;
-  align-items: center;
-  font-weight: 600;
+.navbar {
+  padding-left: var(--space-page);
+  background: var(--surface);
+  border-bottom: 0.5px solid var(--separator);
 }
-.heading text {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.navbar-inner {
+  gap: 0;
+}
+.school-pill {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  font-weight: 650;
+  font-size: var(--text-body);
+}
+.school-pill .clip {
+  background: var(--fill);
+  padding: 5px var(--space-item);
+  border-radius: var(--pill);
+}
+.nav-action {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--control-main);
+  height: var(--control-main);
+  flex: none;
+}
+.nav-action .badge {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
 }

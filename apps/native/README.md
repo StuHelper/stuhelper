@@ -25,7 +25,7 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 - 在后端 `STUHELPER_MOBILE_REDIRECT_URIS` 中精确登记 `org.stuhelper.app://auth/callback`。应用经系统浏览器发起 S256 PKCE，回调只接受单值的 code 与 state。校验回调、状态和本次登录序号后兑换令牌。验证器仅驻内存，授权途中进程被系统回收时需重新发起登录。
 - Android 禁用备份和明文流量，iOS 开启 ATS，两个工程均把回调交给 app_links。发布者须配置自己的应用标识、签名和已验证域名。Android App Links 与 iOS Universal Links 见下方示例。
 - Access Token 只驻内存。刷新令牌由 Android Keystore 包装的 AES-GCM 或 iOS 本机 Keychain 保存。登录后按当前协议版本取得同意。回前台立即复核会话。刷新令牌失效或会话拒绝会清空凭据、取消传输并替换整棵用户界面。业务 403 清缓存、清审核状态并重新查询主体。
-- 登录后选择学校。学校使用 URI 传递，侧栏从路由元数据推导。课程和教师详情进入评课，内容卡右上角按实际作用域显示审核入口。轻扫只选择操作，提交还需显式确认。后台、离页和撤权释放审核内容、反查结果和预览。
+- 首页、学习、广场和我的分别保留独立导航栈。访客可以浏览外壳、切换语言和主题或阅读公开协议。登录后按有效的本机选校、账号首选学校、唯一活跃学校的顺序确定学校，多校未选时打开搜索面板。只有勾选设为默认学校才更新账号偏好。校级请求使用 URI 传递学校，切校重置相关分支和缓存，保留当前登录凭据。课程和教师详情进入评课，内容卡右上角按实际作用域显示审核入口。轻扫只选择操作，提交还需显式确认。后台、离页和撤权释放审核内容、反查结果和预览。
 - 文件按 4 MiB 顺序发送。审核附件限制为 PDF、PNG、JPEG、GIF、WebP、纯文本、Markdown，最大 50 MiB。文本视图展示前 256 KiB，Markdown 按纯文本展示。PDF 使用 MIT 许可的 [pdfrx](https://pub.dev/packages/pdfrx) 从内存渲染。普通资料的下载凭据由后端签发，用户主动打开文件时才创建受控临时文件，Office 文档交给系统查看器。系统查看器接收的副本由该应用管理。
 
 ## 契约和生成
@@ -35,6 +35,12 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 二进制操作由生成脚本提取为独立路径表。公开单文件下载收到 307 时，仅请求一次 HTTPS 签名地址，不转发会话头，也不跟随下一次重定向。工单附件下载沿用服务端全局 feedback.read 权限，工单提交者可查看附件名称和状态。
 
 `swagger_parser.yaml` 使用源契约路径。运行时由 Make 显式传入规范化后的 `.dart_tool/native.json`。JSON DTO 和 Retrofit 接口位于 `lib/api/generated`。设计令牌和消息表来自仓内生成脚本。修改源文件后在仓库根目录重新运行生成并核对漂移。禁止手改生成结果。
+
+## 界面回归
+
+在本目录执行 `flutter test test/golden_layout_test.dart`。基线文件位于 `test/goldens/<语言>/<主题>-<宽度>/`，覆盖四个根页面、发布面板、消息和设置。检查布局或翻译变更后用 `flutter test --update-goldens test/golden_layout_test.dart` 更新并复查差异。合成数据仅用于界面测试。测试专用字体采用 Noto 子集，许可见 [字体许可](test/fonts/LICENSE)。
+
+扩展入口通过 `StuHelperNativeExtension.entries` 注册。标题、能力、校级要求和权限由对应的 `AppRouteMeta` 控制。独立敏感流程声明 `sensitive: true`，使用根导航。分页面声明 `sliver: true`，用 `slivers` 组合 `box` 和 `Pages<T>`，异步的 Sliver 使用 `Load.sliver`。
 
 ## 已验证 HTTPS 回调示例
 

@@ -71,6 +71,7 @@ SessionController controller(
     overrides: [
       sessionProvider.overrideWith(
         () => SessionController(
+          schoolStore: MemorySchools(),
           vault: vault ?? MemoryVault(),
           browser: system,
           receiver: system,

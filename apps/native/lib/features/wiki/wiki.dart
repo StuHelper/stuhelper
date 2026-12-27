@@ -55,7 +55,7 @@ Widget wikiPage(BuildContext c) {
   final school = c.school, code = c.param('code'), anchor = c.param('anchor');
   if (!RegExp(r'^[a-z0-9-]+$').hasMatch(school) ||
       !RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
-    return Text(c.tr('wiki.unavailable'));
+    return box(Text(c.tr('wiki.unavailable')));
   }
   return _WikiScope(() async {
     final page = await c.session.api.getSchoolWikiPage(
@@ -125,16 +125,22 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
 
   @override
   Widget build(BuildContext context) {
-    if (!TickerMode.valuesOf(context).enabled) return const SizedBox.shrink();
+    if (!TickerMode.valuesOf(context).enabled) {
+      return box(const SizedBox.shrink());
+    }
     if (generation != session.sensitive.value) {
       final error = denial;
-      return StackList([
-        Text(context.tr(error == null ? 'error.forbidden' : problemKey(error))),
-        if (error != null) ...extensionErrorActions(context, error, retry),
-        TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
-      ]);
+      return box(
+        StackList([
+          Text(
+            context.tr(error == null ? 'error.forbidden' : problemKey(error)),
+          ),
+          if (error != null) ...extensionErrorActions(context, error, retry),
+          TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
+        ]),
+      );
     }
-    return Load(load, (value, _) => widget.display(value));
+    return Load.sliver(load, (value, _) => widget.display(value));
   }
 }
 
@@ -164,47 +170,66 @@ class _DirectoryState extends State<_Directory> {
     final sectionId = section.isEmpty ? null : section;
     final campusSlug = campus.isEmpty ? null : campus;
     final q = query;
-    return StackList([
-      Text(current?.name ?? school, style: Theme.of(c).textTheme.headlineSmall),
-      Input(c.tr('wiki.search'), (v) => pending = v, submit: search),
-      FilledButton(
-        onPressed: () => search(pending),
-        child: Text(c.tr('common.search')),
+    return slivers([
+      box(
+        StackList([
+          Text(
+            current?.name ?? school,
+            style: Theme.of(c).textTheme.headlineSmall,
+          ),
+          Input(c.tr('wiki.search'), (v) => pending = v, submit: search),
+          FilledButton(
+            onPressed: () => search(pending),
+            child: Text(c.tr('common.search')),
+          ),
+          Choice(c.tr('wiki.section'), section, {
+            '': c.tr('common.all'),
+            ...labels,
+          }, (v) => setState(() => section = v)),
+          if (current != null && current.campuses.isNotEmpty)
+            Choice(c.tr('catalog.campus'), campus, {
+              '': c.tr('common.all'),
+              for (final campus in current.campuses) campus.slug: campus.name,
+            }, (v) => setState(() => campus = v)),
+        ]),
       ),
-      Choice(c.tr('wiki.section'), section, {
-        '': c.tr('common.all'),
-        ...labels,
-      }, (v) => setState(() => section = v)),
-      if (current != null && current.campuses.isNotEmpty)
-        Choice(c.tr('catalog.campus'), campus, {
-          '': c.tr('common.all'),
-          for (final campus in current.campuses) campus.slug: campus.name,
-        }, (v) => setState(() => campus = v)),
       if (q.isEmpty) ...[
-        Text(c.tr('wiki.directory'), style: Theme.of(c).textTheme.titleLarge),
-        Load(
-          () => api.getSchoolWikiTree(
-            school: school,
-            sectionId: sectionId,
-            campus: campusSlug,
-          ),
-          (tree, _) => Column(
-            children: [
-              for (final row in directory(tree.pages))
-                Padding(
-                  padding: EdgeInsetsDirectional.only(start: row.depth * 16.0),
-                  child: ListTile(
-                    leading: const Icon(Icons.article_outlined),
-                    title: Text(row.page.title),
-                    subtitle: Text(labels[row.page.sectionId] ?? ''),
-                    onTap: () => visit(row.page.shortCode),
-                  ),
-                ),
-            ],
-          ),
-          key: ValueKey((section, campus)),
+        box(
+          StackList([
+            Text(
+              c.tr('wiki.directory'),
+              style: Theme.of(c).textTheme.titleLarge,
+            ),
+            Load(
+              () => api.getSchoolWikiTree(
+                school: school,
+                sectionId: sectionId,
+                campus: campusSlug,
+              ),
+              (tree, _) => Column(
+                children: [
+                  for (final row in directory(tree.pages))
+                    Padding(
+                      padding: EdgeInsetsDirectional.only(
+                        start: row.depth * 16.0,
+                      ),
+                      child: ListTile(
+                        leading: const Icon(Icons.article_outlined),
+                        title: Text(row.page.title),
+                        subtitle: Text(labels[row.page.sectionId] ?? ''),
+                        onTap: () => visit(row.page.shortCode),
+                      ),
+                    ),
+                ],
+              ),
+              key: ValueKey((section, campus)),
+            ),
+            Text(
+              c.tr('catalog.byRecent'),
+              style: Theme.of(c).textTheme.titleLarge,
+            ),
+          ]),
         ),
-        Text(c.tr('catalog.byRecent'), style: Theme.of(c).textTheme.titleLarge),
         Pages<WikiEntry>(
           (cursor) async {
             final result = await api.listSchoolWikiRecent(
@@ -226,7 +251,9 @@ class _DirectoryState extends State<_Directory> {
           key: ValueKey((section, campus, 'recent')),
         ),
       ] else ...[
-        Text(c.tr('search.results'), style: Theme.of(c).textTheme.titleLarge),
+        box(
+          Text(c.tr('search.results'), style: Theme.of(c).textTheme.titleLarge),
+        ),
         Pages<WikiSearchHit>(
           (cursor) async {
             final result = await api.searchSchoolWiki(

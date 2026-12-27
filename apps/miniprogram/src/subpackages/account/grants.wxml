@@ -6,14 +6,14 @@
     <text class="muted">{{msg['openPlatform.authorizedApps.subtitle']}}</text>
     <text wx:if="{{!busy && !model.grants.length}}">{{msg['openPlatform.authorizedApps.empty']}}</text>
     <view class="card" wx:for="{{model.grants}}" wx:key="grant_id">
-      <text class="title">{{item.name}}</text>
+      <view class="line"><view class="tile purple"><t-icon name="link"/></view><text class="title grow">{{item.name}}</text></view>
       <text>{{item.description}}</text>
       <text class="muted">{{item.client_id}} · {{item.updated_at}}</text>
       <view class="row" wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this">
-        <text>{{msg['openPlatform.scopes.'+scope] || scope}}</text>
+        <text class="tag info">{{msg['openPlatform.scopes.'+scope] || scope}}</text>
         <t-button wx:if="{{item.scopes.length>1}}" data-action="partial" data-id="{{item.grant_id}}" data-scope="{{scope}}" data-confirm="openPlatform.authorizedApps.revokeOne" bind:tap="act" size="small">{{msg['openPlatform.authorizedApps.revokeOne']}}</t-button>
       </view>
-      <t-button data-action="full" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.fullConfirm" bind:tap="act" theme="danger" size="small">{{msg['openPlatform.authorizedApps.revoke']}}</t-button>
+      <t-button data-action="full" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.fullConfirm" bind:tap="act" theme="danger" variant="outline" size="small">{{msg['openPlatform.authorizedApps.revoke']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

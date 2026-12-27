@@ -1,2 +1,20 @@
-.comparison {display:flex; gap:8rpx; padding:12rpx 0;}
-.comparison text {flex:1; min-width:0; overflow-wrap:anywhere;}
+.comparison {
+  display: flex;
+  gap: var(--space-item);
+  padding: var(--space-item) 0;
+  font-variant-numeric: tabular-nums;
+}
+.comparison + .comparison {
+  border-top: 0.5px solid var(--separator);
+}
+.comparison text {
+  flex: 1;
+  min-width: 84px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.comparison text:first-child {
+  text-align: start;
+  color: var(--label-2);
+  font-size: var(--text-sm);
+}

@@ -201,4 +201,3 @@ INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id) SELECT page_
 -- name: RecordWikiImport :exec
 INSERT INTO core.wiki_import_items(school_id,source_key,source_hash,page_id,revision_id)
 VALUES (sqlc.arg(school)::text::uuid,sqlc.arg(source_key),sqlc.arg(source_hash),sqlc.arg(page)::text::uuid,sqlc.arg(revision)::text::uuid);
-

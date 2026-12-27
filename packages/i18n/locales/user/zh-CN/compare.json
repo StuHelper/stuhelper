@@ -1,6 +1,7 @@
 {
   "compare.title": "课程与教师对比",
   "compare.description": "最多同时对比 4 门课程或 4 位教师的五维评价统计与样本数。",
+  "compare.mobileDescription": "最多选择 4 门课程，对比五个维度的评价等级和样本数。",
   "compare.add": "加入对比",
   "compare.added": "已加入对比",
   "compare.open": "开始对比",
@@ -16,6 +17,7 @@
   "compare.range": "统计范围",
   "compare.rangeAll": "全部时间",
   "compare.emptyHint": "在上方搜索并添加，或在课程、教师页面点击“加入对比”。",
+  "compare.mobileEmpty": "搜索课程并加入对比，也可以从课程详情页添加。",
   "compare.browseCourses": "浏览课程",
   "compare.browseTeachers": "浏览教师"
 }

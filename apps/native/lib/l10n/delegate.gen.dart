@@ -22,6 +22,17 @@ final dictionaries = <Locale, Map<String, String>>{
   const Locale('ar', 'EG'): messagesarEG,
 };
 
+final nativeLanguageNames = <Locale, String>{
+  const Locale('zh', 'CN'): "简体中文",
+  const Locale('en', 'US'): "English",
+  const Locale('fr', 'FR'): "Français",
+  const Locale('ru', 'RU'): "Русский",
+  const Locale('ja', 'JP'): "日本語",
+  const Locale('ko', 'KR'): "한국어",
+  const Locale('es', 'ES'): "Español",
+  const Locale('ar', 'EG'): "العربية",
+};
+
 class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, String>> {
   const StuHelperLocalizationsDelegate({this.extraBundles = const []});
 

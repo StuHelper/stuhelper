@@ -1,8 +1,57 @@
-:host {display: block;}
 .sh-tabbar {
-  --td-tab-bar-bg-color: var(--surface);
-  --td-tab-bar-border-color: var(--separator);
-  --td-tab-bar-color: var(--label-2);
-  --td-tab-bar-active-color: var(--accent);
-  --td-tab-bar-active-bg: var(--accent-soft);
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 90;
+  box-sizing: border-box;
+  height: var(--dock-space);
+  background: var(--surface);
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+.dock-row {
+  display: flex;
+  height: var(--dock-height);
+}
+.dock-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  color: var(--label-2);
+  font-size: var(--text-xs);
+}
+.dock-item.wide {
+  flex: 2;
+}
+.dock-item .clip {
+  max-width: 95%;
+}
+.dock-icon {
+  position: relative;
+  display: flex;
+}
+.dock-icon .badge {
+  position: absolute;
+  top: -5px;
+  inset-inline-start: 50%;
+  white-space: nowrap;
+}
+.dock-item.active {
+  color: var(--accent);
+  font-weight: 700;
+}
+.create {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--compose-size);
+  height: var(--compose-size);
+  border-radius: var(--radius-sm);
+  background: var(--button-fill);
+  color: var(--on-accent);
+  box-shadow: var(--shadow-lift);
 }

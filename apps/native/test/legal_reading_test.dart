@@ -209,8 +209,10 @@ void main() {
     '403 reading_required opens the response slug and consent_required allows terms before resuming',
     (tester) async {
       var consent = false, needsReading = true;
+      var composerReads = 0, profileReads = 0;
       final browser = TestBrowser();
       final s = SessionController(
+        schoolStore: MemorySchools(),
         vault: MemoryVault(),
         browser: browser,
         receiver: browser,
@@ -218,7 +220,7 @@ void main() {
           final path = o.uri.path;
           if (path.endsWith('/capabilities')) {
             return response({
-              'enabled': ['auth.local', 'reviews'],
+              'enabled': ['auth.local', 'reviews', 'legal'],
               'version': 'test',
             });
           }
@@ -230,6 +232,7 @@ void main() {
             });
           }
           if (path.endsWith('/reviews/composer')) {
+            composerReads++;
             return response({
               'eligible': true,
               'target_id': 'course-1',
@@ -244,6 +247,7 @@ void main() {
             });
           }
           if (path.endsWith('/profile/me')) {
+            profileReads++;
             if (needsReading) {
               final denial = response({
                 'code': 'reading_required',
@@ -313,6 +317,16 @@ void main() {
       await tester.tap(signed);
       await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(signed).value, isTrue);
+      // A voluntary visit does not revoke the editor's authorization.
+      unawaited(router.push<void>('/legalReading?slug=terms'));
+      await tester.pumpAndSettle();
+      expect(find.text('Terms text\n', findRichText: true), findsOneWidget);
+      await tester.tap(find.text(tr('common.back')));
+      await tester.pumpAndSettle();
+      expect(router.state.uri.toString(), editor);
+      expect(tester.widget<SwitchListTile>(signed).value, isTrue);
+      expect(composerReads, 1);
+
       Future<void> denied() async {
         final denial = expectLater(
           s.api.myProfile(),
@@ -324,6 +338,9 @@ void main() {
 
       await denied();
       expect(find.byType(LegalReading), findsOneWidget);
+      // Check the covered route as well as the visible reader.
+      expect(find.byType(SwitchListTile, skipOffstage: false), findsNothing);
+      expect((profileReads, composerReads), (1, 1));
       expect(find.text(tr('legal.readingGate.confirm')), findsOneWidget);
       await tester.tap(find.text(tr('legal.readingGate.confirm')));
       await tester.pumpAndSettle();
@@ -332,9 +349,20 @@ void main() {
       expect(needsReading, isFalse);
       expect(s.readingRequired.value, isNull);
       expect(router.state.uri.toString(), editor);
+      expect(signed, findsNothing);
+      expect((profileReads, composerReads), (1, 1));
+      await tester.tap(find.text(tr('common.retry')));
+      await tester.pumpAndSettle();
+      expect((profileReads, composerReads), (1, 2));
+      expect(tester.widget<SwitchListTile>(signed).value, isFalse);
+      await tester.ensureVisible(signed);
+      await tester.tap(signed);
+      await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(signed).value, isTrue);
+
       router.go('/settings?school=east');
       await tester.pumpAndSettle();
+      expect(router.state.uri.toString(), '/settings');
       await denied();
       expect(find.text('Read terms'), findsOneWidget);
       await tester.tap(find.text('Read terms'));
@@ -347,7 +375,7 @@ void main() {
       await tester.tap(find.text(tr('consent.submit')));
       await tester.pumpAndSettle();
       expect(consent, isFalse);
-      expect(router.state.uri.toString(), '/settings?school=east');
+      expect(router.state.uri.toString(), '/settings');
     },
   );
 }

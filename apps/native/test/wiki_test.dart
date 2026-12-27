@@ -299,6 +299,17 @@ class ReaderApi {
       case '/api/v1/favorites/targets/remove':
         saved = false;
         return response({'affected': 1});
+      case '/api/v1/notifications/accessible/read':
+      case '/api/v1/notifications/unread-count':
+        return response({
+          'count': 0,
+          'by_box': {
+            'interaction': 0,
+            'review': 0,
+            'system': 0,
+            'verification': 0,
+          },
+        });
       case '/api/v1/notifications/preferences':
         return response({
           'revision': 1,
@@ -346,8 +357,9 @@ class ReaderApi {
     await tester.runAsync(s.recheck);
     expect(routes['wiki']!.allows(s), false);
     s.capabilities = ['wiki', 'search', 'favorites', 'notifications'];
-    final router = createRouter(s, extensions: extensions);
-    addTearDown(router.dispose);
+    final navigation = NativeRouter(s, extensions);
+    final router = navigation.router;
+    addTearDown(navigation.dispose);
     await tester.pumpWidget(
       AppScope(
         session: s,
@@ -557,7 +569,8 @@ void main() {
         .toList();
     expect(providers, hasLength(2));
     await tap(tester, find.text('Destination'));
-    expect(find.text('Second article'), findsOneWidget);
+    expect(find.text('Heading 2'), findsOneWidget);
+    expect(find.text('Second article', skipOffstage: false), findsOneWidget);
     expect(find.text('Article', skipOffstage: false), findsNothing);
     expect(find.byType(WikiReader, skipOffstage: false), findsOneWidget);
     expect(find.byType(RevisionImage, skipOffstage: false), findsNothing);
@@ -763,11 +776,9 @@ void main() {
           expect(find.text('Recently published'), findsOneWidget);
         }
         if (source == 'search') {
-          await tester.enterText(find.byType(TextFormField), 'guide');
-          await tap(
-            tester,
-            find.widgetWithText(FilledButton, tr('common.search')),
-          );
+          await tester.enterText(find.byType(TextField), 'guide');
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
         }
         final label = switch (source) {
           'wiki' => 'Tree page',
@@ -776,6 +787,14 @@ void main() {
           _ => 'Notification article',
         };
         await tap(tester, find.textContaining(label));
+        if (source == 'notifications') {
+          expect(
+            api.requests.any(
+              (r) => r.uri.path == '/api/v1/notifications/accessible/read',
+            ),
+            isTrue,
+          );
+        }
         expect(
           GoRouterState.of(tester.element(find.byType(WikiAstRenderer)))
               .uri
@@ -813,6 +832,10 @@ void main() {
       await tap(tester, find.text(tr('wiki.toc')));
       await tap(tester, find.text('Heading 5').last);
       expect(tester.getTopLeft(find.text('Heading 5')).dy, lessThan(200));
+      await tester.ensureVisible(
+        find.text(tr('wiki.history'), skipOffstage: false),
+      );
+      await tester.pumpAndSettle();
       await tap(tester, find.text(tr('wiki.history')));
       expect(find.textContaining('Updated'), findsOneWidget);
       expect(find.textContaining('+4 −2'), findsOneWidget);
@@ -847,6 +870,14 @@ void main() {
         'reason': 'Correction',
         'revision_id': rev,
       });
+      expect(find.text(tr('academic.review.reportSent')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Backlink'),
+        360,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tap(tester, find.text('Backlink'));
       expect(find.text('Second article'), findsOneWidget);
     },

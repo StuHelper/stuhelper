@@ -5,5 +5,6 @@
   "mp.exportFile": "ファイルを書き出す",
   "mp.receipt": "審査の受付番号",
   "mp.upvote": "賛成",
-  "mp.downvote": "反対"
+  "mp.downvote": "反対",
+  "mp.compare": "授業を比較"
 }

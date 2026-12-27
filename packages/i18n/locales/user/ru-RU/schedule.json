@@ -26,6 +26,7 @@
   "schedule.unscheduled": "Занятия без точного времени",
   "schedule.lessonLabel": "{course}, {day}, пары {start}-{end}, аудитория: {location}",
   "schedule.allDays": "Все",
+  "schedule.weekdayFilter": "Фильтр по дням недели",
   "schedule.periodsRange": "Пары {start}-{end}",
   "schedule.weeksLabel": "Недели {weeks}",
   "schedule.nextClassDay": "Ближайший день с занятиями",

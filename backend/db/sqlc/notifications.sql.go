@@ -411,17 +411,19 @@ func (q *Queries) ListNotificationIDsByBoxAfter(ctx context.Context, arg ListNot
 const listNotifications = `-- name: ListNotifications :many
 SELECT n.id::text AS id, n.box,n.kind,n.source_module,n.target_kind,coalesce(n.target_id::text,'')::text AS target_id,
     n.title_key,n.reason_code,
-    (CASE WHEN n.target_kind='wiki_page' THEN coalesce((SELECT jsonb_build_object('school',v.school_slug)
-      FROM core.visible_wiki_pages v WHERE v.id=n.target_id),'{}'::jsonb) ELSE n.params END)::jsonb AS params,n.actor_count,n.read_at,n.created_at,n.updated_at,
+    (CASE WHEN n.target_kind='wiki_page' THEN
+      CASE WHEN t.visible THEN jsonb_build_object('school',t.school_slug) ELSE '{}'::jsonb END
+      ELSE n.params END)::jsonb AS params,n.actor_count,n.read_at,n.created_at,n.updated_at,
     (CASE WHEN t.visible THEN 'accessible' WHEN t.own THEN 'owner_only' ELSE 'unavailable' END)::text AS target_status,
     (CASE WHEN t.visible OR t.own THEN t.title ELSE '' END)::text AS target_title,
-    (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code
+    (CASE WHEN t.visible OR t.own THEN t.code ELSE '' END)::text AS target_code,
+    coalesce(t.school_slug,'')::text AS target_school
 FROM core.notifications n LEFT JOIN LATERAL (
-    SELECT true AS visible,false AS own,''::text AS title,''::text AS code
+    SELECT true AS visible,false AS own,''::text AS title,''::text AS code,''::text AS school_slug
     WHERE n.target_kind IN ('role_binding','account')
     UNION ALL
     SELECT EXISTS(SELECT FROM core.visible_reviews v WHERE v.id=r.id), r.author_id=n.owner_id,
-        CASE WHEN r.kind='reply' AND root.id IS NOT NULL THEN root.title ELSE r.title END, r.short_code
+        CASE WHEN r.kind='reply' AND root.id IS NOT NULL THEN root.title ELSE r.title END, r.short_code,''
     FROM core.reviews r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
     LEFT JOIN core.visible_reviews root ON root.id=r.root_id
     WHERE r.id=n.target_id AND ((n.target_kind='review' AND r.kind<>'reply') OR (n.target_kind='review_reply' AND r.kind='reply'))
@@ -429,17 +431,17 @@ FROM core.notifications n LEFT JOIN LATERAL (
     SELECT EXISTS(SELECT FROM core.visible_resources v WHERE v.id=r.id),
         r.uploader_id=n.owner_id AND (r.state<>'removed' OR r.active_version_id IS NOT NULL OR EXISTS(
             SELECT FROM core.resource_versions rv WHERE rv.resource_id=r.id AND rv.state='rejected'
-        )),r.title,r.short_code
+        )),r.title,r.short_code,''
     FROM core.resources r JOIN core.schools s ON s.id=r.school_id AND s.status='active'
     WHERE n.target_kind='resource' AND r.id=n.target_id
     UNION ALL
     SELECT EXISTS(SELECT FROM core.visible_community_posts v WHERE v.id=p.id),
-        p.author_id=n.owner_id,p.title,p.short_code
+        p.author_id=n.owner_id,p.title,p.short_code,''
     FROM core.community_posts p JOIN core.schools s ON s.id=p.school_id AND s.status='active'
     WHERE n.target_kind='community_post' AND p.id=n.target_id
     UNION ALL
     SELECT c.state='published',
-        c.author_id=n.owner_id AND c.state IN ('hidden','removed'),p.title,p.short_code
+        c.author_id=n.owner_id AND c.state IN ('hidden','removed'),p.title,p.short_code,''
     FROM core.community_comments c
     JOIN core.visible_community_posts p ON p.id=c.post_id AND p.school_id=c.school_id
     WHERE n.target_kind='community_comment' AND c.id=n.target_id
@@ -453,25 +455,31 @@ FROM core.notifications n LEFT JOIN LATERAL (
         g.owner_id=n.owner_id AND EXISTS(
             SELECT FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=n.owner_id AND gm.status='active' AND gm.role='owner'
         )
-    ), g.name, g.short_code
+    ), g.name, g.short_code,''
     FROM core.groups g JOIN core.schools s ON s.id=g.school_id AND s.status='active'
     WHERE n.target_kind='group' AND g.id=n.target_id
     UNION ALL
-    SELECT false, a.owner_id=n.owner_id, a.name, a.client_id
+    SELECT false, a.owner_id=n.owner_id, a.name, a.client_id,''
     FROM platform.oauth_apps a
     WHERE n.target_kind='oauth_app' AND a.id=n.target_id
     UNION ALL
-    SELECT true AS visible, true AS own, ''::text AS title, ''::text AS code
+    SELECT true AS visible, true AS own, ''::text AS title, ''::text AS code,''
     WHERE n.target_kind='profile'
     UNION ALL
-    SELECT (ft.reporter_id=n.owner_id), (ft.reporter_id=n.owner_id), ft.subject, ft.ticket_no
+    SELECT (ft.reporter_id=n.owner_id), (ft.reporter_id=n.owner_id), ft.subject, ft.ticket_no,''
     FROM platform.feedback_tickets ft
     WHERE n.target_kind='feedback_ticket' AND ft.id=n.target_id
     UNION ALL
-    SELECT true,false,v.title,v.short_code FROM core.visible_wiki_pages v WHERE n.target_kind='wiki_page' AND v.id=n.target_id
+    SELECT true, false, v.title, v.short_code, v.school_slug
+    FROM core.visible_wiki_pages v
+    WHERE n.target_kind='wiki_page' AND v.id=n.target_id
     UNION ALL
-    SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code
-    WHERE n.target_kind NOT IN ('wiki_page','role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket')
+    SELECT true, false, teacher.name, teacher.short_code, teacher.school_slug
+    FROM core.visible_teachers teacher
+    WHERE n.target_kind='teacher_homepage' AND teacher.id=n.target_id
+    UNION ALL
+    SELECT true AS visible, false AS own, ''::text AS title, ''::text AS code,''
+    WHERE n.target_kind NOT IN ('wiki_page','role_binding','account','review','review_reply','resource','community_post','community_comment','group','oauth_app','profile','feedback_ticket','teacher_homepage')
 ) t ON true
 WHERE n.owner_id=$1::text::uuid AND n.id=ANY($2::uuid[])
 ORDER BY n.updated_at DESC,n.id DESC
@@ -499,6 +507,7 @@ type ListNotificationsRow struct {
 	TargetStatus string             `json:"target_status"`
 	TargetTitle  string             `json:"target_title"`
 	TargetCode   string             `json:"target_code"`
+	TargetSchool string             `json:"target_school"`
 }
 
 func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsParams) ([]ListNotificationsRow, error) {
@@ -527,6 +536,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.TargetStatus,
 			&i.TargetTitle,
 			&i.TargetCode,
+			&i.TargetSchool,
 		); err != nil {
 			return nil, err
 		}

@@ -9,10 +9,17 @@
   "nav.primary": "주 메뉴",
   "nav.products": "제품",
   "nav.teachers": "교수",
+  "nav.create": "작성",
+  "nav.home": "홈",
+  "nav.settings": "설정",
+  "nav.study": "학습",
   "shell.contact": "문의 및 피드백",
   "shell.footer": "강의 정보와 평가, 학습 자료를 한곳에서 보는 캠퍼스 포털",
   "shell.skip": "본문으로 이동",
   "shell.themeDark": "어두운 화면으로 전환",
   "shell.themeLight": "밝은 화면으로 전환",
-  "shell.themeSystem": "시스템 화면 설정 따르기"
+  "shell.themeSystem": "시스템 화면 설정 따르기",
+  "compose.post": "글 쓰기",
+  "compose.resource": "자료 올리기",
+  "compose.review": "강의평 쓰기"
 }

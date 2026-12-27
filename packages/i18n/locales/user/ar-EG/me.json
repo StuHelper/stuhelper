@@ -21,5 +21,13 @@
   "me.reviewVotes": "تصويتاتي على تقييمات المقررات",
   "me.voteUp": "صوّتُّ بالموافقة",
   "me.voteDown": "صوّتُّ بالرفض",
-  "me.viewThread": "عرض النقاش العام"
+  "me.viewThread": "عرض النقاش العام",
+  "me.appearanceLanguage": "المظهر واللغة",
+  "me.helpFeedback": "المساعدة والملاحظات",
+  "me.legalPrivacy": "الشروط والخصوصية",
+  "me.profilePrivacy": "الملف الشخصي والخصوصية",
+  "me.published": "المنشورات",
+  "me.resourceDrafts": "إدارة مسودات المواد",
+  "me.waiting": "بانتظار المراجعة: {count}",
+  "me.workbench": "لوحة المراجعة"
 }

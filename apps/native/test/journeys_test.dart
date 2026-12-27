@@ -13,6 +13,7 @@ import 'package:stuhelper_native/features/reviews/reviews.dart';
 import 'package:stuhelper_native/platform/file_bridge.dart';
 
 import 'transport.dart';
+import 'mobile_fixture.dart';
 
 const stamp = '2026-06-12T10:00:00Z';
 const id = '01944000-0000-7000-8000-000000000001';
@@ -34,14 +35,29 @@ Future<void> mount(
       GoRoute(
         path: '/$name',
         builder: (c, _) => Scaffold(
-          body: SingleChildScrollView(child: (view ?? routes[name]!.view)(c)),
+          body: CustomScrollView(
+            slivers: [
+              if (view == null && routes[name]!.sliver)
+                routes[name]!.view(c)
+              else
+                box((view ?? routes[name]!.view)(c)),
+            ],
+          ),
         ),
       ),
       for (final e in destinations.entries)
         GoRoute(
           path: '/${e.key}',
-          builder: (c, _) =>
-              Scaffold(body: SingleChildScrollView(child: e.value(c))),
+          builder: (c, _) => Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                if (routes[e.key]?.sliver == true)
+                  e.value(c)
+                else
+                  box(e.value(c)),
+              ],
+            ),
+          ),
         ),
       GoRoute(
         path: '/compare',
@@ -88,6 +104,7 @@ class _Documents extends TemporaryFiles {
 Notification notice(
   String kind, {
   String code = '',
+  String title = 'future.item',
   String status = 'accessible',
   String? school = 'west',
 }) => Notification.fromJson({
@@ -103,7 +120,7 @@ Notification notice(
   'target_code': code,
   'target_title': 'Example',
   'target_status': status,
-  'title_key': 'future.item',
+  'title_key': title,
   'read_at': null,
   'reason_code': '',
   'params': {'school': ?school},
@@ -123,6 +140,531 @@ Map<String, Object> grant(List<String> scopes) => {
 };
 
 void main() {
+  test('mobile slot names, ownership, duplicated and missing targets', () {
+    expect(MobileSlot.values.map((v) => v.value), [
+      'home.services',
+      'square.sections',
+      'groups.directory',
+      'compose.actions',
+      'schedule.actions',
+      'profile.identity',
+      'profile.services',
+      'settings.sections',
+    ]);
+    expect(routes.keys, containsAll(['developerApps', ...roots]));
+    for (final key in [
+      'auth',
+      'consent',
+      'legalReading',
+      'triage',
+      'notifications',
+      'editor',
+      'publish',
+      'upload',
+    ]) {
+      expect(routes[key]!.sensitive, isTrue);
+    }
+    const entry = NativeSlotEntry(
+      slot: MobileSlot.homeServices,
+      route: 'sample',
+      icon: MobileIcon.school,
+      order: 1,
+    );
+    expect(
+      () => registerRoutes([
+        const StuHelperNativeExtension(id: 'test', entries: [entry]),
+      ]),
+      throwsStateError,
+    );
+    expect(
+      () => registerRoutes([
+        StuHelperNativeExtension(id: 'test', routes: {'me': routes['campus']!}),
+      ]),
+      throwsStateError,
+    );
+    expect(
+      () => registerRoutes([
+        StuHelperNativeExtension(
+          id: 'test',
+          routes: {'sample': routes['campus']!},
+          entries: const [entry, entry],
+        ),
+      ]),
+      throwsStateError,
+    );
+  });
+
+  testWidgets(
+    'school changes discard retained details without revoking the session',
+    (t) async {
+      final f = MobileFixture();
+      await f.mount(t);
+      final s = f.session;
+      final auth = s.http.access;
+      final old = s.schoolEpoch;
+      final epoch = s.sessionEpoch;
+      expect(f.calls.where((o) => o.path.endsWith('/profile/me')), isEmpty);
+      await tap(t, find.text('A · 302'));
+      expect(f.router(t).state.uri.path, '/campus/subject');
+      expect(f.router(t).state.uri.queryParameters['code'], '1234567890');
+      await tapKey(t, 'tab-study');
+      await tap(t, find.text('Linear Algebra').first);
+      expect(f.router(t).state.uri.path, '/study/subject');
+      await tapKey(t, 'tab-square');
+      await tap(t, find.text('Study group'));
+      expect(f.router(t).state.uri.path, '/square/post');
+      await tapKey(t, 'tab-study');
+      expect(f.router(t).state.uri.path, '/study/subject');
+      await tapKey(t, 'tab-study');
+      expect(f.router(t).state.uri.path, '/study');
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -460));
+      await t.pumpAndSettle();
+      final scroll = t
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      expect(scroll.offset, greaterThan(0));
+      await tapKey(t, 'tab-study');
+      expect(scroll.offset, 0);
+      s.remember('schedule', {'school': 'east'}, scoped: true);
+      expect(s.http.cacheSize, greaterThan(0));
+      await s.chooseSchool('west');
+      expect(s.http.cacheSize, 0);
+      expect(s.pendingIntent, isNull);
+      expect(s.sessionEpoch, epoch);
+      expect(s.schoolEpoch, old + 1);
+      expect(s.http.access, auth);
+      expect(f.vault.value, isNotNull);
+      await t.pumpAndSettle();
+      for (final branch in ['campus', 'square', 'study']) {
+        await tapKey(t, 'tab-$branch');
+        expect(f.router(t).state.uri.path, '/$branch');
+      }
+      expect(
+        f.calls.any(
+          (o) =>
+              o.path.endsWith('/west/courses') &&
+              o.headers['Authorization'] == 'Bearer $auth',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'dismissed school picker reopens for each scoped action and resumes only the last one',
+    (t) async {
+      final f = MobileFixture(school: null);
+      await f.mount(t);
+      final picker = find.byType(ShSchoolPickerSheet);
+      Future<void> dismiss() async {
+        expect(picker, findsOneWidget);
+        await t.tapAt(const Offset(10, 10));
+        await t.pumpAndSettle();
+        expect(picker, findsNothing);
+        expect(f.session.pendingIntent, isNull);
+        expect(f.router(t).canPop(), isFalse);
+      }
+
+      await dismiss();
+      f.session.navigation.value++;
+      await t.pumpAndSettle();
+      expect(picker, findsNothing);
+      await tap(t, find.byIcon(Icons.compare_arrows));
+      expect(f.session.pendingIntent?.route, 'compare');
+      await dismiss();
+      f.router(t).go('/groups');
+      await t.pumpAndSettle();
+      expect(f.session.pendingIntent?.route, 'groups');
+      await dismiss();
+      for (final (route, key) in const [
+        ('publish', 'compose.post'),
+        ('editor', 'compose.review'),
+        ('upload', 'compose.resource'),
+      ]) {
+        await tapKey(t, 'compose');
+        await tap(t, find.text(label(key)));
+        expect(f.session.pendingIntent?.route, route);
+        await dismiss();
+      }
+      await tap(t, find.byIcon(Icons.groups_outlined));
+      expect(picker, findsOneWidget);
+      await tap(t, find.text('WEST University'));
+      expect(f.router(t).state.uri.toString(), '/groups?school=west');
+      expect(f.session.pendingIntent, isNull);
+    },
+  );
+
+  testWidgets(
+    'protected destination survives login, consent and first choice exactly once',
+    (t) async {
+      final f = MobileFixture(guest: true, school: null, consent: true);
+      await f.mount(t);
+      final s = f.session;
+      expect(f.calls.any((r) => r.path.contains('/notifications')), isFalse);
+      f
+          .router(t)
+          .go(
+            '/courses?tab=courses&token=secret&url=https%3A%2F%2Fexample.org',
+          );
+      await t.pumpAndSettle();
+      expect(f.router(t).state.uri.path, '/auth');
+      expect(s.pendingIntent!.params, {'tab': 'courses'});
+      final login = s.local('test', 'test');
+      await t.pumpAndSettle();
+      await login;
+      expect(f.router(t).state.uri.path, '/consent');
+      await tap(t, find.byType(Checkbox));
+      await tap(t, find.text(label('consent.submit')));
+      expect(find.byType(ShSchoolPickerSheet), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'west');
+      await t.pumpAndSettle();
+      expect(find.text('EAST University'), findsNothing);
+      await tap(t, find.text('WEST University'));
+      expect(f.router(t).state.uri.path, '/courses');
+      expect(f.router(t).state.uri.queryParameters, {
+        'school': 'west',
+        'tab': 'courses',
+      });
+      expect(s.pendingIntent, isNull);
+      expect(f.calls.where((o) => o.method == 'PATCH'), isEmpty);
+      f.router(t).go('/campus');
+      await t.pumpAndSettle();
+      expect(f.router(t).state.uri.path, '/campus');
+    },
+  );
+
+  testWidgets('cancelled login cannot resurrect a previous navigation', (
+    t,
+  ) async {
+    final f = MobileFixture(guest: true);
+    await f.mount(t);
+    await tap(t, find.byIcon(Icons.notifications_none_outlined));
+    expect(f.session.pendingIntent?.route, 'notifications');
+    f.router(t).pop();
+    await t.pumpAndSettle();
+    expect(f.session.pendingIntent, isNull);
+    expect(f.calls.where((r) => r.path.contains('/notifications')), isEmpty);
+  });
+
+  testWidgets(
+    'school preference is explicit and uses the current profile revision',
+    (t) async {
+      final f = MobileFixture(school: null)..preferred = 'west';
+      await f.mount(t);
+      expect(f.session.http.school, 'west');
+      await tap(t, find.text('WEST U'));
+      await tap(t, find.byType(Checkbox));
+      await tap(t, find.text('EAST University'));
+      expect(f.session.http.school, 'east');
+      expect(f.calls.singleWhere((o) => o.method == 'PATCH').data, {
+        'expected_revision': 4,
+        'preferred_school': 'east',
+      });
+    },
+  );
+
+  testWidgets(
+    'one unread source, root inbox, receipt and developer application status',
+    (t) async {
+      final f = MobileFixture();
+      await f.mount(t);
+      final s = f.session;
+      expect(s.unreadCount.value, 3);
+      expect(find.byType(ShBadge), findsNWidgets(2));
+      expect(
+        f.calls.where((r) => r.path.endsWith('unread-count')),
+        hasLength(1),
+      );
+      for (final name in ['study', 'square', 'me']) {
+        await tapKey(t, 'tab-$name');
+        expect(find.byType(ShBadge), findsNWidgets(2));
+      }
+      await tap(t, find.byIcon(Icons.notifications_none_outlined));
+      expect(find.byKey(const ValueKey('tab-me')), findsNothing);
+      await tap(t, find.textContaining('Campus Notes'));
+      expect(s.unreadCount.value, 0);
+      expect(f.calls.where((o) => o.path.endsWith('/read')), hasLength(1));
+      expect(f.router(t).state.uri.path, '/developerApps');
+      expect(find.text(label('openPlatform.developers.empty')), findsOneWidget);
+      expect(
+        f.calls.where((o) => o.path.endsWith('unread-count')),
+        hasLength(1),
+      );
+      f.router(t).go('/campus');
+      await t.pumpAndSettle();
+      expect(
+        find.text(
+          label('notifications.unreadCount').replaceAll('{count}', '3'),
+        ),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'closure and unavailable publishing hide compose, disabled notifications never load',
+    (t) async {
+      final f = MobileFixture(closing: true)
+        ..capabilities.remove('notifications');
+      await f.mount(t);
+      expect(find.byKey(const ValueKey('compose')), findsNothing);
+      expect(find.byIcon(Icons.notifications_none_outlined), findsNothing);
+      expect(f.calls.where((o) => o.path.contains('/notifications')), isEmpty);
+      final widths = roots
+          .map((k) => t.getSize(find.byKey(ValueKey('tab-$k'))).width)
+          .toSet();
+      expect(widths, hasLength(1));
+      expect(routes['editor']!.allows(f.session), isFalse);
+      await tapKey(t, 'tab-me');
+      expect(f.calls.any((o) => o.path.contains('/moderation/')), isFalse);
+    },
+  );
+
+  testWidgets(
+    'moderation count clears on background, denial, revoked grants and logout',
+    (t) async {
+      final f = MobileFixture(moderator: true);
+      await f.mount(t);
+      final s = f.session;
+      await tapKey(t, 'tab-me');
+      final summary = find.byIcon(Icons.fact_check_outlined);
+      String caption() => t
+          .widget<ShCompactRow>(
+            find.ancestor(of: summary, matching: find.byType(ShCompactRow)),
+          )
+          .caption;
+      expect(caption(), isNotEmpty);
+      s.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pumpAndSettle();
+      expect(caption(), isEmpty);
+      s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(caption(), isNotEmpty);
+      f.summaryStatus = 403;
+      final denial = expectLater(
+        s.api.moderationSummary(),
+        throwsA(predicate((e) => statusOf(e) == 403)),
+      );
+      await t.pumpAndSettle();
+      await denial;
+      expect(s.unreadCount.value, 3);
+      expect(caption(), isEmpty);
+      f.moderator = false;
+      final check = s.recheck();
+      await t.pumpAndSettle();
+      await check;
+      expect(summary, findsNothing);
+      s.unreadCount.value = 4;
+      final logout = s.logout();
+      expect(s.unreadCount.value, isNull);
+      await t.pumpAndSettle();
+      await logout;
+      expect(s.user, isNull);
+    },
+  );
+
+  testWidgets(
+    'empty future still displays finished lessons; unavailable does not imply empty',
+    (t) async {
+      final f = MobileFixture()..dayState = 'empty';
+      await f.mount(t);
+      expect(find.text('A · 302'), findsOneWidget);
+      expect(find.text(label('schedule.noUpcoming')), findsOneWidget);
+      f.dayState = 'unavailable';
+      f.session.homeRefresh.value++;
+      await t.pumpAndSettle();
+      expect(find.text(label('schedule.nextUnavailable')), findsOneWidget);
+      expect(find.text('A · 302'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'disabled content capabilities leave the other destinations evenly spaced',
+    (t) async {
+      final f = MobileFixture()..capabilities = ['catalog', 'groups'];
+      await f.mount(t);
+      expect(find.byKey(const ValueKey('compose')), findsNothing);
+      final sizes = roots.map(
+        (name) => t.getSize(find.byKey(ValueKey('tab-$name'))).width,
+      );
+      expect(sizes.toSet(), hasLength(1));
+      await tapKey(t, 'tab-square');
+      expect(find.text(label('groups.title')), findsOneWidget);
+      expect(f.calls.any((r) => r.path.contains('/community/')), isFalse);
+      expect(f.calls.any((r) => r.path.contains('/notifications')), isFalse);
+    },
+  );
+
+  testWidgets(
+    'compose opens the root subject picker, preserves study and returns to it',
+    (t) async {
+      final f = MobileFixture();
+      await f.mount(t);
+      await tapKey(t, 'tab-study');
+      await t.enterText(find.byType(TextField), 'algebra');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      await tapKey(t, 'compose');
+      await tap(t, find.byIcon(Icons.rate_review_outlined));
+      expect(f.router(t).state.uri.path, '/editor');
+      expect(find.byKey(const ValueKey('tab-study')), findsNothing);
+      expect(find.text('Linear Algebra'), findsWidgets);
+      f.router(t).pop();
+      await t.pumpAndSettle();
+      expect(find.text('algebra'), findsOneWidget);
+      await t.enterText(find.byType(TextField), '1234567890');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      expect(f.router(t).state.uri.path, '/study/subject');
+      expect(f.router(t).state.uri.queryParameters['code'], '1234567890');
+    },
+  );
+
+  testWidgets(
+    'slot target requires its own grant and a sensitive route hides the dock',
+    (t) async {
+      final f = MobileFixture();
+      final extension = StuHelperNativeExtension(
+        id: 'sample',
+        routes: {
+          'sample': AppRouteMeta(
+            titleKey: 'common.confirm',
+            sensitive: true,
+            capability: 'catalog',
+            view: (c) => Text('Mode ${c.param('mode')}'),
+          ),
+          'restricted': AppRouteMeta(
+            titleKey: 'common.cancel',
+            permission: 'moderation.decide',
+            view: (_) => const Text('Restricted'),
+          ),
+        },
+        entries: const [
+          NativeSlotEntry(
+            slot: MobileSlot.composeActions,
+            route: 'sample',
+            order: 1,
+            params: {'mode': 'select'},
+            icon: MobileIcon.link,
+          ),
+          NativeSlotEntry(
+            slot: MobileSlot.profileServices,
+            route: 'restricted',
+            order: 1,
+            icon: MobileIcon.shield,
+          ),
+        ],
+      );
+      await f.mount(t, extensions: [extension]);
+      await tapKey(t, 'tab-me');
+      expect(find.byIcon(Icons.shield_outlined), findsNothing);
+      await tapKey(t, 'compose');
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ShCompactRow),
+        ),
+        findsNWidgets(4),
+      );
+      await tap(t, find.byIcon(Icons.link));
+      expect(find.text('Mode select'), findsOneWidget);
+      expect(find.byKey(const ValueKey('tab-me')), findsNothing);
+      f.router(t).pop();
+      await t.pumpAndSettle();
+      expect(find.text('@synthetic'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'square shows a generic search hint and offers clear only with input',
+    (t) async {
+      final f = MobileFixture();
+      await f.mount(t);
+      await tapKey(t, 'tab-square');
+      final input = find.byType(TextField);
+      final clear = find.byTooltip(label('common.clearSearch'));
+      expect(
+        t.widget<TextField>(input).decoration?.hintText,
+        label('common.search'),
+      );
+      expect(clear, findsNothing);
+      await t.enterText(input, 'Notes');
+      await t.pumpAndSettle();
+      await tap(t, clear);
+      expect(t.widget<TextField>(input).controller!.text, isEmpty);
+      expect(clear, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'without legal, settings omit the whole group and direct reading is disabled',
+    (t) async {
+      final f = MobileFixture()..capabilities.remove('legal');
+      await f.mount(t);
+      final router = f.router(t);
+      router.go('/settings');
+      await t.pumpAndSettle();
+      expect(find.text(label('me.appearanceLanguage')), findsOneWidget);
+      expect(find.text(label('me.legalPrivacy')), findsNothing);
+      expect(find.text(label('consent.documents.privacy')), findsNothing);
+      expect(find.text(label('privacy.agreements')), findsNothing);
+      router.go('/legalReading?slug=privacy');
+      await t.pumpAndSettle();
+      expect(find.text(label('notFound.disabled')), findsOneWidget);
+      expect(f.calls.where((r) => r.path.contains('/legal/')), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'guest settings expose language and legal reading without account services',
+    (t) async {
+      final f = MobileFixture(guest: true);
+      await f.mount(t);
+      await tapKey(t, 'tab-me');
+      await tap(t, find.byIcon(Icons.settings_outlined));
+      expect(find.text(label('consent.documents.privacy')), findsOneWidget);
+      final languages = t.widget<Choice<Locale>>(find.byType(Choice<Locale>));
+      expect(languages.options.keys, dictionaries.keys);
+      expect(languages.options[const Locale('en', 'US')], 'English');
+      expect(find.byType(Choice<ThemeMode>), findsOneWidget);
+      expect(find.text(label('auth.login')), findsOneWidget);
+      expect(find.text(label('openPlatform.developers.title')), findsNothing);
+      expect(
+        f.calls.any(
+          (r) =>
+              r.path.contains('/profile/') || r.path.contains('/notifications'),
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets('large pages build only rows near the viewport', (t) async {
+    var built = 0;
+    final s = controller(Transport((_) => throw StateError('no request')));
+    await mount(
+      t,
+      s,
+      'reviewVotes',
+      view: (c) => SizedBox(
+        height: 400,
+        child: CustomScrollView(
+          slivers: [
+            Pages<int>(
+              (_) async => (items: List.generate(1000, (i) => i), next: null),
+              (v, _) {
+                built++;
+                return SizedBox(height: 60, child: Text('$v'));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(built, lessThan(40));
+    expect(find.text('999'), findsNothing);
+  });
+
   testWidgets(
     'an immediate receipt displays a selectable task ID and stays on the same page',
     (tester) async {
@@ -234,65 +776,59 @@ void main() {
         await tap(tester, find.text(e.key));
         final destination = find.text('Opened ${e.value}');
         expect(destination, findsOneWidget);
-        GoRouter.of(tester.element(destination)).pop();
+        final router = GoRouter.of(tester.element(destination));
+        if (e.value == 'campus') {
+          router.go('/test?school=east');
+        } else {
+          router.pop();
+        }
         await tester.pumpAndSettle();
       }
     },
   );
 
-  for (final school in ['west', null]) {
+  Future<void> signIn(
+    WidgetTester tester,
+    SessionController session,
+    String capability,
+  ) async {
+    session.http.access = 'demo';
+    await tester.runAsync(session.recheck);
+    session.capabilities = [capability];
+    expect(session.member, isTrue);
+  }
+
+  for (final decision in ['approved', 'rejected']) {
     testWidgets(
-      'teacher homepage resolves the UUID with projected school $school',
+      'teacher homepage $decision opens only the projected school and short code',
       (tester) async {
+        const code = '2234567890';
         final requests = <Uri>[];
         final session = controller(
           Transport((o) {
+            if (o.path.endsWith('/session')) return response(principal());
             requests.add(o.uri);
-            if (o.path.endsWith('/schools')) {
-              return response([
-                {
-                  'id': 'school',
-                  'slug': 'west',
-                  'name': 'West school',
-                  'english_name': '',
-                  'code': 'W',
-                  'short_name': 'W',
-                  'description': '',
-                  'status': 'active',
-                  'campuses': <Object>[],
-                  'revision': 1,
+            if (o.path.endsWith('/catalog/teachers/$code')) {
+              return response({
+                'school': testSchool('west')..remove('campuses'),
+                'courses': <Object>[],
+                'teacher': {
+                  'id': id,
+                  'short_code': code,
+                  'name': 'Teacher',
+                  'title': '',
+                  'avatar_url': '',
+                  'aliases': <String>[],
+                  'bio': '',
+                  'campus_id': null,
+                  'canonical_id': null,
+                  'department_id': null,
+                  'homepage_url': '',
                   'created_at': stamp,
                   'updated_at': stamp,
+                  'revision': 1,
+                  'status': 'active',
                 },
-              ]);
-            }
-            if (o.path.endsWith('/teachers')) {
-              return response({
-                'total': 1,
-                'next_cursor': '',
-                'facets': {'campuses': <Object>[], 'departments': <Object>[]},
-                'items': [
-                  {
-                    'id': id,
-                    'short_code': 'T1',
-                    'name': 'Teacher',
-                    'title': '',
-                    'avatar_url': '',
-                    'aliases': <String>[],
-                    'bio': '',
-                    'campus_id': null,
-                    'canonical_id': null,
-                    'department_id': null,
-                    'course_count': 0,
-                    'review_count': 0,
-                    'homepage_url': '',
-                    'recommendation': 'unrated',
-                    'created_at': stamp,
-                    'updated_at': stamp,
-                    'revision': 1,
-                    'status': 'active',
-                  },
-                ],
               });
             }
             return response({
@@ -301,36 +837,52 @@ void main() {
               'contacts_revealed': false,
               'page_visibility': 'hidden',
               'teacher_id': id,
-              'teacher_short_code': 'T1',
+              'teacher_short_code': code,
             });
           }),
+        );
+        await signIn(tester, session, 'catalog');
+        final title = 'teacher_homepage.request_$decision';
+        final projected = notice(
+          'teacher_homepage',
+          title: title,
+          code: code,
+          school: 'west',
         );
         await mount(
           tester,
           session,
           'test',
-          destinations: {
-            'teacherHomepage': (c) => routes['teacherHomepage']!.view(c),
+          destinations: {'subject': routes['subject']!.view},
+          view: (c) {
+            // A UUID alone cannot authorize a directory lookup or a school picker.
+            expect(
+              notificationAction(c, notice('teacher_homepage', title: title)),
+              isNull,
+            );
+            expect(
+              notificationAction(
+                c,
+                notice(
+                  'teacher_homepage',
+                  title: title,
+                  code: code,
+                  school: null,
+                ),
+              ),
+              isNull,
+            );
+            return Tile(
+              notificationTitle(c, projected),
+              onTap: notificationAction(c, projected),
+            );
           },
-          view: (c) => Tile(
-            'Teacher',
-            onTap: notificationAction(
-              c,
-              notice('teacher_homepage', school: school),
-            ),
-          ),
         );
-        await tap(tester, find.text('Teacher'));
-        if (school == null) {
-          expect(requests.single.path, '/api/v1/schools');
-          requests.clear();
-          await tap(tester, find.text('West school'));
-        }
+        await tap(tester, find.text(label('notifications.$title')));
         expect(requests.map((u) => u.path), [
-          '/api/v1/schools/west/teachers',
-          '/api/v1/schools/west/teachers/T1/homepage',
+          '/api/v1/catalog/teachers/$code',
+          '/api/v1/schools/west/teachers/$code/homepage',
         ]);
-        expect(requests.first.queryParameters['id'], id);
         expect(
           find.text(label('teacherHomepage.hiddenNotice')),
           findsOneWidget,
@@ -346,6 +898,7 @@ void main() {
         final requests = <Uri>[];
         final session = controller(
           Transport((o) {
+            if (o.path.endsWith('/session')) return response(principal());
             if (o.path.endsWith('/community/posts')) {
               return response({'items': <Object>[]});
             }
@@ -394,6 +947,7 @@ void main() {
             });
           }),
         );
+        await signIn(tester, session, 'community');
         await mount(
           tester,
           session,
@@ -752,7 +1306,7 @@ void main() {
         }),
       );
       await mount(tester, session, 'recentCourses');
-      await tap(tester, find.text(label('compare.open')));
+      await tap(tester, find.text(label('compare.add')));
       expect(find.text(id), findsOneWidget);
       GoRouter.of(tester.element(find.text(id))).pop();
       await tester.pumpAndSettle();

@@ -2,7 +2,7 @@ import { HttpError } from '@stuhelper/client-core'
 import { api } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import { screen } from '../../runtime/page'
-import type { Schema } from '../../runtime/session'
+import { session, type Schema } from '../../runtime/session'
 
 type Document = Schema['PublicLegalDocument']
 
@@ -27,9 +27,14 @@ Page(
       const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       if (!seconds) stop()
       // Send only the changing controls across the bridge, not the whole document.
-      v.fill({
-        label: seconds ? t('legal.readingGate.waitSeconds', { seconds }) : t('legal.readingGate.confirm'),
-      }, { scrolled, ready: scrolled && !seconds })
+      v.fill(
+        {
+          label: seconds
+            ? t('legal.readingGate.waitSeconds', { seconds })
+            : t('legal.readingGate.confirm'),
+        },
+        { scrolled, ready: scrolled && !seconds },
+      )
     }
 
     function measure() {
@@ -49,7 +54,9 @@ Page(
 
     async function start(current: Document, retry = false) {
       const { data } = await api().POST('/api/v1/legal/reading/{slug}/start', {
-        params: { path: { slug } }, body: { locale }, signal,
+        params: { path: { slug } },
+        body: { locale },
+        signal,
       })
       signal.throwIfAborted()
       if (data?.slug !== slug || data.version !== current.version || data.digest !== current.digest)
@@ -70,18 +77,22 @@ Page(
       v.fill({ label: '', notice: '' }, { ready: false, scrolled: false })
       if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug ?? '')) throw new HttpError(422, 'invalid')
       const { data } = await api().GET('/api/v1/legal/documents/{slug}', {
-        params: { path: { slug }, query: { locale } }, signal,
+        params: { path: { slug }, query: { locale } },
+        signal,
       })
       if (data?.slug !== slug || !data.html?.trim() || data.status !== 'published')
         throw new HttpError(422, 'invalid')
       signal.throwIfAborted()
-      if (data.requires_reading) await start(data)
+      if (data.requires_reading && session.principal) await start(data)
       doc = data
-      v.set({
-        doc,
-        version: t('consent.version', { version: doc.version }),
-        effective: t('legal.effectiveDate', { date: doc.effective_date }),
-      }, measure)
+      v.set(
+        {
+          doc,
+          version: t('consent.version', { version: doc.version }),
+          effective: t('legal.effectiveDate', { date: doc.effective_date }),
+        },
+        measure,
+      )
     }
 
     return {

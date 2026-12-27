@@ -948,8 +948,10 @@ func (q *Queries) LockCourseForTeacherNote(ctx context.Context, arg LockCourseFo
 }
 
 const lockDraft = `-- name: LockDraft :one
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.id = $1::text::uuid AND d.author_id = $2::text::uuid AND d.expires_at>now() FOR UPDATE OF d
 `
 
@@ -1197,8 +1199,10 @@ func (q *Queries) MoveTeacherRepliesOnTeacherMerge(ctx context.Context, arg Move
 }
 
 const myDraft = `-- name: MyDraft :one
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.id=$1::text::uuid AND d.author_id=$2::text::uuid AND d.expires_at>now()
 `
 
@@ -1215,8 +1219,10 @@ func (q *Queries) MyDraft(ctx context.Context, arg MyDraftParams) ([]byte, error
 }
 
 const myDrafts = `-- name: MyDrafts :many
-SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug))::jsonb
+SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
+LEFT JOIN core.visible_courses c ON d.target_kind='course' AND c.id=d.target_id AND c.school_id=d.school_id
+LEFT JOIN core.visible_teachers t ON d.target_kind='teacher' AND t.id=d.target_id AND t.school_id=d.school_id
 WHERE d.author_id = $1::text::uuid AND d.expires_at>now()
  AND ($2::text='' OR (d.updated_at,d.id)<($3::timestamptz,nullif($2,'')::uuid))
 ORDER BY d.updated_at DESC,d.id DESC LIMIT $4::int

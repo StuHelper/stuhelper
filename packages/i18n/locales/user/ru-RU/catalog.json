@@ -12,5 +12,9 @@
   "catalog.redirect": "Записи объединены. Вы перешли на актуальную страницу.",
   "catalog.school": "Учебное заведение",
   "catalog.shortCode": "Короткий код",
-  "catalog.unassigned": "Без кафедры"
+  "catalog.unassigned": "Без кафедры",
+  "study.pickSubject": "Выберите курс или преподавателя для отзыва",
+  "study.reviews": "Отзывы",
+  "study.search": "Курс, лектор, файл, код",
+  "study.studentAssessment": "Формы контроля по отзывам студентов"
 }

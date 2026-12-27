@@ -12,5 +12,9 @@
   "catalog.redirect": "This record was merged. You’re viewing the current entry.",
   "catalog.school": "School",
   "catalog.shortCode": "Short code",
-  "catalog.unassigned": "No department"
+  "catalog.unassigned": "No department",
+  "study.pickSubject": "Choose a course or teacher to review",
+  "study.reviews": "Reviews",
+  "study.search": "Course, teacher, file, code",
+  "study.studentAssessment": "Assessment methods reported by students"
 }

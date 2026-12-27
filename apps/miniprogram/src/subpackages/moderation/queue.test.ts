@@ -160,6 +160,7 @@ async function mount(triage = false, mime = 'application/pdf') {
   const { http } = await import('../../runtime/http')
   session.principal = principal()
   session.school = 'east'
+  session.capabilities = ['moderation']
   session.access = 'access'
   const state: Record<string, unknown> = {}
   const page = Object.assign(
@@ -206,25 +207,28 @@ async function mount(triage = false, mime = 'application/pdf') {
     details: () => details,
   }
 }
-it.each([false, true])('rechecks a business 403 with consent_required=%s', async (consent_required) => {
-  const { page, state, session, http, unlink, remove, deny } = await mount()
-  session.refresh = 'keep'
-  http.cache.set('one', 'tag', 'data')
-  deny(403, { ...principal(), display_name: 'checked', consent_required })
-  await expect(http.api().GET('/api/v1/profile/me')).rejects.toMatchObject({ status: 403 })
-  expect(http.cache.size).toBe(0)
-  expect(state.model).toEqual({})
-  expect(state.form).toEqual({})
-  expect(unlink).toHaveBeenCalledOnce()
-  expect(session.denialEpoch).toBe(1)
-  await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
-  expect(session.refresh).toBe('keep')
-  expect(remove).not.toHaveBeenCalled()
-  if (consent_required)
-    expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/pages/consent?') })
-  else expect(wx.reLaunch).not.toHaveBeenCalled()
-  page.onUnload()
-})
+it.each([false, true])(
+  'rechecks a business 403 with consent_required=%s',
+  async (consent_required) => {
+    const { page, state, session, http, unlink, remove, deny } = await mount()
+    session.refresh = 'keep'
+    http.cache.set('one', 'tag', 'data')
+    deny(403, { ...principal(), display_name: 'checked', consent_required })
+    await expect(http.api().GET('/api/v1/profile/me')).rejects.toMatchObject({ status: 403 })
+    expect(http.cache.size).toBe(0)
+    expect(state.model).toEqual({})
+    expect(state.form).toEqual({})
+    expect(unlink).toHaveBeenCalledOnce()
+    expect(session.denialEpoch).toBe(1)
+    await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
+    expect(session.refresh).toBe('keep')
+    expect(remove).not.toHaveBeenCalled()
+    if (consent_required)
+      expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/pages/consent?') })
+    else expect(wx.reLaunch).not.toHaveBeenCalled()
+    page.onUnload()
+  },
+)
 it('updates grants in both directions and leaves triage on revocation without signing out', async () => {
   const { page, state, session, http, remove, deny } = await mount(true)
   const { recheck } = await import('../../runtime/http')
@@ -322,14 +326,18 @@ it('keeps a board-only triage grant but rejects a bare group id and other boards
   user.grants = [{ ...scope, module: 'wiki', group_id: 'wiki.' + id, permission: 'moderation.decide' }]
   const target = { school: scope.school, campus: scope.campus, id: 'page', section_id: id, state: 'published', revision: 1 }
   const previous = session.principal
+  const capabilities = session.capabilities
   try {
     session.principal = user
-    expect(allowed('triage')).toBe(true)
+    session.capabilities = ['moderation', 'wiki']
+    expect(allowed('triage', 'east')).toBe(true)
+    expect(allowed('triage', 'west')).toBe(false)
     expect(access(user, 'wiki', target).decide).toBe(true)
     expect(access(user, 'wiki', { ...target, section_id: id.slice(0, -1) + '5' }).decide).toBe(false)
     user.grants[0].group_id = id
-    expect(allowed('triage')).toBe(false)
+    expect(allowed('triage', 'east')).toBe(false)
   } finally {
+    session.capabilities = capabilities
     session.principal = previous
   }
 })
@@ -344,6 +352,7 @@ it('initializes attribution with only author.read and no task list or decision a
   user.grants = user.grants.filter((g) => g.permission === 'community.author.read')
   session.principal = user
   session.school = 'east'
+  session.capabilities = ['moderation']
   const state: Record<string, unknown> = {}
   const page = Object.assign(
     screen('quick', (v) => queue(v, true)),

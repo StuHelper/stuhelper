@@ -1,1 +1,1 @@
-<block/>
+<view style="direction: {{dir}};"/>

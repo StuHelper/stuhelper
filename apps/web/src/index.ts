@@ -106,6 +106,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: subject,
         meta: {
           title: 'academic.course',
+          hasLocalComposeAction: true,
           protectedContent: true,
           section: 'courses',
           product: 'home',
@@ -135,6 +136,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: subject,
         meta: {
           title: 'academic.teacher',
+          hasLocalComposeAction: true,
           protectedContent: true,
           section: 'teachers',
           product: 'home',

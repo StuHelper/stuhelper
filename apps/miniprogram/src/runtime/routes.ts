@@ -1,74 +1,23 @@
-import { queueGrant, type RouteMeta } from '@stuhelper/client-core'
+import { access, queueGrant, type Module, type Target } from '@stuhelper/client-core'
+import { routes, targets, corePath, isTab, type Route } from './core-routes'
+export { targets, isTab, type Route, type RootTab } from './core-routes'
+import { cancelIntent, pendingIntent, rememberIntent, stageTab } from './intent'
 import { session } from './session'
+import { currentTabHost } from './tab-host'
 import { t } from './i18n'
 import {
+  miniProgramExtensions,
+  mobileIcons,
+  type MiniProgramRouteMeta,
+  type MobileSlot,
   extensionRouteMeta,
   extensionTargetRoute,
   normalizeMiniProgramRoutePath,
 } from './extensions'
 
-const routes = {
-  compare: { title: 'compare.title', root: 'catalog', member: true },
-  recent: { title: 'compare.recentCourses', root: 'catalog', member: true },
-  votes: { title: 'me.reviewVotes', root: 'catalog', member: true },
-  homepage: { title: 'teacherHomepage.title', root: 'catalog', member: true },
-  grants: { title: 'openPlatform.authorizedApps.title', root: 'account', member: true },
-  feedback: { title: 'feedback.title', root: 'account', member: true },
-  developerApps: { title: 'openPlatform.developers.title', root: 'account', member: true },
-  discover: { title: 'nav.discover', menu: true, icon: 'home' },
-  catalog: { title: 'catalog.directory', menu: true, icon: 'book', member: true },
-  feed: { title: 'community.title', menu: true, icon: 'chat', member: true },
-  me: { title: 'nav.me', menu: true, icon: 'user' },
-  auth: { title: 'auth.login' },
-  consent: { title: 'consent.title', member: true },
-  legalReading: { title: 'legal.title', root: 'account', member: true },
-  subject: { title: 'academic.subject.facts', root: 'catalog', member: true },
-  search: { title: 'search.title', root: 'catalog', member: true },
-  editor: { title: 'academic.launcher.write', root: 'catalog', member: true },
-  review: { title: 'browse.reviews', root: 'catalog', member: true },
-  drafts: { title: 'me.reviews', root: 'catalog', member: true },
-  schedule: { title: 'schedule.title', root: 'catalog', member: true, capability: 'catalog' },
-  resources: { title: 'resources.title', root: 'resources', member: true },
-  resource: { title: 'search.kinds.resource', root: 'resources', member: true },
-  upload: { title: 'resources.new', root: 'resources', member: true },
-  wiki: { title: 'wiki.title', root: 'wiki', member: true, capability: 'wiki', sensitive: true },
-  wikiPage: {
-    title: 'search.kinds.wiki',
-    root: 'wiki',
-    path: '/subpackages/wiki/page',
-    member: true,
-    capability: 'wiki',
-    sensitive: true,
-  },
-  post: { title: 'search.kinds.post', root: 'community', member: true },
-  publish: { title: 'community.new', root: 'community', member: true },
-  groups: { title: 'groups.title', root: 'community', member: true },
-  group: { title: 'groups.title', root: 'community', member: true },
-  notifications: { title: 'notifications.title', root: 'account', member: true },
-  favorites: { title: 'favorites.title', root: 'account', member: true },
-  profile: { title: 'profile.title', root: 'account', member: true },
-  devices: { title: 'devices.title', root: 'account', member: true },
-  settings: { title: 'common.language', root: 'account' },
-  triage: {
-    title: 'capability.moderation',
-    root: 'moderation',
-    member: true,
-    permission: 'moderation.decide',
-  },
-  quick: { title: 'quick.title', root: 'moderation', member: true },
-} satisfies Record<string, RouteMeta>
-export type Route = keyof typeof routes
 export type AnyRoute = Route | (string & {})
-export interface ResolvedRouteMeta {
-  title: string
-  menu?: boolean
-  member?: boolean
-  permission?: string
-  capability?: string
-  root?: string
-  icon?: string
+export interface ResolvedRouteMeta extends Omit<MiniProgramRouteMeta, 'path'> {
   path?: string
-  sensitive?: boolean
 }
 export function meta(route: Route): ResolvedRouteMeta
 export function meta(route: string): ResolvedRouteMeta | undefined
@@ -76,58 +25,6 @@ export function meta(route: string): ResolvedRouteMeta | undefined {
   if (Object.hasOwn(routes, route)) return routes[route as Route]
   return extensionRouteMeta(route)
 }
-export function allowed(route: string) {
-  const info = meta(route)
-  if (!info) return false
-  const { permission, member, capability } = info
-  const p = session.principal
-  return (
-    (!member || !!p) &&
-    (!capability || session.capabilities.includes(capability)) &&
-    (!permission ||
-      !!p?.is_super_admin ||
-      !!p?.grants?.some((g) => g.permission === permission && (g.group_id === '*' || queueGrant(g))))
-  )
-}
-export const menu = (names: AnyRoute[]) =>
-  names.filter(allowed).map((value) => {
-    const info = meta(value)!
-    return { value, name: t(info.title), icon: info.icon }
-  })
-export const tabs = () =>
-  (Object.keys(routes) as Route[])
-    .filter((r) => meta(r).menu)
-    .map((value) => ({ value, name: t(meta(value).title), icon: meta(value).icon }))
-
-export function go(route: AnyRoute, params: Record<string, string> = {}, reset = false) {
-  const info = meta(route)
-  if (!info) return
-  const { root, menu, member } = info
-  if (member && !session.principal) return go('auth')
-  if (route !== 'consent' && route !== 'legalReading' && session.principal?.consent_required)
-    return go('consent', {}, true)
-  if (!allowed(route)) return
-  const isCore = Object.hasOwn(routes, route)
-  const rawPath = info.path ?? (root ? '/subpackages/' + root + '/' : '/pages/') + route
-  const path = normalizeMiniProgramRoutePath(rawPath)
-  if (!path) return
-  const query = new URLSearchParams({ ...params, school: params.school || session.school })
-    .toString()
-    .replace(/\+/g, '%20')
-  if (isCore && menu) wx.switchTab({ url: path })
-  else if (reset) wx.reLaunch({ url: path + '?' + query })
-  else wx.navigateTo({ url: path + '?' + query })
-}
-export const targets = {
-  course: 'subject',
-  teacher: 'subject',
-  post: 'post',
-  resource: 'resource',
-  review: 'review',
-  group: 'group',
-  wiki: 'wikiPage',
-  wiki_page: 'wikiPage',
-} as const
 export function openTarget(kind: string, code: string, school = session.school, id = '') {
   if ((kind === 'wiki' || kind === 'wiki_page') && (!school || !/^[1-9]\d{9}$/.test(code))) return
   const route =
@@ -136,4 +33,163 @@ export function openTarget(kind: string, code: string, school = session.school, 
   if (!route) return
   const target = Object.hasOwn(targets, kind) ? code : id || code
   if (target) go(route, { kind, code: target, school })
+}
+
+export const has = (capability: string) => session.capabilities.includes(capability)
+export function enabled(route: string): boolean {
+  const info = meta(route)
+  if (!info || (info.capability && !has(info.capability))) return false
+  if (route === 'publish' && session.postsEnabled === false) return false
+  if (route === 'compare' && !has('catalog')) return false
+  if (info.creates && session.principal?.closure_effective_at) return false
+  if (route === 'catalog') return has('catalog') || has('reviews') || has('resources')
+  if (route === 'feed')
+    return (
+      has('community') ||
+      has('groups') ||
+      miniProgramExtensions().some((ext) =>
+        ext.entries?.some(
+          (entry) =>
+            (entry.slot === 'square.sections' || entry.slot === 'groups.directory') &&
+            entry.route !== 'feed' &&
+            allowed(entry.route),
+        ),
+      )
+    )
+  return true
+}
+export function allowed(route: string, school = session.school) {
+  const info = meta(route)
+  const p = session.principal
+  return (
+    !!info &&
+    enabled(route) &&
+    (!info.member || !!p) &&
+    (!info.permission ||
+      !!p?.is_super_admin ||
+      !!p?.grants.some(
+        (g) =>
+          g.permission === info.permission &&
+          (g.group_id === '*' || (route === 'triage' && queueGrant(g))) &&
+          (g.school === '*' || !school || g.school === school),
+      ))
+  )
+}
+export function canModerate(module: Module, target: Target) {
+  if (!allowed('quick', target.school)) return false
+  const rights = access(session.principal, module, target)
+  return rights.direct || rights.decide || !!rights.reveal
+}
+export const menu = (names: AnyRoute[]) =>
+  names
+    .filter((name) => allowed(name))
+    .map((value) => {
+      const info = meta(value)!
+      return { value, name: t(info.title), icon: info.icon }
+    })
+export const tabs = () => menu(Object.keys(routes).filter(isTab))
+
+export function slotEntries(slot: MobileSlot) {
+  return miniProgramExtensions()
+    .flatMap((ext) => ext.entries ?? [])
+    .filter((e) => e.slot === slot && allowed(e.route))
+    .sort((a, b) => a.order - b.order)
+    .map((e) => ({
+      value: e.route,
+      name: t(e.labelKey ?? meta(e.route)!.title),
+      icon: mobileIcons[e.icon],
+      params: e.params,
+    }))
+}
+export function creationActions() {
+  if (session.principal?.closure_effective_at) return []
+  return [
+    ...(enabled('publish')
+      ? [{ value: 'publish', name: t('compose.post'), icon: mobileIcons.message }]
+      : []),
+    ...(enabled('editor') && has('catalog')
+      ? [
+          {
+            value: 'editor',
+            name: t('compose.review'),
+            icon: mobileIcons.edit,
+            params: { mode: 'pick' },
+          },
+        ]
+      : []),
+    ...(enabled('upload')
+      ? [{ value: 'upload', name: t('compose.resource'), icon: mobileIcons.upload }]
+      : []),
+    ...slotEntries('compose.actions'),
+  ]
+}
+
+function navigate(route: string, params: Record<string, string>, reset = false) {
+  const info = meta(route)!
+  const path = normalizeMiniProgramRoutePath(
+    Object.hasOwn(routes, route) ? corePath(route as Route) : info.path!,
+  )
+  if (!path) return
+  if (isTab(route)) {
+    stageTab(route, params)
+    wx.switchTab({ url: path })
+    return
+  }
+  const query = new URLSearchParams({ ...params, school: params.school || session.school })
+    .toString()
+    .replace(/\+/g, '%20')
+  const url = path + '?' + query
+  if (reset) wx.reLaunch({ url })
+  else wx.navigateTo({ url })
+}
+
+export function signIn(route: string, params: Record<string, string> = {}, reset = false) {
+  rememberIntent(route, params, params.school || (meta(route)?.requireSchool ? session.school : ''))
+  navigate('auth', {}, reset)
+}
+export function go(route: AnyRoute, params: Record<string, string> = {}, reset = false) {
+  const info = meta(route)
+  if (!info) return
+  const school = params.school || session.school
+  if (!enabled(route)) return unavailable(reset)
+  if (info.member && !session.principal) return signIn(route, params, reset)
+  if (route !== 'consent' && route !== 'legalReading' && session.principal?.consent_required) {
+    rememberIntent(route, params, school)
+    return navigate('consent', {}, true)
+  }
+  if (!allowed(route, school)) return unavailable(reset)
+  if (info.requireSchool && !school) {
+    rememberIntent(route, params, '')
+    return requestSchool()
+  }
+  navigate(route, params, reset)
+}
+function requestSchool() {
+  const host = currentTabHost()
+  if (host) host.chooseSchool()
+  else navigate('discover', {})
+}
+function unavailable(reset: boolean) {
+  if (reset) navigate('discover', {})
+  wx.showToast({ title: t('notFound.disabled'), icon: 'none' })
+}
+export function restoreIntent(attempt = pendingIntent()?.attempt) {
+  const target = pendingIntent()
+  if (target?.attempt !== attempt) return
+  if (session.principal?.consent_required) return navigate('consent', {}, true)
+  if (!target) return navigate('discover', {})
+  const { route, school, tab, section, params } = target
+  if (meta(route)?.requireSchool && !school && !session.school) return requestSchool()
+  cancelIntent()
+  if (school && !session.schools.some((s) => s.slug === school)) return unavailable(true)
+  go(
+    route,
+    {
+      ...params,
+      ...(school ? { school } : {}),
+      ...(tab ? { tab } : {}),
+      ...(section ? { section } : {}),
+    },
+    true,
+  )
 }

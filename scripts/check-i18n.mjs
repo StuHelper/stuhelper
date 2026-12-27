@@ -68,6 +68,12 @@ export function extractStaticKeys(source) {
   for (const [, , key] of source.matchAll(pattern)) {
     if (!key.endsWith('.')) keys.add(key)
   }
+  // Route metadata may select the title in a conditional or a Dart map.
+  for (const [, choices] of source.matchAll(/\btitleKeysByKind\s*:\s*\{([^{}]*)\}/g)) {
+    for (const [, , key] of choices.matchAll(/:\s*(['"])([\w.-]+)\1/g)) keys.add(key)
+  }
+  const titles = /\btitleKey\s*:[^,;{}?]*\?\s*(['"`])([\w.-]+)\1\s*:\s*(['"`])([\w.-]+)\3/g
+  for (const [, , yes, , no] of source.matchAll(titles)) keys.add(yes).add(no)
   // Flutter stores module labels in maps and passes the selected key to tr().
   for (const [, , key] of source.matchAll(/(['"`])(quick\.modules\.[\w-]+)\1/g)) keys.add(key)
   return keys
@@ -79,6 +85,52 @@ export function checkBareHan(text, path) {
   return source
 }
 
+// Match the formatter's named parameters and Vue's escaped literals (e.g. {'@'}).
+function placeholders(value, path) {
+  const tokens = /\{(?:[\w.-]+|'[^'{}]*')\}/g
+  assert(!/[{}]/.test(value.replace(tokens, '')), path + ': malformed placeholder')
+  return (value.match(tokens) ?? []).sort()
+}
+
+export function checkLocale(source, translated, path) {
+  for (const [key, value] of Object.entries(source)) {
+    assert(Object.hasOwn(translated, key), path + ' missing ' + key)
+    const where = path + ' ' + key
+    assert.deepEqual(
+      placeholders(translated[key], where),
+      placeholders(value, 'zh-CN ' + key),
+      where + ': placeholder mismatch',
+    )
+  }
+  for (const key of Object.keys(translated)) assert(Object.hasOwn(source, key), path + ' orphan ' + key)
+}
+
+export function checkWxmlBindings(text, bundle, path) {
+  const source = stripComments(text, path)
+  // Ignore string literals inside bindings. A dictionary lookup returns raw text.
+  const lookup = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:msg|i18n)\s*\[\s*(['"])([\w.-]+)\1\s*\]/g
+  for (const [, expression] of source.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
+    for (const [, , key] of expression.matchAll(lookup)) {
+      if (!key) continue
+      const token = bundle[key]?.match(/\{[\w.-]+\}/)?.[0]
+      assert(!token, path + ': raw WXML binding ' + key + ' exposes ' + token)
+    }
+  }
+}
+
+function sourceReferences(path, source) {
+  // Include keys held in maps, ternaries and callbacks as possible references,
+  // but don't treat arbitrary quoted strings as required translations.
+  const literals = new Set()
+  const prefixes = new Set()
+  for (const [, , key] of source.matchAll(/(['"`])([\w.*-]+)(?=\1|\$)/g)) {
+    if (key.endsWith('.') && /^\w+\.\w+\./.test(key)) prefixes.add(key)
+    else if (key.includes('.')) literals.add(key)
+  }
+  const wxml = path.endsWith('.wxml') ? source : undefined
+  return { path, keys: extractStaticKeys(source), literals, prefixes, wxml }
+}
+
 export function* scanSources(dir) {
   for (const file of readdirSync(dir, { withFileTypes: true })) {
     if (['node_modules', 'dist', 'generated'].includes(file.name)) continue
@@ -87,11 +139,11 @@ export function* scanSources(dir) {
     if (file.isDirectory()) yield* scanSources(path)
     else if (path.startsWith('apps/native/lib/') && path.endsWith('.dart') && !/\.(?:g|gen)\.dart$/.test(path)) {
       const source = checkBareHan(readFileSync(path, 'utf8'), path)
-      yield { path, keys: extractStaticKeys(source) }
+      yield sourceReferences(path, source)
     }
     else if (/\.(?:vue|[mc]?[jt]sx?|html|css|wxml|wxss)$/.test(file.name) && !file.name.includes('.test.')) {
       const source = checkBareHan(readFileSync(path, 'utf8'), path)
-      if (!path.endsWith('.css')) yield { path, keys: extractStaticKeys(source) }
+      if (!path.endsWith('.css')) yield sourceReferences(path, source)
     }
   }
 }
@@ -169,6 +221,90 @@ export function quickModuleKeys(moderation) {
   return moderationModules(moderation).map((name) => 'quick.modules.' + name)
 }
 
+function checkClosedKeys(keys, expected, matches, path) {
+  for (const key of expected) assert(keys.has(key), path + ' missing ' + key)
+  for (const key of keys) {
+    if (matches(key)) assert(expected.has(key), path + ' orphan ' + key)
+  }
+}
+
+export function checkNotificationKeys(keys, notifications, path) {
+  const events = new Set(notifications)
+  const isEvent = (key) => /^notifications\.(?!boxes\.|preferences\.)[^.]+\./.test(key)
+  assert(
+    notifications.length === 36 && events.size === 36 && notifications.every(isEvent),
+    'Expected 36 distinct public notification events',
+  )
+  checkClosedKeys(keys, events, isEvent, path)
+}
+
+function family(prefix, names) {
+  return names.split(' ').map((name) => prefix + '.' + name)
+}
+
+// moderationCase and Flutter reuse existing labels for fields and enums.
+// Only the module and task kind sets come from the server's dynamic key export.
+export function checkModerationKeys(tier, keys, moderation, path) {
+  const quick = tier === 'user'
+  const prefix = quick ? 'quick' : 'page.moderation'
+  const kinds = moderation.filter((key) => key.startsWith('page.moderation.taskKind.'))
+  assert(kinds.length, 'No moderation task kinds exported')
+  const fields = prefix + '.fields.'
+  const values = prefix + '.values.'
+  const expected = new Set([
+    ...moderationModules(moderation).map((name) => prefix + '.modules.' + name),
+    ...kinds.map((key) => key.replace('page.moderation', prefix)),
+    ...family(fields + 'profiles', 'current_display_name pending_display_name'),
+    ...family(fields + 'groups', 'kind join_mode visibility tags'),
+    ...family(fields + 'wiki', 'base_title base_slug slug added_lines removed_lines category reason version_no'),
+    fields + 'teacher_homepage.page_visibility',
+    ...family(values + 'teacher_homepage.page_visibility', 'visible hidden stopped'),
+    ...family(quick ? 'groups.kinds' : values + 'groups.kind', 'study club course project interest'),
+    ...family(quick ? 'groups.joinModes' : values + 'groups.join_mode', 'open approval invite_only'),
+    ...family(quick ? 'groups.visibilities' : values + 'groups.visibility', 'school members_only campus'),
+    ...family(quick ? 'teacherHomepage.kinds' : values + 'teacher_homepage.request_kind', 'hide correction supplement'),
+    ...family('resources', 'original known unknown'),
+    'auth.username',
+    prefix + '.originalCategory',
+    ...(quick ? [
+      ...family('community', 'location time contact'),
+      ...family('resources', 'origin source author license tags'),
+      'academic.course', 'teacherHomepage.requestKind', 'teacherHomepage.reason',
+    ] : [
+      ...family(fields + 'community', 'tags location time_hint contact_hint'),
+      ...family(fields + 'resources', 'course origin source author license tags'),
+      ...family(fields + 'teacher_homepage', 'request_kind reason'),
+    ]),
+  ])
+  const closed = [fields, values, prefix + '.modules.', prefix + '.taskKind.']
+  if (quick) closed.push('groups.kinds.', 'groups.joinModes.', 'groups.visibilities.', 'teacherHomepage.kinds.')
+  checkClosedKeys(keys, expected, (key) => closed.some((start) => key.startsWith(start)), path)
+  return expected
+}
+
+// Reverse lookup is only conclusive in families whose dynamic consumers are
+// known. Never infer that all keys are used just because code builds "quick.".
+const auditedFamilies = {
+  user: /^(?:(?:home|groups|community|notifications|quick|compare)\.|academic\.(?:draft|author|subject)\.|schedule\.weekday)/,
+  admin: /^page\.moderation\./,
+}
+
+export function checkOrphanKeys(tier, keys, sources, required) {
+  const used = new Set(required)
+  const dynamic = new Set()
+  for (const source of sources) {
+    for (const key of source.keys) used.add(key)
+    for (const key of source.literals ?? []) used.add(key)
+    for (const prefix of source.prefixes ?? []) dynamic.add(prefix)
+  }
+  const prefixes = [...dynamic]
+  const roots = new Set([...used].map((key) => key.split('.')[0]))
+  for (const key of keys) {
+    if (!auditedFamilies[tier].test(key) && roots.has(key.split('.')[0])) continue
+    assert(used.has(key) || prefixes.some((prefix) => key.startsWith(prefix)), tier + ' orphan ' + key)
+  }
+}
+
 export function checkStaticKeys(sources, keys, locale) {
   for (const source of sources) {
     for (const key of source.keys) assert(keys.has(key), source.path + ': ' + locale + ' missing ' + key)
@@ -191,12 +327,12 @@ if (import.meta.main) {
     const required = [
       ...(tier === 'user'
         ? [
-            ...quickModuleKeys(dynamic.moderation),
             ...'approve reject hide remove restore feature unfeature pin unpin lock unlock archive'
               .split(' ')
               .map((action) => 'quick.' + action),
             ...dynamic.notifications,
             ...dynamic.violation,
+            ...family('community', 'course resource campus market team errand agency open in_progress completed closed'),
             'profile.show_avatar',
             'profile.show_bio',
             'profile.show_school',
@@ -233,17 +369,25 @@ if (import.meta.main) {
         ? [...dynamic.moderation, ...dynamic.policies, ...dynamic.permissions]
         : []),
     ]
+    const base = localeBundle(dir + '/zh-CN', domains)
+    const keys = new Set(Object.keys(base))
+    const moderation = checkModerationKeys(tier, keys, dynamic.moderation, dir + '/zh-CN')
+    if (tier === 'user') checkNotificationKeys(keys, dynamic.notifications, dir + '/zh-CN')
+    checkStaticKeys(relevant, keys, dir + '/zh-CN')
+    for (const k of required) assert(keys.has(k), dir + '/zh-CN missing ' + k)
+    for (const source of relevant) {
+      if (source.wxml) checkWxmlBindings(source.wxml, base, source.path)
+    }
+    checkOrphanKeys(tier, keys, relevant, [...required, ...moderation])
     const english = localeBundle(dir + '/en-US', domains)
-    for (const locale of locales) {
+    for (const locale of locales.slice(1)) {
       const path = dir + '/' + locale
       const bundle = locale === 'en-US' ? english : localeBundle(path, domains)
+      checkLocale(base, bundle, path)
       checkBareEnglish(locale, bundle, english, path)
-      const keys = new Set(Object.keys(bundle))
-      checkStaticKeys(relevant, keys, path)
-      for (const k of required) assert(keys.has(k), path + ' missing ' + k)
     }
     console.log(tier, locales.length, 'locales OK')
   }
   assert.deepEqual(diff(), [])
-  console.log('Static, dynamic, placeholder, Han and English checks passed')
+  console.log('Static, dynamic, orphan, placeholder, WXML, Han and English checks passed')
 }

@@ -17,6 +17,7 @@ Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
     onPressed: () async {
       await showModalBottomSheet<void>(
         context: c,
+        useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
         builder: (_) => QuickModerationSheet(target: target),
@@ -43,13 +44,6 @@ class ModerationTriageScreen extends StatefulWidget {
   State<ModerationTriageScreen> createState() => _TriageState();
 }
 
-typedef QueueScope = ({
-  String school,
-  String campus,
-  String module,
-  String groupId,
-});
-
 class _TriageState extends State<ModerationTriageScreen> {
   late final s = context.session;
   CardTarget? get target => widget.target;
@@ -65,33 +59,7 @@ class _TriageState extends State<ModerationTriageScreen> {
   ({Uint8List bytes, String mime})? attachment;
   late QueueScope scope;
 
-  Set<QueueScope> get scopes {
-    final user = s.user;
-    final grants = user?.grants.where(queueGrant) ?? <Grant>[];
-    String specific(String v) => v == '*' ? '' : v;
-    return {
-      if (user?.isSuperAdmin == true)
-        (school: s.http.school, campus: '', module: '', groupId: ''),
-      for (final g in grants.where(
-        (g) => g.school == '*' || g.school == s.http.school,
-      ))
-        (
-          school: s.http.school,
-          campus: specific(g.campus),
-          module: specific(g.module),
-          groupId: specific(g.groupId),
-        ),
-      for (final g in grants)
-        (
-          school: specific(g.school),
-          campus: specific(g.campus),
-          module: specific(g.module),
-          groupId: specific(g.groupId),
-        ),
-      if (user?.isSuperAdmin == true)
-        (school: '', campus: '', module: '', groupId: ''),
-    };
-  }
+  Set<QueueScope> get scopes => moderationScopes(s.user, s.http.school);
 
   @override
   void initState() {
@@ -410,18 +378,17 @@ class _TriageState extends State<ModerationTriageScreen> {
         !locked && !loading && error == null && (direct || data != null);
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          c.tr(target == null ? 'capability.moderation' : 'quick.title'),
-        ),
+        title: Text(c.tr(target == null ? 'me.workbench' : 'quick.title')),
         actions: [
           IconButton(
+            tooltip: c.tr('common.refresh'),
             onPressed: loading ? null : load,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsetsDirectional.all(16),
+        padding: const EdgeInsetsDirectional.all(ShSharedTokens.spacePage),
         children: [
           if (target != null)
             Wrap(
@@ -451,7 +418,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           else ...[
             if (scopes.length > 1)
               Choice(
-                c.tr('quick.triage'),
+                c.tr('quick.scope'),
                 scope,
                 {
                   for (final option in scopes)
@@ -499,23 +466,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                     if (actions.contains(intent)) select(intent);
                     return false;
                   },
-                  child: Tile(
-                    data.preview.title,
-                    caption: [
-                      data.ticketNo,
-                      if (data.module == 'wiki')
-                        c.tr('wiki.${data.contentKind}'),
-                      if (data.module == 'wiki') data.groupId,
-                      data.reason,
-                      data.preview.body,
-                      if (data.preview.originalBody != null)
-                        '− ${data.preview.originalBody}',
-                      if (data.preview.proposedBody != null)
-                        '+ ${data.preview.proposedBody}',
-                      for (final f in data.preview.fields ?? <Field2>[])
-                        '${f.key} · ${f.value}',
-                    ].join('\n'),
-                  ),
+                  child: _caseCard(c, data),
                 ),
                 for (final a in data.preview.attachments ?? <Attachment>[])
                   Run(
@@ -533,6 +484,11 @@ class _TriageState extends State<ModerationTriageScreen> {
                     key: ObjectKey(file.bytes),
                   ),
               ],
+              if (actions.isNotEmpty)
+                Text(
+                  c.tr('quick.action'),
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
               Wrap(
                 spacing: 6,
                 children: [
@@ -544,11 +500,20 @@ class _TriageState extends State<ModerationTriageScreen> {
                     ),
                 ],
               ),
-              if (destructive)
+              if (destructive) ...[
                 violations(c, category, (v) => setState(() => category = v)),
+                if (category == null)
+                  Text(c.tr('violation.required'))
+                else
+                  TextButton(
+                    onPressed: () => setState(() => category = null),
+                    child: Text(c.tr('quick.clearCategory')),
+                  ),
+              ],
               Input(
                 c.tr('quick.reason'),
                 (v) => setState(() => reason = v),
+                initial: reason,
                 multiline: true,
               ),
               if (reveal != null)
@@ -584,7 +549,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                     if (actions.contains(positive))
                       TextButton(
                         onPressed: () => select(positive),
-                        child: Text(c.tr('quick.approve')),
+                        child: Text(c.tr('quick.$positive')),
                       ),
                     if (actions.contains(negative))
                       TextButton(
@@ -615,4 +580,98 @@ String moderationModuleLabel(BuildContext c, String module) {
     for (final extension in c.extensions) ...extension.moderationModuleKeys,
   };
   return c.tr(keys[module] ?? 'capability.moderation');
+}
+
+String _categoryLabel(BuildContext c, String code) =>
+    ViolationCategory.values.any((category) => category.value == code)
+    ? c.tr('violation.categories.$code.name')
+    : code;
+
+String _fieldText(BuildContext c, String module, Field2 field) {
+  final key = '$module.${field.key}', value = field.value;
+  final labelKey = switch (key) {
+    'community.tags' => 'resources.tags',
+    'community.time_hint' => 'community.time',
+    'community.contact_hint' => 'community.contact',
+    'community.location' ||
+    'resources.origin' ||
+    'resources.source' ||
+    'resources.author' ||
+    'resources.license' ||
+    'resources.tags' => key,
+    'resources.course' => 'academic.course',
+    'profiles.username' => 'auth.username',
+    'teacher_homepage.request_kind' => 'teacherHomepage.requestKind',
+    'teacher_homepage.reason' => 'teacherHomepage.reason',
+    'teacher_homepage.category' => 'quick.originalCategory',
+    _ => 'quick.fields.$key',
+  };
+  // Free text is evidence. Only translate a member of the field's own enum.
+  final text = switch (key) {
+    'groups.kind' when GroupKind.values.any((kind) => kind.value == value) =>
+      c.tr('groups.kinds.$value'),
+    'groups.join_mode'
+        when GroupJoinMode.values.any((mode) => mode.value == value) =>
+      c.tr('groups.joinModes.$value'),
+    'groups.visibility'
+        when value == 'campus' ||
+            GroupVisibility.values.any((v) => v.value == value) =>
+      c.tr('groups.visibilities.$value'),
+    'resources.origin'
+        when const {'original', 'known', 'unknown'}.contains(value) =>
+      c.tr('resources.$value'),
+    'teacher_homepage.request_kind'
+        when TeacherHomepageRequestPayloadKind.values.any(
+          (k) => k.value == value,
+        ) =>
+      c.tr('teacherHomepage.kinds.$value'),
+    'teacher_homepage.page_visibility'
+        when TeacherHomepageControlsStatePageVisibility.values.any(
+          (v) => v.value == value,
+        ) =>
+      c.tr('quick.values.teacher_homepage.page_visibility.$value'),
+    'teacher_homepage.category' => _categoryLabel(c, value),
+    _ => value,
+  };
+  final label = c.tr(labelKey);
+  return '${label == labelKey ? field.key : label} · $text';
+}
+
+Widget _caseCard(BuildContext c, TaskDetail data) {
+  final preview = data.preview;
+  final scope = [
+    data.school,
+    data.campus,
+    if (data.module == 'wiki') data.groupId,
+  ].where((s) => s.isNotEmpty).join(' · ');
+  final kindKey = 'quick.taskKind.${data.contentKind}';
+  final kind = c.tr(kindKey);
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Tile(
+        '${kind == kindKey ? data.contentKind : kind} · ${moderationModuleLabel(c, data.module)}',
+        caption: [
+          if (scope.isNotEmpty) '${c.tr('quick.scope')} · $scope',
+          '${c.tr('quick.ticketNo')} · \u2066${data.ticketNo}\u2069',
+          if (preview.shortCode.isNotEmpty)
+            '${c.tr('quick.targetCode')} · \u2066${preview.shortCode}\u2069',
+          if (data.category.isNotEmpty)
+            '${c.tr('quick.originalCategory')} · ${_categoryLabel(c, data.category)}',
+          if (data.reason.isNotEmpty)
+            '${c.tr('academic.review.reason')} · ${data.reason}',
+        ].join('\n'),
+      ),
+      Tile(
+        preview.title,
+        caption: [
+          if (preview.body.isNotEmpty) preview.body,
+          if (preview.originalBody != null) '− ${preview.originalBody}',
+          if (preview.proposedBody != null) '+ ${preview.proposedBody}',
+          for (final field in preview.fields ?? <Field2>[])
+            _fieldText(c, data.module, field),
+        ].join('\n'),
+      ),
+    ],
+  );
 }

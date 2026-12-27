@@ -1,5 +1,11 @@
 import { bufferedResponse, HttpError } from './http'
 
+// Only wx.request's fail callback reports a transport failure. Setup, decoding
+// and other JavaScript errors keep their identity and use the internal message.
+export function wechatErrorCode(error: unknown) {
+  return error instanceof HttpError ? error.code : 'internal'
+}
+
 export interface WechatRequestOptions {
   url: string
   method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'TRACE'
@@ -79,9 +85,10 @@ export function createWechatTransport(
             reject(error)
           }
         },
-        fail() {
+        fail(error) {
           cleanup()
-          reject(new HttpError(0, 'network'))
+          if (signal.aborted) reject(signal.reason)
+          else reject(error instanceof Error ? error : new HttpError(0, 'network'))
         },
       })
       signal.addEventListener('abort', abort, { once: true })

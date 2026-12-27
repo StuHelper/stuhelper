@@ -1,6 +1,7 @@
 {
   "compare.title": "Comparar",
   "compare.description": "Compara hasta 4 cursos o docentes en las 5 dimensiones.",
+  "compare.mobileDescription": "Elige hasta 4 cursos para comparar las puntuaciones y el número de reseñas en cinco criterios.",
   "compare.add": "Comparar",
   "compare.added": "En comparación",
   "compare.open": "Ver comparación",
@@ -16,6 +17,7 @@
   "compare.range": "Periodo de análisis",
   "compare.rangeAll": "Todo el historial",
   "compare.emptyHint": "Usa el buscador de arriba para añadir elementos o pulsa «Comparar» en la página de un curso o profesor.",
+  "compare.mobileEmpty": "Busca cursos y añádelos a la comparación. También puedes añadirlos desde la página de cada curso.",
   "compare.browseCourses": "Explorar cursos",
   "compare.browseTeachers": "Explorar profesores"
 }

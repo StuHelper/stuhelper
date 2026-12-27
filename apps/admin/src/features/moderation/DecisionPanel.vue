@@ -85,20 +85,8 @@ const actions = computed<Decision['action'][]>(() => {
       : []
   return current ? adapter.actions(current) : []
 })
-const initialCategory = computed(() => task.value?.category || undefined)
-watch(
-  initialCategory,
-  (value) => {
-    category.value = value
-  },
-  { immediate: true },
-)
 const dirty = computed(
-  () =>
-    !!action.value ||
-    !!reason.value ||
-    category.value !== initialCategory.value ||
-    revealDirty.value,
+  () => !!action.value || !!reason.value || !!category.value || revealDirty.value,
 )
 const deciding = useScopedMutation<Decision>(async (http, body, key) => {
   const detailKey = queryKey.value
@@ -122,7 +110,7 @@ const deciding = useScopedMutation<Decision>(async (http, body, key) => {
   }
   reason.value = ''
   action.value = undefined
-  category.value = initialCategory.value
+  category.value = undefined
 
   await invalidate(direct)
 })
@@ -149,7 +137,7 @@ function submit() {
   deciding.mutate(
     {
       action: action.value,
-      category: category.value,
+      category: category.value || undefined,
       reason: reason.value.trim() || undefined,
       expected_revision: expectedRevision,
     },
@@ -232,7 +220,7 @@ const errorText = useErrorText()
               {{ t(`page.moderation.actionHint.${action}`) }}
             </p>
             <FormItem
-              :label="t('page.moderation.category')"
+              :label="t('page.moderation.category') + ' · ' + t('common.optional')"
               html-for="decisionpanel-field-category"
             >
               <Select

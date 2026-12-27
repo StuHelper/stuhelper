@@ -5,5 +5,6 @@
   "mp.exportFile": "Exportar archivo",
   "mp.receipt": "Número de referencia de la solicitud",
   "mp.upvote": "De acuerdo",
-  "mp.downvote": "En desacuerdo"
+  "mp.downvote": "En desacuerdo",
+  "mp.compare": "Comparar cursos"
 }

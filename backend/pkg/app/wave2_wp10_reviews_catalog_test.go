@@ -404,6 +404,18 @@ func TestWave2WP10PhotoExclusion(t *testing.T) {
 	f.count(2, `SELECT count(*) FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id WHERE a.id IN ($1,$2) AND a.state='deleted' AND b.ref_count=0`, aid, photoID)
 }
 
+const nextClassDayPath = "me/next-class-day?school=east"
+
+func readNextClassDay(t *testing.T, c client) catalog.NextClassDay {
+	t.Helper()
+	w := c.do("GET", nextClassDayPath, "", 200)
+	d := decode[catalog.NextClassDay](t, w)
+	if w.Header().Get("Cache-Control") != "no-store" || d.Items == nil || d.TodayItems == nil || d.TomorrowItems == nil {
+		t.Fatal(w.Header(), w.Body)
+	}
+	return d
+}
+
 func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
@@ -419,16 +431,7 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	if len(decode[[]catalog.RecentCourse](t, m.do("GET", recent, "", 200))) != 0 || len(decode[[]catalog.RecentCourse](t, root.do("GET", recent, "", 200))) != 1 {
 		t.Fatal("wrong recent course owner")
 	}
-	const next = "me/next-class-day?school=east"
-	read := func(c client) catalog.NextClassDay {
-		t.Helper()
-		w := c.do("GET", next, "", 200)
-		if w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal(w.Header())
-		}
-		return decode[catalog.NextClassDay](t, w)
-	}
-	if d := read(m); d.State != "empty" || len(d.Items) != 0 {
+	if d := readNextClassDay(t, m); d.State != "empty" || len(d.Items) != 0 {
 		t.Fatal(d)
 	}
 	loc, err := time.LoadLocation("Asia/Shanghai")
@@ -443,19 +446,96 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	offering := decode[[]catalog.TermOffering](t, m.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+term, "", 200))[0]
 	class := offering.Classes[0]
 	m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","course_id":%q,"term_id":%q,"class_id":%q}`, f.course.ID, term, class.ID), 200)
-	if d := read(m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
+	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
 		t.Fatal(d)
 	}
 	root.do("PUT", "admin/schools/east/classes/"+class.ID+"/schedules", `{"schedules":[{"weekday":1,"weeks":[1,2],"start_period":2,"end_period":2,"location":"B"},{"weekday":1,"weeks":[1],"start_period":1,"end_period":1,"location":"A"},{"weekday":2,"weeks":[1],"start_period":1,"end_period":1,"location":"C"}]}`, 200)
-	d := read(m)
+	d := readNextClassDay(t, m)
 	if d.State != "available" || d.Date == nil || *d.Date != monday.Format(time.DateOnly) || d.TimeZone != "Asia/Shanghai" || len(d.Items) != 2 {
 		t.Fatal(d)
 	}
 	first := d.Items[0]
-	if first.CourseID != f.course.ID || first.CourseName != f.course.Name || first.Location != "A" || first.StartsAt.In(loc).Hour() != 8 || first.EndsAt.In(loc).Minute() != 45 || first.StartPeriod != 1 || len(first.Teachers) != 1 || first.Teachers[0].ID != f.course.TeacherIDs[0] || d.Items[1].Location != "B" {
+	if first.CourseID != f.course.ID || first.CourseShortCode != f.course.ShortCode || first.CourseName != f.course.Name || first.Location != "A" || first.StartsAt.In(loc).Hour() != 8 || first.EndsAt.In(loc).Minute() != 45 || first.StartPeriod != 1 || len(first.Teachers) != 1 || first.Teachers[0].ID != f.course.TeacherIDs[0] || d.Items[1].Location != "B" {
 		t.Fatal(d)
 	}
-	if other := read(root); other.State != "empty" {
+	if other := readNextClassDay(t, root); other.State != "empty" {
 		t.Fatal(other)
+	}
+}
+
+func TestNextClassDayCurrentEnrollments(t *testing.T) {
+	t.Parallel()
+	f := reviewClients(t)
+	m, root := f.member, f.root
+	if ok, err := m.api.Queries().IsPostgres18(t.Context()); err != nil || !ok {
+		t.Fatalf("expected PostgreSQL 18, got %t, %v", ok, err)
+	}
+	// Keep school time between 06:00 and 18:00 so the fixture cannot cross a
+	// period or date boundary while requests run, including on Sundays.
+	now := time.Now().UTC()
+	zone := "UTC"
+	if now.Hour() < 6 || now.Hour() >= 18 {
+		zone = "Etc/GMT+12"
+	}
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := now.In(loc)
+	weekday := (int(today.Weekday())+6)%7 + 1
+	monday := today.AddDate(0, 0, 1-weekday).Format(time.DateOnly)
+	term := f.terms[0].ID
+	f.exec("UPDATE core.terms SET starts_on=$2::text::date,ends_on=$2::text::date+14 WHERE id=$1", term, monday)
+	offering := decode[[]catalog.TermOffering](t, m.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+term, "", 200))[0]
+	manual := offering.Classes[0].ID
+	schedules := "admin/schools/east/classes/" + manual + "/schedules"
+	root.do("PUT", schedules, fmt.Sprintf(`{"schedules":[{"weekday":%[1]d,"weeks":[1],"start_period":3,"end_period":3},{"weekday":%[1]d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday), 200)
+	enrolled := decode[catalog.UserEnrollment](t, m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","course_id":%q,"term_id":%q,"class_id":%q}`, f.course.ID, term, manual), 200))
+	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
+		t.Fatal(d)
+	}
+	root.do("PUT", "admin/schools/east/terms/"+term+"/timetable", fmt.Sprintf(`{"expected_revision":0,"week_one_start":%q,"timezone":%q,"periods":[{"number":1,"start":"01:00","end":"02:00"},{"number":2,"start":"03:00","end":"19:00"},{"number":3,"start":"20:00","end":"21:00"}]}`, monday, zone), 200)
+	synced := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", fmt.Sprintf(`{"name":"Synced","schedules":[{"weekday":%d,"weeks":[1],"start_period":2,"end_period":2},{"weekday":%d,"weeks":[%d],"start_period":1,"end_period":1}]}`, weekday, weekday%7+1, weekday/7+1), 200))
+	syncer := wp04Enrollments(t, f)
+	syncer.result.Items[0].ClassID = synced.ID
+	checks := 0
+	syncer.result.VerifyInTx = func(context.Context, Tx) error {
+		checks++
+		return nil
+	}
+	d := readNextClassDay(t, m)
+	if checks != 1 || d.State != "available" || d.Date == nil || *d.Date != d.TodayDate || d.TimeZone != zone ||
+		d.TodayDate != today.Format(time.DateOnly) || d.TomorrowDate != today.AddDate(0, 0, 1).Format(time.DateOnly) ||
+		len(d.TodayItems) != 3 || d.TodayItems[0].StartPeriod != 1 || d.TodayItems[1].StartPeriod != 2 || d.TodayItems[2].StartPeriod != 3 ||
+		len(d.Items) != 2 || d.Items[0].StartPeriod != 2 || d.Items[1].StartPeriod != 3 || len(d.TomorrowItems) != 1 {
+		t.Fatalf("checks=%d day=%+v", checks, d)
+	}
+	for _, lessons := range [][]catalog.NextLesson{d.TodayItems, d.TomorrowItems, d.Items} {
+		for _, lesson := range lessons {
+			if lesson.CourseShortCode != f.course.ShortCode {
+				t.Fatal(lesson)
+			}
+		}
+	}
+	syncer.result.VerifyInTx = func(context.Context, Tx) error { return Conflict() }
+	m.do("GET", nextClassDayPath, "", 409)
+	syncer.result.Authorized = false
+	if d := readNextClassDay(t, m); len(d.TodayItems) != 2 || len(d.TomorrowItems) != 0 || len(d.Items) != 1 || d.Items[0].StartPeriod != 3 {
+		t.Fatal(d)
+	}
+	f.exec("UPDATE core.terms SET ends_on=$2::text::date WHERE id=$1", term, today.Format(time.DateOnly))
+	root.do("PUT", schedules, fmt.Sprintf(`{"schedules":[{"weekday":%d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday), 200)
+	if d := readNextClassDay(t, m); d.State != "empty" || d.Date != nil || len(d.Items) != 0 || d.TimeZone != zone ||
+		d.TodayDate != today.Format(time.DateOnly) || len(d.TodayItems) != 1 ||
+		d.TomorrowDate != today.AddDate(0, 0, 1).Format(time.DateOnly) || len(d.TomorrowItems) != 0 {
+		t.Fatal(d)
+	}
+	m.do("DELETE", "me/enrollments/"+enrolled.ID, "", 204)
+	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "enrollment_unavailable" || len(d.TodayItems)+len(d.TomorrowItems)+len(d.Items) != 0 {
+		t.Fatal(d)
+	}
+	history := decode[catalog.ScheduleResponse](t, m.do("GET", "me/schedule?school=east", "", 200))
+	if len(history.Items) != 1 || history.Items[0].Enrollment.Source != "synced" || len(history.Items[0].Meetings) != 2 {
+		t.Fatal(history)
 	}
 }

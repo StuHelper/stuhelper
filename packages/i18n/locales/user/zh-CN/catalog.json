@@ -12,5 +12,9 @@
   "catalog.redirect": "该条目已合并，现已转到最新页面。",
   "catalog.school": "学校",
   "catalog.shortCode": "短码",
-  "catalog.unassigned": "未分配院系"
+  "catalog.unassigned": "未分配院系",
+  "study.pickSubject": "选择要评价的课程或教师",
+  "study.reviews": "评课",
+  "study.search": "搜索课程、教师、资料或短码",
+  "study.studentAssessment": "学生反馈的考核方式"
 }

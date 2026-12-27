@@ -9,10 +9,17 @@
   "nav.primary": "主导航",
   "nav.products": "产品",
   "nav.teachers": "教师",
+  "nav.create": "发布",
+  "nav.home": "首页",
+  "nav.settings": "设置",
+  "nav.study": "学习",
   "shell.contact": "联系与反馈",
   "shell.footer": "课程、评价与学习资料的校园信息平台",
   "shell.skip": "跳至主要内容",
   "shell.themeDark": "切换到深色外观",
   "shell.themeLight": "切换到浅色外观",
-  "shell.themeSystem": "跟随系统外观"
+  "shell.themeSystem": "跟随系统外观",
+  "compose.post": "发帖子",
+  "compose.resource": "传资料",
+  "compose.review": "写评课"
 }

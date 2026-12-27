@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/widgets.dart' hide Notification;
+import 'package:material_ui/material_ui.dart' hide Notification;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/generated/api.dart';
@@ -19,16 +19,55 @@ class NativeBinaryEndpointSpec {
   final bool download;
 }
 
-class StuHelperNativeMeEntry {
-  const StuHelperNativeMeEntry({
-    required this.routeName,
-    required this.titleKey,
-    this.capability,
-  });
+enum MobileSlot {
+  homeServices('home.services'),
+  squareSections('square.sections'),
+  groupsDirectory('groups.directory'),
+  composeActions('compose.actions'),
+  scheduleActions('schedule.actions'),
+  profileIdentity('profile.identity'),
+  profileServices('profile.services'),
+  settingsSections('settings.sections');
 
-  final String routeName;
-  final String titleKey;
-  final String? capability;
+  const MobileSlot(this.value);
+  final String value;
+}
+
+enum MobileIcon {
+  school(Icons.school_outlined),
+  calendar(Icons.calendar_month_outlined),
+  groups(Icons.groups_outlined),
+  identity(Icons.badge_outlined),
+  services(Icons.grid_view_outlined),
+  card(Icons.credit_card_outlined),
+  settings(Icons.settings_outlined),
+  link(Icons.link),
+  shield(Icons.shield_outlined),
+  upload(Icons.cloud_upload_outlined),
+  sync(Icons.sync),
+  book(Icons.menu_book_outlined),
+  edit(Icons.edit_outlined),
+  post(Icons.forum_outlined);
+
+  const MobileIcon(this.data);
+  final IconData data;
+}
+
+class NativeSlotEntry {
+  const NativeSlotEntry({
+    required this.slot,
+    required this.route,
+    this.labelKey,
+    required this.icon,
+    required this.order,
+    this.params = const {},
+  });
+  final MobileSlot slot;
+  final String route;
+  final String? labelKey;
+  final MobileIcon icon;
+  final int order;
+  final Map<String, String> params;
 }
 
 typedef NotificationDestination = ({String route, Map<String, String> params});
@@ -36,17 +75,29 @@ typedef NotificationResolver = NotificationDestination? Function(
   Notification notification,
 );
 
+typedef DefaultSchoolResolver = Future<Iterable<String>> Function(
+  SessionController session,
+);
+
+typedef ProtectedContentBuilder = Widget Function(
+  BuildContext context,
+  Widget child, {
+  required bool sliver,
+});
+
 class StuHelperNativeExtension {
   const StuHelperNativeExtension({
     required this.id,
     this.routes = const {},
-    this.meEntries = const [],
+    this.entries = const [],
     this.i18nBundles = const {},
     this.binaryEndpoints = const [],
     this.onChallenge,
     this.extraHeaders,
     this.onSessionCleared,
     this.overlayBuilder,
+    this.protectedContentBuilder,
+    this.resolveDefaultSchool,
     this.errorActionBuilder,
     this.communityLinkBuilders = const {},
     this.resourceBannerBuilder,
@@ -58,12 +109,14 @@ class StuHelperNativeExtension {
 
   final String id;
   final Map<String, AppRouteMeta> routes;
-  final List<StuHelperNativeMeEntry> meEntries;
+  final List<NativeSlotEntry> entries;
   final Map<String, Map<String, String>> i18nBundles;
   final List<NativeBinaryEndpointSpec> binaryEndpoints;
   final Future<bool> Function(DioException error, Dio dio)? onChallenge;
   final Map<String, String> Function()? extraHeaders;
   final VoidCallback? onSessionCleared;
+  final DefaultSchoolResolver? resolveDefaultSchool;
+  final ProtectedContentBuilder? protectedContentBuilder;
   final Widget Function(BuildContext context, Widget child)? overlayBuilder;
   final Widget Function(BuildContext context, Object error, VoidCallback retry)?
   errorActionBuilder;

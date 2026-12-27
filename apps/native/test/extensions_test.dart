@@ -12,6 +12,7 @@ import 'package:stuhelper_native/features/resources/resources.dart'
 import 'package:stuhelper_native/main.dart';
 
 import 'fixture.dart';
+import 'mobile_fixture.dart' show MobileFixture;
 import 'transport.dart';
 
 class _StreamBrowser extends TestBrowser {
@@ -294,7 +295,7 @@ void main() {
         );
       }
 
-      // Non-challenge 403 preserves problemMeta and fires onSessionCleared.
+      // Local denial invalidates sensitive data without ending the session.
       final clearedBefore403 = clearedCount;
       DioException? captured;
       try {
@@ -310,9 +311,10 @@ void main() {
       expect(meta!.eligibilityMissing, ['step_a', 'step_b']);
       expect(meta.entitlementFeature, 'unlock_item');
       expect(meta.readingSlug, 'guide-doc');
-      expect(clearedCount, greaterThan(clearedBefore403));
+      expect(clearedCount, clearedBefore403);
 
-      // Cancelled challenge triggers terminal 403 denial and clears pass state.
+      // Cancelled challenge becomes an ordinary denial.
+      activePass = '';
       cancelChallenge = true;
       final beforeCancelDenial = s.denialEpoch;
       await expectLater(extApi.fetchCustom(), throwsA(isA<DioException>()));
@@ -324,10 +326,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(deepLinks, [Uri.parse('org.stuhelper.app://ext/action?code=99')]);
 
-      // Background lifecycle invokes onSessionCleared.
+      // Background invalidates sensitive content but preserves global handlers.
       final beforePause = clearedCount;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
-      expect(clearedCount, greaterThan(beforePause));
+      expect(clearedCount, beforePause);
+      await s.logout();
+      expect(clearedCount, beforePause + 1);
     },
   );
 
@@ -584,8 +588,23 @@ void main() {
       _mobile(tester);
       Uri? visitedResourceUri;
       final adapter = Transport((o) {
+        if (o.path.endsWith('/profile/me')) return MobileFixture().handle(o);
         if (o.path.endsWith('/tokens')) return response(tokens('tok'));
         if (o.path.endsWith('/session')) return response(principal());
+        if (o.path.endsWith('/community/meta')) {
+          return response({
+            'allow_anonymous': true,
+            'posts_enabled': true,
+            'moderation_mode': 'published',
+            'extension_channels': [
+              {
+                'channel': 'custom',
+                'label_key': 'ext.channel',
+                'zone': 'square',
+              },
+            ],
+          });
+        }
         if (o.path.endsWith('/me/posts')) {
           return response({
             'items': [
@@ -595,7 +614,7 @@ void main() {
                 'school': 'west',
                 'campus': 'north',
                 'zone': 'square',
-                'channel': 'campus',
+                'channel': 'custom',
                 'title': 'West School Post',
                 'body': 'Cross-school body',
                 'tags': <String>[],
@@ -676,7 +695,7 @@ void main() {
           GoRoute(
             path: '/community',
             builder: (c, _) =>
-                Scaffold(body: SingleChildScrollView(child: community.feed(c))),
+                Scaffold(body: CustomScrollView(slivers: [community.feed(c)])),
           ),
           GoRoute(
             path: '/resource',
@@ -700,7 +719,13 @@ void main() {
             locale: const Locale('en', 'US'),
             supportedLocales: dictionaries.keys,
             localizationsDelegates: const [
-              StuHelperLocalizationsDelegate(),
+              StuHelperLocalizationsDelegate(
+                extraBundles: [
+                  {
+                    'en-US': {'ext.channel': 'Custom channel'},
+                  },
+                ],
+              ),
               ...GlobalMaterialLocalizations.delegates,
             ],
             routerConfig: router,
@@ -712,17 +737,21 @@ void main() {
       // Switch to mine feed while current page school is east.
       await tester.tap(find.byType(SwitchListTile));
       await tester.pumpAndSettle();
+      expect(find.text('Custom channel'), findsNWidgets(2));
+      expect(find.text('community.custom'), findsNothing);
       expect(find.text('Fallback Linked Resource'), findsOneWidget);
       expect(find.text('Non-tappable Linked Card'), findsOneWidget);
 
       // Tapping card with both empty code and empty id does not navigate.
       await tester.ensureVisible(find.text('Non-tappable Linked Card'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Non-tappable Linked Card'));
       await tester.pumpAndSettle();
       expect(visitedResourceUri, isNull);
 
       // Tapping card with empty code falls back to card.id and forwards p.school ('west').
       await tester.ensureVisible(find.text('Fallback Linked Resource'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Fallback Linked Resource'));
       await tester.pumpAndSettle();
       expect(visitedResourceUri, isNotNull);
@@ -733,7 +762,7 @@ void main() {
   );
 
   testWidgets(
-    'wires overlayBuilder, merged 8-locale i18n with RTL, meEntries in Drawer & Campus, errorActionBuilder, communityLinkBuilders, dynamic publish channels, and resourceBannerBuilder',
+    'wires overlayBuilder, merged 8-locale i18n with RTL, slot entries in Campus, errorActionBuilder, communityLinkBuilders, dynamic publish channels, and resourceBannerBuilder',
     (tester) async {
       _mobile(tester);
       final browser = TestBrowser();
@@ -755,6 +784,7 @@ void main() {
             'version': 'test',
           });
         }
+        if (o.path.endsWith('/profile/me')) return MobileFixture().handle(o);
         if (o.path.endsWith('/tokens')) return response(tokens('tok'));
         if (o.path.endsWith('/session')) return response(principal());
         if (o.path.endsWith('/schools')) {
@@ -879,17 +909,25 @@ void main() {
             capability: 'ext.sample',
             view: (c) => Text(c.tr('ext.pageBody')),
           ),
-        },
-        meEntries: const [
-          StuHelperNativeMeEntry(
-            routeName: 'ext-page',
-            titleKey: 'ext.entryTitle',
-            capability: 'ext.sample',
-          ),
-          StuHelperNativeMeEntry(
-            routeName: 'ext-hidden',
+          'ext-hidden': AppRouteMeta(
             titleKey: 'ext.hiddenTitle',
             capability: 'ext.disabled',
+            view: (_) => const SizedBox.shrink(),
+          ),
+        },
+        entries: const [
+          NativeSlotEntry(
+            slot: MobileSlot.homeServices,
+            route: 'ext-page',
+            icon: MobileIcon.link,
+            order: 1,
+            labelKey: 'ext.entryTitle',
+          ),
+          NativeSlotEntry(
+            slot: MobileSlot.homeServices,
+            route: 'ext-hidden',
+            icon: MobileIcon.link,
+            order: 2,
           ),
         ],
         i18nBundles: const {
@@ -944,6 +982,7 @@ void main() {
           extensionsProvider.overrideWithValue([ext]),
           sessionProvider.overrideWith(
             () => SessionController(
+              schoolStore: MemorySchools(),
               adapter: adapter,
               vault: vault,
               browser: browser,
@@ -963,13 +1002,14 @@ void main() {
       await tester.pumpAndSettle();
 
       final s = container.read(sessionProvider.notifier);
-      await tester.runAsync(() => s.local('demo', 'secret'));
+      final login = s.local('demo', 'secret');
       await tester.pumpAndSettle();
+      await login;
 
       // Overlay mounted via MaterialApp.builder.
       expect(find.byKey(const ValueKey('ext-overlay-marker')), findsOneWidget);
 
-      // Campus home renders capability-gated meEntries and hides disabled capability.
+      // Campus home renders capability-gated entries and hides disabled capability.
       expect(find.text('ExtZHEntry'), findsOneWidget);
       expect(find.text('HiddenEntry'), findsNothing);
 
@@ -986,10 +1026,10 @@ void main() {
         dictionaries[const Locale('ar', 'EG')]!['brand.name'],
       );
 
-      // Drawer renders extension entry and navigates to extension route.
+      // The service tile opens the registered extension route.
       s.language(const Locale('en', 'US'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.menu));
+      await tester.ensureVisible(find.text('ExtENEntry'));
       await tester.pumpAndSettle();
       expect(find.text('ExtENEntry'), findsWidgets);
       await tester.tap(find.text('ExtENEntry').last);
@@ -1021,9 +1061,9 @@ void main() {
               ...GlobalMaterialLocalizations.delegates,
             ],
             home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
+              body: CustomScrollView(
+                slivers: [
+                  box(
                     Load<String>(() async {
                       if (failLoad) {
                         failLoad = false;
@@ -1031,15 +1071,15 @@ void main() {
                       }
                       return 'RECOVERED_LOAD';
                     }, (value, _) => Text(value)),
-                    Pages<String>((_) async {
-                      if (failPages) {
-                        failPages = false;
-                        throw dioErr;
-                      }
-                      return (items: ['RECOVERED_PAGE'], next: null);
-                    }, (value, _) => Text(value)),
-                  ],
-                ),
+                  ),
+                  Pages<String>((_) async {
+                    if (failPages) {
+                      failPages = false;
+                      throw dioErr;
+                    }
+                    return (items: ['RECOVERED_PAGE'], next: null);
+                  }, (value, _) => Text(value)),
+                ],
               ),
             ),
           ),
@@ -1061,7 +1101,7 @@ void main() {
           GoRoute(
             path: '/post',
             builder: (c, _) =>
-                Scaffold(body: SingleChildScrollView(child: community.post(c))),
+                Scaffold(body: CustomScrollView(slivers: [community.post(c)])),
           ),
           GoRoute(
             path: '/publish',
