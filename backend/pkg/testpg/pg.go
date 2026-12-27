@@ -20,7 +20,43 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Database struct{ Owner, Runtime, Role string }
+type Database struct {
+	Owner, Runtime, Role string
+	base, name           string
+	cloneMu              *sync.Mutex // Shared by all copies of this database handle.
+}
+
+// SealTemplate prevents new connections before draining any backend still
+// disconnecting after migration. Always operate from the maintenance database.
+func (d Database) SealTemplate(ctx context.Context) error {
+	conn, err := pgx.Connect(ctx, d.base)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	if _, err := conn.Exec(ctx, "ALTER DATABASE "+d.name+" ALLOW_CONNECTIONS false"); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity WHERE datname=$1", d.name); err != nil {
+		return err
+	}
+	var active bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname=$1)", d.name).Scan(&active); err != nil {
+		return err
+	}
+	if active {
+		return fmt.Errorf("testpg: template %s still has connections", d.name)
+	}
+	return nil
+}
+
+// Clone copies a prepared, disconnected database and provisions a fresh login.
+// The caller must close all clones before stopping the source cluster.
+func (d Database) Clone(ctx context.Context) (Database, func(), error) {
+	d.cloneMu.Lock()
+	defer d.cloneMu.Unlock()
+	return create(ctx, d.base, databaseName(), d.name, true)
+}
 
 // Run owns the cluster and templates for a package's TestMain. Startup is
 // lazy so unit-only runs do not require PostgreSQL binaries.
@@ -110,7 +146,10 @@ func (tpl *Template) Clone(t *testing.T, root string, prepare func(ctx context.C
 			t.Fatal(err)
 		}
 		cleanup := func() { drop(); _ = os.RemoveAll(dir) }
-		if err = prepare(t.Context(), db.Owner, dir); err != nil {
+		if err = prepare(t.Context(), db.Owner, dir); err == nil {
+			err = db.SealTemplate(t.Context())
+		}
+		if err != nil {
 			cleanup()
 			t.Fatal(err)
 		}
@@ -187,7 +226,7 @@ func cluster(ctx context.Context) (string, func(), error) {
 func databaseName() string { return "stu_" + strings.ToLower(rand.Text()) }
 
 func create(ctx context.Context, base, name, template string, runtime bool) (Database, func(), error) {
-	var db Database
+	db := Database{base: base, name: name, cloneMu: new(sync.Mutex)}
 	u, err := url.Parse(base)
 	if err != nil {
 		return db, nil, err

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Space, Table, Tag, Tabs, TabPane } from 'ant-design-vue'
 import { allowsModeration, wikiGroup } from '@stuhelper/client-core'
@@ -7,14 +8,16 @@ import { errorCode, useDebouncedValue, useFormat, useRuntime, useSchoolScope } f
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stateColor } from '../../shared/ui/state-color'
-import { useWikiBrowse, useWikiPage, type Action, type Revision } from './api'
+import { useWikiBrowse, useWikiPage, useWikiRouteCode, type Action, type Revision } from './api'
 import WikiPatrol from './WikiPatrol.vue'
 import WikiActionDialog from './WikiActionDialog.vue'
 
+const route = useRoute()
 const { t, locale } = useI18n()
 const format = useFormat()
 const { client, sessionEpoch, principal } = useRuntime()
 const school = useSchoolScope()
+const routeCode = useWikiRouteCode()
 const q = ref('')
 const input = ref('')
 const code = ref('')
@@ -57,6 +60,7 @@ const detail = useWikiPage(() => school.value && code.value
   ? { school: school.value, short_code: code.value }
   : undefined)
 const page = computed(() => detail.isSuccess.value && !detail.isFetching.value ? detail.data.value : undefined)
+const versions = computed(() => new Map(page.value?.revisions.map(r => [r.id, r.version_no])))
 const active = computed(() => page.value?.revisions.find((r) => r.id === page.value?.active_revision_id))
 const section = computed(() => {
   const names = tree.data.value?.sections.find((s) => s.id === page.value?.section_id)?.names
@@ -75,6 +79,12 @@ watch([school, sessionEpoch], () => {
   conflict.value = false
   dialog.value = undefined
 }, { flush: 'sync' })
+watch([routeCode, () => route.query.tab], ([value, pane]) => {
+  tab.value = pane === 'patrol' ? 'patrol' : 'pages'
+  input.value = code.value = value
+  receipt.value = ''
+  conflict.value = false
+}, { immediate: true })
 watch(page, () => (dialog.value = undefined), { flush: 'sync' })
 
 function select(value: string) {
@@ -100,7 +110,7 @@ const columns = computed(() => [
   { key: 'published', title: t('page.moderation.publishedAt') },
   { key: 'suppressed', title: t('wiki.suppression') },
   { key: 'checked', title: t('wiki.checkedAt') },
-  { dataIndex: 'checked_from_revision_id', title: t('wiki.checkedFrom') },
+  { key: 'inherited', title: t('wiki.checkedFrom') },
   { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: 310 },
 ])
 </script>
@@ -149,6 +159,7 @@ const columns = computed(() => [
                   <span>{{ t('scope.campus') }} · {{ page.campus || t('wiki.schoolWide') }}</span>
                   <span>{{ t('page.common.revisionValue', { value: page.revision }) }}</span>
                   <span v-if="active">{{ t('wiki.version') }} · {{ active.version_no }}</span>
+                  <Tag v-if="active" data-testid="wiki-active-check">{{ t(active.suppressed ? 'wiki.suppressed' : active.checked_at ? 'wiki.checked' : 'wiki.unchecked') }}</Tag>
                   <Tag>{{ page.ai_hold ? t('wiki.hold') : t('wiki.noHold') }}</Tag>
                 </Space>
                 <p class="rounded border border-border p-3">{{ impact }}</p>
@@ -165,6 +176,9 @@ const columns = computed(() => [
                     <template v-if="column.key === 'published'">{{ format.dateTime(record.published_at) }}</template>
                     <template v-else-if="column.key === 'origin'">{{ t('wiki.origin.' + record.origin) }}</template>
                     <template v-else-if="column.key === 'checked'">{{ record.checked_at ? format.dateTime(record.checked_at) : '—' }}</template>
+                    <template v-else-if="column.key === 'inherited'">
+                      {{ versions.get(record.checked_from_revision_id) ?? '—' }}
+                    </template>
                     <Tag v-else-if="column.key === 'suppressed'" :color="record.suppressed ? 'red' : undefined">
                       {{ record.suppressed ? t('wiki.suppressed') : t('wiki.notSuppressed') }}
                     </Tag>

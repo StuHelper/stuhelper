@@ -111,8 +111,8 @@ it('keeps the Wiki section and campus on both queue requests and the triage link
   const root = defineComponent(() => () =>
     h(QuickModerationDrawer, {
       module: 'wiki',
-      target: { id: 'page', school: 'east', campus: 'north', section_id: section, state: 'published', revision: 1 },
-      rights: { decide: true, direct: false, reveal: undefined },
+      target: { id: 'page', school: 'east', campus: 'north', section_id: section, short_code: '1234567890', state: 'published', revision: 1 },
+      rights: { decide: true, direct: true, reveal: undefined },
     }),
   )
   const app = createShell(root, [{ path: '/', component: root, meta: { title: 'wiki.title' } }], messages, {})
@@ -120,7 +120,8 @@ it('keeps the Wiki section and campus on both queue requests and the triage link
   app.mount(host)
   try {
     await vi.waitFor(() => expect(urls).toHaveLength(2))
-    const link = host.querySelector('a')!.getAttribute('href')!
+    expect(host.querySelector('a[href="/admin/wiki?school=east&code=1234567890"]')).toBeTruthy()
+    const link = host.querySelector('a[href^="/admin/moderation/"]')!.getAttribute('href')!
     expect(link).toMatch(/^\/admin\/moderation\/triage\?/)
     expect(urls.map(u => u.pathname.split('/').at(-1)).sort()).toEqual(['summary', 'tasks'])
     for (const url of [...urls, new URL(link, location.origin)]) {

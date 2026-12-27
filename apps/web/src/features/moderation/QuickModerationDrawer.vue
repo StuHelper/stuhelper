@@ -36,6 +36,10 @@ const scope = computed(() => ({
   module: props.module,
   group_id: props.module === 'wiki' ? wikiGroup(props.target.section_id) : undefined,
 }))
+const governance = computed(() => '/admin/wiki?' + new URLSearchParams({
+  school: props.target.school,
+  ...(props.target.short_code ? { code: props.target.short_code } : {}),
+}))
 const triage = computed(
   () =>
     '/admin/moderation/triage?' +
@@ -187,7 +191,7 @@ function submit() {
       >
         {{ t('quick.direct') }}
       </button>
-      <a v-if="module === 'wiki' && rights.direct" :href="'/admin/wiki?school=' + target.school">{{ t('wiki.title') }}</a>
+      <a v-if="module === 'wiki' && rights.direct" :href="governance">{{ t('wiki.title') }}</a>
       <template v-if="rights.decide">
         <p v-if="isFetching">{{ t('common.loading') }}</p>
         <p v-else-if="error" role="alert">
@@ -203,7 +207,7 @@ function submit() {
           :disabled="busy" :aria-pressed="selected === row.id"
           @click="selected = row.id"
         >
-          {{ row.module === 'wiki' ? t('wiki.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
+          {{ row.module === 'wiki' ? t('quick.taskKind.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
         </button>
         <div v-if="wikiTask.data.value" class="stack">
           <p v-if="target.section_name">{{ t('quick.scope') }} · {{ target.section_name }}</p>

@@ -372,7 +372,7 @@ async function remove() {
         /></label>
         <label class="field"
           >{{ t('wiki.slug')
-          }}<input v-model="form.slug" class="input" name="slug" maxlength="96" pattern="[a-z0-9][a-z0-9\-]*"
+          }}<input v-model="form.slug" class="input" name="slug" dir="ltr" placeholder="library-guide" maxlength="96" pattern="[a-z0-9][a-z0-9\-]*"
         /></label>
       </div>
       <div :class="{ merging: conflict }">

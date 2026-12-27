@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessageSquarePlus } from 'lucide-vue-next'
-import { errorCode, useCapabilities, useFormat, useScopedQuery } from '@stuhelper/vue-core'
+import { errorCode, useCapabilities, useFormat, useNavigation, useScopedQuery } from '@stuhelper/vue-core'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
@@ -19,6 +19,10 @@ const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const { has } = useCapabilities()
+const { menus } = useNavigation()
+const related = computed(() => menus.value.find(({ meta }) =>
+  meta.section === 'wiki' && meta.shortcut && meta.capability && meta.capability !== 'wiki' && has(meta.capability),
+))
 const format = useFormat()
 const directory = useDirectory()
 const { school, sections, label, campusName } = directory
@@ -87,8 +91,11 @@ function scrollToHeading(hash: string) {
           <template #actions>
             <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/edit'">{{ t('wiki.edit') }}</RouterLink>
             <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/history'">{{ t('wiki.history') }}</RouterLink>
+            <RouterLink v-if="related" class="btn btn-sm" :to="{ path: related.path, query: { school } }">
+              {{ t(related.meta.title) }}
+            </RouterLink>
             <WikiReports :key="page.revision.id" :school="school" :page="page" />
-            <QuickModeration module="wiki" :target="{ id: page.id, school, campus: page.campus, section_id: page.section.id, section_name: label(page.section),
+            <QuickModeration module="wiki" :target="{ id: page.id, school, short_code: page.short_code, campus: page.campus, section_id: page.section.id, section_name: label(page.section),
               state: 'published', revision: page.revision.version_no }" />
             <FavoriteButton :key="page.id" kind="wiki" :id="page.id" />
             <RouterLink v-if="has('feedback')" class="btn btn-sm" :to="{

@@ -23,6 +23,7 @@ export type Target = {
   post_id?: string
   section_id?: string
   section_name?: string
+  short_code?: string
 }
 export type Module = 'reviews' | 'community' | 'resources' | 'groups' | 'wiki'
 

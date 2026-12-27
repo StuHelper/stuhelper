@@ -21,6 +21,14 @@ test('rejects raw fetch, axios, openapi-fetch, and unwrapped vue-query hooks in 
   assert.equal(result.messages.filter((m) => m.ruleId === 'no-restricted-imports').length, 3)
 })
 
+test('rejects raw HTML in Wiki directories and components', async () => {
+  const eslint = new ESLint()
+  for (const filePath of ['apps/admin/src/features/wiki/Manage.vue', 'frontend/shared/WikiExample.vue']) {
+    const [result] = await eslint.lintText('<template><div v-html="body" /></template>', { filePath })
+    assert.ok(result.messages.some(m => m.ruleId === 'vue/no-v-html' && m.severity === 2), filePath)
+  }
+})
+
 test('web features must use shared selection and dialog components', async () => {
   const [result] = await new ESLint().lintText('<template><dialog><select /></dialog></template>', {
     filePath: 'apps/web/src/features/fixture/Bad.vue',

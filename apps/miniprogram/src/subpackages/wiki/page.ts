@@ -107,7 +107,7 @@ Page({
               r.author?.display_name || t('academic.author.anonymous'),
               r.published_at,
               ...(r.added_lines != null && r.removed_lines != null
-                ? ['+' + r.added_lines + ' −' + r.removed_lines]
+                ? ['\u2066+' + r.added_lines + ' −' + r.removed_lines + '\u2069']
                 : []),
             ].join(' · '),
           })),

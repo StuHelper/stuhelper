@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { defineComponent, h, nextTick, ref, type Component } from 'vue'
 import { afterEach, it, expect, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import PatrolReview from './PatrolReview.vue'
 import Manage from './Manage.vue'
+import SectionsView from './SectionsView.vue'
 import WikiSectionFilter from './WikiSectionFilter.vue'
 import WikiStructure from './WikiStructure.vue'
 import WikiPlacement from './WikiPlacement.vue'
@@ -26,6 +28,7 @@ vi.mock('ant-design-vue', async (original) => ({
 let stop: (() => void) | undefined
 afterEach(() => {
   stop?.()
+  history.replaceState({}, '', '/')
   document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
   vi.unstubAllGlobals()
 })
@@ -55,9 +58,10 @@ function mount(view: Component, grants: NonNullable<typeof rt.principal.value>['
       },
       rt.csrf(),
     )
-    return () => h(view)
+    // Match AdminShell's keyed router view, including the remount on school changes.
+    return () => view === Manage || view === SectionsView ? h(RouterView, { key: rt.school.value }) : h(view)
   })
-  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'wiki.title' } }], messages, {})
+  const app = createShell(root, [{ path: '/', component: view, meta: { title: 'wiki.title' } }], messages, {})
   const host = document.createElement('div')
   app.mount(host)
   stop = () => app.unmount()
@@ -201,6 +205,34 @@ it('limits section choices to grants covering the selected campus', async () => 
   campus.value = 'north'
   await nextTick()
   expect(choices()).toEqual(['', boards[0].group_id, boards[2].group_id])
+})
+
+it.each([
+  ['moderation', Manage, ''],
+  ['placement', SectionsView, '/placement'],
+] as const)('drops the old school code before the %s lookup, preserving other route state', async (_, view, suffix) => {
+  const paths: string[] = []
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const path = new URL(request.url).pathname
+    paths.push(path)
+    if (path.endsWith('/schools')) return Response.json([])
+    if (path.endsWith('/tree')) return Response.json({ sections: [], pages: [] })
+    if (path.endsWith('/sections')) return Response.json({ items: [] })
+    return Response.json(null)
+  })
+  const host = mount(view)
+  await rt.router.replace('/?school=east&code=1234567890&tab=pages#anchor')
+  await vi.waitFor(() => expect(paths).toContain('/api/v1/admin/schools/east/wiki/pages/1234567890' + suffix))
+  rt.school.value = 'west'
+  await vi.waitFor(() => {
+    expect(rt.router.currentRoute.value.query).toEqual({ school: 'west', tab: 'pages' })
+    expect(host.querySelector<HTMLInputElement>('[name=short_code]')?.value).toBe('')
+  })
+  expect(rt.router.currentRoute.value.hash).toBe('#anchor')
+  await rt.router.replace('/?school=west&code=2345678901')
+  await vi.waitFor(() => expect(paths).toContain('/api/v1/admin/schools/west/wiki/pages/2345678901' + suffix))
+  expect(paths.some(path => path.includes('/west/wiki/pages/1234567890'))).toBe(false)
 })
 
 async function mountManage(campus: string) {

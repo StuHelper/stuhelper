@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
           {{ t('common.retry') }} <bdi dir="ltr">CodeMirror</bdi>
         </button>
       </template>
-      <small v-if="desktop && !failed" class="subtle">{{ t('wiki.complete') }}</small>
+      <small v-if="desktop && !failed" class="subtle">{{ t('wiki.complete').replace('[[', '\u2066[[\u2069') }}</small>
     </div>
     <section class="card stack-sm" data-testid="wiki-preview">
       <h2>{{ t('wiki.preview') }}</h2>

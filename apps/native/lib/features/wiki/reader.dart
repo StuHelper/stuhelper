@@ -241,7 +241,7 @@ class _WikiReaderState extends State<WikiReader> {
       caption: [
         if (r.summary.isNotEmpty) r.summary,
         if (r.addedLines != null && r.removedLines != null)
-          '+${r.addedLines} −${r.removedLines}',
+          '\u2066+${r.addedLines} −${r.removedLines}\u2069',
         r.author?.displayName.isNotEmpty == true
             ? r.author!.displayName
             : c.tr('academic.author.anonymous'),

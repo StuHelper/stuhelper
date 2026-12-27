@@ -11,7 +11,7 @@ type Section = Schema['WikiSectionInfo']
 type Write =
   | { create: Schema['CreateSectionInputBody'] }
   | { id: string; update: Schema['UpdateSectionInputBody'] }
-const props = defineProps<{ school: string }>()
+const props = defineProps<{ school: string; routeCode?: string }>()
 const { t, locale } = useI18n()
 const { principal } = useRuntime()
 const errorText = useErrorText()
@@ -145,6 +145,7 @@ function save() {
       v-if="sections.data.value"
       :school="school"
       :sections="sections.data.value"
+      :route-code="routeCode"
       @changed="sections.refetch()"
     />
     <Modal

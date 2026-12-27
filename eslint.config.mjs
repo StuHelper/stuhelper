@@ -75,6 +75,7 @@ export default [
   ...vue.configs['flat/essential'],
   { files: ['**/*.vue'], languageOptions: { parserOptions: { parser: ts.parser } } },
   { rules: { 'vue/multi-word-component-names': 'off' } },
+  { files: ['**/wiki/**/*.vue', '**/Wiki*.vue'], rules: { 'vue/no-v-html': 'error' } },
   {
     files: ['apps/**/*.{ts,tsx,vue}', 'frontend/**/*.{ts,tsx,vue}'],
     rules: {

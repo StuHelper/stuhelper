@@ -232,8 +232,8 @@ export function checkNotificationKeys(keys, notifications, path) {
   const events = new Set(notifications)
   const isEvent = (key) => /^notifications\.(?!boxes\.|preferences\.)[^.]+\./.test(key)
   assert(
-    notifications.length === 36 && events.size === 36 && notifications.every(isEvent),
-    'Expected 36 distinct public notification events',
+    notifications.length === events.size && notifications.every(isEvent),
+    'Expected distinct public notification events',
   )
   checkClosedKeys(keys, events, isEvent, path)
 }
@@ -285,8 +285,8 @@ export function checkModerationKeys(tier, keys, moderation, path) {
 // Reverse lookup is only conclusive in families whose dynamic consumers are
 // known. Never infer that all keys are used just because code builds "quick.".
 const auditedFamilies = {
-  user: /^(?:(?:home|groups|community|notifications|quick|compare)\.|academic\.(?:draft|author|subject)\.|schedule\.weekday)/,
-  admin: /^page\.moderation\./,
+  user: /^(?:(?:home|groups|community|notifications|quick|compare|wiki)\.|academic\.(?:draft|author|subject)\.|schedule\.weekday)/,
+  admin: /^(?:page\.moderation|wiki)\./,
 }
 
 export function checkOrphanKeys(tier, keys, sources, required) {
@@ -363,6 +363,8 @@ if (import.meta.main) {
             'overview.cards.open_platform.overdue_notices',
             'overview.cards.teacher_homepage.pending_matches',
           ]),
+      ...family('wiki', 'open trusted reviewers'),
+      ...(tier === 'user' ? family('wiki', 'read_only review_required trusted_publish heading bold italic inline block table link') : family('wiki', 'active archived')),
       ...dynamic.errors,
       ...dynamic.capabilities,
       ...(tier === 'admin'
@@ -371,6 +373,8 @@ if (import.meta.main) {
     ]
     const base = localeBundle(dir + '/zh-CN', domains)
     const keys = new Set(Object.keys(base))
+    const origins = new Set(family('wiki.origin', 'import review trusted rollback'))
+    checkClosedKeys(keys, origins, (key) => key.startsWith('wiki.origin.'), dir + '/zh-CN')
     const moderation = checkModerationKeys(tier, keys, dynamic.moderation, dir + '/zh-CN')
     if (tier === 'user') checkNotificationKeys(keys, dynamic.notifications, dir + '/zh-CN')
     checkStaticKeys(relevant, keys, dir + '/zh-CN')

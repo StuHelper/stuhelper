@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useDebouncedValue, useRuntime } from '@stuhelper/vue-core'
+import { useDebouncedValue, useFormat, useRuntime } from '@stuhelper/vue-core'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import SearchField from '../../shared/ui/SearchField.vue'
 import WikiLayout from './WikiLayout.vue'
@@ -11,6 +11,7 @@ import WikiReports from './WikiReports.vue'
 import { useDirectory, useWorkspace, workState } from './api'
 
 const { t } = useI18n()
+const format = useFormat()
 const directory = useDirectory()
 const { school, current, sections, filters } = directory
 const { principal } = useRuntime()
@@ -34,7 +35,10 @@ const query = useDebouncedValue(() => q.value.trim(), { resetOn: () => school.va
       <ul class="group">
         <li v-for="item in work.data.value.items" :key="item.draft_id || item.submission_id">
           <RouterLink class="group-row" :to="{path: wikiPath(school, item.short_code) + '/edit', query: {proposal: item.submission_id}}">
-            {{ item.short_code }} · {{ t(workState(item)) }}
+            <span class="group-body">
+              <bdi class="group-title">{{ item.title || item.short_code }}</bdi>
+              <span class="group-detail">{{ t(workState(item)) }} · <time :datetime="item.updated_at">{{ format.dateTime(item.updated_at) }}</time></span>
+            </span>
           </RouterLink>
         </li>
       </ul>

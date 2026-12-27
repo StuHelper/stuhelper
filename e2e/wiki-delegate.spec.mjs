@@ -90,7 +90,7 @@ test('Wiki delegations • preview, grant, approve, publish and revoke one secti
     await consent(page)
     await expect(page.getByRole('heading', { name: '知识库委派' })).toBeVisible()
     await grant('板块审核员', '校园服务')
-    const granted = await grant('免审编辑', '校园服务', '阅读空间')
+    const granted = await grant('授权编辑者', '校园服务', '阅读空间')
     expect(granted.bindings).toHaveLength(3)
     await expect(page.locator('tr').filter({ hasText: target })).toHaveCount(3)
 
@@ -125,7 +125,7 @@ test('Wiki delegations • preview, grant, approve, publish and revoke one secti
     expect((await (await published).json()).state).toBe('published')
     await expect(user.locator('article')).toContainText('Delegated publication')
 
-    await select(page, 'filter-template', '免审编辑')
+    await select(page, 'filter-template', '授权编辑者')
     await expect(page.locator('tr').filter({ hasText: target })).toHaveCount(2)
     await select(page, 'filter-section', '阅读空间')
     const row = page.locator('tr').filter({ hasText: target })

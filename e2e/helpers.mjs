@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 
-export const web = 'http://127.0.0.1:4311'
-export const admin = 'http://127.0.0.1:4312'
+export const web = process.env.E2E_WEB
+export const admin = process.env.E2E_ADMIN
 export const webTheme = (page) => page.locator('.theme:visible')
 const webLanguage = (page) => page.locator('.locale:visible .app-select-trigger')
 export async function changeLanguage(page, locale) {

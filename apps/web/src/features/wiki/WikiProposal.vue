@@ -30,7 +30,7 @@ const withdraw = useScopedMutation<string>(async (http, id, key) => {
 <template>
   <div class="card stack-sm" data-testid="wiki-proposal">
     <template v-if="item">
-      <strong>{{ t('wiki.wiki_submit') }} · {{ item.ticket_no }} · {{ t(workState(item)) }}</strong>
+      <strong>{{ t('quick.taskKind.wiki_submit') }} · {{ item.ticket_no }} · {{ t(workState(item)) }}</strong>
       <details>
         <summary>{{ item.title }} · {{ item.summary }}</summary>
         <pre>{{ item.markdown }}</pre>

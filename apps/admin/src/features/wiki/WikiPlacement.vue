@@ -7,7 +7,7 @@ import { useErrorText, useRuntime, useScopedMutation, useScopedQuery } from '@st
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 
 type Schema = components['schemas']
-const props = defineProps<{ school: string; sections: Schema['WikiSectionInfo'][] }>()
+const props = defineProps<{ school: string; routeCode?: string; sections: Schema['WikiSectionInfo'][] }>()
 const emit = defineEmits<{ changed: [] }>()
 const { principal } = useRuntime()
 const { t, locale } = useI18n()
@@ -81,6 +81,14 @@ function select() {
   if (selected.value === code.value) void lookup.refetch()
   else selected.value = code.value
 }
+watch(() => props.routeCode, (value) => {
+  code.value = selected.value = value ?? ''
+}, { immediate: true })
+function choose(value: unknown) {
+  if (typeof value !== 'string') return
+  code.value = value
+  select()
+}
 function apply(remove = false) {
   if (!page.value || denied.value || (remove && !confirm.value)) return
   const common = { expected_page_revision: page.value.revision, reason: form.reason.trim() }
@@ -118,6 +126,13 @@ function apply(remove = false) {
 <template>
   <Card :title="t('wiki.move')" size="small">
     <form class="mb-3 flex flex-wrap gap-2" @submit.prevent="select">
+      <Select
+        data-testid="wiki-quick-select" class="w-64 max-w-full" show-search option-filter-prop="label" :disabled="busy"
+        :placeholder="t('wiki.browse')" :aria-label="t('wiki.browse')"
+        :value="code === selected && code ? code : undefined"
+        :options="tree.isFetching.value || tree.error.value ? [] : (tree.data.value?.pages ?? []).map(p => ({ value: p.short_code, label: p.title + ' · ' + p.short_code }))"
+        @select="choose"
+      />
       <Input
         v-model:value="code"
         name="short_code"

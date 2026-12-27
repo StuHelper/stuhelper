@@ -152,6 +152,51 @@ func wikiWriter(c client, path, body string) <-chan wikiHTTPResult {
 	}()
 	return ch
 }
+
+func TestWikiRollbackAndSuppressRoot(t *testing.T) {
+	for _, rollbackFirst := range []bool{true, false} {
+		t.Run(fmt.Sprintf("rollbackFirst_%t", rollbackFirst), func(t *testing.T) {
+			t.Parallel()
+			f := wikiPages(t)
+			p := f.rootPage
+			rollback := func(revision int) <-chan wikiHTTPResult {
+				return wikiWriter(f.root, f.admin()+"/rollbacks", fmt.Sprintf(`{"target_revision_id":%q,"expected_page_revision":%d,"summary":"recover"}`, p.Revision.ID, revision))
+			}
+			suppress := func(revision int) <-chan wikiHTTPResult {
+				return wikiWriter(f.root, f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":%d}`, p.Revision.ID, revision))
+			}
+			a, b := rollback, suppress
+			if !rollbackFirst {
+				a, b = b, a
+			}
+			var first, second <-chan wikiHTTPResult
+			f.pageBarrier(func(tx pgx.Tx) {
+				first = a(1)
+				f.waitBlocked(tx, 1)
+				second = b(1)
+				f.waitBlocked(tx, 2)
+			})
+			if a, b := <-first, <-second; a.status != 200 || b.status != 409 || b.code != "wiki_page_changed" {
+				t.Fatal(a, b)
+			}
+			if rollbackFirst {
+				f.count(1, "SELECT count(*) FROM core.wiki_controls WHERE checked_from_revision_id=$1 AND checked_at IS NOT NULL", p.Revision.ID)
+				if result := <-suppress(2); result.status != 200 {
+					t.Fatal(result)
+				}
+			} else {
+				if result := <-rollback(2); result.status != 409 || result.code != "conflict" {
+					t.Fatal(result)
+				}
+				f.count(1, "SELECT count(*) FROM core.wiki_revisions WHERE page_id=$1", p.ID)
+			}
+			f.count(1, "SELECT count(*) FROM core.wiki_controls WHERE revision_id=$1 AND suppressed", p.Revision.ID)
+			f.count(0, "SELECT count(*) FROM core.wiki_controls WHERE page_id=$1 AND checked_from_revision_id IS NOT NULL", p.ID)
+			f.count(0, "SELECT count(*) FROM core.visible_wiki_evidence WHERE page_id=$1", p.ID)
+		})
+	}
+}
+
 func TestWiki2ConcurrentBase(t *testing.T) {
 	for _, kind := range []string{"direct", "review"} {
 		t.Run(kind, func(t *testing.T) {

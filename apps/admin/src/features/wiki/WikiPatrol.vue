@@ -10,6 +10,13 @@ const props = defineProps<{ school: string; sections: Schema['WikiSectionCount']
 const { principal } = useRuntime()
 const { t, locale } = useI18n()
 const errorText = useErrorText()
+function duration(seconds: number) {
+  seconds = Math.max(0, seconds)
+  const [scale, unit]: [number, string] = seconds >= 86400 ? [86400, 'day'] : seconds >= 3600 ? [3600, 'hour']
+    : seconds >= 60 ? [60, 'minute'] : [1, 'second']
+  return new Intl.NumberFormat(locale.value, { style: 'unit', unit, unitDisplay: 'long' })
+    .format(Math.floor(seconds / scale))
+}
 const section = ref('')
 const campus = ref('')
 const active = ref('')
@@ -99,7 +106,7 @@ function reload() {
     <Space wrap>
       <Tag v-for="s in patrol.data.value?.pages[0]?.sections" :key="s.section_id">
         {{ label(s.section_id) }} ·
-        {{ t('wiki.wait', { count: s.pending_count, seconds: s.oldest_wait_seconds }) }}
+        {{ t('wiki.wait', { count: s.pending_count, duration: duration(s.oldest_wait_seconds) }) }}
       </Tag>
     </Space>
     <Empty v-if="!patrol.isFetching.value && !rows.length" />

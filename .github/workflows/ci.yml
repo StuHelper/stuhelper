@@ -58,7 +58,9 @@ jobs:
         run: ./scripts/install-tools.sh actionlint sqlc
       - name: Lint workflows
         run: ~/.cache/stuhelper-tools/bin/actionlint
+      # Push and pull_request coverage is enforced by mobile-spec.yml.
       - name: Verify mobile docs, specs and Open-Core boundaries
+        if: github.event_name == 'workflow_dispatch'
         run: make check-mobile-spec
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
