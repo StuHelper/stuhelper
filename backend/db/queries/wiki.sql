@@ -43,9 +43,11 @@ SELECT v.short_code,v.title,v.slug FROM core.visible_wiki_pages v
 WHERE v.school_slug=sqlc.arg(school) AND v.short_code=ANY(sqlc.arg(codes)::text[]);
 
 -- name: WikiImages :many
-SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id
+SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
+ coalesce(w.width,0)::int AS width,coalesce(w.height,0)::int AS height
 FROM core.visible_wiki_revisions r
 JOIN core.wiki_revision_images i ON i.page_id=r.page_id AND i.revision_id=r.id
+JOIN core.wiki_images w ON w.asset_id=i.asset_id AND w.page_id=i.page_id
 JOIN core.media_assets a ON a.id=i.asset_id AND a.school_id=r.school_id AND a.module='wiki'
  AND a.target_id=r.page_id AND a.purpose='wiki_image' AND a.state='active'
 JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
@@ -197,7 +199,8 @@ VALUES (sqlc.arg(revision)::text::uuid,sqlc.arg(page)::text::uuid,CASE WHEN sqlc
 
 -- name: WikiImportImage :exec
 WITH bound AS (
- INSERT INTO core.wiki_images(page_id,asset_id) VALUES (sqlc.arg(page)::text::uuid,sqlc.arg(asset)::text::uuid) RETURNING page_id,asset_id)
+ INSERT INTO core.wiki_images(page_id,asset_id,width,height)
+ VALUES (sqlc.arg(page)::text::uuid,sqlc.arg(asset)::text::uuid,sqlc.arg(width)::int,sqlc.arg(height)::int) RETURNING page_id,asset_id)
 INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id) SELECT page_id,sqlc.arg(revision)::text::uuid,asset_id FROM bound;
 
 -- name: RecordWikiImport :exec

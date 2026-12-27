@@ -425,9 +425,11 @@ func (q *Queries) WikiHistory(ctx context.Context, page string) ([][]byte, error
 }
 
 const wikiImages = `-- name: WikiImages :many
-SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id
+SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
+ coalesce(w.width,0)::int AS width,coalesce(w.height,0)::int AS height
 FROM core.visible_wiki_revisions r
 JOIN core.wiki_revision_images i ON i.page_id=r.page_id AND i.revision_id=r.id
+JOIN core.wiki_images w ON w.asset_id=i.asset_id AND w.page_id=i.page_id
 JOIN core.media_assets a ON a.id=i.asset_id AND a.school_id=r.school_id AND a.module='wiki'
  AND a.target_id=r.page_id AND a.purpose='wiki_image' AND a.state='active'
 JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
@@ -451,6 +453,8 @@ type WikiImagesRow struct {
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
 	BlobID    string `json:"blob_id"`
+	Width     int32  `json:"width"`
+	Height    int32  `json:"height"`
 }
 
 func (q *Queries) WikiImages(ctx context.Context, arg WikiImagesParams) ([]WikiImagesRow, error) {
@@ -473,6 +477,8 @@ func (q *Queries) WikiImages(ctx context.Context, arg WikiImagesParams) ([]WikiI
 			&i.MimeType,
 			&i.SizeBytes,
 			&i.BlobID,
+			&i.Width,
+			&i.Height,
 		); err != nil {
 			return nil, err
 		}
@@ -502,7 +508,8 @@ func (q *Queries) WikiImportControl(ctx context.Context, arg WikiImportControlPa
 
 const wikiImportImage = `-- name: WikiImportImage :exec
 WITH bound AS (
- INSERT INTO core.wiki_images(page_id,asset_id) VALUES ($2::text::uuid,$3::text::uuid) RETURNING page_id,asset_id)
+ INSERT INTO core.wiki_images(page_id,asset_id,width,height)
+ VALUES ($2::text::uuid,$3::text::uuid,$4::int,$5::int) RETURNING page_id,asset_id)
 INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id) SELECT page_id,$1::text::uuid,asset_id FROM bound
 `
 
@@ -510,10 +517,18 @@ type WikiImportImageParams struct {
 	Revision string `json:"revision"`
 	Page     string `json:"page"`
 	Asset    string `json:"asset"`
+	Width    int32  `json:"width"`
+	Height   int32  `json:"height"`
 }
 
 func (q *Queries) WikiImportImage(ctx context.Context, arg WikiImportImageParams) error {
-	_, err := q.db.Exec(ctx, wikiImportImage, arg.Revision, arg.Page, arg.Asset)
+	_, err := q.db.Exec(ctx, wikiImportImage,
+		arg.Revision,
+		arg.Page,
+		arg.Asset,
+		arg.Width,
+		arg.Height,
+	)
 	return err
 }
 

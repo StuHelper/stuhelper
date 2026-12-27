@@ -92,6 +92,7 @@ func TestWiki2Edit(t *testing.T) {
 	if reuse.Asset == asset.Asset || reuse.Asset == "" {
 		t.Fatal(asset, reuse)
 	}
+	f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND staged_width=16 AND staged_height=12", reuse.Asset)
 	apng := bytes.Join([][]byte{data[:33], {0, 0, 0, 8, 'a', 'c', 'T', 'L', 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0}, data[33:]}, nil)
 	wikiUpload(m, apng, false, 415)
 	wikiUpload(m, testPNGBytes(t, 8193, 1, color.RGBA{A: 255}), false, 415)
@@ -99,7 +100,7 @@ func TestWiki2Edit(t *testing.T) {
 	preview := fmt.Sprintf(`{"short_code":%q,"markdown":%q}`, p.ShortCode, md)
 	a.do("POST", wikiBase+"preview", preview, 422)
 	pre := decode[wiki.WikiPreview](t, m.do("POST", wikiBase+"preview", preview, 200))
-	if len(pre.Images) != 1 || len(pre.Links) != 1 || !pre.Links[0].Available || len(pre.TOC) != 1 {
+	if len(pre.Images) != 1 || pre.Images[0].Width != 16 || pre.Images[0].Height != 12 || len(pre.Links) != 1 || !pre.Links[0].Available || len(pre.TOC) != 1 {
 		t.Fatal(pre)
 	}
 	m.do("POST", wikiBase+"preview", `{"markdown":"![x](https://example.org/x.png)"}`, 422)
@@ -108,7 +109,7 @@ func TestWiki2Edit(t *testing.T) {
 	if got := decode[Problem](t, m.do("PUT", mine, save, 409)); got.Code != "wiki_draft_changed" {
 		t.Fatal(got)
 	}
-	if got := get(); got.Draft == nil || got.Draft.Revision != 2 {
+	if got := get(); got.Draft == nil || got.Draft.Revision != 2 || len(got.Draft.Images) != 1 || got.Draft.Images[0].Width != 16 || got.Draft.Images[0].Height != 12 {
 		t.Fatal(got)
 	}
 	verify := func(c client, path string) {
@@ -489,5 +490,88 @@ func TestWikiWorkspaceIsolationAndMerge(t *testing.T) {
 	mine = decode[wiki.WikiWorkspace](t, f.member.do("GET", workspace, "", 200))
 	if len(mine.Items) != 1 || mine.Items[0].Submission != sub.SubmissionID {
 		t.Fatal(mine)
+	}
+}
+
+func TestWikiProposalAfterPatrol(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	f.mode("trusted_publish", 0)
+	trust := f.grantWiki("wiki.edit.trusted")
+	v := f.submit(f.member, f.change("current", 1, f.rootPage.Revision.ID))
+	f.root.do("DELETE", "admin/bindings/"+trust, "", 204)
+	sub := f.submit(f.member, f.change("proposed", 2, v.RevisionID))
+	f.root.do("POST", f.admin()+"/checks", fmt.Sprintf(`{"revision_id":%q,"expected_page_revision":2,"reason":"review"}`, v.RevisionID), 200)
+	loc := decode[wiki.WikiPlacement](t, f.root.do("GET", f.admin()+"/placement", "", 200))
+	f.root.do("POST", f.admin()+"/move", fmt.Sprintf(`{"section_id":%q,"campus_id":%q,"sort_order":10,"expected_page_revision":3}`, loc.Section, loc.Campus), 200)
+	f.root.do("POST", decisionPath(sub.TaskID), wikiApprove, 200)
+	f.count(1, "SELECT count(*) FROM core.visible_wiki_revisions WHERE page_id=$1 AND markdown='proposed'", f.rootPage.ID)
+}
+
+func TestWikiProposalAfterImageSuppression(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	p, admin := f.rootPage, f.root
+	first := f.submit(f.member, f.change("no image", 1, p.Revision.ID))
+	admin.do("POST", decisionPath(first.TaskID), wikiApprove, 200)
+	v2 := decode[wiki.WikiPage](t, f.member.do("GET", f.path(), "", 200))
+	asset := p.Images[0].AssetID
+	sub := f.submit(f.member, f.change("![map](wiki-asset://"+asset+")", 2, v2.Revision.ID))
+	f.count(1, "SELECT count(*) FROM core.wiki_submission_images WHERE submission_id=$1 AND asset_id=$2", sub.SubmissionID, asset)
+	admin.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":2}`, p.Revision.ID), 200)
+	if got := decode[Problem](t, admin.do("POST", decisionPath(sub.TaskID), wikiApprove, 409)); got.Code != "wiki_task_stale" {
+		t.Fatal(got)
+	}
+	f.count(2, "SELECT count(*) FROM core.wiki_revisions WHERE page_id=$1", p.ID)
+	f.count(1, "SELECT count(*) FROM core.wiki_pages WHERE id=$1 AND active_revision_id=$2 AND ai_hold AND revision=3", p.ID, v2.Revision.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='waiting' AND search_text<>''", sub.TaskID)
+}
+
+func TestWikiProposalAfterProtection(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	p, admin := f.rootPage, f.root
+	reviewer, _ := addLocalUser(t, f.owner, admin.api, "reviewer", "Reviewer")
+	role := admin.createRole("wiki_decider", "moderation.decide")
+	admin.grant("reviewer", role, wikiScope("east", "main", "wiki."+p.Section.ID))
+	sub := f.submit(f.member, f.change("pending edit", 1, p.Revision.ID))
+	for i, level := range []string{"trusted", "reviewers"} {
+		admin.do("PUT", f.admin()+"/protection", fmt.Sprintf(`{"protection":%q,"expected_page_revision":%d}`, level, i+1), 200)
+		if got := decode[Problem](t, reviewer.do("POST", decisionPath(sub.TaskID), wikiApprove, 409)); got.Code != "wiki_task_stale" {
+			t.Fatal(got)
+		}
+		if level == "trusted" {
+			f.grantWiki("wiki.edit.trusted")
+		}
+	}
+	f.count(1, "SELECT count(*) FROM core.wiki_revisions WHERE page_id=$1", p.ID)
+	reviewer.do("POST", decisionPath(sub.TaskID), wikiDecision, 200)
+	f.grantWiki("wiki.moderate")
+	allowed := f.submit(f.member, f.change("eligible edit", 3, p.Revision.ID))
+	reviewer.do("POST", decisionPath(allowed.TaskID), wikiApprove, 200)
+}
+
+func TestWikiDraftImageDelta(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	d := f.draft()
+	path := wikiBase + "me/drafts/" + d.ID
+	f.member.do("PUT", path, fmt.Sprintf(`{"expected_draft_revision":1,"markdown":%q}`, d.Markdown+" edited"), 200)
+	f.count(0, "SELECT count(*) FROM platform.river_job WHERE kind='wiki_orphan_image_cleanup'")
+	f.member.do("PUT", path, `{"expected_draft_revision":2,"markdown":"plain"}`, 200)
+	f.count(1, "SELECT count(*) FROM platform.river_job WHERE kind='wiki_orphan_image_cleanup'")
+}
+
+func TestWikiDraftRequiresReadyImage(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	d := f.draft()
+	if len(d.Images) != 1 {
+		t.Fatal(d.Images)
+	}
+	f.exec("UPDATE core.media_blobs SET state='deleting' WHERE id=(SELECT blob_id FROM core.media_assets WHERE id=$1)", d.Images[0].AssetID)
+	got := decode[wiki.WikiDraft](t, f.member.do("GET", wikiBase+"me/drafts/"+d.ID, "", 200))
+	if len(got.Images) != 0 {
+		t.Fatal(got.Images)
 	}
 }

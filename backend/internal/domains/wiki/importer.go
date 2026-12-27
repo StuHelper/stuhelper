@@ -209,9 +209,18 @@ func (j *importTx) attach(ctx context.Context) error {
 }
 
 func (j *importTx) publish(ctx context.Context, p *sourcePage, checked bool) error {
+	// Parents reserved in this import are visible by now. Include the actual
+	// ancestors of reused pages and the whole newly reserved subtree.
+	if parent := j.pages[p.ParentSourceKey]; parent != nil && parent.revision == "" {
+		if err := validateLocation(ctx, j.q, sqlc.WikiCanMoveParams{School: j.school, Section: p.section, Parent: parent.id, Page: p.id}); err != nil {
+			return err
+		}
+	}
 	assets := map[string]string{}
+	images := map[string]*sourceImage{}
 	for _, key := range p.images {
 		assets[key] = p.assets[j.images[key].SHA256]
+		images[assets[key]] = j.images[key]
 	}
 	body, doc, err := p.rewrite(j.snapshot, assets)
 	if err != nil {
@@ -230,7 +239,8 @@ func (j *importTx) publish(ctx context.Context, p *sourcePage, checked bool) err
 		return err
 	}
 	for _, asset := range doc.Assets {
-		if err = j.q.WikiImportImage(ctx, sqlc.WikiImportImageParams{Page: p.id, Revision: p.revision, Asset: asset}); err != nil {
+		img := images[asset]
+		if err = j.q.WikiImportImage(ctx, sqlc.WikiImportImageParams{Page: p.id, Revision: p.revision, Asset: asset, Width: int32(img.Width), Height: int32(img.Height)}); err != nil {
 			return err
 		}
 	}

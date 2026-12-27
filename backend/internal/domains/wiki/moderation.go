@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -111,7 +112,7 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 		return out, err
 	}
 	for _, v := range images {
-		out.Attachments = append(out.Attachments, moderation.Attachment{Filename: v.Filename, MIME: v.MimeType, Size: v.SizeBytes,
+		out.Attachments = append(out.Attachments, moderation.Attachment{Width: v.Width, Height: v.Height, Filename: v.Filename, MIME: v.MimeType, Size: v.SizeBytes,
 			URL: fmt.Sprintf("/api/v1/admin/schools/%s/wiki/tasks/%s/images/%s", t.School, t.ID, v.AssetID)})
 	}
 	return out, nil
@@ -170,8 +171,23 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	if p.ActiveRevisionID != a.Base {
 		return 0, "", changed("base_changed")
 	}
-	if p.Revision != t.TargetRevision {
-		return 0, "", changed("page_changed")
+	// Patrol and sorting do not invalidate a proposal. Recheck the author's
+	// current edit rights under the page lock if protection now requires them.
+	if p.Protection != "open" {
+		active, err := q.SessionUserActive(ctx, a.Author)
+		if err != nil {
+			return 0, "", err
+		}
+		grants, err := q.Grants(ctx, a.Author)
+		if err != nil {
+			return 0, "", err
+		}
+		if !active || !slices.ContainsFunc(grants, func(g sqlc.GrantsRow) bool {
+			return protectionAllows(p.Protection, g.Permission == trusted, g.Permission == moderate) &&
+				app.Covers(app.Scope{School: g.School, Campus: g.Campus, Module: g.Module, GroupID: g.GroupID}, scope(p))
+		}) {
+			return 0, "", changed("task_stale")
+		}
 	}
 	doc, err := render(a.Markdown)
 	if err != nil {

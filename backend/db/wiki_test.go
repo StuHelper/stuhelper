@@ -69,6 +69,13 @@ func TestWikiMigrationRoundTrip(t *testing.T) {
 		return snapshot()
 	}
 	after := up()
+	if _, err = g.UpTo(ctx, 8); err != nil {
+		t.Fatal(err)
+	}
+	withDimensions := snapshot()
+	if _, err = g.Down(ctx); err != nil || snapshot() != after {
+		t.Fatal("restore version 7", err)
+	}
 	if _, err = g.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -77,5 +84,8 @@ func TestWikiMigrationRoundTrip(t *testing.T) {
 	}
 	if up() != after {
 		t.Fatal("second up produced a different version 7 schema")
+	}
+	if _, err = g.UpTo(ctx, 8); err != nil || snapshot() != withDimensions || withDimensions == after {
+		t.Fatal("reapply version 8", err)
 	}
 }

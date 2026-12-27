@@ -117,6 +117,8 @@ type WikiResolvedLink struct {
 	Available bool   `json:"available"`
 }
 type WikiImage struct {
+	Width    int32  `json:"width,omitempty"`
+	Height   int32  `json:"height,omitempty"`
 	AssetID  string `json:"asset_id" format:"uuid"`
 	Filename string `json:"filename"`
 	Mime     string `json:"mime_type"`
@@ -260,7 +262,7 @@ func revisionImages(ctx context.Context, q *sqlc.Queries, p sqlc.WikiImagesParam
 	out := make([]WikiImage, 0, len(images))
 	for _, v := range images {
 		path := fmt.Sprintf("/api/v1/schools/%s/wiki/pages/%s/revisions/%s/images/%s", p.School, p.Code, p.Revision, v.AssetID)
-		out = append(out, WikiImage{v.AssetID, v.Filename, v.MimeType, v.SizeBytes, path})
+		out = append(out, WikiImage{v.Width, v.Height, v.AssetID, v.Filename, v.MimeType, v.SizeBytes, path})
 	}
 	return out, nil
 }

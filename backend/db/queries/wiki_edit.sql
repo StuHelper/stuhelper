@@ -27,7 +27,15 @@ RETURNING id::text;
 SELECT count(*) FROM core.wiki_drafts WHERE owner_id=sqlc.arg(uid)::text::uuid AND expires_at>now();
 
 -- name: WikiDraft :one
-SELECT (to_jsonb(d)-'owner_id'||jsonb_build_object('short_code',p.short_code,'page_revision',p.revision))::jsonb
+SELECT (to_jsonb(d)-'owner_id'||jsonb_build_object('short_code',p.short_code,'page_revision',p.revision,
+ 'images',(SELECT jsonb_agg(jsonb_build_object('asset_id',i.asset_id,'width',i.width,'height',i.height,
+          'filename',a.filename,'mime_type',a.mime_type,'size_bytes',a.size_bytes) ORDER BY i.asset_id)
+  FROM core.wiki_draft_images di JOIN core.wiki_images i USING(page_id,asset_id)
+  JOIN core.media_assets a ON a.id=i.asset_id AND a.state='active' AND a.target_id=i.page_id
+   AND a.purpose='wiki_image' AND a.module='wiki' AND a.school_id=p.school_id
+  JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
+  WHERE di.draft_id=d.id AND (NOT EXISTS(SELECT FROM core.wiki_revision_images r WHERE r.asset_id=i.asset_id)
+    OR EXISTS(SELECT FROM core.wiki_revision_images r JOIN core.visible_wiki_revisions v ON v.id=r.revision_id WHERE r.asset_id=i.asset_id)))))::jsonb
 FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
 WHERE d.owner_id=sqlc.arg(uid)::text::uuid AND s.slug=sqlc.arg(school) AND d.expires_at>clock_timestamp()
  AND (sqlc.arg(id)::text='' OR d.id=nullif(sqlc.arg(id),'')::uuid)
@@ -51,11 +59,13 @@ DELETE FROM core.wiki_drafts WHERE id=sqlc.arg(id)::text::uuid AND owner_id=sqlc
 DELETE FROM core.wiki_drafts WHERE page_id=sqlc.arg(page)::text::uuid AND owner_id=sqlc.arg(uid)::text::uuid AND expires_at<=clock_timestamp();
 
 -- name: WikiDetachDraftImages :execrows
-DELETE FROM core.wiki_draft_images WHERE draft_id=sqlc.arg(id)::text::uuid;
+DELETE FROM core.wiki_draft_images WHERE draft_id=sqlc.arg(id)::text::uuid
+ AND NOT (asset_id=ANY(coalesce(sqlc.arg(assets)::text[]::uuid[], '{}')));
 
 -- name: WikiAttachDraftImages :exec
 INSERT INTO core.wiki_draft_images(page_id,draft_id,asset_id)
-SELECT sqlc.arg(page)::text::uuid,sqlc.arg(id)::text::uuid,unnest(sqlc.arg(assets)::text[]::uuid[]);
+SELECT sqlc.arg(page)::text::uuid,sqlc.arg(id)::text::uuid,unnest(sqlc.arg(assets)::text[]::uuid[])
+ON CONFLICT DO NOTHING;
 
 -- name: WikiPendingCounts :one
 SELECT count(*) AS total,count(*) FILTER(WHERE a.page_id=sqlc.arg(page)::text::uuid) AS on_page
@@ -100,8 +110,10 @@ ORDER BY t.id DESC LIMIT sqlc.arg(page_size)::int;
 
 -- name: WikiAvailableImages :many
 -- Once published, an asset needs a visible revision even for its original author.
-SELECT a.id::text AS asset_id,a.state,a.filename,a.mime_type,a.size_bytes
+SELECT a.id::text AS asset_id,a.state,a.filename,a.mime_type,a.size_bytes,
+ coalesce(i.width,a.staged_width,0)::int AS width,coalesce(i.height,a.staged_height,0)::int AS height
 FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready'
+LEFT JOIN core.wiki_images i ON i.asset_id=a.id
 JOIN core.schools s ON s.id=a.school_id AND s.slug=sqlc.arg(school)
 WHERE a.id=ANY(sqlc.arg(assets)::text[]::uuid[]) AND a.purpose='wiki_image'
  AND a.mime_type IN ('image/png','image/jpeg') AND a.size_bytes BETWEEN 1 AND 20971520
@@ -135,15 +147,18 @@ SELECT EXISTS (
 
 -- name: WikiActivateImages :execrows
 WITH ready AS MATERIALIZED (
- SELECT id FROM core.media_assets WHERE id=ANY(sqlc.arg(assets)::text[]::uuid[]) AND owner_id=sqlc.arg(uid)::text::uuid
+ SELECT id,staged_width,staged_height FROM core.media_assets WHERE id=ANY(sqlc.arg(assets)::text[]::uuid[]) AND owner_id=sqlc.arg(uid)::text::uuid
  AND school_id=sqlc.arg(school)::text::uuid AND purpose='wiki_image' AND state='staging' ORDER BY id FOR UPDATE
 ), activated AS (
- UPDATE core.media_assets a SET state='active',module='wiki',target_id=sqlc.arg(page)::text::uuid,updated_at=now()
- FROM ready r WHERE r.id=a.id RETURNING a.id,a.target_id)
-INSERT INTO core.wiki_images(page_id,asset_id) SELECT target_id,id FROM activated ORDER BY id;
+ UPDATE core.media_assets a SET state='active',module='wiki',target_id=sqlc.arg(page)::text::uuid,updated_at=now(),
+ staged_width=NULL,staged_height=NULL
+ FROM ready r WHERE r.id=a.id RETURNING a.id,a.target_id,r.staged_width,r.staged_height)
+INSERT INTO core.wiki_images(page_id,asset_id,width,height)
+SELECT target_id,id,staged_width,staged_height FROM activated ORDER BY id;
 
 -- name: WikiPrivateImages :many
-SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id
+SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
+ coalesce(i.width,0)::int AS width,coalesce(i.height,0)::int AS height
 FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
 JOIN core.wiki_images i ON i.asset_id=a.id AND i.page_id=a.target_id
 JOIN core.wiki_pages p ON p.id=i.page_id AND p.school_id=a.school_id

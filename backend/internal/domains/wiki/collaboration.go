@@ -212,28 +212,30 @@ type WikiText struct {
 	Summary  string `json:"summary,omitempty" maxLength:"300"`
 }
 type WikiDraft struct {
-	ID           string  `json:"id" format:"uuid"`
-	PageID       string  `json:"page_id" format:"uuid"`
-	ShortCode    string  `json:"short_code"`
-	PageRevision int32   `json:"page_revision"`
-	Base         *string `json:"base_revision_id" nullable:"true" format:"uuid"`
+	Images       []WikiPreviewImage `json:"images,omitempty"`
+	ID           string             `json:"id" format:"uuid"`
+	PageID       string             `json:"page_id" format:"uuid"`
+	ShortCode    string             `json:"short_code"`
+	PageRevision int32              `json:"page_revision"`
+	Base         *string            `json:"base_revision_id" nullable:"true" format:"uuid"`
 	WikiText
 	Revision int32     `json:"revision"`
 	Expires  time.Time `json:"expires_at"`
 	Updated  time.Time `json:"updated_at"`
 }
 type WikiSubmission struct {
-	ImageIDs     []string  `json:"image_ids,omitempty"`
-	ID           string    `json:"id" format:"uuid"`
-	PageID       string    `json:"page_id" format:"uuid"`
-	PageRevision int32     `json:"page_revision"`
-	ShortCode    string    `json:"short_code"`
-	TaskID       string    `json:"task_id" format:"uuid"`
-	Ticket       string    `json:"ticket_no"`
-	State        string    `json:"state"`
-	Action       string    `json:"decision_action"`
-	Base         *string   `json:"base_revision_id" nullable:"true" format:"uuid"`
-	Submitted    time.Time `json:"submitted_at"`
+	Images       []WikiPreviewImage `json:"images,omitempty"`
+	ImageIDs     []string           `json:"image_ids,omitempty"`
+	ID           string             `json:"id" format:"uuid"`
+	PageID       string             `json:"page_id" format:"uuid"`
+	PageRevision int32              `json:"page_revision"`
+	ShortCode    string             `json:"short_code"`
+	TaskID       string             `json:"task_id" format:"uuid"`
+	Ticket       string             `json:"ticket_no"`
+	State        string             `json:"state"`
+	Action       string             `json:"decision_action"`
+	Base         *string            `json:"base_revision_id" nullable:"true" format:"uuid"`
+	Submitted    time.Time          `json:"submitted_at"`
 	WikiText
 }
 type WikiRights struct {
@@ -271,6 +273,10 @@ func editMode(ctx context.Context, q *sqlc.Queries, school string) (string, erro
 	return mode, nil
 }
 
+func protectionAllows(level string, trustedEditor, moderator bool) bool {
+	return level == "open" || moderator || level == "trusted" && trustedEditor
+}
+
 func rights(ctx context.Context, tx pgx.Tx, p pageRow) (WikiRights, error) {
 	var out WikiRights
 	s, err := app.SessionGrantsInTx(ctx, tx)
@@ -295,7 +301,7 @@ func rights(ctx context.Context, tx pgx.Tx, p pageRow) (WikiRights, error) {
 		return out, err
 	}
 	allowed := s.Allows(trusted, scope(p))
-	out.Edit = out.Mode != "read_only" && (p.Protection == "open" || s.Allows(moderate, scope(p)) || p.Protection == "trusted" && allowed)
+	out.Edit = out.Mode != "read_only" && protectionAllows(p.Protection, allowed, s.Allows(moderate, scope(p)))
 	out.Review = out.Edit
 	out.Direct = out.Edit && allowed && out.Mode == "trusted_publish"
 	return out, nil

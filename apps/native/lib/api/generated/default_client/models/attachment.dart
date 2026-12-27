@@ -8,15 +8,25 @@ part 'attachment.g.dart';
 class Attachment {
   const Attachment({
     required this.filename,
+    this.height,
     required this.mimeType,
     this.previewUrl,
     required this.sizeBytes,
+    this.width,
   });
 
   factory Attachment.fromJson(Map<String, Object?> json) => _$AttachmentFromJson(json);
 
   @JsonKey(required: true, disallowNullValue: true)
   final String filename;
+
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Attachment._read_height,
+    toJson: Attachment._write_height,
+  )
+  final int? height;
 
   @JsonKey(name: "mime_type", required: true, disallowNullValue: true)
   final String mimeType;
@@ -33,9 +43,25 @@ class Attachment {
   )
   final int sizeBytes;
 
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Attachment._read_width,
+    toJson: Attachment._write_width,
+  )
+  final int? width;
+
+  static int? _read_height(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_height(int? value) => value;
+
   static int _read_sizeBytes(Object? value) => _readJsonInteger(value);
 
   static Object? _write_sizeBytes(int value) => value;
+
+  static int? _read_width(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_width(int? value) => value;
 
   Map<String, Object?> toJson() => _$AttachmentToJson(this);
 }

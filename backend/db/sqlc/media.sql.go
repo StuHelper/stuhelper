@@ -214,12 +214,12 @@ func (q *Queries) CountOpenUploads(ctx context.Context, uid string) (int64, erro
 }
 
 const createMediaAsset = `-- name: CreateMediaAsset :one
-WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$6::text::uuid
+WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=$8::text::uuid
     AND state IN ('ready','uploading')
  RETURNING id, storage_driver, object_key, sha256, size_bytes, protection_class, stored_size_bytes, mime_type, ref_count, state, created_at, updated_at,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
- INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
+ INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,staged_width,staged_height)
     SELECT nullif($1::text,'')::uuid,nullif($2::text,'')::uuid,id,$3::text,$4::text,
-    $5::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text
+    $5::text,size_bytes,sha256,'staging',nullif($6::int,0),nullif($7::int,0) FROM ref RETURNING id::text
 `
 
 type CreateMediaAssetParams struct {
@@ -228,6 +228,8 @@ type CreateMediaAssetParams struct {
 	Purpose  string `json:"purpose"`
 	Filename string `json:"filename"`
 	Mime     string `json:"mime"`
+	Width    int32  `json:"width"`
+	Height   int32  `json:"height"`
 	Blob     string `json:"blob"`
 }
 
@@ -238,6 +240,8 @@ func (q *Queries) CreateMediaAsset(ctx context.Context, arg CreateMediaAssetPara
 		arg.Purpose,
 		arg.Filename,
 		arg.Mime,
+		arg.Width,
+		arg.Height,
 		arg.Blob,
 	)
 	var id string

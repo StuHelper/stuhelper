@@ -13,6 +13,7 @@ WikiDraft _$WikiDraftFromJson(Map<String, dynamic> json) {
       'base_revision_id',
       'expires_at',
       'id',
+      'images',
       'markdown',
       'page_id',
       'page_revision',
@@ -51,6 +52,9 @@ WikiDraft _$WikiDraftFromJson(Map<String, dynamic> json) {
     baseRevisionId: json['base_revision_id'] as String?,
     expiresAt: WikiDraft._read_expiresAt(json['expires_at']),
     id: json['id'] as String,
+    images: (json['images'] as List<dynamic>?)
+        ?.map((e) => WikiPreviewImage.fromJson(e as Map<String, dynamic>))
+        .toList(),
     markdown: json['markdown'] as String?,
     pageId: json['page_id'] as String,
     pageRevision: WikiDraft._read_pageRevision(json['page_revision']),
@@ -67,6 +71,7 @@ Map<String, dynamic> _$WikiDraftToJson(WikiDraft instance) => <String, dynamic>{
   'base_revision_id': instance.baseRevisionId,
   'expires_at': ?WikiDraft._write_expiresAt(instance.expiresAt),
   'id': instance.id,
+  'images': ?instance.images?.map((e) => e.toJson()).toList(),
   'markdown': ?instance.markdown,
   'page_id': instance.pageId,
   'page_revision': ?WikiDraft._write_pageRevision(instance.pageRevision),

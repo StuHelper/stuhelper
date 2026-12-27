@@ -300,7 +300,7 @@ func (r routes) saveDraft(ctx context.Context, in *saveDraftInput) (*output[Wiki
 		if n != 1 {
 			return changed("draft_changed")
 		}
-		removed, err := q.WikiDetachDraftImages(ctx, d.ID)
+		removed, err := q.WikiDetachDraftImages(ctx, sqlc.WikiDetachDraftImagesParams{ID: d.ID, Assets: doc.Assets})
 		if err != nil {
 			return err
 		}

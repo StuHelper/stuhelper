@@ -15,30 +15,18 @@ const publishedWikiEntries = `-- name: PublishedWikiEntries :many
 SELECT e.page_id::text AS page_id, e.revision_id::text AS revision_id, encode(r.content_hash, 'hex')::text AS content_hash,
        e.parser_version, v.short_code, v.title, v.slug, v.section_id::text AS section_id, s.names AS section_names,
        v.campus_slug, coalesce(v.parent_id::text, '')::text AS parent_id, v.published_at,
-       CASE WHEN $1::bool THEN r.markdown ELSE '' END::text AS markdown
+       ''::text AS markdown
 FROM core.visible_wiki_evidence e
 JOIN core.visible_wiki_pages v ON v.id=e.page_id AND v.active_revision_id=e.revision_id AND v.school_id=e.school_id
 JOIN core.wiki_revisions r ON r.page_id=e.page_id AND r.id=e.revision_id
 JOIN core.wiki_sections s ON s.id=v.section_id AND s.school_id=v.school_id
-WHERE v.school_id=$2::text::uuid AND e.parser_version=$3::int
-  AND (NOT $1::bool OR (
-    ($4::text = '' OR v.campus_slug IN ('', $4))
-    AND ($5::text='' OR v.section_id=nullif($5,'')::uuid)
-    AND (e.page_id,e.revision_id) IN (
-      SELECT unnest($6::text[]::uuid[]), unnest($7::text[]::uuid[])
-    )
-  ))
+WHERE v.school_id=$1::text::uuid AND e.parser_version=$2::int
 ORDER BY e.page_id, e.revision_id
 `
 
 type PublishedWikiEntriesParams struct {
-	WithBody      bool     `json:"with_body"`
-	SchoolID      string   `json:"school_id"`
-	ParserVersion int32    `json:"parser_version"`
-	Campus        string   `json:"campus"`
-	Section       string   `json:"section"`
-	Pages         []string `json:"pages"`
-	Revisions     []string `json:"revisions"`
+	SchoolID      string `json:"school_id"`
+	ParserVersion int32  `json:"parser_version"`
 }
 
 type PublishedWikiEntriesRow struct {
@@ -60,15 +48,7 @@ type PublishedWikiEntriesRow struct {
 // A manifest covers the entire school, even when its caller filters the list.
 // Only a scoped, exact page/revision pair may request a body.
 func (q *Queries) PublishedWikiEntries(ctx context.Context, arg PublishedWikiEntriesParams) ([]PublishedWikiEntriesRow, error) {
-	rows, err := q.db.Query(ctx, publishedWikiEntries,
-		arg.WithBody,
-		arg.SchoolID,
-		arg.ParserVersion,
-		arg.Campus,
-		arg.Section,
-		arg.Pages,
-		arg.Revisions,
-	)
+	rows, err := q.db.Query(ctx, publishedWikiEntries, arg.SchoolID, arg.ParserVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +89,7 @@ WHERE v.school_id=$1::text::uuid AND NOT v.ai_hold AND x.checked_at IS NULL AND 
   AND ($2::text = '' OR v.campus_slug IN ('', $2))
   AND ($3::text='' OR v.section_id=nullif($3,'')::uuid)
   AND ($4::text='' OR strpos(lower(v.title),lower($4))>0)
-ORDER BY v.published_at DESC, v.id DESC
+ORDER BY v.published_at DESC, v.id DESC LIMIT 5
 `
 
 type UnverifiedRelatedPagesParams struct {
@@ -140,6 +120,99 @@ func (q *Queries) UnverifiedRelatedPages(ctx context.Context, arg UnverifiedRela
 	for rows.Next() {
 		var i UnverifiedRelatedPagesRow
 		if err := rows.Scan(&i.ShortCode, &i.Title, &i.PublishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const verifyWikiEvidence = `-- name: VerifyWikiEvidence :many
+SELECT e.page_id::text AS page_id, e.revision_id::text AS revision_id, encode(r.content_hash,'hex')::text AS content_hash,
+       e.parser_version, e.short_code, r.title, r.slug, e.section_id::text AS section_id, s.names AS section_names,
+       coalesce(c.slug,'')::text AS campus_slug, coalesce(p.parent_id::text,'')::text AS parent_id, r.published_at,
+       CASE WHEN $1::bool THEN r.markdown ELSE '' END::text AS markdown
+FROM (SELECT DISTINCT unnest($2::text[]::uuid[]) AS page_id,
+                      unnest($3::text[]::uuid[]) AS revision_id) requested
+CROSS JOIN LATERAL (
+ SELECT v.page_id,v.revision_id,v.school_id,v.section_id,v.parser_version,v.short_code
+ FROM core.visible_wiki_evidence v
+ WHERE v.page_id=requested.page_id AND v.revision_id=requested.revision_id
+   AND v.school_id=$4::text::uuid AND v.parser_version=$5::int
+ LIMIT 1
+) e
+JOIN core.wiki_revisions r ON r.id=e.revision_id AND r.page_id=e.page_id
+JOIN core.wiki_pages p ON p.id=e.page_id
+JOIN core.wiki_sections s ON s.id=e.section_id
+LEFT JOIN core.campuses c ON c.id=p.campus_id
+WHERE ($6::text='' OR p.campus_id IS NULL OR c.slug=$6)
+  AND ($7::text='' OR e.section_id=nullif($7,'')::uuid)
+ORDER BY e.page_id,e.revision_id
+`
+
+type VerifyWikiEvidenceParams struct {
+	WithBody      bool     `json:"with_body"`
+	Pages         []string `json:"pages"`
+	Revisions     []string `json:"revisions"`
+	SchoolID      string   `json:"school_id"`
+	ParserVersion int32    `json:"parser_version"`
+	Campus        string   `json:"campus"`
+	Section       string   `json:"section"`
+}
+
+type VerifyWikiEvidenceRow struct {
+	PageID        string             `json:"page_id"`
+	RevisionID    string             `json:"revision_id"`
+	ContentHash   string             `json:"content_hash"`
+	ParserVersion int32              `json:"parser_version"`
+	ShortCode     string             `json:"short_code"`
+	Title         string             `json:"title"`
+	Slug          string             `json:"slug"`
+	SectionID     string             `json:"section_id"`
+	SectionNames  []byte             `json:"section_names"`
+	CampusSlug    string             `json:"campus_slug"`
+	ParentID      string             `json:"parent_id"`
+	PublishedAt   pgtype.Timestamptz `json:"published_at"`
+	Markdown      string             `json:"markdown"`
+}
+
+// The visibility view spans enough joins that a flat join can scan the school
+// before considering the requested pairs. Keep the unique lookup parameterized.
+func (q *Queries) VerifyWikiEvidence(ctx context.Context, arg VerifyWikiEvidenceParams) ([]VerifyWikiEvidenceRow, error) {
+	rows, err := q.db.Query(ctx, verifyWikiEvidence,
+		arg.WithBody,
+		arg.Pages,
+		arg.Revisions,
+		arg.SchoolID,
+		arg.ParserVersion,
+		arg.Campus,
+		arg.Section,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VerifyWikiEvidenceRow
+	for rows.Next() {
+		var i VerifyWikiEvidenceRow
+		if err := rows.Scan(
+			&i.PageID,
+			&i.RevisionID,
+			&i.ContentHash,
+			&i.ParserVersion,
+			&i.ShortCode,
+			&i.Title,
+			&i.Slug,
+			&i.SectionID,
+			&i.SectionNames,
+			&i.CampusSlug,
+			&i.ParentID,
+			&i.PublishedAt,
+			&i.Markdown,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -207,6 +207,7 @@ func (r routes) getSubmission(ctx context.Context, in *WikiPrivatePath) (*output
 		}
 		for _, img := range images {
 			out.ImageIDs = append(out.ImageIDs, img.AssetID)
+			out.Images = append(out.Images, WikiPreviewImage{img.Width, img.Height, img.AssetID, img.Filename, img.MimeType, img.SizeBytes})
 		}
 		return nil
 	})

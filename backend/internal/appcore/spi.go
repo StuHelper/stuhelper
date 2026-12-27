@@ -371,8 +371,9 @@ type OverviewProvider interface {
 }
 
 // PublishedWikiReader reads current, checked revisions. Missing or stale pairs
-// are omitted by Lookup. List and Check always fingerprint the whole school.
-// Check verifies every dependency, or only reads the fingerprint for an empty batch.
+// are omitted by Lookup. List fingerprints the whole school. Check verifies
+// only the exact dependencies and returns an empty fingerprint unless the
+// caller supplies a fingerprint, in which case it also checks the manifest.
 // All UUID fields use canonical lowercase text. UUID inputs are case-insensitive.
 type PublishedWikiReader interface {
 	ListPublishedWiki(ctx context.Context, scope PublishedWikiScope) (entries []PublishedWikiEntry, fingerprint string, err error)
@@ -386,6 +387,7 @@ type PublishedWikiReader interface {
 // (CampusSlug == ""), excluding other campuses. An empty SectionID covers all sections.
 type PublishedWikiScope struct {
 	SchoolID, CampusSlug, SectionID string
+	Fingerprint                     string // Optional expected school fingerprint for CheckPublishedWiki.
 }
 
 type WikiRevisionRef struct {

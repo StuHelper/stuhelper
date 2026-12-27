@@ -178,6 +178,8 @@ type Field struct {
 	Value string `json:"value"`
 }
 type Attachment struct {
+	Width    int32  `json:"width,omitempty"`
+	Height   int32  `json:"height,omitempty"`
 	Filename string `json:"filename"`
 	MIME     string `json:"mime_type"`
 	Size     int64  `json:"size_bytes"`

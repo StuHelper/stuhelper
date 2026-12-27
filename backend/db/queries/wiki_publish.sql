@@ -38,8 +38,11 @@ INSERT INTO core.wiki_credits(revision_id,author_id) VALUES(sqlc.arg(revision)::
 INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id)
 SELECT sqlc.arg(page)::text::uuid,sqlc.arg(revision)::text::uuid,i.asset_id FROM core.wiki_images i
 WHERE i.page_id=sqlc.arg(page)::text::uuid AND i.asset_id=ANY(sqlc.arg(assets)::text[]::uuid[])
- AND (sqlc.arg(submission)::text='' OR EXISTS(SELECT FROM core.wiki_submission_images si
- WHERE si.submission_id=nullif(sqlc.arg(submission),'')::uuid AND si.asset_id=i.asset_id))
+ AND (sqlc.arg(submission)::text='' OR (
+  EXISTS(SELECT FROM core.wiki_submission_images si
+   WHERE si.submission_id=nullif(sqlc.arg(submission),'')::uuid AND si.asset_id=i.asset_id)
+  AND (NOT EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.asset_id=i.asset_id)
+   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id WHERE ri.asset_id=i.asset_id))))
  AND (sqlc.arg(rollback)::text='' OR EXISTS(SELECT FROM core.wiki_revision_images ri
  WHERE ri.revision_id=nullif(sqlc.arg(rollback),'')::uuid AND ri.asset_id=i.asset_id));
 
