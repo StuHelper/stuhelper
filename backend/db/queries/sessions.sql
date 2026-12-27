@@ -16,20 +16,20 @@ WHERE s.auth_kind='bearer' AND (s.refresh_token_hash=sqlc.arg(refresh_hash) OR s
 FOR NO KEY UPDATE OF u;
 
 -- name: LockRefresh :one
-SELECT s.id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,
+SELECT s.id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,s.push_handle,s.push_expires_at,
  (s.revoked_at IS NULL AND s.refresh_expires_at>clock_timestamp() AND u.status<>'disabled'
  AND (u.closure_effective_at IS NULL OR u.closure_effective_at>clock_timestamp()))::bool AS usable
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
 WHERE s.auth_kind='bearer' AND s.refresh_token_hash=$1 FOR UPDATE OF s;
 
 -- name: RotateSession :exec
-UPDATE identity.sessions SET revoked_at=now(),rotated_at=now() WHERE id=$1;
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL,rotated_at=now() WHERE id=$1;
 
 -- name: RevokeFamily :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE token_family_id=$1 AND revoked_at IS NULL;
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_family_id=$1 AND revoked_at IS NULL;
 
 -- name: RevokeBearer :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE auth_kind='bearer' AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE auth_kind='bearer' AND revoked_at IS NULL
  AND token_family_id IN (SELECT token_family_id FROM identity.sessions src WHERE auth_kind='bearer'
  AND (src.refresh_token_hash=sqlc.arg(refresh_hash) OR src.token_hash=sqlc.arg(access_hash)));
 
@@ -39,13 +39,13 @@ FROM identity.sessions WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS
  AND coalesce(refresh_expires_at,expires_at)>now() ORDER BY created_at DESC;
 
 -- name: RevokeMySession :execrows
-UPDATE identity.sessions SET revoked_at=now()
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS NULL
  AND (id=sqlc.arg(sid)::text::uuid OR token_family_id=(SELECT token_family_id FROM identity.sessions
  WHERE id=sqlc.arg(sid)::text::uuid AND user_id=sqlc.arg(uid)::text::uuid));
 
 -- name: RevokeOtherSessions :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS NULL
  AND id<>sqlc.arg(sid)::text::uuid;
 
 -- name: IssueExchangeCode :exec
@@ -82,7 +82,7 @@ WHERE user_id = sqlc.arg(uid)::text::uuid
 ORDER BY created_at DESC, id DESC;
 
 -- name: AdminRevokeSession :execrows
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = sqlc.arg(uid)::text::uuid
   AND revoked_at IS NULL
   AND (
@@ -94,5 +94,26 @@ WHERE user_id = sqlc.arg(uid)::text::uuid
   );
 
 -- name: AdminRevokeAllUserSessions :execrows
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
+
+-- name: SetPushRegistration :execrows
+UPDATE identity.sessions SET push_handle=sqlc.narg(handle)::bytea,
+ push_expires_at=CASE WHEN sqlc.narg(handle)::bytea IS NULL THEN NULL ELSE clock_timestamp()+interval '24 hours' END
+WHERE id=sqlc.arg(sid)::text::uuid AND user_id=sqlc.arg(uid)::text::uuid
+ AND client_kind='native' AND auth_kind='bearer' AND revoked_at IS NULL AND expires_at>clock_timestamp();
+
+-- name: RestorePushRegistration :exec
+UPDATE identity.sessions SET push_handle=$1,push_expires_at=$2
+WHERE token_family_id=$3 AND revoked_at IS NULL AND client_kind='native' AND $2>clock_timestamp();
+
+-- name: ActivePushRegistrations :many
+SELECT push_handle FROM identity.sessions
+WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS NULL AND push_handle IS NOT NULL
+ AND refresh_expires_at>clock_timestamp() AND push_expires_at>clock_timestamp()
+ORDER BY id;
+
+-- name: ExpirePushRegistrations :execrows
+UPDATE identity.sessions SET push_handle=NULL,push_expires_at=NULL WHERE id IN (
+ SELECT id FROM identity.sessions WHERE push_handle IS NOT NULL AND push_expires_at<=now()
+ ORDER BY push_expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED);

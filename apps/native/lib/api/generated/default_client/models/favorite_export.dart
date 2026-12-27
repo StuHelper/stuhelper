@@ -2,6 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'delivery_purpose.dart';
 import 'exported_favorite_folder.dart';
 import 'exported_favorite_item.dart';
 
@@ -10,6 +11,7 @@ part 'favorite_export.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class FavoriteExport {
   const FavoriteExport({
+    required this.deliveryPurpose,
     required this.exportedAt,
     required this.folders,
     required this.items,
@@ -17,6 +19,15 @@ class FavoriteExport {
   });
 
   factory FavoriteExport.fromJson(Map<String, Object?> json) => _$FavoriteExportFromJson(json);
+
+  @JsonKey(
+    name: "delivery_purpose",
+    required: true,
+    disallowNullValue: true,
+    fromJson: FavoriteExport._read_deliveryPurpose,
+    toJson: FavoriteExport._write_deliveryPurpose,
+  )
+  final DeliveryPurpose deliveryPurpose;
 
   @JsonKey(
     name: "exported_at",
@@ -35,6 +46,10 @@ class FavoriteExport {
 
   @JsonKey(name: "next_after_id", disallowNullValue: true, includeIfNull: false)
   final String? nextAfterId;
+
+  static DeliveryPurpose _read_deliveryPurpose(Object? value) => DeliveryPurpose.fromJson(value);
+
+  static Object? _write_deliveryPurpose(DeliveryPurpose value) => value.toJson();
 
   static DateTime _read_exportedAt(Object? value) => DateTime.parse(value as String).toUtc();
 

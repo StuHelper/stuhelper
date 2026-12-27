@@ -43,7 +43,14 @@ class _Documents extends TemporaryFiles {
   final bytes = <int>[];
 
   @override
-  Future<void> open(Stream<Uint8List> stream, String mime) async {
+  Future<void> open(
+    Stream<Uint8List> stream,
+    String mime, {
+    required DeliveryPurpose purpose,
+    required UserExport userAction,
+  }) async {
+    expect(purpose, DeliveryPurpose.explicitExport);
+    expect(userAction.available, isTrue);
     await for (final chunk in stream) {
       bytes.addAll(chunk);
     }
@@ -322,7 +329,12 @@ void main() {
         .replaceFirst('{id}', feedback.id)
         .replaceFirst('{att_id}', ticketFile.id);
     final documents = _Documents();
-    await admin.http.download(path, ticketFile.mimeType, documents);
+    await admin.http.download(
+      path,
+      ticketFile.mimeType,
+      documents,
+      userAction: UserExport(),
+    );
     expect(documents.bytes, fileBytes);
     expect(
       (await phone.api.listMyFeedbackTickets()).items.first.id,

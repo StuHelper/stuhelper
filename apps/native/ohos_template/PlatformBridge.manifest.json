@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "pigeon": "29.2.0",
+  "codec": "StandardMessageCodec",
+  "errors": [
+    "unavailable",
+    "cancelled",
+    "lockedOut",
+    "keyInvalidated",
+    "failed"
+  ],
+  "operations": [
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.isSupported",
+      "direction": "Host",
+      "async": false,
+      "result": "bool",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.initialize",
+      "direction": "Host",
+      "async": true,
+      "result": "void",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.requestPermission",
+      "direction": "Host",
+      "async": true,
+      "result": "bool",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.registrationToken",
+      "direction": "Host",
+      "async": true,
+      "result": "String?",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.stop",
+      "direction": "Host",
+      "async": true,
+      "result": "void",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushPort.clearNotificationsAndBadge",
+      "direction": "Host",
+      "async": false,
+      "result": "void",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushEvents.tokenChanged",
+      "direction": "Flutter",
+      "async": false,
+      "result": "void",
+      "arguments": [
+        {
+          "name": "token",
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.PushEvents.notificationOpened",
+      "direction": "Flutter",
+      "async": false,
+      "result": "void",
+      "arguments": [
+        {
+          "name": "envelope",
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.LocalAuthenticationPort.hardwareAvailable",
+      "direction": "Host",
+      "async": false,
+      "result": "bool",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.LocalAuthenticationPort.confirmSensitiveAction",
+      "direction": "Host",
+      "async": true,
+      "result": "bool",
+      "arguments": [
+        {
+          "name": "purpose",
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.LocalAuthenticationPort.cancel",
+      "direction": "Host",
+      "async": false,
+      "result": "void",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.SecureVault.isBiometricProtected",
+      "direction": "Host",
+      "async": false,
+      "result": "bool",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.SecureVault.sealRefresh",
+      "direction": "Host",
+      "async": true,
+      "result": "void",
+      "arguments": [
+        {
+          "name": "refresh",
+          "type": "String"
+        }
+      ]
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.SecureVault.unsealRefresh",
+      "direction": "Host",
+      "async": true,
+      "result": "String",
+      "arguments": []
+    },
+    {
+      "channel": "dev.flutter.pigeon.stuhelper_native.SecureVault.clear",
+      "direction": "Host",
+      "async": true,
+      "result": "void",
+      "arguments": []
+    }
+  ],
+  "vectors": [
+    {
+      "value": [],
+      "hex": "0c00"
+    },
+    {
+      "value": [
+        null
+      ],
+      "hex": "0c0100"
+    },
+    {
+      "value": [
+        false
+      ],
+      "hex": "0c0102"
+    },
+    {
+      "value": [
+        true
+      ],
+      "hex": "0c0101"
+    },
+    {
+      "value": [
+        "x"
+      ],
+      "hex": "0c01070178"
+    },
+    {
+      "value": [
+        "keyInvalidated",
+        null,
+        null
+      ],
+      "hex": "0c03070e6b6579496e76616c6964617465640000"
+    }
+  ]
+}

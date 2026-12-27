@@ -550,7 +550,7 @@ func (e *Extension) Register(a *app.API) {
 			"default": {Description: "Error", Content: map[string]*huma.MediaType{"application/problem+json": {Schema: &huma.Schema{Ref: "#/components/schemas/Problem"}}}},
 		},
 	}
-	app.Register(a, attOp, adminRead, func(ctx context.Context, in *struct {
+	app.Register(a, app.MediaOperation(attOp, app.DeliveryExplicitExport), adminRead, func(ctx context.Context, in *struct {
 		app.ResourceID
 		AttID string `path:"att_id" format:"uuid"`
 	}) (*attachment.StreamResponse, error) {

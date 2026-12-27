@@ -1,0 +1,144 @@
+name: Rust mobile artifacts
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.github/workflows/rust-mobile-artifacts.yml'
+      - 'scripts/check-mobile-artifacts*'
+      - 'spec/mobile/abi.json'
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.github/workflows/rust-mobile-artifacts.yml'
+      - 'scripts/check-mobile-artifacts*'
+      - 'spec/mobile/abi.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NDK_VERSION: '28.2.13676358'
+      RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Link for Android API 24 and verify 16 KiB PT_LOAD segments
+        run: |
+          rustup target add aarch64-linux-android
+          sdkmanager "ndk;$NDK_VERSION"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          export SDK_VERSION="$NDK_VERSION"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          cargo build --locked --release -p stuhelper-core-ffi --target aarch64-linux-android
+          lib=out/jniLibs/arm64-v8a/libstuhelper_core.so
+          install -Dm644 target/aarch64-linux-android/release/libstuhelper_core_ffi.so "$lib"
+          node scripts/check-mobile-artifacts.mjs aarch64-linux-android "$lib" out/manifest.json
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version-file: '.flutter-version'
+          cache: true
+      - name: Package Android arm64 and audit the merged startup manifest
+        working-directory: apps/native
+        run: |
+          flutter pub get --enforce-lockfile
+          cp -R ../../out/jniLibs android/app/src/main/
+          flutter build apk --debug --no-pub --target-platform android-arm64
+          unzip -p build/app/outputs/flutter-apk/app-debug.apk lib/arm64-v8a/libstuhelper_core.so > "$RUNNER_TEMP/packaged.so"
+          node ../../scripts/check-mobile-artifacts.mjs aarch64-linux-android "$RUNNER_TEMP/packaged.so" "$RUNNER_TEMP/packaged.json"
+          python3 ../../scripts/check-android-push.py build/app/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-arm64
+          path: out/
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      IPHONEOS_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Assemble device and simulator archives and link with dead stripping
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          export SDK_VERSION
+          SDK_VERSION="$(xcodebuild -version) $(xcrun --sdk iphoneos --show-sdk-version)"
+          cargo rustc --locked --release -p stuhelper-core-ffi --crate-type staticlib --target aarch64-apple-ios
+          cargo rustc --locked --release -p stuhelper-core-ffi --crate-type staticlib --target aarch64-apple-ios-sim
+          mkdir out
+          xcodebuild -create-xcframework \
+            -library target/aarch64-apple-ios/release/libstuhelper_core_ffi.a -headers crates/stuhelper-core-ffi/include \
+            -library target/aarch64-apple-ios-sim/release/libstuhelper_core_ffi.a -headers crates/stuhelper-core-ffi/include \
+            -output out/StuHelperCore.xcframework
+          node scripts/check-mobile-artifacts.mjs ios out/StuHelperCore.xcframework out/manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-xcframework
+          path: |
+            out/StuHelperCore.xcframework
+            out/StuHelperCore.xcconfig
+            out/manifest.json
+          if-no-files-found: error
+
+  ohos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SDK_VERSION: '5.0.3.135'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify and extract the public OpenHarmony native SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://repo.huaweicloud.com/openharmony/os/5.0.3-Release/ohos-sdk-windows_linux-public.tar.gz -o sdk.tgz
+          echo '17cabf4aa94b02d9ee7366f49988eee549edbf6666a0743974aa5e1562f4cf88  sdk.tgz' | sha256sum -c -
+          tar -xOzf sdk.tgz "ohos-sdk/linux/native-linux-x64-$SDK_VERSION-Release.zip" > native.zip
+          echo 'ea394d9030923fe7cd3dd0ceba277b7fa7690bbc340f7ad973a2e0c8acf0e239  native.zip' | sha256sum -c -
+          unzip -q native.zip
+      - name: Link explicitly for OHOS and check target, musl and exported symbols
+        run: |
+          rustup target add aarch64-unknown-linux-ohos
+          export OHOS_NATIVE_HOME="$RUNNER_TEMP/native"
+          export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$OHOS_NATIVE_HOME/llvm/bin/clang"
+          export RUSTFLAGS="-C link-arg=--target=aarch64-linux-ohos -C link-arg=--sysroot=$OHOS_NATIVE_HOME/sysroot -C link-arg=-D__MUSL__"
+          cargo build --locked --release -p stuhelper-core-ffi --target aarch64-unknown-linux-ohos
+          lib=out/ohos/entry/libs/arm64-v8a/libstuhelper_core.so
+          install -Dm644 target/aarch64-unknown-linux-ohos/release/libstuhelper_core_ffi.so "$lib"
+          "$OHOS_NATIVE_HOME/llvm/bin/llvm-readelf" -h -d "$lib"
+          "$OHOS_NATIVE_HOME/llvm/bin/llvm-nm" -D --defined-only "$lib"
+          node scripts/check-mobile-artifacts.mjs aarch64-unknown-linux-ohos "$lib" out/manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ohos-arm64
+          path: out/
+          if-no-files-found: error

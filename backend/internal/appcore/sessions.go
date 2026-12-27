@@ -82,6 +82,9 @@ func (a *API) refreshSession(ctx context.Context, in *refreshInput) (*output[aut
 			return err
 		}
 		pair, err = (auth.Service{Q: q}).Bearer(ctx, uid, auth.Device{ClientKind: old.ClientKind, DeviceLabel: old.DeviceLabel}, old.TokenFamilyID)
+		if err == nil && len(old.PushHandle) > 0 {
+			err = q.RestorePushRegistration(ctx, sqlc.RestorePushRegistrationParams{TokenFamilyID: old.TokenFamilyID, PushHandle: old.PushHandle, PushExpiresAt: old.PushExpiresAt})
+		}
 		return err
 	})
 	if err == nil && pair.AccessToken == "" {
@@ -130,6 +133,7 @@ func tokenPolicy() RoutePolicy {
 }
 
 func (a *API) sessionRoutes() {
+	a.pushRoutes()
 	Register(a, op("POST", "/api/v1/auth/tokens/refresh", "refreshTokenSession"), tokenPolicy(), a.refreshSession)
 	Register(a, op("POST", "/api/v1/auth/tokens/revoke", "revokeTokenSession"), tokenPolicy(), a.revokeToken)
 	member := RoutePolicy{Auth: Member, Cache: CacheNoStore, Guard: None, Consent: Exempt}

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/localizations.dart';
+import '../platform/file_bridge.dart';
 import 'api_client.dart';
 import 'surfaces.dart';
 import '../theme/app_theme.dart';
@@ -115,7 +118,15 @@ Future<bool> confirm(BuildContext context, String message) async =>
     false;
 
 class Run extends StatefulWidget {
-  const Run(this.text, this.action, {super.key, this.filled = false});
+  const Run(this.text, this.action, {super.key, this.filled = false})
+    : exportAction = null;
+  const Run.export(
+    this.text,
+    this.exportAction, {
+    super.key,
+    this.filled = false,
+  }) : action = null;
+  final Future<void> Function(UserExport)? exportAction;
   final String text;
   final Future<void> Function()? action;
   final bool filled;
@@ -124,22 +135,47 @@ class Run extends StatefulWidget {
 }
 
 class _RunState extends State<Run> {
+  UserExport? _export;
+
+  @override
+  void dispose() {
+    unawaited(_export?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.exportAction != null && !TickerMode.valuesOf(context).enabled) {
+      unawaited(_export?.cancel());
+    }
+  }
+
   bool busy = false;
   Future<void> run() async {
     if (busy) return;
     setState(() => busy = true);
     try {
-      await NativeRouteBody.run(context, widget.action!);
+      final export = widget.exportAction;
+      if (export == null) {
+        await NativeRouteBody.run(context, widget.action!);
+      } else {
+        final intent = _export = UserExport();
+        await NativeRouteBody.run(context, () => export(intent));
+      }
     } catch (e) {
       if (mounted) context.toast(problemKey(e));
     } finally {
+      _export = null;
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final onTap = busy || widget.action == null ? null : run;
+    final onTap = busy || (widget.action == null && widget.exportAction == null)
+        ? null
+        : run;
     final text = Text(
       busy ? context.tr('common.loading') : widget.text,
       textAlign: TextAlign.center,

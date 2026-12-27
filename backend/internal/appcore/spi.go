@@ -125,15 +125,16 @@ type GuardHook interface {
 }
 
 type FileTransferInput struct {
-	School       string
-	ResourceCode string
-	FileID       string
-	FileName     string
-	MimeType     string
-	Size         int64
-	Inline       bool
-	InPackage    bool
-	Principal    Principal
+	DeliveryPurpose DeliveryPurpose
+	School          string
+	ResourceCode    string
+	FileID          string
+	FileName        string
+	MimeType        string
+	Size            int64
+	Inline          bool
+	InPackage       bool
+	Principal       Principal
 	// CancelTransfer interrupts the caller's transfer context, including a pending open.
 	CancelTransfer context.CancelFunc
 }
@@ -146,9 +147,11 @@ type FileTransferOutcome struct {
 }
 
 type FileTransferResult struct {
-	Body     io.ReadSeekCloser
-	Size     int64
-	OnFinish func(context.Context, FileTransferOutcome)
+	// Empty preserves the authorized purpose. Hooks may only restrict delivery.
+	DeliveryPurpose DeliveryPurpose
+	Body            io.ReadSeekCloser
+	Size            int64
+	OnFinish        func(context.Context, FileTransferOutcome)
 }
 
 // FileTransferHook optionally transforms a member file stream before delivery

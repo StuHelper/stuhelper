@@ -327,7 +327,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 				n, err := io.CopyN(w, transferReader{ctx, res.Body}, res.Size)
 				finish(ctx, res, n, err)
 				return err
-			}), nil
+			}, res.DeliveryPurpose), nil
 		}
 	}
 	start, n, err := parseRange(span, o.SizeBytes)
@@ -347,6 +347,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 				cancel()
 				return &huma.StreamResponse{Body: func(c huma.Context) {
 					c.SetHeader("Cache-Control", "no-store")
+					app.SetDeliveryPurpose(c)
 					c.SetHeader("Referrer-Policy", "no-referrer")
 					c.SetHeader("Location", location)
 					c.SetStatus(http.StatusTemporaryRedirect)
@@ -391,7 +392,11 @@ func streamOp(path, id string) huma.Operation {
 	if id != "downloadResourcePackage" {
 		responses["206"] = &huma.Response{Description: "Partial content", Content: content}
 	}
-	return huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: responses}
+	purpose := app.DeliveryMemoryOnly
+	if id == "downloadResourceFile" || id == "downloadResourcePackage" {
+		purpose = app.DeliveryExplicitExport
+	}
+	return app.MediaOperation(huma.Operation{Method: "GET", Path: path, OperationID: id, MaxBodyBytes: -1, BodyReadTimeout: -1, Responses: responses}, purpose)
 }
 func packageLookups(school string, ids []string) []lookup {
 	files := make([]lookup, len(ids))
@@ -568,6 +573,7 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 			finish(ctx, entry.result, entry.written, err)
 		}
 	}
+	purpose := app.DeliveryExplicitExport
 	var total int64
 	for j, o := range objects {
 		if err = checkTransferFile(ctx, a.Queries(), o); err != nil {
@@ -578,6 +584,7 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 		entry := packageEntry{object: o, result: res, size: o.SizeBytes}
 		if res != nil {
 			entry.size = res.Size
+			purpose = purpose.Tighten(res.DeliveryPurpose)
 		}
 		entries[j] = entry
 		if err == nil {
@@ -602,7 +609,7 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 			}
 		}
 		return z.Close()
-	}), nil
+	}, purpose), nil
 }
 
 func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, output *packageOutput, number int, entry *packageEntry) error {

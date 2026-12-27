@@ -234,7 +234,7 @@ AND id > sqlc.arg(cursor_id)::text::uuid ORDER BY id LIMIT 50;
 DELETE FROM identity.user_identities WHERE user_id = sqlc.arg(uid)::text::uuid;
 
 -- name: RevokeUserSessions :exec
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
 
 -- name: FinalizeClosure :execrows

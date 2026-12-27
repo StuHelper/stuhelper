@@ -54,6 +54,9 @@ func (w *sessionReaper) Work(ctx context.Context, _ *river.Job[expireSessions]) 
 	if err := PurgeBatches(ctx, sqlc.New(w.pool).ExpireRevoked); err != nil {
 		return err
 	}
+	if err := PurgeBatches(ctx, sqlc.New(w.pool).ExpirePushRegistrations); err != nil {
+		return err
+	}
 	return PurgeBatches(ctx, sqlc.New(w.pool).ExpireExchangeCodes)
 }
 

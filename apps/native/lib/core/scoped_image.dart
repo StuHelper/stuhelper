@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 
 import 'ui.dart';
 
-enum DeliveryPurpose { publicCacheable, explicitExport, memoryOnly }
+export '../api/generated/api.dart' show DeliveryPurpose;
 
 const int shDefaultImageCacheMaxCount = 128;
 const int shDefaultImageCacheMaxBytes = 32 << 20;
@@ -173,7 +173,9 @@ class _ShScopedImageState extends State<ShScopedImage> {
   double? _lastDpr;
   bool _invalidated = false;
 
-  bool get _isDirectTier0 => widget.purpose != DeliveryPurpose.publicCacheable;
+  bool get _isDirectTier0 =>
+      widget.purpose != DeliveryPurpose.publicCacheable ||
+      requiresDirectDecode(widget.bytes);
 
   @override
   void didChangeDependencies() {

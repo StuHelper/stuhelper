@@ -12,7 +12,7 @@
 | **普通 Dart / TypeScript UI 调试** | 既有前端与 Flutter 工具链，首次构建安装 rustup | `make build-core-wasm` 和 `make test-rust-core` 准备本机测试制品。Cargo 复用增量缓存，无需移动端交叉编译工具链。 |
 | **Phase 1A+：修改 Rust 纯计算逻辑** | 额外安装 `rust-toolchain.toml` 锁定的 Rust Stable + `wasm32v1-none`（`wasm32v1-none` 对应 WebAssembly Core 1.0 且默认启用 `+mutable-globals`，仅作为 `#![no_std]` 候选构建路径，仍须通过最终严格 MVP 校验）目标 | `cargo test`、Linux 宿主 `.so` 供 `flutter test` 实际调用 `dart:ffi`、Node 24 原生 Brotli 产出 `.wasm.br` 供 Node VM 实测 |
 | **Phase 1A+：修改 C ABI 头文件或导出签名** | 额外使用固定版 `cbindgen` + `ffigen`（依赖 `libclang`） | 执行 `make generate` 重新生成 `.h` 与 `*.gen.dart` 并通过生成差异检查防止漂移（`git diff --exit-code`）；日常未改 ABI 时直接消费已提交的生成文件 |
-| **Phase 1A 最小链接 / Phase 1B 正式原生制品发布** | 对应平台的 Android NDK / macOS Xcode / OpenHarmony SDK | Phase 1A 在删除任意平台原有 Dart 生产算法前完成该平台最小原生链接与宿主装配验证；Phase 1B 上线独立按需工作流 `rust-mobile-artifacts.yml` 完成正式制品发布与性能验收 |
+| **Phase 1A 最小链接 / Phase 1B 原生制品构建** | 对应平台的 Android NDK / macOS Xcode / OpenHarmony SDK | Phase 1A 在删除任意平台原有 Dart 生产算法前完成该平台最小原生链接与宿主装配验证；独立工作流 `rust-mobile-artifacts.yml` 生成三端制品，签名、发布和设备性能验收另行执行 |
 
 ### 版本锁定文件（状态：`required`，Phase 1A 引入）
 
@@ -29,11 +29,11 @@
 | `make test-mobile` | Phase 0A（`current`）→ Phase 1A 扩展 | Phase 0A 聚合 `check-mobile-spec`、`scripts/p01-weapp-globals.test.mjs`、小程序类型检查/单测/构建（含体积与 VM 门禁）与 `make test-native`；Phase 1A 起纳入宿主 FFI、真实 `.wasm.br` VM 与黄金向量校验 |
 | `.github/workflows/mobile-spec.yml` | Phase 0A（`current`） | 轻量工作流，当 `AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`THIRD_PARTY_NOTICES.md`、`Makefile`、`docs/**`、`spec/**`、小程序配置、规格检查与验证脚本或工作流变更时直接调用 `make check-mobile-spec`，填补主 `ci.yml` 忽略纯 `.md` 改动的检查盲区 |
 | `.github/workflows/ci.yml` | Phase 0A（`current`） | `verify` 任务同步执行 `make check-mobile-spec` 与 `scripts/p01-weapp-globals.test.mjs`，确保代码与文档改动在完整 CI 中一致受检 |
-| `make generate` | `current` → Phase 1A 扩展 | 保留现有设计令牌、`sqlc`、OpenAPI、TS/Dart 客户端与多语言生成；Phase 1A 追加 `cbindgen` 头文件、`ffigen` Dart 绑定与 WASM 导出清单生成并校验连续两次执行无差异 |
+| `make generate` | `current` | 在现有设计令牌、`sqlc`、OpenAPI、TS/Dart 客户端与多语言生成流程中加入 cbindgen 0.29.4、ffigen 20.1.1、Pigeon 29.2.0 与 ArkTS 清单。Linux 生成机需要 libclang，日常检查直接使用提交的文本绑定。 |
 | `make test-rust-core` | Phase 1A（`current`） | 运行 Rust 内核与 FFI 单测，构建 Linux 宿主动态库并审计工作区、依赖特性与 C 符号。`make test-native` 先执行此目标。 |
 | `make build-core-wasm` | Phase 1A（`current`） | 构建 `.wasm`，运行 `wasm-tools validate --features=mvp`（或等价 `wasmparser` 配置）校验严格 MVP 特性集、零 `imports`、零导出 `Global` 与内存页上限，通过 Node 24 `zlib` 生成确定性 `.wasm.br` 及制品清单 |
 | `make test-kernel` | Phase 1A（`required`） | 运行 Rust 单元测试、黄金向量、非法输入、内存上界及宿主 FFI 与 WASM 逐项比较两端的测试结果 |
-| `rust-mobile-artifacts.yml` | Phase 1B（`required`） | 独立按需工作流，仅在 `crates/**`、`Cargo.toml`、`Cargo.lock`、`rust-toolchain.toml` 变更、发版标签或手动触发时运行三端移动交叉编译并输出带 SHA-256 的制品清单 |
+| `rust-mobile-artifacts.yml` | Phase 1B（`current`） | Rust 源码、工作区配置、ABI 或制品检查变更、发版标签与手动触发三端构建，输出带 SHA-256 的制品清单。Android 检查打包后的动态库和合并 Manifest，iOS 对两个架构切片执行链接裁剪审计，OHOS 校验 SDK 摘要、目标标记与系统库依赖。 |
 
 ## 3. 按内容摘要索引的制品缓存
 
@@ -65,7 +65,7 @@ compression_parameters                 # Brotli quality 等压缩参数
 | --- | --- | --- | --- |
 | **Linux 宿主测试与 CI** | `x86_64-unknown-linux-gnu` | `libstuhelper_core_ffi.so` | `cargo test`、`flutter test` 真实 `dart:ffi` 加载、符号与 ABI 版本、黄金向量一致 |
 | **Android** | `aarch64-linux-android`（按发行需求扩展 `armeabi-v7a`） | `jniLibs/<abi>/libstuhelper_core.so` | NDK 链接、最小 SDK 兼容、**16 KiB ELF 页对齐校验**、APK/AAB 打包实测与真机调用 |
-| **iOS** | `aarch64-apple-ios` + 模拟器目标 | 静态库打包为 `.xcframework` | 通过符号引用表防止 Xcode 死代码裁剪（配合 `DynamicLibrary.process()`）、签名 Release 包真机与模拟器验证 |
+| **iOS** | `aarch64-apple-ios` + 模拟器目标 | 静态库打包为 `.xcframework` | 宿主引入随制品交付的 `StuHelperCore.xcconfig`，通过强制链接 13 个符号防止 Xcode 死代码裁剪（配合 `DynamicLibrary.process()`）、签名 Release 包真机与模拟器验证 |
 | **OpenHarmony NEXT** | `aarch64-unknown-linux-ohos` | `ohos/entry/libs/arm64-v8a/libstuhelper_core.so` | 显式使用 OHOS SDK Clang 与 sysroot 编译；`readelf -h/-d` 与 `nm -D` 校验目标 ABI 及仅依赖 OHOS musl libc；HAP 打包与真机加载验证 |
 | **Web / 微信小程序** | `wasm32-unknown-unknown`（或受控 `#![no_std]` MVP 目标） | Web：内容哈希 `.wasm`；小程序：分包 `.wasm.br` | `wasm-tools validate --features=mvp` / `wasmparser` 特性集、零 `imports`、零 `Global` 导出、初始/最大内存页上限、压缩解压原始摘要一致 |
 

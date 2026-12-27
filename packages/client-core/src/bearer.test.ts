@@ -224,7 +224,7 @@ it('merges extraHeaders without overriding built-ins and refreshes them on chall
       return new Response('img', { headers: { 'Content-Type': 'text/plain' } })
     }
     if (url.pathname.endsWith('/calendar.ics')) {
-      return new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar' } })
+      return new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar', 'X-StuHelper-Delivery-Purpose': 'explicit_export' } })
     }
     return Response.json({ id: 'ok' })
   })
@@ -259,4 +259,14 @@ it('merges extraHeaders without overriding built-ins and refreshes them on chall
       csrf: null,
     },
   ])
+})
+
+it('blocks missing, ambiguous or memory-only export authorization', async () => {
+  for (const purpose of [undefined, 'unknown', 'memory_only', 'public_cacheable', 'explicit_export, memory_only']) {
+    const headers = new Headers({ 'Cache-Control': 'no-store' })
+    if (purpose) headers.set('X-StuHelper-Delivery-Purpose', purpose)
+    const { client } = setup({ transport: async () => new Response('private', { headers }) })
+    const path = '/api/v1/me/schedule/terms/01950000-0000-7000-8000-000000000001/calendar.ics'
+    await expect(client.downloadBlob(path, new AbortController().signal)).rejects.toMatchObject({ status: 403 })
+  }
 })

@@ -3,6 +3,10 @@ import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../ffi/core_bindings.gen.dart';
+
+export '../ffi/core_bindings.gen.dart' show ShCancelToken, ShSha256Ctx;
+
 const int shCoreExpectedAbiVersion = 1;
 
 const int shOk = 0;
@@ -13,10 +17,6 @@ const int shErrBufferTooSmall = 4;
 const int shErrInvalidStructure = 5;
 const int shErrAbiMismatch = 6;
 const int shErrInternal = 7;
-
-final class ShCancelToken extends ffi.Opaque {}
-
-final class ShSha256Ctx extends ffi.Opaque {}
 
 class RustCoreFfiException implements Exception {
   const RustCoreFfiException(this.code, this.message);
@@ -213,115 +213,11 @@ WikiStructureIndex decodeWikiIndexBytes(Uint8List bytes) {
   );
 }
 
-typedef _AbiVersionNative = ffi.Uint32 Function();
-typedef _AbiVersionDart = int Function();
-typedef _CapabilitiesNative = ffi.Uint64 Function();
-typedef _CapabilitiesDart = int Function();
-typedef _AllocNative = ffi.Pointer<ffi.Uint8> Function(ffi.Uint32);
-typedef _AllocDart = ffi.Pointer<ffi.Uint8> Function(int);
-typedef _FreeNative = ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Uint32);
-typedef _FreeDart = void Function(ffi.Pointer<ffi.Uint8>, int);
-typedef _CancelNewNative = ffi.Pointer<ShCancelToken> Function();
-typedef _CancelNewDart = ffi.Pointer<ShCancelToken> Function();
-typedef _CancelVoidNative = ffi.Void Function(ffi.Pointer<ShCancelToken>);
-typedef _CancelVoidDart = void Function(ffi.Pointer<ShCancelToken>);
-typedef _WikiIndexNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Uint32>,
-  ffi.Pointer<ShCancelToken>,
-);
-typedef _WikiIndexDart = int Function(
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  ffi.Pointer<ffi.Uint32>,
-  ffi.Pointer<ShCancelToken>,
-);
-typedef _Sha256OneshotNative = ffi.Int32 Function(
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-);
-typedef _Sha256OneshotDart = int Function(
-  ffi.Pointer<ffi.Uint8>,
-  int,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
-typedef _Sha256InitNative = ffi.Pointer<ShSha256Ctx> Function();
-typedef _Sha256InitDart = ffi.Pointer<ShSha256Ctx> Function();
-typedef _Sha256UpdateNative = ffi.Int32 Function(
-  ffi.Pointer<ShSha256Ctx>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-);
-typedef _Sha256UpdateDart = int Function(
-  ffi.Pointer<ShSha256Ctx>,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
-typedef _Sha256FinalizeNative = ffi.Int32 Function(
-  ffi.Pointer<ShSha256Ctx>,
-  ffi.Pointer<ffi.Uint8>,
-  ffi.Uint32,
-);
-typedef _Sha256FinalizeDart = int Function(
-  ffi.Pointer<ShSha256Ctx>,
-  ffi.Pointer<ffi.Uint8>,
-  int,
-);
-typedef _Sha256FreeNative = ffi.Void Function(ffi.Pointer<ShSha256Ctx>);
-typedef _Sha256FreeDart = void Function(ffi.Pointer<ShSha256Ctx>);
-
-/// Thin versioned `dart:ffi` binding to `stuhelper-core-ffi` (`sh_core_*`).
-/// Compute and blocking calls must retain Dart safepoints.
+/// Validate the ABI before resolving any computing operation.
 class RustCoreFfi {
-  RustCoreFfi._(ffi.DynamicLibrary lib)
-    : _abiVersion = lib.lookupFunction<_AbiVersionNative, _AbiVersionDart>(
-        'sh_core_abi_version',
-      ),
-      _capabilities = lib
-          .lookupFunction<_CapabilitiesNative, _CapabilitiesDart>(
-            'sh_core_capabilities',
-          ),
-      _alloc = lib.lookupFunction<_AllocNative, _AllocDart>('sh_core_alloc'),
-      _free = lib.lookupFunction<_FreeNative, _FreeDart>('sh_core_free'),
-      _cancelNew = lib.lookupFunction<_CancelNewNative, _CancelNewDart>(
-        'sh_core_cancel_token_new',
-      ),
-      _cancelSignal = lib.lookupFunction<_CancelVoidNative, _CancelVoidDart>(
-        'sh_core_cancel_token_cancel',
-      ),
-      _cancelFree = lib.lookupFunction<_CancelVoidNative, _CancelVoidDart>(
-        'sh_core_cancel_token_free',
-      ),
-      _wikiIndex = lib.lookupFunction<_WikiIndexNative, _WikiIndexDart>(
-        'sh_core_wiki_index_v1',
-      ),
-      _sha256Oneshot = lib
-          .lookupFunction<_Sha256OneshotNative, _Sha256OneshotDart>(
-            'sh_core_sha256_oneshot',
-          ),
-      _sha256Init = lib.lookupFunction<_Sha256InitNative, _Sha256InitDart>(
-        'sh_core_sha256_stream_init',
-      ),
-      _sha256Update = lib
-          .lookupFunction<_Sha256UpdateNative, _Sha256UpdateDart>(
-            'sh_core_sha256_stream_update',
-          ),
-      _sha256Finalize = lib
-          .lookupFunction<_Sha256FinalizeNative, _Sha256FinalizeDart>(
-            'sh_core_sha256_stream_finalize',
-          ),
-      _sha256Free = lib.lookupFunction<_Sha256FreeNative, _Sha256FreeDart>(
-        'sh_core_sha256_stream_free',
-      ) {
-    final ver = _abiVersion();
+  final CoreBindings _bindings;
+  RustCoreFfi._(ffi.DynamicLibrary lib) : _bindings = CoreBindings(lib) {
+    final ver = _bindings.sh_core_abi_version();
     if (ver != shCoreExpectedAbiVersion) {
       throw RustCoreFfiException(
         shErrAbiMismatch,
@@ -344,28 +240,17 @@ class RustCoreFfi {
         ffi.DynamicLibrary.open('libstuhelper_core_ffi.dylib'),
       );
     }
+    if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
+      return RustCoreFfi._(ffi.DynamicLibrary.open('libstuhelper_core.so'));
+    }
     return RustCoreFfi._(ffi.DynamicLibrary.open('libstuhelper_core_ffi.so'));
   }
 
-  final _AbiVersionDart _abiVersion;
-  final _CapabilitiesDart _capabilities;
-  final _AllocDart _alloc;
-  final _FreeDart _free;
-  final _CancelNewDart _cancelNew;
-  final _CancelVoidDart _cancelSignal;
-  final _CancelVoidDart _cancelFree;
-  final _WikiIndexDart _wikiIndex;
-  final _Sha256OneshotDart _sha256Oneshot;
-  final _Sha256InitDart _sha256Init;
-  final _Sha256UpdateDart _sha256Update;
-  final _Sha256FinalizeDart _sha256Finalize;
-  final _Sha256FreeDart _sha256Free;
-
-  int get abiVersion => _abiVersion();
-  int get capabilities => _capabilities();
+  int get abiVersion => _bindings.sh_core_abi_version();
+  int get capabilities => _bindings.sh_core_capabilities();
 
   ffi.Pointer<ShCancelToken> createCancelToken() {
-    final token = _cancelNew();
+    final token = _bindings.sh_core_cancel_token_new();
     if (token == ffi.nullptr) {
       throw const RustCoreFfiException(
         shErrInternal,
@@ -375,37 +260,44 @@ class RustCoreFfi {
     return token;
   }
 
-  void cancelToken(ffi.Pointer<ShCancelToken> token) => _cancelSignal(token);
-  void freeCancelToken(ffi.Pointer<ShCancelToken> token) => _cancelFree(token);
+  void cancelToken(ffi.Pointer<ShCancelToken> token) =>
+      _bindings.sh_core_cancel_token_cancel(token);
+  void freeCancelToken(ffi.Pointer<ShCancelToken> token) =>
+      _bindings.sh_core_cancel_token_free(token);
 
   Uint8List sha256Oneshot(Uint8List input) {
     ffi.Pointer<ffi.Uint8> inPtr = ffi.nullptr;
     ffi.Pointer<ffi.Uint8> outPtr = ffi.nullptr;
     try {
       if (input.isNotEmpty) {
-        inPtr = _alloc(input.length);
+        inPtr = _bindings.sh_core_alloc(input.length);
         if (inPtr == ffi.nullptr) {
           throw const RustCoreFfiException(shErrLimitExceeded, 'alloc failed');
         }
         inPtr.asTypedList(input.length).setAll(0, input);
       }
-      outPtr = _alloc(32);
+      outPtr = _bindings.sh_core_alloc(32);
       if (outPtr == ffi.nullptr) {
         throw const RustCoreFfiException(shErrInternal, 'out alloc failed');
       }
-      final rc = _sha256Oneshot(inPtr, input.length, outPtr, 32);
+      final rc = _bindings.sh_core_sha256_oneshot(
+        inPtr,
+        input.length,
+        outPtr,
+        32,
+      );
       if (rc != shOk) {
         throw RustCoreFfiException(rc, 'sh_core_sha256_oneshot failed');
       }
       return Uint8List.fromList(outPtr.asTypedList(32));
     } finally {
-      if (outPtr != ffi.nullptr) _free(outPtr, 32);
-      if (inPtr != ffi.nullptr) _free(inPtr, input.length);
+      if (outPtr != ffi.nullptr) _bindings.sh_core_free(outPtr, 32);
+      if (inPtr != ffi.nullptr) _bindings.sh_core_free(inPtr, input.length);
     }
   }
 
   Uint8List sha256Stream(Iterable<Uint8List> chunks) {
-    final ctx = _sha256Init();
+    final ctx = _bindings.sh_core_sha256_stream_init();
     if (ctx == ffi.nullptr) {
       throw const RustCoreFfiException(
         shErrInternal,
@@ -416,7 +308,7 @@ class RustCoreFfi {
     try {
       for (final chunk in chunks) {
         if (chunk.isEmpty) continue;
-        final chunkPtr = _alloc(chunk.length);
+        final chunkPtr = _bindings.sh_core_alloc(chunk.length);
         if (chunkPtr == ffi.nullptr) {
           throw const RustCoreFfiException(
             shErrLimitExceeded,
@@ -425,7 +317,11 @@ class RustCoreFfi {
         }
         try {
           chunkPtr.asTypedList(chunk.length).setAll(0, chunk);
-          final rc = _sha256Update(ctx, chunkPtr, chunk.length);
+          final rc = _bindings.sh_core_sha256_stream_update(
+            ctx,
+            chunkPtr,
+            chunk.length,
+          );
           if (rc != shOk) {
             throw RustCoreFfiException(
               rc,
@@ -433,21 +329,21 @@ class RustCoreFfi {
             );
           }
         } finally {
-          _free(chunkPtr, chunk.length);
+          _bindings.sh_core_free(chunkPtr, chunk.length);
         }
       }
-      outPtr = _alloc(32);
+      outPtr = _bindings.sh_core_alloc(32);
       if (outPtr == ffi.nullptr) {
         throw const RustCoreFfiException(shErrInternal, 'out alloc failed');
       }
-      final rc = _sha256Finalize(ctx, outPtr, 32);
+      final rc = _bindings.sh_core_sha256_stream_finalize(ctx, outPtr, 32);
       if (rc != shOk) {
         throw RustCoreFfiException(rc, 'sh_core_sha256_stream_finalize failed');
       }
       return Uint8List.fromList(outPtr.asTypedList(32));
     } finally {
-      if (outPtr != ffi.nullptr) _free(outPtr, 32);
-      _sha256Free(ctx);
+      if (outPtr != ffi.nullptr) _bindings.sh_core_free(outPtr, 32);
+      _bindings.sh_core_sha256_stream_free(ctx);
     }
   }
 
@@ -461,20 +357,20 @@ class RustCoreFfi {
     ffi.Pointer<ffi.Uint8> outPtr = ffi.nullptr;
     var outCap = (nodes.length * 16).clamp(256, 4 * 1024 * 1024);
     try {
-      inPtr = _alloc(encoded.length);
+      inPtr = _bindings.sh_core_alloc(encoded.length);
       if (inPtr == ffi.nullptr) {
         throw const RustCoreFfiException(shErrLimitExceeded, 'in alloc failed');
       }
       inPtr.asTypedList(encoded.length).setAll(0, encoded);
-      outLenBytes = _alloc(4);
-      outPtr = _alloc(outCap);
+      outLenBytes = _bindings.sh_core_alloc(4);
+      outPtr = _bindings.sh_core_alloc(outCap);
       if (outLenBytes == ffi.nullptr || outPtr == ffi.nullptr) {
         throw const RustCoreFfiException(shErrInternal, 'out alloc failed');
       }
       final outLenPtr = outLenBytes.cast<ffi.Uint32>();
       final tokenPtr = cancelToken ?? ffi.nullptr;
 
-      var rc = _wikiIndex(
+      var rc = _bindings.sh_core_wiki_index_v1(
         inPtr,
         encoded.length,
         outPtr,
@@ -490,17 +386,17 @@ class RustCoreFfi {
             'Invalid SHWI capacity',
           );
         }
-        _free(outPtr, outCap);
+        _bindings.sh_core_free(outPtr, outCap);
         outPtr = ffi.nullptr;
         outCap = needed;
-        outPtr = _alloc(outCap);
+        outPtr = _bindings.sh_core_alloc(outCap);
         if (outPtr == ffi.nullptr) {
           throw const RustCoreFfiException(
             shErrLimitExceeded,
             'realloc failed',
           );
         }
-        rc = _wikiIndex(
+        rc = _bindings.sh_core_wiki_index_v1(
           inPtr,
           encoded.length,
           outPtr,
@@ -522,9 +418,9 @@ class RustCoreFfi {
       return decodeWikiIndexBytes(outPtr.asTypedList(actualLen));
     } finally {
       encoded.fillRange(0, encoded.length, 0);
-      if (outPtr != ffi.nullptr) _free(outPtr, outCap);
-      if (outLenBytes != ffi.nullptr) _free(outLenBytes, 4);
-      if (inPtr != ffi.nullptr) _free(inPtr, encoded.length);
+      if (outPtr != ffi.nullptr) _bindings.sh_core_free(outPtr, outCap);
+      if (outLenBytes != ffi.nullptr) _bindings.sh_core_free(outLenBytes, 4);
+      if (inPtr != ffi.nullptr) _bindings.sh_core_free(inPtr, encoded.length);
     }
   }
 }

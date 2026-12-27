@@ -23,20 +23,37 @@ for (const field of ['title_key', 'kind', 'box', 'target_status']) {
   delete notification[field].enum
 }
 
+const purposes = doc.components.schemas.DeliveryPurpose.enum
+assert.deepEqual(purposes, ['public_cacheable', 'explicit_export', 'memory_only'])
 const binary = []
 for (const [path, verbs] of Object.entries(doc.paths)) {
   for (const [method, op] of Object.entries(verbs)) {
     if (!JSON.stringify(op).includes('application/octet-stream')) continue
-    binary.push("  " + op.operationId + "('" + method.toUpperCase() + "', '" + path + "')")
+    let purpose = 'null'
+    if (method === 'get') {
+      const wire = op['x-delivery-purpose']
+      assert(purposes.includes(wire), op.operationId)
+      for (const status of [200, 206, 307]) {
+        const response = op.responses[status]
+        if (!response) continue
+        const header = response.headers?.['X-StuHelper-Delivery-Purpose']
+        assert(header?.required && header.schema.$ref === '#/components/schemas/DeliveryPurpose', op.operationId)
+      }
+      purpose = 'DeliveryPurpose.' + wire.replace(/_([a-z])/g, (_, c) => c.toUpperCase())
+    }
+    binary.push("  " + op.operationId + "('" + method.toUpperCase() + "', '" + path + "', " + purpose + ")")
   }
 }
 assert.equal(binary.length, 21, 'Review binary transfer support')
 assert.ok(binary.some((entry) => entry.includes("getSchoolWikiRevisionImage('GET'")))
 writeFileSync('apps/native/lib/api/binary.gen.dart', `// Generated from OpenAPI. Do not edit.
+import 'generated/api.dart' show DeliveryPurpose;
+
 enum BinaryEndpoint {
 ${binary.join(',\n')};
 
-  const BinaryEndpoint(this.method, this.template);
+  const BinaryEndpoint(this.method, this.template, this.deliveryPurpose);
+  final DeliveryPurpose? deliveryPurpose;
   final String method;
   final String template;
 }

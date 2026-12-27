@@ -145,7 +145,7 @@ const exporting = useScopedMutation<void, void>(async (http) => {
     const { data } = await api.GET('/api/v1/favorites/export', {
       params: { query: { after_id: afterId, limit: 100 } },
     })
-    if (!data) break
+    if (data?.delivery_purpose !== 'explicit_export') throw new Error('forbidden')
     if (page === 0) {
       exportedAt = data.exported_at
       foldersList = data.folders

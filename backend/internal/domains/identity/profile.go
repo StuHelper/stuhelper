@@ -314,6 +314,7 @@ func (a *routes) serveUserAvatar(ctx context.Context, in *usernameInput) (*attac
 	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
 		defer func() { _ = f.Close() }()
+		appcore.SetDeliveryPurpose(hctx)
 		_, w := humachi.Unwrap(hctx)
 		w.Header().Set("Content-Type", row.MimeType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -350,7 +351,7 @@ func (a *routes) profileRoutes() {
 	appcore.Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), exitPolicy, a.requestClosure)
 	appcore.Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), exitPolicy, a.cancelClosure)
 	appcore.Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, a.publicProfile)
-	appcore.Register(a.API, attachment.ImageOperation("/api/v1/users/{username}/avatar", "getUserAvatar"), public, a.serveUserAvatar)
+	appcore.Register(a.API, attachment.PublicImageOperation("/api/v1/users/{username}/avatar", "getUserAvatar"), public, a.serveUserAvatar)
 }
 
 type PublicProfileRow struct {

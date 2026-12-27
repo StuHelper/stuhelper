@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/api/generated/api.dart';
 import 'package:stuhelper_native/core/session_controller.dart';
 
+import 'package:stuhelper_native/platform/secure_vault.dart';
+import 'package:stuhelper_native/platform/push.dart';
+
 import 'fixture.dart';
 
 ResponseBody response(
@@ -63,7 +66,8 @@ TokenPair tokens(String value) => TokenPair(
 
 SessionController controller(
   Transport adapter, {
-  MemoryVault? vault,
+  SecureVault? vault,
+  PushCoordinator? push,
   TestBrowser? browser,
 }) {
   final system = browser ?? TestBrowser();
@@ -73,6 +77,7 @@ SessionController controller(
         () => SessionController(
           schoolStore: MemorySchools(),
           vault: vault ?? MemoryVault(),
+          push: push,
           browser: system,
           receiver: system,
           adapter: adapter,

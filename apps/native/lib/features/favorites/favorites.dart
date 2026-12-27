@@ -67,7 +67,7 @@ Widget favorites(BuildContext c) {
         return slivers([
           box(
             StackList([
-              Run(c.tr('favorites.export'), () async {
+              Run.export(c.tr('favorites.export'), (intent) async {
                 final session = c.session,
                     epoch = session.sessionEpoch,
                     generation = session.sensitive.value;
@@ -80,6 +80,8 @@ Widget favorites(BuildContext c) {
                 await session.files.open(
                   Stream.value(export),
                   'application/json',
+                  userAction: intent,
+                  purpose: DeliveryPurpose.explicitExport,
                 );
               }),
               Run(c.tr('favorites.create'), () async {
@@ -246,6 +248,9 @@ Future<Uint8List> exportAllFavorites(ApiClient api) async {
   String? after;
   do {
     final page = await api.exportFavorites(afterId: after);
+    if (page.deliveryPurpose != DeliveryPurpose.explicitExport) {
+      throw const FormatException();
+    }
     exportedAt ??= page.exportedAt;
     for (final folder in page.folders) {
       folders[folder.id] = folder;

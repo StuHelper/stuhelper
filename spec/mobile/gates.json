@@ -6,7 +6,7 @@
   "allowedPhases": ["Phase 0A", "Phase 0B", "Phase 1A", "Phase 1B", "Phase 2"],
   "contracts": {
     "deliveryPurposes": {
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "enum": ["public_cacheable", "explicit_export", "memory_only"],
       "noStoreOverridesClientTier": true,
@@ -209,12 +209,36 @@
     },
     {
       "id": "MOB-MEDIA-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/architecture_test.dart",
-      "summary": "OpenAPI delivery purpose contract (public_cacheable / explicit_export / memory_only) enforces strict precedence: memory_only forbids plaintext temporary files, external viewers, sharing, and disk caches; explicit_export permits user-initiated export without allowing HTTP cache reuse of no-store responses; composite deliveries take the strictest purpose.",
+      "verifier": [
+        "backend/pkg/app/delivery_test.go",
+        "backend/pkg/app/resources_test.go",
+        "apps/native/test/delivery_test.dart",
+        "scripts/prepare-flutter-api.mjs"
+      ],
+      "verifierAnchors": {
+        "backend/pkg/app/delivery_test.go": [
+          "TestDeliveryPurposeContract",
+          "TestDeliveryPurposeCannotLoosen"
+        ],
+        "backend/pkg/app/resources_test.go": [
+          "TestFileTransferHookIntegration",
+          "ZIP did not inherit strictest member purpose"
+        ],
+        "apps/native/test/delivery_test.dart": [
+          "ambiguous and memory-only deliveries never create an export file",
+          "no-store explicit export is single-use",
+          "no-store overrides a public image tier",
+          "route exit and background remove in-flight plaintext"
+        ],
+        "scripts/prepare-flutter-api.mjs": [
+          "X-StuHelper-Delivery-Purpose",
+          "x-delivery-purpose"
+        ]
+      },
+      "summary": "Go and Flutter OpenAPI delivery purpose contract (public_cacheable / explicit_export / memory_only) enforces strict precedence: memory_only forbids plaintext temporary files, external viewers, sharing, and disk caches; explicit_export permits user-initiated export without allowing HTTP cache reuse of no-store responses; composite deliveries take the strictest purpose.",
       "negativeCase": "Attempt to open a memory_only response through TemporaryFiles/share dialogs or reuse a no-store explicit_export response across requests and verify the operation is blocked."
     },
     {
@@ -389,22 +413,73 @@
     },
     {
       "id": "MOB-PORT-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 2",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/pigeons/platform_bridge.dart",
+      "verifier": [
+        "Makefile",
+        "scripts/check-platform-bridge.mjs",
+        "apps/native/test/platform_bridge_test.dart",
+        "apps/native/test/architecture_test.dart"
+      ],
+      "verifierAnchors": {
+        "Makefile": [
+          "dart run pigeon --input pigeons/platform_bridge.dart",
+          "node scripts/check-platform-bridge.mjs --generate"
+        ],
+        "scripts/check-platform-bridge.mjs": [
+          "Unsupported bridge declaration",
+          "PlatformBridge.manifest.json",
+          "PlatformBridge.gen.ets",
+          "Pigeon version mismatch"
+        ],
+        "apps/native/test/platform_bridge_test.dart": [
+          "ArkTS vectors match StandardMessageCodec and Pigeon wire bytes",
+          "Pigeon sends positional arguments and propagates hardware errors"
+        ],
+        "apps/native/test/architecture_test.dart": [
+          "features cannot call platform channels or vendor SDKs",
+          "MethodChannel|EventChannel"
+        ]
+      },
       "summary": "Native platform ports (PushPort, LocalAuthenticationPort, SecureVault extensions) are generated via pinned Pigeon for Dart/Kotlin/Swift and checked against a controlled ArkTS operation manifest and serialization vectors.",
       "negativeCase": "Call raw MethodChannel in feature code or introduce an undeclared error code between Pigeon output and ArkTS manifest."
     },
     {
       "id": "MOB-PUSH-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 2",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/push_lifecycle_test.dart",
-      "summary": "System push envelopes carry zero sensitive plaintext, defer SDK init and token fetch until privacy consent (verified by static merged Manifest audit plus runtime call counters), bind to TokenFamilyID, unbind on logout/terminal 401/RevokeFamily/CloseAccount (0 new server dispatches after online unbind and 0 local notifications), and bound offline/in-flight residual risk.",
+      "verifier": [
+        "apps/native/test/push_lifecycle_test.dart",
+        "backend/pkg/app/push_test.go",
+        "scripts/check-android-push.py",
+        ".github/workflows/rust-mobile-artifacts.yml"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/push_lifecycle_test.dart": [
+          "push rejects extra fields",
+          "zero SDK init, permission and token calls before consent and explicit opt-in",
+          "a late device token cannot bind after logout",
+          "a terminal 401 clears an enrolled session and unbinds"
+        ],
+        "backend/pkg/app/push_test.go": [
+          "TestPushFamilyLifecycle",
+          "FinalizeExpiredClosures",
+          "auth/tokens/refresh",
+          "auth/tokens/revoke",
+          "push_expires_at"
+        ],
+        "scripts/check-android-push.py": [
+          "ALLOWED_STARTUP",
+          "example.PushInitializer"
+        ],
+        ".github/workflows/rust-mobile-artifacts.yml": [
+          "processDebugMainManifest/AndroidManifest.xml",
+          "check-android-push.py"
+        ]
+      },
+      "summary": "Flutter and River push envelopes carry zero sensitive plaintext, defer SDK init and token fetch until privacy consent (verified by static merged Manifest audit plus runtime call counters), bind to TokenFamilyID, unbind on logout/terminal 401/RevokeFamily/CloseAccount (0 new server dispatches after online unbind and 0 local notifications), and bound offline/in-flight residual risk.",
       "negativeCase": "Initialize push or fetch a token before consent, include user/school/content fields in push payload, or dispatch notifications after online unbind/RevokeFamily/CloseAccount and verify tests fail."
     },
     {
@@ -487,11 +562,36 @@
     },
     {
       "id": "ABI-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/abi.md",
-      "verifier": null,
-      "plannedVerifier": "Makefile",
+      "verifier": [
+        "Makefile",
+        "scripts/check-rust-core.mjs",
+        "apps/native/test/rust_core_ffi_test.dart",
+        ".github/workflows/ci.yml"
+      ],
+      "verifierAnchors": {
+        "Makefile": [
+          "cbindgen --quiet --config",
+          "dart run ffigen --config ffigen.yaml"
+        ],
+        "scripts/check-rust-core.mjs": [
+          "assert.equal(abi.cAbi.operations.length, 13)",
+          "C ABI declaration drift",
+          "ShCancelToken",
+          "AtomicBool",
+          "flutter_rust_bridge|wasm-bindgen"
+        ],
+        "apps/native/test/rust_core_ffi_test.dart": [
+          "shCoreExpectedAbiVersion",
+          "ShCancelToken"
+        ],
+        ".github/workflows/ci.yml": [
+          "make generate",
+          "git diff --exit-code"
+        ]
+      },
       "summary": "C ABI headers (cbindgen) and Dart bindings (ffigen) generate deterministically with explicit sh_core_abi_version checks, opaque ShCancelToken handle protocol, and no flutter_rust_bridge or wasm-bindgen.",
       "negativeCase": "Drift generated .h or .gen.dart files, pass raw uint32_t* as AtomicBool, or change ABI version without updating loader assertions and verify CI fails."
     },
@@ -689,21 +789,63 @@
     },
     {
       "id": "BUILD-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/toolchain.md",
-      "verifier": null,
-      "plannedVerifier": "Makefile",
+      "verifier": [
+        "Makefile",
+        ".github/workflows/ci.yml"
+      ],
+      "verifierAnchors": {
+        "Makefile": [
+          "unexport $(MOBILE_SDK_ENV)",
+          "test-rust-core: check-sdk-free",
+          "build-core-wasm: check-sdk-free",
+          "check: require-actionlint check-mobile-spec test-go test-web test-native",
+          "leaked into routine builds"
+        ],
+        ".github/workflows/ci.yml": [
+          "runs-on: ubuntu-latest",
+          "make build-core-wasm",
+          "make test-native"
+        ]
+      },
       "summary": "Routine Dart/TS development and standard ubuntu-latest CI require zero Android NDK, Xcode, or OpenHarmony SDK dependencies.",
       "negativeCase": "Require NDK, Xcode, or OHOS SDK environment variables during standard make check and verify failure."
     },
     {
       "id": "BUILD-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1B",
       "doc": "docs/mobile/toolchain.md",
-      "verifier": null,
-      "plannedVerifier": ".github/workflows/rust-mobile-artifacts.yml",
+      "verifier": [
+        ".github/workflows/rust-mobile-artifacts.yml",
+        "scripts/check-mobile-artifacts.mjs",
+        "scripts/check-mobile-artifacts.test.mjs"
+      ],
+      "verifierAnchors": {
+        ".github/workflows/rust-mobile-artifacts.yml": [
+          "aarch64-linux-android24-clang",
+          "xcodebuild -create-xcframework",
+          "aarch64-apple-ios-sim",
+          "aarch64-unknown-linux-ohos",
+          "--sysroot=$OHOS_NATIVE_HOME/sysroot"
+        ],
+        "scripts/check-mobile-artifacts.mjs": [
+          "buildInputs",
+          "linker_and_rustflags_digest",
+          "export_signature_digest",
+          "auditElf",
+          "auditXCFramework",
+          "-Wl,-dead_strip"
+        ],
+        "scripts/check-mobile-artifacts.test.mjs": [
+          "Android requires all PT_LOAD segments to be 16 KiB aligned",
+          "OHOS requires target marker, musl only",
+          "XCFramework requires independent iOS arm64",
+          "content digest covers uncommitted sources"
+        ]
+      },
       "summary": "Mobile native artifacts record complete content-addressed digests (including root Cargo.toml, build config, linker/rustflags, and export signatures), verify Android 16 KiB ELF page alignment, iOS XCFramework symbol retention, and explicit OHOS aarch64-unknown-linux-ohos ELF/symbol checks.",
       "negativeCase": "Supply a Linux ARM64 .so for OHOS or an unaligned Android .so and verify artifact checks fail."
     },

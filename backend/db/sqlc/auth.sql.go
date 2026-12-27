@@ -110,7 +110,7 @@ func (q *Queries) Login(ctx context.Context, arg LoginParams) (int64, error) {
 }
 
 const logout = `-- name: Logout :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_hash=$1 AND revoked_at IS NULL
 `
 
 func (q *Queries) Logout(ctx context.Context, tokenHash []byte) error {

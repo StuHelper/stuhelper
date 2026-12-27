@@ -94,7 +94,14 @@ Future<void> tap(WidgetTester t, Finder finder) async {
 class _Documents extends TemporaryFiles {
   final data = <int>[];
   @override
-  Future<void> open(Stream<Uint8List> stream, String mime) async {
+  Future<void> open(
+    Stream<Uint8List> stream,
+    String mime, {
+    required DeliveryPurpose purpose,
+    required UserExport userAction,
+  }) async {
+    expect(purpose, DeliveryPurpose.explicitExport);
+    expect(userAction.available, isTrue);
     await for (final chunk in stream) {
       data.addAll(chunk);
     }
@@ -1462,6 +1469,7 @@ void main() {
             '',
             307,
             headers: {
+              'x-stuhelper-delivery-purpose': ['explicit_export'],
               'location': ['https://storage.example/doc?signature=sample'],
             },
           );
@@ -1485,6 +1493,7 @@ void main() {
       '/api/v1/resources/code/files/$id/download?ticket=sample',
       'text/plain',
       files,
+      userAction: UserExport(),
     );
     expect(utf8.decode(files.data), 'hello');
   });

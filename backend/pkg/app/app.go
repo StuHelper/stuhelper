@@ -51,7 +51,7 @@ func builtins(c Config) []Extension {
 		&wiki.Extension{Storage: s},
 		&favorites.Extension{},
 		&media.Extension{Storage: s},
-		&notifications.Extension{},
+		&notifications.Extension{Push: c.Push},
 		&openplatform.Extension{},
 		&legal.Extension{},
 		&feedback.Extension{Storage: s},
@@ -62,6 +62,17 @@ func builtins(c Config) []Extension {
 func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(context.Context, *I) (*O, error)) {
 	appcore.Register(a, op, p, fn)
 }
+
+const (
+ DeliveryPublicCacheable = appcore.DeliveryPublicCacheable
+ DeliveryExplicitExport = appcore.DeliveryExplicitExport
+ DeliveryMemoryOnly = appcore.DeliveryMemoryOnly
+ DeliveryHeader = appcore.DeliveryHeader
+)
+
+type DeliveryPurpose = appcore.DeliveryPurpose
+type PushGateway = appcore.PushGateway
+type PushEnvelope = appcore.PushEnvelope
 
 const (
 	Public           = appcore.Public

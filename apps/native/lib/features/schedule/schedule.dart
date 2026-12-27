@@ -115,11 +115,12 @@ class _WeekState extends State<_Week> {
             spacing: 8,
             children: [
               if (resp.timetable != null)
-                Run(c.tr('schedule.exportIcs'), () async {
+                Run.export(c.tr('schedule.exportIcs'), (intent) async {
                   await c.session.http.download(
                     '/api/v1/me/schedule/terms/$selectedTerm/calendar.ics',
                     'text/calendar',
                     c.session.files,
+                    userAction: intent,
                   );
                   if (c.mounted) c.toast('schedule.exported');
                 }, filled: true),

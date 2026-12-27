@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/generated/api.dart';
 import '../features/moderation/rules.dart' show QueueScope, moderationScopes;
 import '../platform/auth_launcher.dart';
+import '../platform/push.dart';
+import '../platform/biometric_guard.dart';
 import '../platform/file_bridge.dart';
 import '../platform/secure_vault.dart';
 import '../platform/school_store.dart';
@@ -53,13 +55,15 @@ class SessionController extends Notifier<Principal?>
       defaultValue: defaultCallback,
     ),
     this.adapter,
+    PushCoordinator? push,
     this.resolveDefaultSchool,
     this.schoolStore = const LocalSchoolStore(),
     SecureVault? vault,
     ExternalAuthLauncher? browser,
     DeepLinkReceiver? receiver,
     FilePickerPort? picker,
-  }) : vault = vault ?? platformVault(),
+  }) : _providedPush = push,
+       vault = vault ?? platformVault(),
        browser = browser ?? SystemBrowser(),
        receiver = receiver ?? SystemBrowser(),
        picker = picker ?? SystemPicker();
@@ -69,6 +73,57 @@ class SessionController extends Notifier<Principal?>
   final DefaultSchoolResolver? resolveDefaultSchool;
   late final DefaultSchoolResolver? _suggestSchools;
   final SecureVault vault;
+  final PushCoordinator? _providedPush;
+  late final PushCoordinator push;
+
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    await push.configure(consentRequired: !member || closing, optIn: enabled);
+  }
+
+  Future<void> _inboxChanged() async {
+    final epoch = sessionEpoch;
+    await recheck();
+    if (ref.mounted && member && epoch == sessionEpoch) await refreshUnread();
+  }
+
+  Future<void> unlockWithBiometrics() async {
+    final guard = vault;
+    if (guard is! BiometricGuard || user != null || !foreground.value) return;
+    final seq = _authSeq, epoch = sessionEpoch;
+    final refresh = await guard.unseal();
+    if (!ref.mounted || seq != _authSeq || sessionEpoch != epoch) return;
+    if (guard.requiresOidc) return _reauthenticate(seq);
+    if (refresh == null) return;
+    final token = await http.refreshSession(epoch, saved: refresh);
+    if (token != null &&
+        ref.mounted &&
+        seq == _authSeq &&
+        epoch == sessionEpoch) {
+      await recheck();
+    }
+  }
+
+  Future<void> _reauthenticate(int seq) async {
+    await _reset(denied: true, revoke: true);
+    if (ref.mounted && _authSeq == seq + 1) await beginOidc();
+  }
+
+  Future<bool> confirmSensitiveAction(SensitiveAction action) async {
+    final guard = vault;
+    if (guard is! BiometricGuard || !member || !foreground.value) return false;
+    final seq = _authSeq, generation = sensitive.value;
+    final confirmed = await guard.confirm(action);
+    if (!ref.mounted || seq != _authSeq) return false;
+    if (guard.requiresOidc) {
+      await _reauthenticate(seq);
+      return false;
+    }
+    return confirmed &&
+        generation == sensitive.value &&
+        member &&
+        foreground.value;
+  }
+
   final SchoolStore schoolStore;
   final unreadCount = ValueNotifier<int?>(null);
   final reconfirmed = ValueNotifier<({int sessionEpoch, int denialEpoch})?>(
@@ -453,10 +508,16 @@ class SessionController extends Notifier<Principal?>
       extraBinaryEndpoints: extraBinaryEndpoints,
       onSessionCleared: _notifyExtensionsCleared,
     );
+    push =
+        _providedPush ??
+        PushCoordinator(PigeonPushPort(), ApiPushBindings(api));
+    push.onInboxChanged = _inboxChanged;
+    push.listen();
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
       WidgetsBinding.instance.removeObserver(this);
       unawaited(_subscription?.cancel());
+      push.dispose();
       http.dispose();
       unawaited(files.clear());
       for (final notifier in [
@@ -603,26 +664,40 @@ class SessionController extends Notifier<Principal?>
     schoolsError = null;
     schools = const [];
     readingRequired.value = null;
+    final previousAccess = http.access;
+    final revokePush = denied && push.hasBinding;
+    final detached = push.terminate(
+      denied ? PushTermination.terminal401 : PushTermination.logout,
+    );
     http.clear(denied: denied);
     state = null;
     loginError.value = null;
     navigation.value++;
-    await _clearVault(revoke: revoke);
+    await _clearVault(revoke: revoke || revokePush, access: previousAccess);
+    await detached;
   }
 
-  Future<void> _clearVault({required bool revoke}) async {
+  Future<void> _clearVault({required bool revoke, String? access}) async {
     final old = await _serial(() async {
       String? previous;
       try {
-        if (revoke) previous = await vault.read();
+        if (revoke && vault is! BiometricGuard) previous = await vault.read();
       } finally {
         await vault.clear();
       }
       return previous;
     });
-    if (old != null) {
+    if (vault case BiometricGuard(deletionFailed: true)) {
+      loginError.value = 'auth.logoutUnconfirmed';
+    }
+    if (revoke && (old != null || access != null)) {
       try {
-        await api.revokeTokenSession(body: RevokeInputBody(refreshToken: old));
+        await api.revokeTokenSession(
+          body: RevokeInputBody(
+            refreshToken: old,
+            accessToken: old == null ? access : null,
+          ),
+        );
       } catch (_) {
         if (state == null) loginError.value = 'auth.logoutUnconfirmed';
       }
@@ -631,7 +706,14 @@ class SessionController extends Notifier<Principal?>
 
   Future<void> logout() => _reset(revoke: true);
 
-  Future<void> _login(Future<TokenPair> Function() issue) async {
+  Future<void> _login(
+    Future<TokenPair> Function() issue, {
+    bool oidc = false,
+  }) async {
+    final guard = vault;
+    if (guard is BiometricGuard && guard.requiresOidc && !oidc) {
+      throw StateError('OIDC required');
+    }
     final seq = _authSeq + 1;
     if (state != null || http.access != null) {
       await _reset(revoke: true);
@@ -651,7 +733,11 @@ class SessionController extends Notifier<Principal?>
       rethrow;
     }
     if (seq != _authSeq) return;
-    await _serial(() => vault.write(pair.refreshToken));
+    await _serial(
+      () => oidc && guard is BiometricGuard
+          ? guard.writeAfterOidc(pair.refreshToken)
+          : vault.write(pair.refreshToken),
+    );
     if (seq != _authSeq) return;
     http.access = pair.accessToken;
     await recheck();
@@ -740,6 +826,7 @@ class SessionController extends Notifier<Principal?>
           deviceLabel: 'StuHelper',
         ),
       ),
+      oidc: true,
     );
   }
 
@@ -850,6 +937,13 @@ class SessionController extends Notifier<Principal?>
     http.principal = next.id;
     loginError.value = null;
     state = next;
+    if (!member || closing) {
+      push
+          .terminate(
+            closing ? PushTermination.closeAccount : PushTermination.optOut,
+          )
+          .ignore();
+    }
     if (member && (previous == null || previous.consentRequired)) {
       if (capabilities.any(
         const {
@@ -877,6 +971,7 @@ class SessionController extends Notifier<Principal?>
             .then((_) async {
               if (!ref.mounted || lifecycle != _lifecycle) return;
               foreground.value = true;
+              if (member && !closing) push.renewIfNeeded().ignore();
               await refreshUnread();
             })
             .catchError((Object error) {
@@ -890,6 +985,7 @@ class SessionController extends Notifier<Principal?>
       _checkSeq++;
       _confirming = null;
       _waiting = null;
+      if (vault case final BiometricGuard guard) guard.cancel();
       foreground.value = false;
       http.invalidateAuthorization();
     }

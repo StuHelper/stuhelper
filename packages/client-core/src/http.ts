@@ -673,6 +673,10 @@ export class HttpClient {
       else if (!cancelledByClear) abort.throwIfAborted()
       throw new HttpError(response.status, code, !!terminal, meta, terminal)
     }
+    if (response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export') {
+      await response.body?.cancel()
+      throw new HttpError(403, 'forbidden')
+    }
     const bytes = await response.arrayBuffer()
     signal.throwIfAborted()
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? 'application/octet-stream'
@@ -825,7 +829,8 @@ export class HttpClient {
         detachSession()
         throw err
       }
-      const sensitive = /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
+      const purpose = response.headers.get('X-StuHelper-Delivery-Purpose')
+      const sensitive = (purpose !== null && purpose !== 'public_cacheable') || /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
       if (sensitive) {
         this.cache.delete(key)
         for (const c of contexts) markNoStore(c)

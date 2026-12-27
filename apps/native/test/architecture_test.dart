@@ -125,6 +125,29 @@ void main() {
       }
     },
   );
+  test('features cannot call platform channels or vendor SDKs', () {
+    final forbidden = RegExp(
+      r'\b(?:MethodChannel|EventChannel|BasicMessageChannel|FirebaseMessaging|PushManager|JPush|MiPushClient|HmsMessaging|OneSignal|OpenFilex|SharePlus)\b'
+      r'|platform_bridge\.gen\.dart'
+      r'|package:(?:[a-z0-9_]*(?:push|messaging|apns|fcm|onesignal)[a-z0-9_]*|firebase_core|flutter_local_notifications|open_filex|share_plus)/',
+    );
+    for (final example in [
+      'const MethodChannel("raw")',
+      'EventChannel("raw")',
+      "import 'package:vendor_push_sdk/notifications.dart';",
+      "import '../platform/platform_bridge.gen.dart';",
+    ]) {
+      expect(forbidden.hasMatch(example), isTrue);
+    }
+    for (final file in Directory(
+      'lib/features',
+    ).listSync(recursive: true).whereType<File>()) {
+      if (!file.path.endsWith('.dart')) continue;
+      final source = file.readAsStringSync();
+      expect(source, isNot(matches(forbidden)), reason: file.path);
+    }
+  });
+
   test('features only use the shared transport', () {
     expect(Api.specVersion, startsWith('3.1.'));
     expect(ViolationCategory.values, hasLength(24));

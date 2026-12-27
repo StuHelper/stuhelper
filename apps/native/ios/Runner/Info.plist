@@ -4,6 +4,8 @@
 <dict>
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock your local sign-in credential or confirm a sensitive action.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

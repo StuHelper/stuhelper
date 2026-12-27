@@ -14,7 +14,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 )
 
-type Extension struct{}
+type Extension struct{ Push app.PushGateway }
 
 func (*Extension) Capability() string { return "notifications" }
 
@@ -66,11 +66,12 @@ func lockOwner(ctx context.Context, q *sqlc.Queries, uid string) (string, error)
 type DeliverNotificationWorker struct {
 	river.WorkerDefaults[app.NotificationJobArgs]
 	pool *pgxpool.Pool
+	push app.PushGateway
 }
 
 func (w *DeliverNotificationWorker) Work(ctx context.Context, job *river.Job[app.NotificationJobArgs]) error {
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
-		if err := deliver(ctx, sqlc.New(tx), job.Args.NotificationEvent); err != nil {
+		if err := deliver(ctx, tx, job.Args.NotificationEvent, w.push); err != nil {
 			return err
 		}
 		_, err := river.JobCompleteTx[*riverpgxv5.Driver](ctx, tx, job)
@@ -78,7 +79,8 @@ func (w *DeliverNotificationWorker) Work(ctx context.Context, job *river.Job[app
 	})
 }
 
-func deliver(ctx context.Context, q *sqlc.Queries, ev app.NotificationEvent) error {
+func deliver(ctx context.Context, tx pgx.Tx, ev app.NotificationEvent, push app.PushGateway) error {
+	q := sqlc.New(tx)
 	if err := ev.Normalize(); err != nil {
 		return err
 	}
@@ -113,8 +115,11 @@ func deliver(ctx context.Context, q *sqlc.Queries, ev app.NotificationEvent) err
 		if p.seconds > 0 {
 			n, err := q.AggregateNotification(ctx, sqlc.AggregateNotificationParams{Uid: ev.OwnerID, SourceModule: ev.SourceModule,
 				TargetKind: ev.TargetKind, Target: ev.TargetID, TitleKey: ev.TitleKey, Seconds: p.seconds})
-			if err != nil || n != 0 {
+			if err != nil {
 				return err
+			}
+			if n != 0 {
+				return app.DispatchPushTx(ctx, tx, push, ev.OwnerID)
 			}
 		}
 	}
@@ -122,8 +127,12 @@ func deliver(ctx context.Context, q *sqlc.Queries, ev app.NotificationEvent) err
 	if err != nil {
 		return err
 	}
-	return q.InsertNotification(ctx, sqlc.InsertNotificationParams{Uid: ev.OwnerID, Box: ev.Box, Kind: ev.Kind,
+	err = q.InsertNotification(ctx, sqlc.InsertNotificationParams{Uid: ev.OwnerID, Box: ev.Box, Kind: ev.Kind,
 		SourceModule: ev.SourceModule, TargetKind: ev.TargetKind, Target: ev.TargetID, TitleKey: ev.TitleKey, ReasonCode: ev.ReasonCode, Params: params})
+	if err != nil || status != "active" {
+		return err
+	}
+	return app.DispatchPushTx(ctx, tx, push, ev.OwnerID)
 }
 
 type expireNotifications struct{}
@@ -179,8 +188,8 @@ func drainDedup[T any](ctx context.Context, q *sqlc.Queries, selectKeys func(con
 	}
 }
 
-func (*Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
-	river.AddWorker(w, &DeliverNotificationWorker{pool: p})
+func (e *Extension) RegisterWorkers(w *river.Workers, p *pgxpool.Pool) error {
+	river.AddWorker(w, &DeliverNotificationWorker{pool: p, push: e.Push})
 	river.AddWorker(w, &ExpireNotificationsWorker{pool: p})
 	return nil
 }

@@ -273,10 +273,11 @@ type ExportedFavoriteItem struct {
 }
 
 type FavoriteExport struct {
-	ExportedAt  time.Time                `json:"exported_at"`
-	Folders     []ExportedFavoriteFolder `json:"folders" nullable:"false"`
-	Items       []ExportedFavoriteItem   `json:"items" nullable:"false"`
-	NextAfterID string                   `json:"next_after_id,omitempty"`
+	DeliveryPurpose app.DeliveryPurpose      `json:"delivery_purpose"`
+	ExportedAt      time.Time                `json:"exported_at"`
+	Folders         []ExportedFavoriteFolder `json:"folders" nullable:"false"`
+	Items           []ExportedFavoriteItem   `json:"items" nullable:"false"`
+	NextAfterID     string                   `json:"next_after_id,omitempty"`
 }
 
 func resolveFavoriteRoute(kind, school, code string) string {
@@ -308,7 +309,7 @@ func (*Extension) items(a *app.API) {
 		Limit   int32  `query:"limit" default:"50" minimum:"1" maximum:"100"`
 	}) (*out[FavoriteExport], error) {
 		uid := app.Current(ctx).ID
-		var exp FavoriteExport
+		exp := FavoriteExport{DeliveryPurpose: app.DeliveryExplicitExport}
 		exp.ExportedAt = time.Now().UTC()
 		exp.Folders = []ExportedFavoriteFolder{}
 		exp.Items = []ExportedFavoriteItem{}

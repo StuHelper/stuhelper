@@ -1496,6 +1496,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/sessions/current/push": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get?: never;
+        put: operations["bindNativePush"];
+        post?: never;
+        delete: operations["unbindNativePush"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sessions/revoke-others": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -3644,6 +3655,7 @@ export interface components {
         DeleteModerationTermRequest: { expected_revision: number; reason?: string; };
         DeletionNotice: { ack_note: string; acknowledged_at?: string; acknowledgement: "pending" | "received" | "retention_exception" | "deleted"; app_id: string; created_at: string; id: string; reason: string; scopes: string[]; user_ref: string; };
         DeletionNoticePage: { items: components["schemas"]["DeletionNotice"][]; next_cursor?: string; };
+        DeliveryPurpose: "public_cacheable" | "explicit_export" | "memory_only";
         Department: { code: string; created_at: string; id: string; name: string; revision: number; status: string; updated_at: string; };
         DeviceSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "native" | "miniprogram"; created_at: string; current: boolean; device_label: string; expires_at: string; id: string; };
         Dimensions5Int64: { difficulty: number[]; grading: number[]; quality: number[]; recommendation: number[]; workload: number[]; };
@@ -3703,7 +3715,7 @@ export interface components {
         ExportedFavoriteItem: { available: boolean; created_at: string; current_code: string; current_title: string; folder_id: string; id: string; route_path?: string; school_slug: string; target_code: string; target_id: string; target_kind: string; title_snapshot: string; updated_at: string; };
         Facet: { count: number; id: string; name: string; slug?: string; };
         FavoriteChange: { affected: number; };
-        FavoriteExport: { exported_at: string; folders: components["schemas"]["ExportedFavoriteFolder"][]; items: components["schemas"]["ExportedFavoriteItem"][]; next_after_id?: string; };
+        FavoriteExport: { delivery_purpose: components["schemas"]["DeliveryPurpose"]; exported_at: string; folders: components["schemas"]["ExportedFavoriteFolder"][]; items: components["schemas"]["ExportedFavoriteItem"][]; next_after_id?: string; };
         FavoriteFolder: { id: string; is_default: boolean; name: string; revision: number; sort_order: number; };
         FavoriteFolderFields: { name: string; sort_order?: number; };
         FavoriteFolders: { items: components["schemas"]["FavoriteFolder"][]; next_cursor?: string; };
@@ -3855,6 +3867,7 @@ export interface components {
         PublicLegalVersionSummary: { digest: string; effective_date: string; published_at?: string; require_reread: boolean; status: "published" | "archived"; version: string; };
         PublicProfileRow: { avatar_url: string; badge?: string; bio: string; department?: string; display_name: string; grade?: string; preferred_school: string; show_badge: boolean; show_department: boolean; show_grade: boolean; show_resources: boolean; show_reviews: boolean; username: string; };
         PublishAdminLegalVersionRequest: { effective_date?: string; expected_revision: number; publication_digest: string; reason?: string; };
+        PushInputBody: { registration_token: string; };
         PutAdminTeacherHomepageAllowlistRequest: { allowed_domains: string[]; allowed_fields?: components["schemas"]["HomepageFieldSelector"][] | null; excluded_photo_sha256s: string[]; expected_revision: number; fields_customized?: boolean; reason?: string; };
         PutAdminTeacherHomepageControlsRequest: { expected_revision: number; independent?: boolean; override_photo_asset_id?: string; page_visibility: "visible" | "hidden" | "stopped"; reason?: string; rules: components["schemas"]["HomepageFieldRule"][]; };
         PutTimetableBody: { expected_revision: number; periods: components["schemas"]["TimetablePeriod"][]; reason?: string; timezone: string; week_one_start: string; };
@@ -4425,7 +4438,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -4503,7 +4516,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -4602,7 +4615,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             default: {
@@ -5406,7 +5419,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -5444,11 +5457,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             206: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             default: {
@@ -5507,11 +5520,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             206: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             default: {
@@ -7082,7 +7095,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/jpeg": Blob; "image/png": Blob; };
             };
             default: {
@@ -7166,7 +7179,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -7449,6 +7462,36 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["DeviceSession"][] | null; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    bindNativePush: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody: {
+            content: { "application/json": components["schemas"]["PushInputBody"]; };
+        };
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    unbindNativePush: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: { [name: string]: unknown; };
+                content?: never;
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -7774,7 +7817,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -9325,7 +9368,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "text/calendar": Blob; };
             };
             default: {
@@ -10157,15 +10200,15 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             206: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             307: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content?: never;
             };
             default: {
@@ -10203,11 +10246,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             206: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/octet-stream": Blob; };
             };
             default: {
@@ -10752,7 +10795,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "application/zip": Blob; };
             };
             default: {
@@ -10984,7 +11027,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -11003,7 +11046,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {
@@ -11140,7 +11183,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/jpeg": Blob; "image/png": Blob; };
             };
             default: {
@@ -11197,7 +11240,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/jpeg": Blob; "image/png": Blob; };
             };
             default: {
@@ -11429,7 +11472,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/jpeg": Blob; "image/png": Blob; };
             };
             default: {
@@ -11618,7 +11661,7 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { [name: string]: unknown; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
                 content: { "image/gif": Blob; "image/jpeg": Blob; "image/png": Blob; "image/webp": Blob; };
             };
             default: {

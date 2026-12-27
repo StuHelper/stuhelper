@@ -1325,6 +1325,8 @@ type IdentitySession struct {
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt        pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	PushHandle       []byte             `json:"push_handle"`
+	PushExpiresAt    pgtype.Timestamptz `json:"push_expires_at"`
 }
 
 type IdentityUser struct {

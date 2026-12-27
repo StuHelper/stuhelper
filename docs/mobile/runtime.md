@@ -86,7 +86,7 @@ Flutter 在响应头到达时处理 `401/403`。可轮换或可挑战的拒绝�
 
 当前 Flutter 普通资料下载经 `TemporaryFiles.open` 与 `OpenFilex` 创建临时文件，微信小程序预览文件会取得微信 `tempFilePath`。单纯检查 MIME、文件名或 `Cache-Control: no-store` 响应头不足以证明平台未写入临时明文文件。
 
-Phase 1A 规划在公开核心 OpenAPI 契约中引入由服务端授权与交付流水线最终裁决的**交付用途契约**（状态：`required`，同步登记于 `spec/mobile/gates.json`）：
+Go 与 Flutter 的交付用途契约由 `MOB-MEDIA-01` 验证，状态为 `current`。OpenAPI 的 `x-delivery-purpose` 给出路由授权上限，19 个二进制读取接口在成功响应中发送 `X-StuHelper-Delivery-Purpose`，覆盖 206 分段和 307 签名跳转。Flutter 在创建临时目录前拒绝缺失、重复、未知或越权的导出声明。签名存储响应只可进一步收紧用途。收藏夹 JSON 导出逐页校验 `delivery_purpose`，每页均获准后才交付。
 
 | 交付用途枚举 | 客户端强制行为 | 与 `Cache-Control: no-store` 的关系 |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Phase 1A 规划在公开核心 OpenAPI 契约中引入由服务端授权与交�
 
 ## 7. 原生系统能力接口与 Linux 替身测试策略
 
-公开核心当前已提供 `SecureVault`（Android AES-GCM Keystore、iOS 非同步本机 Keychain、OHOS `AssetVault` 调用 Asset Store Kit）、`FilePickerPort`、`ExternalAuthLauncher` 与 `DeepLinkReceiver`（状态：`current`）。系统推送与硬件生物识别规划在 Phase 2 经统一接口接入（状态：`required`）。
+公开核心当前已提供 `SecureVault`（Android AES-GCM Keystore、iOS 非同步本机 Keychain、OHOS `AssetVault` 调用 Asset Store Kit）、`FilePickerPort`、`ExternalAuthLauncher` 与 `DeepLinkReceiver`（状态：`current`）。Phase 2 的桥接协议和推送软件门禁已落地。硬件密钥适配和三端签名真机验收仍为 `required`。
 
 ### 三类平台接口
 
@@ -158,7 +158,9 @@ Phase 1A 规划在公开核心 OpenAPI 契约中引入由服务端授权与交�
 - **OpenHarmony NEXT（ArkTS）**：Pigeon 官方支持列表目前不包含 ArkTS 代码生成，因此不得假设 Pigeon 自动生成三端宿主。公开核心维护与 Pigeon 输入同源的受控操作清单、错误码枚举与 `StandardMessageCodec` 序列化测试向量，用于约束 ArkTS 通道实现并防止漂移。
 - 业务页面禁止直接调用 `MethodChannel`、`EventChannel` 或第三方推送 SDK。
 
-### 系统推送强制约束（状态：`required`，Phase 2）
+### 系统推送强制约束（Phase 2）
+
+`MOB-PUSH-01` 通过合并 Manifest 审计、Flutter 替身和真实 PostgreSQL 18 + River 测试验证软件行为。公开核心默认没有推送厂商配置。`Config.Push` 必须提供受保护的路由句柄，原始注册令牌不得进入数据库、通知信封或作业参数。`PUT /api/v1/auth/sessions/current/push` 仅接受同意协议后的原生令牌会话，`DELETE` 允许撤回。绑定有效期为 24 小时，刷新只迁移原有有效期。通知作业持有账号锁时复核同意与有效期，事务内的投递回调不得执行网络请求。厂商到达、离线残余和签名设备验收另行记录。
 
 1. **零敏感明文载荷**：通知载荷仅允许包含协议版本、无业务含义的 `opaqueEventId` 与白名单事件类型，严禁携带姓名、学号、学校、课程、审核详情、评论原文、令牌或任意服务端直跳 URL。点击后由应用复核会话并拉取可读通知。
 2. **隐私同意后延迟初始化**：在用户完成协议同意（`consentRequired == false`）并开启通知偏好前，禁止初始化任何推送 SDK 或申请系统通知权限；验证须结合**静态合并 `AndroidManifest.xml` 审计**、**运行时 SDK 初始化与取号调用次数计数（同意前均为 `0`）**以及**真机验收**三项证据。
@@ -168,6 +170,8 @@ Phase 1A 规划在公开核心 OpenAPI 契约中引入由服务端授权与交�
    - **离线登出与厂商在途通知**：已交付给外部推送网关的在途通知及断网状态下发起的本地登出无法由客户端单方保证零到达，须通过较短的设备绑定有效期、零敏感明文信封与点击打开前的会话复核，限制离线登出后仍可能收到通知的时间及其内容。
 
 ### 硬件生物识别强制约束（状态：`required`，Phase 2）
+
+`BiometricGuard` 可作为受保护的 `SecureVault` 注入。启动和后台自动读取不会唤起认证。显式解封后仍须轮换凭证并复核会话，密钥失效转入 OIDC。Linux 替身与通道测试验证状态机。默认宿主尚未启用硬件认证，ArkTS 模板对未接入的操作返回不可用。
 
 - **明确定位**：仅用于可选的本地刷新凭证硬件解封，或高敏感操作前的本地二次确认，**绝不**替代服务端鉴权，禁止新增由客户端上报认证布尔值换取服务端令牌的接口。
 - **三端实现**：Android 使用 AndroidX `BiometricPrompt`（`MainActivity` 统一迁移继承 `FlutterFragmentActivity` 并完成回调/文件选择回归）+ Android Keystore + `CryptoObject`；iOS 使用 `LocalAuthentication` + `SecAccessControl(.biometryCurrentSet)` 并补齐 Face ID 用途声明；OpenHarmony NEXT 使用 User Authentication Kit 与 HUKS 用户身份认证访问控制（弥补现有 Asset Store 首次解锁后可读策略无法按次验证的边界）。

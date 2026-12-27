@@ -282,7 +282,7 @@ func (a *routes) scheduleRoutes() {
 			},
 		},
 	}
-	appcore.Register(a.API, icsOp, memberProtected, func(ctx context.Context, in *struct {
+	appcore.Register(a.API, appcore.MediaOperation(icsOp, appcore.DeliveryExplicitExport), memberProtected, func(ctx context.Context, in *struct {
 		TermID string `path:"term_id" format:"uuid"`
 		Ticket string `query:"ticket" maxLength:"1024"`
 	}) (*attachment.StreamResponse, error) {

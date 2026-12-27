@@ -890,7 +890,7 @@ func (q *Queries) RequestClosure(ctx context.Context, arg RequestClosureParams) 
 }
 
 const revokeUserSessions = `-- name: RevokeUserSessions :exec
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = $1::text::uuid AND revoked_at IS NULL
 `
 

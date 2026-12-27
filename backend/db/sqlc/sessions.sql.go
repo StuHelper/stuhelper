@@ -11,8 +11,35 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const activePushRegistrations = `-- name: ActivePushRegistrations :many
+SELECT push_handle FROM identity.sessions
+WHERE user_id=$1::text::uuid AND revoked_at IS NULL AND push_handle IS NOT NULL
+ AND refresh_expires_at>clock_timestamp() AND push_expires_at>clock_timestamp()
+ORDER BY id
+`
+
+func (q *Queries) ActivePushRegistrations(ctx context.Context, uid string) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, activePushRegistrations, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var push_handle []byte
+		if err := rows.Scan(&push_handle); err != nil {
+			return nil, err
+		}
+		items = append(items, push_handle)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const adminRevokeAllUserSessions = `-- name: AdminRevokeAllUserSessions :execrows
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = $1::text::uuid AND revoked_at IS NULL
 `
 
@@ -25,7 +52,7 @@ func (q *Queries) AdminRevokeAllUserSessions(ctx context.Context, uid string) (i
 }
 
 const adminRevokeSession = `-- name: AdminRevokeSession :execrows
-UPDATE identity.sessions SET revoked_at = now()
+UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id = $1::text::uuid
   AND revoked_at IS NULL
   AND (
@@ -149,6 +176,20 @@ DELETE FROM identity.auth_exchange_codes WHERE id IN (
 
 func (q *Queries) ExpireExchangeCodes(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, expireExchangeCodes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const expirePushRegistrations = `-- name: ExpirePushRegistrations :execrows
+UPDATE identity.sessions SET push_handle=NULL,push_expires_at=NULL WHERE id IN (
+ SELECT id FROM identity.sessions WHERE push_handle IS NOT NULL AND push_expires_at<=now()
+ ORDER BY push_expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)
+`
+
+func (q *Queries) ExpirePushRegistrations(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, expirePushRegistrations)
 	if err != nil {
 		return 0, err
 	}
@@ -287,7 +328,7 @@ func (q *Queries) LockExchangeOwner(ctx context.Context, arg LockExchangeOwnerPa
 }
 
 const lockRefresh = `-- name: LockRefresh :one
-SELECT s.id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,
+SELECT s.id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,s.push_handle,s.push_expires_at,
  (s.revoked_at IS NULL AND s.refresh_expires_at>clock_timestamp() AND u.status<>'disabled'
  AND (u.closure_effective_at IS NULL OR u.closure_effective_at>clock_timestamp()))::bool AS usable
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
@@ -300,6 +341,8 @@ type LockRefreshRow struct {
 	DeviceLabel   string             `json:"device_label"`
 	TokenFamilyID pgtype.UUID        `json:"token_family_id"`
 	RotatedAt     pgtype.Timestamptz `json:"rotated_at"`
+	PushHandle    []byte             `json:"push_handle"`
+	PushExpiresAt pgtype.Timestamptz `json:"push_expires_at"`
 	Usable        bool               `json:"usable"`
 }
 
@@ -312,6 +355,8 @@ func (q *Queries) LockRefresh(ctx context.Context, refreshTokenHash []byte) (Loc
 		&i.DeviceLabel,
 		&i.TokenFamilyID,
 		&i.RotatedAt,
+		&i.PushHandle,
+		&i.PushExpiresAt,
 		&i.Usable,
 	)
 	return i, err
@@ -336,8 +381,24 @@ func (q *Queries) LockTokenOwner(ctx context.Context, arg LockTokenOwnerParams) 
 	return uid, err
 }
 
+const restorePushRegistration = `-- name: RestorePushRegistration :exec
+UPDATE identity.sessions SET push_handle=$1,push_expires_at=$2
+WHERE token_family_id=$3 AND revoked_at IS NULL AND client_kind='native' AND $2>clock_timestamp()
+`
+
+type RestorePushRegistrationParams struct {
+	PushHandle    []byte             `json:"push_handle"`
+	PushExpiresAt pgtype.Timestamptz `json:"push_expires_at"`
+	TokenFamilyID pgtype.UUID        `json:"token_family_id"`
+}
+
+func (q *Queries) RestorePushRegistration(ctx context.Context, arg RestorePushRegistrationParams) error {
+	_, err := q.db.Exec(ctx, restorePushRegistration, arg.PushHandle, arg.PushExpiresAt, arg.TokenFamilyID)
+	return err
+}
+
 const revokeBearer = `-- name: RevokeBearer :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE auth_kind='bearer' AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE auth_kind='bearer' AND revoked_at IS NULL
  AND token_family_id IN (SELECT token_family_id FROM identity.sessions src WHERE auth_kind='bearer'
  AND (src.refresh_token_hash=$1 OR src.token_hash=$2))
 `
@@ -353,7 +414,7 @@ func (q *Queries) RevokeBearer(ctx context.Context, arg RevokeBearerParams) erro
 }
 
 const revokeFamily = `-- name: RevokeFamily :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE token_family_id=$1 AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_family_id=$1 AND revoked_at IS NULL
 `
 
 func (q *Queries) RevokeFamily(ctx context.Context, tokenFamilyID pgtype.UUID) error {
@@ -362,7 +423,7 @@ func (q *Queries) RevokeFamily(ctx context.Context, tokenFamilyID pgtype.UUID) e
 }
 
 const revokeMySession = `-- name: RevokeMySession :execrows
-UPDATE identity.sessions SET revoked_at=now()
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL
 WHERE user_id=$1::text::uuid AND revoked_at IS NULL
  AND (id=$2::text::uuid OR token_family_id=(SELECT token_family_id FROM identity.sessions
  WHERE id=$2::text::uuid AND user_id=$1::text::uuid))
@@ -382,7 +443,7 @@ func (q *Queries) RevokeMySession(ctx context.Context, arg RevokeMySessionParams
 }
 
 const revokeOtherSessions = `-- name: RevokeOtherSessions :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE user_id=$1::text::uuid AND revoked_at IS NULL
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE user_id=$1::text::uuid AND revoked_at IS NULL
  AND id<>$2::text::uuid
 `
 
@@ -397,10 +458,31 @@ func (q *Queries) RevokeOtherSessions(ctx context.Context, arg RevokeOtherSessio
 }
 
 const rotateSession = `-- name: RotateSession :exec
-UPDATE identity.sessions SET revoked_at=now(),rotated_at=now() WHERE id=$1
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL,rotated_at=now() WHERE id=$1
 `
 
 func (q *Queries) RotateSession(ctx context.Context, id pgtype.UUID) error {
 	_, err := q.db.Exec(ctx, rotateSession, id)
 	return err
+}
+
+const setPushRegistration = `-- name: SetPushRegistration :execrows
+UPDATE identity.sessions SET push_handle=$1::bytea,
+ push_expires_at=CASE WHEN $1::bytea IS NULL THEN NULL ELSE clock_timestamp()+interval '24 hours' END
+WHERE id=$2::text::uuid AND user_id=$3::text::uuid
+ AND client_kind='native' AND auth_kind='bearer' AND revoked_at IS NULL AND expires_at>clock_timestamp()
+`
+
+type SetPushRegistrationParams struct {
+	Handle []byte `json:"handle"`
+	Sid    string `json:"sid"`
+	Uid    string `json:"uid"`
+}
+
+func (q *Queries) SetPushRegistration(ctx context.Context, arg SetPushRegistrationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPushRegistration, arg.Handle, arg.Sid, arg.Uid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

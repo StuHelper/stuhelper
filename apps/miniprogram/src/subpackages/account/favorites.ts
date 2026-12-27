@@ -52,7 +52,7 @@ Page(
       load,
       async exportAll({ mode }) {
         let after_id: string | undefined
-        let result: Schema['FavoriteExport'] | undefined
+        let result: Omit<Schema['FavoriteExport'], 'delivery_purpose'> | undefined
         do {
           const page: Schema['FavoriteExport'] = (
             await api().GET('/api/v1/favorites/export', {
@@ -60,6 +60,7 @@ Page(
               signal: v.signal,
             })
           ).data!
+          if (page.delivery_purpose !== 'explicit_export') throw new Error('forbidden')
           if (!result) result = { folders: page.folders, items: [], exported_at: page.exported_at }
           result.items.push(...page.items)
           after_id = page.next_after_id

@@ -104,6 +104,24 @@ class PreviewCancellation {
   }
 }
 
+const _purposeHeader = 'x-stuhelper-delivery-purpose';
+
+bool _noReuse(Headers headers) {
+  final purposes = headers[_purposeHeader];
+  return (headers['cache-control']
+              ?.join(',')
+              .toLowerCase()
+              .contains('no-store') ??
+          false) ||
+      (purposes != null &&
+          (purposes.length != 1 ||
+              purposes.single != DeliveryPurpose.publicCacheable.value));
+}
+
+// A weak annotation preserves restrictions without retaining media bytes.
+final _memoryOnly = Expando<bool>();
+bool requiresDirectDecode(Uint8List bytes) => _memoryOnly[bytes] == true;
+
 class StuHelperApiClient {
   StuHelperApiClient({
     required this.origin,
@@ -408,9 +426,12 @@ class StuHelperApiClient {
   static bool matches(BinaryEndpoint endpoint, Uri uri) =>
       matchesTemplate(endpoint.template, uri);
 
-  Future<Stream<Uint8List>> _binary(
+  Future<T> _binary<T>(
     String path, {
     required bool download,
+    required Future<T> Function(Stream<Uint8List>, DeliveryPurpose, bool)
+    consume,
+    UserExport? userAction,
     PreviewCancellation? cancellation,
   }) async {
     final uri = Uri.parse(path);
@@ -438,12 +459,14 @@ class StuHelperApiClient {
               )
               .firstOrNull
         : null;
-    final bool? endpointDownload = coreEndpoint != null
-        ? (coreEndpoint == BinaryEndpoint.downloadResourceFile ||
-              coreEndpoint == BinaryEndpoint.downloadResourcePackage ||
-              coreEndpoint == BinaryEndpoint.downloadAdminFeedbackAttachment ||
-              coreEndpoint == BinaryEndpoint.exportMyScheduleIcs)
-        : extEndpoint?.download;
+    final declared =
+        coreEndpoint?.deliveryPurpose ??
+        (extEndpoint?.download == true
+            ? DeliveryPurpose.explicitExport
+            : DeliveryPurpose.memoryOnly);
+    final endpointDownload = coreEndpoint == null
+        ? extEndpoint?.download
+        : declared == DeliveryPurpose.explicitExport;
     if (endpointDownload == null ||
         download != endpointDownload ||
         uri.hasQuery &&
@@ -452,78 +475,101 @@ class StuHelperApiClient {
                 uri.queryParametersAll['ticket']?.length != 1)) {
       throw const FormatException();
     }
-    final epoch = sessionEpoch,
-        previewGeneration = _previewGeneration,
-        schoolVersion = schoolEpoch;
+    final epoch = sessionEpoch, schoolVersion = schoolEpoch;
     void checkStream() {
       _check(epoch);
       if (schoolEpoch != schoolVersion) throw StateError('Expired school');
     }
 
-    Stream<Uint8List> read() async* {
-      checkStream();
-      final token = cancellation?._token ?? CancelToken();
-      if (!download) {
-        if (previewGeneration != _previewGeneration) {
-          throw StateError('Expired preview');
-        }
-        _previews.add(token);
+    checkStream();
+    final token = cancellation?._token ?? CancelToken();
+    if (!download) {
+      _previews.add(token);
+    }
+    userAction?.onCancelRequest = token.cancel;
+    _active.add(token);
+    _schoolRequests.add(token);
+    try {
+      final generation = denialEpoch;
+      final singleFile = coreEndpoint == BinaryEndpoint.downloadResourceFile;
+      var res = await _dio.get<ResponseBody>(
+        path,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {
+            if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage)
+              'Cache-Control': 'no-store',
+          },
+          validateStatus: (status) =>
+              status == 200 || singleFile && status == 307,
+        ),
+      );
+      final values = res.headers[_purposeHeader];
+      final supplied = DeliveryPurpose.values
+          .where((p) => values?.length == 1 && p.value == values!.single)
+          .firstOrNull;
+      final purpose = supplied == null || supplied.index < declared.index
+          ? DeliveryPurpose.memoryOnly
+          : supplied;
+      final noReuse =
+          _noReuse(res.headers) ||
+          purpose != DeliveryPurpose.publicCacheable ||
+          !RegExp(r'^"[^"]+"$').hasMatch(res.headers.value('etag') ?? '');
+      if (download && purpose != DeliveryPurpose.explicitExport) {
+        await res.data!.stream.listen(null).cancel();
+        throw const FormatException();
       }
-      _active.add(token);
-      _schoolRequests.add(token);
-      try {
-        final generation = denialEpoch;
-        final singleFile = coreEndpoint == BinaryEndpoint.downloadResourceFile;
-        var res = await _dio.get<ResponseBody>(
-          path,
+      if (res.statusCode == 307) {
+        await res.data!.stream.listen(null).cancel();
+        checkStream();
+        final location = Uri.tryParse(res.headers.value('location') ?? '');
+        if (generation != denialEpoch ||
+            location == null ||
+            location.scheme != 'https' ||
+            location.host.isEmpty ||
+            location.hasFragment ||
+            location.userInfo.isNotEmpty) {
+          throw const FormatException();
+        }
+        // The signed URL authorizes one object. Never forward session headers
+        // or follow another redirect. The session still owns cancellation.
+        final storage = DioForNative(
+          BaseOptions(
+            followRedirects: false,
+            connectTimeout: _dio.options.connectTimeout,
+            receiveTimeout: _dio.options.receiveTimeout,
+          ),
+        )..httpClientAdapter = _dio.httpClientAdapter;
+        res = await storage.getUri<ResponseBody>(
+          location,
           cancelToken: token,
           options: Options(
             responseType: ResponseType.stream,
-            headers: {
-              if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage)
-                'Cache-Control': 'no-store',
-            },
-            validateStatus: (status) =>
-                status == 200 || singleFile && status == 307,
+            validateStatus: (status) => status == 200,
           ),
         );
-        if (res.statusCode == 307) {
+        // Storage may further restrict the authorized redirect, never grant export.
+        if (res.headers[_purposeHeader] != null &&
+            res.headers[_purposeHeader]!.join(',') !=
+                DeliveryPurpose.explicitExport.value) {
           await res.data!.stream.listen(null).cancel();
-          checkStream();
-          final location = Uri.tryParse(res.headers.value('location') ?? '');
-          if (generation != denialEpoch ||
-              location == null ||
-              location.scheme != 'https' ||
-              location.host.isEmpty ||
-              location.hasFragment ||
-              location.userInfo.isNotEmpty) {
-            throw const FormatException();
-          }
-          // The signed URL authorizes one object. Never forward session headers
-          // or follow another redirect. The session still owns cancellation.
-          final storage = DioForNative(
-            BaseOptions(
-              followRedirects: false,
-              connectTimeout: _dio.options.connectTimeout,
-              receiveTimeout: _dio.options.receiveTimeout,
-            ),
-          )..httpClientAdapter = _dio.httpClientAdapter;
-          res = await storage.getUri<ResponseBody>(
-            location,
-            cancelToken: token,
-            options: Options(
-              responseType: ResponseType.stream,
-              validateStatus: (status) => status == 200,
-            ),
-          );
-        }
-        final body = res.data!;
-        if (!download &&
-            (int.tryParse(res.headers.value('content-length') ?? '') ?? 0) >
-                previewLimit) {
-          await body.stream.listen(null).cancel();
           throw const FormatException();
         }
+      }
+      final body = res.data!;
+      checkStream();
+      if (generation != denialEpoch || userAction?.cancelled == true) {
+        await body.stream.listen(null).cancel();
+        throw StateError('Expired delivery');
+      }
+      if (!download &&
+          (int.tryParse(res.headers.value('content-length') ?? '') ?? 0) >
+              previewLimit) {
+        await body.stream.listen(null).cancel();
+        throw const FormatException();
+      }
+      Stream<Uint8List> read() async* {
         var total = 0;
         await for (final bytes in body.stream) {
           checkStream();
@@ -534,15 +580,18 @@ class StuHelperApiClient {
           }
           yield bytes;
         }
-      } finally {
-        _previews.remove(token);
-        _active.remove(token);
-        _schoolRequests.remove(token);
-        token.cancel();
+        checkStream();
+        if (generation != denialEpoch) throw StateError('Expired delivery');
       }
-    }
 
-    return read();
+      return await consume(read(), purpose, noReuse);
+    } finally {
+      userAction?.onCancelRequest = null;
+      _previews.remove(token);
+      _active.remove(token);
+      _schoolRequests.remove(token);
+      token.cancel();
+    }
   }
 
   (String, int, int, int, String, int, int) get _previewScope => (
@@ -562,26 +611,41 @@ class StuHelperApiClient {
   }) async {
     if (!isPreviewableMime(mime)) throw const FormatException();
     final scope = _previewScope;
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in await _binary(
+    return _binary(
       path,
       download: false,
       cancellation: cancellation,
-    )) {
-      bytes.add(chunk);
-    }
-    if (scope != _previewScope || cancellation?.active == false) {
-      throw StateError('Expired preview');
-    }
-    return bytes.takeBytes();
+      consume: (stream, purpose, noReuse) async {
+        final bytes = BytesBuilder(copy: false);
+        await for (final chunk in stream) {
+          bytes.add(chunk);
+        }
+        if (scope != _previewScope || cancellation?.active == false) {
+          throw StateError('Expired preview');
+        }
+        final result = bytes.takeBytes();
+        if (noReuse) _memoryOnly[result] = true;
+        return result;
+      },
+    );
   }
 
-  Future<void> download(String path, String mime, TemporaryFiles files) async {
-    if (!TemporaryFiles.formats.containsKey(mime)) {
+  Future<void> download(
+    String path,
+    String mime,
+    TemporaryFiles files, {
+    required UserExport userAction,
+  }) async {
+    if (!userAction.available || !TemporaryFiles.formats.containsKey(mime)) {
       throw const FormatException();
     }
-    final stream = await _binary(path, download: true);
-    await files.open(stream, mime);
+    await _binary(
+      path,
+      download: true,
+      userAction: userAction,
+      consume: (stream, purpose, _) =>
+          files.open(stream, mime, purpose: purpose, userAction: userAction),
+    );
   }
 
   Future<Map<String, dynamic>> uploadBinary(
@@ -855,11 +919,9 @@ class _SessionDio extends DioForNative {
         final tag = response.headers.value('etag');
         if (cacheable && cacheCurrent()) {
           c._cache.remove(key);
-          final policy =
-              response.headers['cache-control']?.join(',').toLowerCase() ?? '';
           if (tag != null &&
               response.statusCode == 200 &&
-              !policy.contains('no-store')) {
+              !_noReuse(response.headers)) {
             c._cache[key] = (tag: tag, data: response.data);
             if (c.cacheSize > 128) c._cache.remove(c._cache.keys.first);
           }
@@ -885,13 +947,7 @@ class _SessionDio extends DioForNative {
             c._cache[key] == entry &&
             generation == c.denialEpoch) {
           c._cache.remove(key);
-          final noStore =
-              e.response!.headers['cache-control']
-                  ?.join(',')
-                  .toLowerCase()
-                  .contains('no-store') ??
-              false;
-          if (noStore) {
+          if (_noReuse(e.response!.headers)) {
             if (!refetchedNoStore304) {
               refetchedNoStore304 = true;
               continue;

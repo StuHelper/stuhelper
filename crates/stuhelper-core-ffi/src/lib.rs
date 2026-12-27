@@ -21,8 +21,16 @@ pub struct ShSha256Ctx {
     inner: Sha256State,
 }
 
+// The architecture and libc soname alone cannot distinguish OHOS from
+// another musl platform. Keep a target-specific section in the linked image.
+#[cfg(all(target_arch = "aarch64", target_env = "ohos"))]
+#[unsafe(link_section = ".stuhelper.target")]
+static OHOS_TARGET: [u8; 26] = *b"aarch64-unknown-linux-ohos";
+
 #[unsafe(no_mangle)]
 pub extern "C" fn sh_core_abi_version() -> u32 {
+    #[cfg(all(target_arch = "aarch64", target_env = "ohos"))]
+    std::hint::black_box(&OHOS_TARGET);
     SH_CORE_ABI_VERSION
 }
 
@@ -45,16 +53,16 @@ pub extern "C" fn sh_core_alloc(byte_len: u32) -> *mut u8 {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sh_core_free(ptr_val: *mut u8, byte_len: u32) {
+pub unsafe extern "C" fn sh_core_free(ptr: *mut u8, byte_len: u32) {
     let len = byte_len as usize;
-    if ptr_val.is_null() || len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
+    if ptr.is_null() || len == 0 || len > SH_CORE_MAX_ALLOC_BYTES {
         return;
     }
     if let Ok(layout) = Layout::from_size_align(len, 8) {
         // SAFETY: caller passes pointer allocated by sh_core_alloc with matching byte_len.
         unsafe {
-            slice::from_raw_parts_mut(ptr_val, len).zeroize();
-            dealloc(ptr_val, layout);
+            slice::from_raw_parts_mut(ptr, len).zeroize();
+            dealloc(ptr, layout);
         }
     }
 }

@@ -986,6 +986,7 @@ WHERE r.id=$1 AND r.state='draft' AND r.active_version_id IS NULL AND v.state='d
 }
 
 type stampTransferExt struct {
+	purpose  DeliveryPurpose
 	suffix   string
 	calls    int
 	inputs   []FileTransferInput
@@ -1017,8 +1018,9 @@ func (s *stampTransferExt) TransformFile(_ context.Context, in FileTransferInput
 	}
 	stamped := append(raw, []byte(s.suffix+":"+in.School)...)
 	return &FileTransferResult{
-		Body: bytesReadSeekCloser{bytes.NewReader(stamped)},
-		Size: int64(len(stamped)),
+		DeliveryPurpose: s.purpose,
+		Body:            bytesReadSeekCloser{bytes.NewReader(stamped)},
+		Size:            int64(len(stamped)),
 		OnFinish: func(_ context.Context, outcome FileTransferOutcome) {
 			s.outcomes = append(s.outcomes, outcome)
 		},
@@ -1065,6 +1067,9 @@ func TestFileTransferHookIntegration(t *testing.T) {
 		t.Fatalf("download body=%q accept-ranges=%q", dl.Body.String(), dl.Header().Get("Accept-Ranges"))
 	}
 	pv := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/preview", "", 200)
+	if dl.Header().Get(DeliveryHeader) != "explicit_export" || pv.Header().Get(DeliveryHeader) != "memory_only" {
+		t.Fatal("transfer route purpose mismatch")
+	}
 	if pv.Body.String() != "hello|STAMP:east" {
 		t.Fatalf("preview body=%q", pv.Body.String())
 	}
@@ -1083,7 +1088,11 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	if !strings.Contains(pkg.Path, "?ticket=") {
 		t.Fatalf("expected signed ticket in package download_path, got %q", pkg.Path)
 	}
+	hook.purpose = DeliveryMemoryOnly
 	zipResp := f.member.do("GET", strings.TrimPrefix(pkg.Path, "/api/v1/"), "", 200)
+	if zipResp.Header().Get(DeliveryHeader) != "memory_only" || zipResp.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("ZIP did not inherit strictest member purpose")
+	}
 	zr, err := zip.NewReader(bytes.NewReader(zipResp.Body.Bytes()), int64(zipResp.Body.Len()))
 	if err != nil || len(zr.File) != 1 {
 		t.Fatalf("zip err=%v len=%d", err, len(zr.File))

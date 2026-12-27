@@ -9,9 +9,16 @@ part of 'favorite_export.dart';
 FavoriteExport _$FavoriteExportFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
-    allowedKeys: const ['exported_at', 'folders', 'items', 'next_after_id'],
-    requiredKeys: const ['exported_at', 'folders', 'items'],
+    allowedKeys: const [
+      'delivery_purpose',
+      'exported_at',
+      'folders',
+      'items',
+      'next_after_id',
+    ],
+    requiredKeys: const ['delivery_purpose', 'exported_at', 'folders', 'items'],
     disallowNullValues: const [
+      'delivery_purpose',
       'exported_at',
       'folders',
       'items',
@@ -19,6 +26,9 @@ FavoriteExport _$FavoriteExportFromJson(Map<String, dynamic> json) {
     ],
   );
   return FavoriteExport(
+    deliveryPurpose: FavoriteExport._read_deliveryPurpose(
+      json['delivery_purpose'],
+    ),
     exportedAt: FavoriteExport._read_exportedAt(json['exported_at']),
     folders: (json['folders'] as List<dynamic>)
         .map((e) => ExportedFavoriteFolder.fromJson(e as Map<String, dynamic>))
@@ -32,6 +42,9 @@ FavoriteExport _$FavoriteExportFromJson(Map<String, dynamic> json) {
 
 Map<String, dynamic> _$FavoriteExportToJson(FavoriteExport instance) =>
     <String, dynamic>{
+      'delivery_purpose': ?FavoriteExport._write_deliveryPurpose(
+        instance.deliveryPurpose,
+      ),
       'exported_at': ?FavoriteExport._write_exportedAt(instance.exportedAt),
       'folders': instance.folders.map((e) => e.toJson()).toList(),
       'items': instance.items.map((e) => e.toJson()).toList(),

@@ -26,6 +26,7 @@ import (
 )
 
 type Config struct {
+	Push PushGateway
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
 	StorageRoot, SSOOrigin                                          string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey              string

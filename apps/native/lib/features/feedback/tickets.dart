@@ -170,13 +170,18 @@ Widget _attachment(BuildContext c, String ticketId, FeedbackAttachment file) {
     ),
     trailing: !allowed
         ? null
-        : Run(c.tr('resources.download'), () async {
+        : Run.export(c.tr('resources.download'), (intent) async {
             final session = c.session;
             if (!canDownloadAttachment(session.user, file)) return;
             final path = BinaryEndpoint.downloadAdminFeedbackAttachment.template
                 .replaceFirst('{id}', Uri.encodeComponent(ticketId))
                 .replaceFirst('{att_id}', Uri.encodeComponent(file.id));
-            await session.http.download(path, file.mimeType, session.files);
+            await session.http.download(
+              path,
+              file.mimeType,
+              session.files,
+              userAction: intent,
+            );
           }),
   );
 }

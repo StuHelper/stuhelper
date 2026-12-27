@@ -282,6 +282,7 @@ import 'models/public_legal_document.dart' show PublicLegalDocument;
 import 'models/public_legal_version_summary.dart' as models show PublicLegalVersionSummary;
 import 'models/public_profile_row.dart' show PublicProfileRow;
 import 'models/publish_admin_legal_version_request.dart' show PublishAdminLegalVersionRequest;
+import 'models/push_input_body.dart' show PushInputBody;
 import 'models/put_admin_teacher_homepage_allowlist_request.dart'
     show PutAdminTeacherHomepageAllowlistRequest;
 import 'models/put_admin_teacher_homepage_controls_request.dart'
@@ -6169,6 +6170,63 @@ abstract class ApiClient {
               .toList();
   }
 
+  Future<void> _bindNativePushWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required PushInputBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/auth/sessions/current/push",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
+  @PUT('/api/v1/auth/sessions/current/push')
+  @Headers({'Content-Type': 'application/json'})
+  Future<void> bindNativePush({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Body() required PushInputBody body,
+  });
+  Future<void> _unbindNativePushWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/auth/sessions/current/push",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @DELETE('/api/v1/auth/sessions/current/push')
+  Future<void> unbindNativePush({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
   Future<void> _revokeOtherSessionsWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -16175,6 +16233,34 @@ class _ApiClientWithOptions extends _ApiClient {
     return options == null
         ? super.session(extra: extra, cancelToken: cancelToken, options: options)
         : _sessionWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
+  Future<void> bindNativePush({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required PushInputBody body,
+  }) {
+    return options == null
+        ? super.bindNativePush(extra: extra, cancelToken: cancelToken, options: options, body: body)
+        : _bindNativePushWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            body: body,
+          );
+  }
+
+  @override
+  Future<void> unbindNativePush({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.unbindNativePush(extra: extra, cancelToken: cancelToken, options: options)
+        : _unbindNativePushWithOptions(extra: extra, cancelToken: cancelToken, options: options);
   }
 
   @override

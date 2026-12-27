@@ -1,0 +1,11 @@
+name: CoreBindings
+description: Generated bindings for the versioned StuHelper C ABI.
+output: lib/ffi/core_bindings.gen.dart
+headers:
+  entry-points:
+    - ../../crates/stuhelper-core-ffi/include/stuhelper_core.h
+  include-directives:
+    - '**/stuhelper_core.h'
+functions:
+  include:
+    - 'sh_core_.*'

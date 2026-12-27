@@ -20,11 +20,26 @@ install_tool() {
   tool=$1
   member=$tool
   case "$tool" in
+    cbindgen)
+      archive=cbindgen-ubuntu22.04
+      case "$arch" in
+        amd64) binary=27ac237e2ad3ffaffc8ecce0c03e3caa1d1b09e691906c3cb0967367ff6d783d ;;
+        arm64) archive=$archive-aarch64; binary=1838dfc7ddfb7e941556505fa6eebc5c28553eb03118980262c760594e240bdb ;;
+      esac
+      version=0.29.4
+      if [ ! -x "$bin/$tool" ] || ! verify "$binary" "$bin/$tool"; then
+        curl -fsSL --retry 3 "https://github.com/mozilla/cbindgen/releases/download/$version/$archive" -o "$tmp/$tool"
+        verify "$binary" "$tmp/$tool" || { echo "SHA256 mismatch: $tool" >&2; exit 1; }
+        chmod 755 "$tmp/$tool"
+        mv -f "$tmp/$tool" "$bin/$tool"
+      fi
+      echo "Verified $bin/$tool v$version ($arch)"
+      return ;;
     sqlc) repo=sqlc-dev/sqlc; version=1.31.1 ;;
     actionlint) repo=rhysd/actionlint; version=1.7.12 ;;
     golangci-lint) repo=golangci/golangci-lint; version=2.16.0 ;;
     gitleaks) repo=gitleaks/gitleaks; version=8.30.1 ;;
-    *) echo "Usage: $0 [all | sqlc | actionlint | golangci-lint | gitleaks] ..." >&2; exit 2 ;;
+    *) echo "Usage: $0 [all | cbindgen | sqlc | actionlint | golangci-lint | gitleaks] ..." >&2; exit 2 ;;
   esac
   archive=${tool}_${version}_linux_${arch}.tar.gz
   if [ "$tool" = golangci-lint ]; then
@@ -74,5 +89,5 @@ install_tool() {
   echo "Verified $bin/$tool v$version ($arch)"
 }
 
-if [ "$#" -eq 0 ] || [ "$*" = all ]; then set -- sqlc actionlint golangci-lint gitleaks; fi
+if [ "$#" -eq 0 ] || [ "$*" = all ]; then set -- cbindgen sqlc actionlint golangci-lint gitleaks; fi
 for name do install_tool "$name"; done

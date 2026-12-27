@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
 
+import '../api/generated/api.dart' show DeliveryPurpose;
+
 typedef PickedFile = ({String name, int size, Stream<Uint8List> bytes});
 
 abstract interface class FilePickerPort {
@@ -23,9 +25,34 @@ class SystemPicker implements FilePickerPort {
   }
 }
 
+// Created by the button callback. Navigation and disposal cancel both the
+// pending HTTP request and any already-created file for this one invocation.
+final class UserExport {
+  bool _claimed = false;
+  bool _cancelled = false;
+  bool get cancelled => _cancelled;
+  bool get available => !_claimed && !_cancelled;
+  void Function()? onCancelRequest;
+  Future<void> Function()? _discard;
+
+  Future<void> cancel() async {
+    _cancelled = true;
+    onCancelRequest?.call();
+    await _discard?.call();
+  }
+}
+
 // Only a user-requested ordinary document may leave memory. Never hand an
 // arbitrary server-provided filename, URL, or moderation preview to the OS.
 class TemporaryFiles {
+  TemporaryFiles({this.launch = _openViewer});
+  final Future<void> Function(String path, String mime) launch;
+  int get pending => _paths.length;
+  static Future<void> _openViewer(String path, String mime) async {
+    final result = await OpenFilex.open(path, type: mime);
+    if (result.type != ResultType.done) throw const FormatException();
+  }
+
   final _paths = <File>{};
   int _generation = 0;
   static const formats = {
@@ -49,24 +76,32 @@ class TemporaryFiles {
     'text/calendar': 'ics',
   };
 
-  Future<void> open(Stream<Uint8List> stream, String mime) async {
+  Future<void> open(
+    Stream<Uint8List> stream,
+    String mime, {
+    required DeliveryPurpose purpose,
+    required UserExport userAction,
+  }) async {
     final ext = formats[mime];
-    if (ext == null) throw const FormatException();
+    if (ext == null ||
+        purpose != DeliveryPurpose.explicitExport ||
+        !userAction.available) {
+      throw const FormatException();
+    }
+    userAction._claimed = true;
     final generation = _generation;
     final dir = await Directory.systemTemp.createTemp('stuhelper-');
     final file = File('${dir.path}/document.$ext');
     track(file);
+    userAction._discard = () => _remove(file);
     try {
-      if (_generation != generation) return;
+      if (_generation != generation || userAction.cancelled) return;
       await stream.cast<List<int>>().pipe(file.openWrite());
-      if (_generation != generation) return;
-      final result = await OpenFilex.open(file.path, type: mime);
-      if (result.type != ResultType.done) throw const FormatException();
-    } catch (_) {
-      await _remove(file);
-      rethrow;
+      if (_generation != generation || userAction.cancelled) return;
+      await launch(file.path, mime);
     } finally {
-      if (_generation != generation) await _remove(file);
+      userAction._discard = null;
+      await _remove(file);
     }
   }
 

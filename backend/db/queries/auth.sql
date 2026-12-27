@@ -40,7 +40,7 @@ WHERE s.auth_kind='bearer' AND s.token_hash=$1 AND s.expires_at>now() AND s.revo
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now());
 
 -- name: Logout :exec
-UPDATE identity.sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL;
+UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_hash=$1 AND revoked_at IS NULL;
 
 -- name: FindIdentity :one
 SELECT u.id, u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now()) AS enabled

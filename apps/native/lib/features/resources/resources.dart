@@ -257,7 +257,7 @@ class _ResourceState extends State<ResourceScreen> {
                       ),
                     ],
                   ),
-                Run(c.tr('resources.download'), () async {
+                Run.export(c.tr('resources.download'), (intent) async {
                   final epoch = session.sessionEpoch, active = generation;
                   final ticket = await api.createResourceFileDownloadTicket(
                     shortCode: code,
@@ -273,12 +273,13 @@ class _ResourceState extends State<ResourceScreen> {
                     ticket.downloadPath,
                     file.mimeType,
                     session.files,
+                    userAction: intent,
                   );
                 }),
               ],
             ),
           if (version.files.length > 1)
-            Run(c.tr('resources.zip'), () async {
+            Run.export(c.tr('resources.zip'), (intent) async {
               final active = generation;
               final selection = fitsPackage(version.files)
                   ? version.files
@@ -301,6 +302,7 @@ class _ResourceState extends State<ResourceScreen> {
                   package.downloadPath,
                   'application/zip',
                   session.files,
+                  userAction: intent,
                 );
               }
             }),

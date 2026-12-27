@@ -144,6 +144,7 @@ func NewAPI(c Config) *API {
 	cfg.DocsPath, cfg.OpenAPIPath, cfg.SchemasPath = "", "", ""
 	cfg.CreateHooks = nil
 	a.huma = huma.NewAPI(cfg, a.adapter)
+	a.huma.OpenAPI().Components.Schemas.Map()["DeliveryPurpose"] = &huma.Schema{Type: "string", Enum: []any{DeliveryPublicCacheable, DeliveryExplicitExport, DeliveryMemoryOnly}}
 	return a
 }
 
@@ -740,6 +741,13 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	var current *FileTransferResult
 	var callbacks []func(context.Context, FileTransferOutcome)
 	curIn := in
+	curIn.DeliveryPurpose = DeliveryExplicitExport
+	if in.Inline {
+		curIn.DeliveryPurpose = DeliveryMemoryOnly
+	}
+	if in.DeliveryPurpose != "" {
+		curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(in.DeliveryPurpose)
+	}
 	abortPrevious := func() {
 		if current != nil {
 			_ = current.Body.Close()
@@ -780,6 +788,10 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		if res.OnFinish != nil {
 			callbacks = append(callbacks, res.OnFinish)
 		}
+		if res.DeliveryPurpose != "" {
+			curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(res.DeliveryPurpose)
+		}
+		res.DeliveryPurpose = curIn.DeliveryPurpose
 		current = res
 		curIn.Size = res.Size
 	}
