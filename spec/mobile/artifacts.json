@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "required",
+  "binaryArtifactsInGitAllowed": false,
+  "generatedTextContractsInGit": [
+    "crates/stuhelper-core-ffi/include/stuhelper_core.h",
+    "apps/native/lib/ffi/core_bindings.gen.dart"
+  ],
+  "algorithmDeletionSequencingRule": "Before deleting legacy TS or Dart production algorithms on any platform, that platform must complete real native library or WASM linking, host assembly, runtime loading, and device acceptance. Phase 1A covers host/WASM plus minimal native target linking and host assembly; Phase 1B delivers the formal automated artifact workflow and performance acceptance.",
+  "cacheKeyComponents": [
+    "public_source_digest_including_uncommitted_edits",
+    "root_cargo_toml_digest",
+    "cargo_lock_digest",
+    "build_config_and_cargo_config_digest",
+    "linker_and_rustflags_digest",
+    "rust_toolchain_version",
+    "target_triple",
+    "target_features",
+    "build_profile",
+    "abi_version",
+    "export_signature_digest",
+    "generator_versions",
+    "compression_parameters"
+  ],
+  "targets": [
+    {
+      "id": "linux-host-ci",
+      "status": "required",
+      "phase": "Phase 1A",
+      "triple": "x86_64-unknown-linux-gnu",
+      "artifactKind": "shared_library",
+      "artifactName": "libstuhelper_core.so",
+      "requiredInStandardCi": true,
+      "checks": [
+        "cargo_test_golden_vectors",
+        "flutter_test_dart_ffi_load",
+        "abi_version_and_symbol_check"
+      ]
+    },
+    {
+      "id": "wasm-web-and-miniprogram",
+      "status": "required",
+      "phase": "Phase 1A",
+      "triple": "wasm32-unknown-unknown",
+      "targetFeatures": "mvp",
+      "artifactKind": "wasm_and_brotli",
+      "artifactName": "wiki.wasm / wiki.wasm.br",
+      "requiredInStandardCi": true,
+      "checks": [
+        "wasm_tools_validate_features_mvp",
+        "zero_imports_and_zero_global_exports",
+        "initial_and_max_memory_pages_check",
+        "raw_and_brotli_sha256_manifest",
+        "node_vm_real_brotli_execution"
+      ]
+    },
+    {
+      "id": "android-arm64",
+      "status": "required",
+      "phase": "Phase 1B",
+      "phase1aPrerequisite": "Minimal target linking and host assembly verified before deleting legacy Dart production algorithms",
+      "triple": "aarch64-linux-android",
+      "artifactKind": "shared_library",
+      "artifactPathTemplate": "jniLibs/arm64-v8a/libstuhelper_core.so",
+      "requiredInStandardCi": false,
+      "workflow": ".github/workflows/rust-mobile-artifacts.yml",
+      "checks": [
+        "ndk_min_sdk_compatibility",
+        "elf_16kib_page_alignment",
+        "apk_aab_packaging_and_device_load"
+      ]
+    },
+    {
+      "id": "ios-xcframework",
+      "status": "required",
+      "phase": "Phase 1B",
+      "phase1aPrerequisite": "Minimal target linking and host assembly verified before deleting legacy Dart production algorithms",
+      "triple": "aarch64-apple-ios + simulator",
+      "artifactKind": "xcframework_static",
+      "artifactName": "StuHelperCore.xcframework",
+      "requiredInStandardCi": false,
+      "workflow": ".github/workflows/rust-mobile-artifacts.yml",
+      "checks": [
+        "symbol_retention_against_dead_strip",
+        "signed_release_device_and_simulator_load"
+      ]
+    },
+    {
+      "id": "ohos-arm64",
+      "status": "required",
+      "phase": "Phase 1B",
+      "phase1aPrerequisite": "Minimal target linking and host assembly verified before deleting legacy Dart production algorithms",
+      "triple": "aarch64-unknown-linux-ohos",
+      "artifactKind": "shared_library",
+      "artifactPathTemplate": "ohos/entry/libs/arm64-v8a/libstuhelper_core.so",
+      "requiredInStandardCi": false,
+      "workflow": ".github/workflows/rust-mobile-artifacts.yml",
+      "explicitAssemblyRequired": true,
+      "forbidLinuxArm64Substitution": true,
+      "checks": [
+        "ohos_sdk_clang_sysroot_link",
+        "readelf_abi_and_ohos_musl_only_needed",
+        "nm_exported_symbols_check",
+        "signed_hap_device_load"
+      ]
+    }
+  ],
+  "containerSync": {
+    "status": "required",
+    "phase": "Phase 1A",
+    "dockerfile": "Dockerfile",
+    "requirement": "Add a pinned Rust WASM builder stage (or digest-verified artifact input) to the UI build stage in Phase 1A when Web first consumes .wasm assets."
+  }
+}

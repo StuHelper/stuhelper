@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "current",
+  "sourceManifest": "apps/miniprogram/src/app.json",
+  "defaultRenderer": "webview",
+  "globalSkylineAllowed": false,
+  "globalDisableABTestAllowed": false,
+  "globalWxssPrerequisites": {
+    "status": "required",
+    "phase": "Phase 1A",
+    "forbidAttributeSelectorsInGlobalAppWxss": true,
+    "knownViolationsToRemediateEarly": [
+      "apps/miniprogram/src/app.wxss:242"
+    ]
+  },
+  "tdesignVersion": "1.18.1",
+  "tdesignUsedTags": [
+    "t-button",
+    "t-cell",
+    "t-checkbox",
+    "t-dialog",
+    "t-form",
+    "t-form-item",
+    "t-icon",
+    "t-input",
+    "t-loading",
+    "t-popup",
+    "t-progress",
+    "t-radio-group",
+    "t-rate",
+    "t-search",
+    "t-switch",
+    "t-tab-panel",
+    "t-tabs",
+    "t-textarea"
+  ],
+  "skylineTdesignAllowlist": {
+    "status": "required",
+    "phase": "Phase 2",
+    "note": "Initial candidate allowlist for Phase 2 Skyline pilot pages; every tag and its transitive dependency closure (such as t-image via t-cell) must pass real-device verification, and any retainedOnWebviewTags currently declared on pilot pages must be replaced or explicitly verified and approved before switching the page to Skyline.",
+    "allowedTags": [
+      "t-button",
+      "t-cell",
+      "t-icon",
+      "t-loading",
+      "t-search"
+    ],
+    "knownTransitiveDependencies": {
+      "t-cell": ["t-image"]
+    },
+    "retainedOnWebviewTags": [
+      "t-checkbox",
+      "t-dialog",
+      "t-form",
+      "t-form-item",
+      "t-input",
+      "t-popup",
+      "t-progress",
+      "t-radio-group",
+      "t-rate",
+      "t-switch",
+      "t-tab-panel",
+      "t-tabs",
+      "t-textarea"
+    ],
+    "pilotPagePrerequisites": [
+      {
+        "page": "subpackages/catalog/votes",
+        "stage": "M1",
+        "currentlyDeclaredRetainedTags": ["t-dialog"],
+        "transitiveDependenciesToVerify": ["t-image"],
+        "actionRequiredBeforeSkyline": "Replace t-dialog with root-portal modal or verify and approve t-dialog and t-cell->t-image closure on real devices."
+      },
+      {
+        "page": "subpackages/catalog/recent",
+        "stage": "M2",
+        "currentlyDeclaredRetainedTags": ["t-dialog"],
+        "transitiveDependenciesToVerify": ["t-image"],
+        "actionRequiredBeforeSkyline": "Replace t-dialog with root-portal modal or verify and approve t-dialog and t-cell->t-image closure on real devices."
+      },
+      {
+        "page": "subpackages/wiki/wiki",
+        "stage": "M3",
+        "currentlyDeclaredRetainedTags": ["t-dialog", "t-radio-group"],
+        "transitiveDependenciesToVerify": ["t-image"],
+        "actionRequiredBeforeSkyline": "Replace or verify and approve t-dialog, t-radio-group, and t-cell->t-image closure on real devices."
+      },
+      {
+        "page": "subpackages/wiki/page",
+        "stage": "M4",
+        "currentlyDeclaredRetainedTags": ["t-dialog", "t-radio-group", "t-textarea"],
+        "transitiveDependenciesToVerify": ["t-image"],
+        "actionRequiredBeforeSkyline": "Complete windowed semantic-block setData and replace or isolate t-dialog, t-radio-group, t-textarea, and verify t-cell->t-image closure."
+      }
+    ]
+  },
+  "pages": [
+    { "path": "pages/discover", "package": "main", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M5", "status": "current", "skylineStatus": "required" },
+    { "path": "pages/catalog", "package": "main", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M6", "status": "current", "skylineStatus": "required" },
+    { "path": "pages/feed", "package": "main", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M7", "status": "current", "skylineStatus": "required" },
+    { "path": "pages/me", "package": "main", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "pages/auth", "package": "main", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "pages/consent", "package": "main", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+
+    { "path": "subpackages/catalog/compare", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/recent", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M2", "status": "current", "skylineStatus": "required" },
+    { "path": "subpackages/catalog/votes", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M1", "status": "current", "skylineStatus": "required" },
+    { "path": "subpackages/catalog/homepage", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/subject", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/search", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/review", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/editor", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/drafts", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/schedule", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+
+    { "path": "subpackages/resources/resources", "package": "subpackages/resources", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/resources/resource", "package": "subpackages/resources", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/resources/upload", "package": "subpackages/resources", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+
+    { "path": "subpackages/wiki/wiki", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M3", "status": "current", "skylineStatus": "required" },
+    { "path": "subpackages/wiki/page", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M4", "status": "current", "skylineStatus": "required" },
+
+    { "path": "subpackages/community/post", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/community/publish", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/community/groups", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/community/group", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+
+    { "path": "subpackages/account/grants", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/feedback", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/developerApps", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/notifications", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/favorites", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/profile", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/devices", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/legalReading", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/settings", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+
+    { "path": "subpackages/moderation/triage", "package": "subpackages/moderation", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/moderation/quick", "package": "subpackages/moderation", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" }
+  ]
+}

@@ -14,11 +14,11 @@
 
 首次开发安装根目录 `.flutter-version` 指定的 Flutter Stable，再按 [README](../README.md) 配置隔离的 PostgreSQL 18，运行 `./scripts/install-tools.sh` 和 `make setup`。工具脚本默认安装 sqlc、actionlint、golangci-lint 和 gitleaks，按架构校验下载包与可执行文件的 SHA256，命中缓存时复核可执行文件。安装目录可由 `STUHELPER_TOOLS_DIR` 指定。
 
-GitHub Actions 拆分两个工作流：`CI`（`.github/workflows/ci.yml`）与 `Security`（`.github/workflows/security.yml`）。`Security` 不忽略任何路径，由推送到 `develop` 或 `main`、以这两个分支之一为目标的 PR 或手动操作（`workflow_dispatch`）触发，检出完整历史并执行 `make check-security`。`CI` 同时启动 `verify` 与 `backend`：`verify` 离线生成契约并检查漂移，执行静态检查、前端单测、Flutter 分析与真实 PG18 联调和生产构建，再打包生成时编译的服务端与 E2E 版 Web、Admin；`backend` 只用 Go 和 PostgreSQL 18 验证竞态与目录授权；`e2e` 只依赖 `verify`，下载保留 1 天的 `e2e-build`，恢复服务端执行权限后直接运行 `go run ./e2e`。
+GitHub Actions 拆分三个工作流：`CI`（`.github/workflows/ci.yml`）、`Security`（`.github/workflows/security.yml`）与 `Mobile Spec`（`.github/workflows/mobile-spec.yml`）。`Security` 不忽略任何路径，由推送到 `develop` 或 `main`、以这两个分支之一为目标的 PR 或手动操作（`workflow_dispatch`）触发，检出完整历史并执行 `make check-security`。`Mobile Spec` 针对 `AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`THIRD_PARTY_NOTICES.md`、`Makefile`、文档、`spec/mobile/`、小程序配置、规格校验脚本与工作流变更直接调用 `make check-mobile-spec`，避免纯文档变更跳过移动端规格检查。`CI` 同时启动 `verify` 与 `backend`：`verify` 离线生成契约并检查漂移，执行规格校验、静态检查、前端单测、Flutter 分析与真实 PG18 联调和生产构建，再打包生成时编译的服务端与 E2E 版 Web、Admin；`backend` 只用 Go 和 PostgreSQL 18 验证竞态与目录授权；`e2e` 只依赖 `verify`，下载保留 1 天的 `e2e-build`，恢复服务端执行权限后直接运行 `go run ./e2e`。
 
 本地 `make test-e2e` 构建后端和测试版 Web、Admin，再运行 `go run ./e2e`。每个 `e2e/*.spec.mjs` 文件独享数据库、存储目录和 OIDC 提供方，共用的登录、导航、写入和策略恢复逻辑在 `e2e/helpers.mjs`。`sso.spec.mjs` 单独关闭密码登录。完整验收包含 PostgreSQL 中的资料、授权、审核策略、目录合并与审计记录核对。
 
-复用上述构建产物单跑目录测试时，可执行 `go run ./e2e --spec catalog-search.spec.mjs`。追加 `--grep 'campus, directories'` 可复现单个场景。按标题筛选时跳过需要整份文件共同产生的数据库记录核对。失败截图和 trace 在 `test-results/`，CI 保留 7 天。
+复用上述构建产物单独执行目录测试时，可执行 `go run ./e2e --spec catalog-search.spec.mjs`。追加 `--grep 'campus, directories'` 可复现单个场景。按标题筛选时跳过需要整份文件共同产生的数据库记录核对。失败截图和 trace 在 `test-results/`，CI 保留 7 天。
 
 ## 3. 功能切片推进步骤
 
@@ -26,10 +26,11 @@ GitHub Actions 拆分两个工作流：`CI`（`.github/workflows/ci.yml`）与 `
 
 每个功能切片按以下 6 个步骤推进：
 
-1. **设计卡对齐**
+1. **设计卡确认**
    - 动手写代码前先整理一页简明设计说明，列清目标表结构、新增权限点、新增业务策略（核对策略中心 30–40 项总量范围）、路由元数据（`Auth`/`Permission`/`Scope`/`Cache`/`Guard`/`Consent`）、界面改动范围、E2E 测试场景，以及明确的 **非目标（本切片不做什么）**。
-   - **必填「轮子选型核查表」**：凡涉及非纯业务通用能力（限流、风控、验证码、水印、文档/图像处理、认证协议、部署编排等），必须先检索当前主流开源库、成熟工具或官方 SDK，在设计卡中逐项列出 `能力项 | 候选主流轮子/SDK | 许可证 | 采用结论`；若不采用成熟轮子，必须给出硬性技术理由，禁止默认手搓底层算法或复杂 Bash 状态机。
+   - **必填「开源组件选型核查表」**：凡涉及非纯业务通用能力（限流、安全校验、文档/图像处理、认证协议、部署编排等），必须先核查现有成熟开源组件或官方 SDK，在设计卡中逐项列出 `能力项 | 候选开源组件或官方 SDK | 许可证 | 采用结论`；若不采用成熟组件，必须给出明确的技术理由，禁止在已有成熟方案时自行实现底层算法或以 Shell 维护复杂状态机。
    - 涉及审核、隐私或关联字段时，设计卡按状态列出四列可见性表（审核员 | 作者本人 | 公开列表 | 公开详情）。
+   - **移动端与跨语言任务拆分要求**：凡涉及 Flutter 运行时、Rust 计算内核、原生宿主（Android/iOS/OpenHarmony NEXT）或微信小程序渲染迁移的切片，必须按单信任域拆分工作包（公共契约与规格、Flutter 启动与会话、媒体与列表、公开系统能力接口、小程序运行时、Rust 计算内核与独立验收），禁止在单一提交中混改无关信任域；设计卡须补齐 [移动端验收规范](mobile/acceptance.md) 规定的 12 项必填栏（含基准证据、敏感数据锁屏/后台可见性、先写失败测试、生成顺序、体积与帧率预算、真机验收及回退条件）。跨语言生成严格按「契约真源 → `make generate`（OpenAPI / Pigeon / C ABI 头文件与绑定）→ 漂移检查 `git diff --exit-code` → 公开仓独立验证」顺序执行。
    - 维护者确认方案后再开始编码。
 2. **按目标结构一次性实现**
    - 按照确认好的设计与 [architecture.md](architecture.md) 直接实现目标形态：不加旧数据模型兼容层，已有成熟开源库的能力不重复手写，业务逻辑按职责拆分，避免堆成上千行的超大 Service。
@@ -41,20 +42,21 @@ GitHub Actions 拆分两个工作流：`CI`（`.github/workflows/ci.yml`）与 `
    - 界面文案只修改分域 `zh-CN` 源词典；调整接口契约或 SQL 后及时运行 `make generate`，不手动修改生成产物。
 3. **多语言同步与全套本地检查**
    - 运行 `pnpm run i18n:diff` 导出新增或变更词条，同步翻译并校对其他语言（Admin 同步 `en-US`，用户端同步其余 7 种语言）。
-   - 在本地完整跑通全部检查命令：
+   - 在本地完成以下检查命令（按变更范围选择独立入口或完整入口，避免重复执行重叠子目标）：
      - `make generate`（核对生成差异，再次运行应无额外改动或未跟踪产物）；
-     - `make check`（包含 `make test-native`、`go test -race -count=1 ./...`、PostgreSQL 18 目录权限校验、`golangci-lint`、`check:i18n` 与 `scripts/check-i18n.test.mjs`、`vue-tsc`、`eslint --max-warnings 0` 及负例校验、Vitest（`packages`、`apps/web`、`apps/admin`）、Web 与 Admin 构建及 `/admin/` 子路径资源前缀检查、`actionlint`）；
-     - `make check-security`（在完整检出上用 gitleaks 扫描历史和工作目录，用 govulncheck 检查 Go 调用路径，用 `pnpm audit --audit-level=moderate` 检查前端依赖。联网检查独立于 `make check`）。
+     - **独立快速入口**（开发期按需单独执行）：`make check-mobile-spec`（仅校验 `AGENTS.md` 字节预算、文档站内链接与标题锚点、`spec/mobile/` 完整结构与页面渲染模式一致性以及 Open-Core 边界隔离）或 `make test-mobile`（已包含 `check-mobile-spec`、`scripts/p01-weapp-globals.test.mjs`、小程序检查/单测/构建与 `make test-native`，无需再前置执行 `make check-mobile-spec`）；
+     - **完整验证入口**（提交前必须执行）：`make check`（已包含 `check-mobile-spec`、`test-go`、`test-web`、`test-native` 与 `actionlint`，涵盖 `make check-mobile-spec` 与 `make test-mobile` 的全部移动端校验项，无需连续重复执行，同时覆盖 PostgreSQL 18 目录权限校验、`golangci-lint`、`check:i18n` 与 `scripts/check-i18n.test.mjs`、`scripts/p01-weapp-globals.test.mjs`、`vue-tsc`、`eslint --max-warnings 0` 及负例校验、Vitest、小程序/Web/Admin 构建及 `/admin/` 子路径资源前缀检查）；
+     - `make check-security`（在完整检出上用 gitleaks 扫描历史和工作目录，用 govulncheck 检查 Go 调用路径，用 `pnpm audit --audit-level=moderate` 检查前端依赖。联网检查独立于 `make check`）；
      - `make test-e2e`（连接真实后端与数据库的 Chromium E2E 测试）。
-   - 如果同时在本地维护下游扩展仓，修改公开接口（`backend/pkg/app`、`@stuhelper/client-core`、`@stuhelper/vue-core`、`@stuhelper/admin`）后同步跑一遍下游仓的 `make generate check`，确保未破坏单向依赖。
-4. **独立交叉代码审查（分级收敛）**
-   - 独立盲审先读 `git diff` 和 `docs/architecture.md`，从攻击者视角、用户操作死路、代码异味与索引覆盖三个角度检查，再对照设计卡。
+   - 如果同时在本地维护下游扩展仓，修改公开接口（`backend/pkg/app`、`@stuhelper/client-core`、`@stuhelper/vue-core`、`@stuhelper/admin`）后同步执行下游仓的 `make generate check`，确保未破坏单向依赖。
+4. **独立交叉代码审查（按严重程度处理）**
+   - 独立审查先读 `git diff` 和 `docs/architecture.md`，从攻击者视角、用户操作死路、代码异味与索引覆盖三个角度检查，再对照设计卡。
    - 在独立上下文中逐行检查架构边界、权限与隐私隔离、HTTP 缓存安全性、异常分支与潜在回归问题，每条意见说清成因与改法。
-   - 按问题级别分级收敛，避免无上限拉锯挑刺：
-     - **阻塞 / 高危问题**（越权、隐私或缓存泄露、数据损坏、违反已定架构边界、关键安全或核心不变量漏测、对已有成熟开源库/工具的通用能力重复造轮子或用 Bash 硬写复杂状态机）：必须在当前切片修复并重跑第 3 步全套验证清零；
+   - 按严重程度处理，避免重复提出缺乏新证据的意见：
+     - **阻塞 / 高危问题**（越权、隐私或缓存泄露、数据损坏、违反已定架构边界、关键安全或核心不变量漏测、对已有成熟开源组件/工具的通用能力重复实现或以 Shell 自行维护复杂状态机）：必须在当前切片修复并重跑第 3 步全套验证清零；
      - **后续里程碑事项**：属于路线图中后续切片范围的能力，归入对应里程碑，不在当前切片超前堆砌临时兼容代码；
      - **低风险细节 / 风格分歧**：允许实现方给出明确依据后保持原状；若来回两轮仍存在争议，直接列出双方理由交由维护者裁决。
-   - 交叉复审围绕当前切片设计卡契约与 [architecture.md](architecture.md) 安全威胁模型进行，逐项核查：URI 唯一租户传参（禁用 `X-School-ID`）、`@stuhelper/design-tokens` 单一令牌真源、审核控制面与内容适配器隔离、账号注销墓碑匿名化生命周期与最小权限；超出当前切片非目标的提前抽象或风格偏好直接按规则驳回。
+   - 交叉复审围绕当前切片设计卡契约与 [architecture.md](architecture.md) 安全威胁模型进行，逐项核查：URI 唯一租户传参（禁用 `X-School-ID`）、`@stuhelper/design-tokens` 单一令牌真源、审核控制面与内容适配器隔离、账号注销墓碑匿名化生命周期与最小权限；涉及移动端或跨语言改动时，追加核查受保护媒体与 `no-store` 清理、Open-Core 单向边界、WebAssembly 异步分包与保守指令集约束、Flutter 渲染回退与阿拉伯语 RTL 兼容、自动检查脚本自身是否被放宽以及文档状态是否误将计划描述为已实现；超出当前切片非目标的提前抽象或风格偏好直接按规则驳回。
 5. **本地容器化运行与浏览器走查**
    - 清理临时测试文件，执行 `docker compose build`（验证 Alpine/musl 镜像及 Tailwind CSS v4 等原生构建依赖）与 `docker compose up --build` 启动完整本地环境。
    - 使用演示账号在浏览器中实际走查核心交互、多语言/RTL 布局与视觉细节，并保留简短验收记录。

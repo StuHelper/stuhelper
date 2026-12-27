@@ -1,6 +1,6 @@
 # StuHelper 原生端
 
-Flutter 应用使用公开核心的 OpenAPI 3.1、用户端八语种词典和设计令牌。Android、iOS 工程在本目录。鸿蒙 NEXT 的 SDK、依赖和 Want 设置见 [OpenHarmony 构建说明](docs/openharmony.md)。
+Flutter 应用使用公开核心的 OpenAPI 3.1、用户端八语种词典和设计令牌。Android、iOS 工程在本目录。鸿蒙 NEXT 的 SDK、依赖和 Want 设置见 [OpenHarmony 构建说明](docs/openharmony.md)，移动端运行时、渲染、计算内核、ABI、工具链与验收规范见 [移动端规范索引](../../docs/mobile/README.md)。
 
 ## 开发与验证
 
@@ -58,3 +58,10 @@ Android 在 MainActivity 中增加独立的过滤器，在域名的 `/.well-know
 ```
 
 iOS 在 Runner 的 Associated Domains 添加 `applinks:campus.example.org`，并发布匹配 Team ID、Bundle ID 和回调路径的 `/.well-known/apple-app-site-association`。保留 `FlutterDeepLinkingEnabled=false`。打包前用已签名客户端验证冷启动、热回调、撤销会话和重启恢复。
+
+## 移动端分域规范入口
+
+- 运行时启动、缓存信任域、图片降采样、长列表与原生系统能力接口见 [移动端运行时规范](../../docs/mobile/runtime.md)。
+- 三端 Impeller 渲染策略与脱敏帧时间观测见 [移动端渲染规范](../../docs/mobile/rendering.md)。
+- 共享 Rust 纯计算内核边界与薄版本化 C ABI 见 [计算内核规范](../../docs/mobile/kernel.md) 与 [ABI 规范](../../docs/mobile/abi.md)。
+- 跨端构建工具链与设备验收标准见 [工具链规范](../../docs/mobile/toolchain.md) 与 [验收规范](../../docs/mobile/acceptance.md)。

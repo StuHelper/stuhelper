@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "required",
+  "workspace": {
+    "license": "AGPL-3.0",
+    "independentWorkspace": true,
+    "toolchainFile": "rust-toolchain.toml",
+    "lockFile": "Cargo.lock",
+    "crates": [
+      {
+        "name": "stuhelper-core-rs",
+        "path": "crates/stuhelper-core-rs",
+        "role": "Pure computation library (rlib)",
+        "defaultFeatures": ["ffi-exports"],
+        "downstreamDependencyNote": "Downstream Rust workspaces must depend with default-features = false and verify final resolved Cargo features plus exported symbols to prevent duplicate static C symbols."
+      },
+      {
+        "name": "stuhelper-core-ffi",
+        "path": "crates/stuhelper-core-ffi",
+        "role": "Native C ABI wrapper (cdylib / staticlib)"
+      },
+      {
+        "name": "stuhelper-core-wasm",
+        "path": "crates/stuhelper-core-wasm",
+        "role": "Bare wasm32-unknown-unknown linear-memory wrapper (cdylib)"
+      }
+    ],
+    "forbiddenDependencies": [
+      "tokio",
+      "async-std",
+      "reqwest",
+      "hyper",
+      "ureq",
+      "image",
+      "wasm-bindgen",
+      "flutter_rust_bridge"
+    ]
+  },
+  "modules": [
+    {
+      "id": "core.wiki.ast_index",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "summary": "Wiki Flat-AST structural validation (20,000 nodes, 64 depth aligned with Go markdown.go root depth 1 vs client root depth 0), preorder verification, sparse table expansion limit (columns * rows.length > 20000), semantic block slicing, and heading/anchor indexing while keeping same-school/page/revision image binding checks and three-client unavailable link visibility rules in hosts."
+    },
+    {
+      "id": "core.crypto.sha256",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "summary": "Standard one-shot and streaming SHA-256 primitives (init/update/finalize/free) built on MIT OR Apache-2.0 sha2, immediately used by OIDC PKCE S256 and pure-hash consumers."
+    },
+    {
+      "id": "core.upload.streaming_sha256_precheck",
+      "status": "deferred",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/kernel.md",
+      "summary": "Streaming whole-file expected_sha256 pre-check for mobile uploads once Flutter PickedFile guarantees re-readable file handles without plaintext temporary copies (Web Editor.vue:169-185 already computes digests for files <= 16 MiB)."
+    },
+    {
+      "id": "core.wiki.memory_search",
+      "status": "deferred",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/kernel.md",
+      "summary": "Volatile in-memory search and highlight over a single currently authorized Wiki revision; zero persistent cross-account or cross-school offline index."
+    },
+    {
+      "id": "core.schedule.conflict_projection",
+      "status": "deferred",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/kernel.md",
+      "summary": "Pure numeric teaching-week and period overlap interval projection given host-resolved local dates and timezones; server retains scheduling authority and ICS export."
+    }
+  ],
+  "prohibitedModules": [
+    {
+      "id": "shce_v1_client_decryption",
+      "reason": "SHCE v1 belongs strictly to server-side storage encryption, key custody, content transformation, and immediate revocation."
+    },
+    {
+      "id": "http_and_async_runtime",
+      "reason": "All clients must use the single generated HTTP client and host transport lifecycle."
+    },
+    {
+      "id": "auth_and_session_state_machine",
+      "reason": "Session epochs, TokenFamilyID refresh rotation, 401/403 cleanup, and routing belong to the host runtime."
+    },
+    {
+      "id": "rating_aggregation_and_icu_display",
+      "reason": "Rating statistics and averages live in Go backend/internal/domains/reviews/read.go:253-315 while academic.Band() maps recommendation bands; display.ts and rating_display.dart are synchronous UI/ICU localization helpers."
+    },
+    {
+      "id": "image_codec_and_downsampling",
+      "reason": "Flutter ResizeImage and ui.instantiateImageCodec reuse native platform decoders without adding image codec crate size and avoid retaining extra full-frame RGBA buffers across FFI."
+    },
+    {
+      "id": "native_ui_and_go_domain_logic",
+      "reason": "UI rendering stays in Flutter/WXML/Vue; RBAC, transactions, moderation, audit, and River jobs remain in Go + PostgreSQL 18."
+    }
+  ]
+}

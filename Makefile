@@ -1,7 +1,7 @@
 export GOWORK := off
 export PATH := $(or $(STUHELPER_TOOLS_DIR),$(HOME)/.cache/stuhelper-tools)/bin:$(PATH)
 
-.PHONY: setup generate check check-security test-go test-web test-native test-e2e
+.PHONY: setup generate check check-mobile-spec check-security test-go test-web test-native test-mobile test-e2e
 setup:
 	cd apps/native && flutter pub get --enforce-lockfile
 	go mod download
@@ -20,8 +20,12 @@ generate: require-sqlc
 	node scripts/prepare-flutter-api.mjs
 	cd apps/native && dart run swagger_parser .dart_tool/native.json && dart run build_runner build --delete-conflicting-outputs
 
-check: require-actionlint test-go test-web test-native
+check: require-actionlint check-mobile-spec test-go test-web test-native
 	actionlint
+
+check-mobile-spec:
+	node scripts/check-mobile-spec.mjs
+	node --test scripts/check-mobile-spec.test.mjs
 
 check-security: require-gitleaks
 	gitleaks git --no-banner --redact
@@ -39,6 +43,7 @@ test-web:
 	pnpm run typecheck
 	pnpm run lint
 	node --test eslint.config.test.mjs
+	node --test scripts/p01-weapp-globals.test.mjs
 	pnpm run test
 	pnpm --filter @stuhelper/miniprogram build
 	pnpm --filter @stuhelper/web build
@@ -48,6 +53,13 @@ test-web:
 
 test-native:
 	cd apps/native && flutter analyze --fatal-infos && flutter test
+
+test-mobile: check-mobile-spec
+	node --test scripts/p01-weapp-globals.test.mjs
+	pnpm --filter @stuhelper/miniprogram typecheck
+	pnpm exec vitest run apps/miniprogram
+	pnpm --filter @stuhelper/miniprogram build
+	$(MAKE) test-native
 
 test-e2e:
 	pnpm run test:e2e

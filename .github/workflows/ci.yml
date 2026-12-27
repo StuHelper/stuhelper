@@ -58,6 +58,8 @@ jobs:
         run: ./scripts/install-tools.sh actionlint sqlc
       - name: Lint workflows
         run: ~/.cache/stuhelper-tools/bin/actionlint
+      - name: Verify mobile docs, specs and Open-Core boundaries
+        run: make check-mobile-spec
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
@@ -80,7 +82,9 @@ jobs:
       - name: Frontend unit tests
         run: pnpm run test
       - name: Build native Mini Program and verify package budgets
-        run: pnpm --filter @stuhelper/miniprogram build
+        run: |
+          node --test scripts/p01-weapp-globals.test.mjs
+          pnpm --filter @stuhelper/miniprogram build
       - name: Verify Web production build
         run: pnpm --filter @stuhelper/web build
       - name: Verify Admin /admin/ subpath build

@@ -1,0 +1,630 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "current",
+  "allowedStatuses": ["current", "required", "experimental", "deferred"],
+  "allowedPhases": ["Phase 0A", "Phase 0B", "Phase 1A", "Phase 1B", "Phase 2"],
+  "contracts": {
+    "deliveryPurposes": {
+      "status": "required",
+      "phase": "Phase 1A",
+      "enum": ["public_cacheable", "explicit_export", "memory_only"],
+      "noStoreOverridesClientTier": true,
+      "downstreamMayOnlyTighten": true,
+      "compositeTakesStrictest": true,
+      "explicitExportDistinctFromCacheReuse": true
+    },
+    "imageDownsampling": {
+      "status": "required",
+      "phase": "Phase 1A",
+      "evictOutermostImageProviderKey": true,
+      "tier0BypassSharedImageCacheViaCodec": true,
+      "missingDownsamplingLocations": [
+        "apps/native/lib/features/wiki/revision_image.dart:92",
+        "apps/native/lib/platform/memory_preview.dart:34",
+        "apps/native/lib/features/catalog/catalog.dart:307"
+      ],
+      "lifecycleUnificationLocations": [
+        "apps/native/lib/features/community/posts.dart:262"
+      ],
+      "longEdgeCapsPx": {
+        "mainstream": { "thumbnail": 1024, "inline": 1600 },
+        "lowMemory": { "thumbnail": 720, "inline": 1200 }
+      }
+    },
+    "startupAndRelease": {
+      "status": "required",
+      "phase": "Phase 1B",
+      "capabilitiesEndpoint": "GET /api/v1/system/capabilities",
+      "singleRefreshCoordinatorRequired": true,
+      "tzdbAsset": "package:timezone/data/latest_10y.dart",
+      "tzdbCurrentCallSites": [
+        "apps/native/lib/features/campus/home.dart:396",
+        "apps/native/lib/features/schedule/schedule.dart:14"
+      ],
+      "localeMergedMapCacheRequired": true,
+      "androidDarkLaunchResources": [
+        "drawable-night/launch_background.xml",
+        "values-v31/styles.xml"
+      ],
+      "androidReleaseArgs": {
+        "common": ["--release", "--split-debug-info"],
+        "apkOnly": ["--split-per-abi"]
+      }
+    }
+  },
+  "gates": [
+    {
+      "id": "MOB-OC-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/acceptance.md",
+      "verifier": [
+        "scripts/check-mobile-spec.mjs",
+        "scripts/check-mobile-spec.test.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "verifierAnchors": {
+        "scripts/check-mobile-spec.mjs": [
+          "checkGenericOpenCoreBoundary",
+          "collectOpenCoreScannedFiles"
+        ],
+        "scripts/check-mobile-spec.test.mjs": [
+          "rejects generic Open-Core boundary escapes and non-public extension namespaces (MOB-OC-01)"
+        ],
+        ".github/workflows/ci.yml": [
+          "make check-mobile-spec",
+          "make generate"
+        ]
+      },
+      "summary": "All 31 public Phase-0A files collected by collectOpenCoreScannedFiles (including README.md, CONTRIBUTING.md, .github/workflows/ci.yml, Makefile, mobile docs, specs, and spec scripts) pass generic Open-Core structural boundary checks (no repo-escaping sibling paths, non-public extension namespaces, downstream repo URLs, or private-extension metadata); standalone build independence is verified by isolated CI checkout in .github/workflows/ci.yml.",
+      "negativeCase": "Inject a synthetic repository-escaping sibling directory path, a non-public extension package namespace, or a downstream repository URL into any of the 31 scanned public files (including README.md, CONTRIBUTING.md, or .github/workflows/ci.yml) and confirm check-mobile-spec.mjs fails."
+    },
+    {
+      "id": "MOB-API-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": [
+        "apps/native/test/architecture_test.dart",
+        "eslint.config.mjs"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/architecture_test.dart": [
+          "features only use the shared transport",
+          "Image\\.network\\("
+        ],
+        "eslint.config.mjs": [
+          "no-restricted-globals",
+          "no-restricted-properties",
+          "Use @stuhelper/client-core and @stuhelper/vue-core instead of raw fetch."
+        ]
+      },
+      "summary": "Client feature layers use only the single generated HTTP client and disallow raw Dio, HttpClient, fetch, XMLHttpRequest, Image.network, NetworkImage, or wx.request calls.",
+      "negativeCase": "Import dart:io or call Image.network/wx.request/fetch in a feature module and verify architecture_test.dart or ESLint fails."
+    },
+    {
+      "id": "MOB-API-02",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/toolchain.md",
+      "verifier": [
+        "scripts/generate-client.mjs",
+        "scripts/prepare-flutter-api.mjs",
+        "scripts/sync-flutter-l10n.mjs",
+        "Makefile",
+        ".github/workflows/ci.yml"
+      ],
+      "verifierAnchors": {
+        "scripts/generate-client.mjs": [
+          "export async function generateClient(document)",
+          "packages/client-core/src/generated/openapi.gen.ts"
+        ],
+        "scripts/prepare-flutter-api.mjs": [
+          "assert.equal(binary.length, 21, 'Review binary transfer support')",
+          "apps/native/lib/api/binary.gen.dart"
+        ],
+        "scripts/sync-flutter-l10n.mjs": [
+          "function dartLiteral(value, keys, indent)",
+          "apps/native/lib/l10n"
+        ],
+        "Makefile": [
+          "generate: require-sqlc",
+          "node scripts/sync-flutter-l10n.mjs",
+          "node scripts/prepare-flutter-api.mjs"
+        ],
+        ".github/workflows/ci.yml": [
+          "make generate",
+          "git diff --exit-code"
+        ]
+      },
+      "summary": "OpenAPI 3.1 contracts, 21 Flutter binary endpoints, Dart/TS clients, and Flutter localization bundles are generated deterministically via make generate and verified for zero drift in CI.",
+      "negativeCase": "Hand-edit generated client or l10n output or add an undeclared binary path and verify make generate + git diff --exit-code fails."
+    },
+    {
+      "id": "MOB-CACHE-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": [
+        "apps/native/test/client_test.dart",
+        "apps/native/test/p05_runtime_scope_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/client_test.dart": [
+          "private validators, LRU eviction, school + locale + principal, no-store and binary"
+        ],
+        "apps/native/test/p05_runtime_scope_test.dart": [
+          "unknown and account intents cannot inherit the previous school",
+          "switch cancels requests at the adapter"
+        ]
+      },
+      "summary": "Private strong ETag L1 cache partitions strictly by principal, school, locale, and canonical URI and isolates cross-account or cross-school state.",
+      "negativeCase": "Switch principal, school, or locale and verify cached responses are never served across scopes."
+    },
+    {
+      "id": "MOB-CACHE-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/client_test.dart",
+      "summary": "Server Cache-Control: no-store and memory_only always override client media tier classification (including current community post images from community/read.go:413); responses carrying no-store are never reused on 200 or 304, and 304 + no-store deletes the stale entry without returning cached data.",
+      "negativeCase": "Return 200 or 304 with Cache-Control: no-store for a community post image or JSON endpoint and verify it never enters reusable Tier 1 binary LRU and never returns stale cached data."
+    },
+    {
+      "id": "MOB-CACHE-03",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "summary": "First rotatable 401 and challengeable 403 headers increment cacheEpoch and clear affected caches immediately so older in-flight requests cannot repopulate cache while preserving sessionEpoch and single refresh coordination.",
+      "negativeCase": "Interleave rotatable 401, challengeable 403, stale-cacheEpoch response bodies, and derived no-store results and verify zero cache repopulation or cross-session pollution."
+    },
+    {
+      "id": "MOB-MEDIA-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/architecture_test.dart",
+      "summary": "OpenAPI delivery purpose contract (public_cacheable / explicit_export / memory_only) enforces strict precedence: memory_only forbids plaintext temporary files, external viewers, sharing, and disk caches; explicit_export permits user-initiated export without allowing HTTP cache reuse of no-store responses; composite deliveries take the strictest purpose.",
+      "negativeCase": "Attempt to open a memory_only response through TemporaryFiles/share dialogs or reuse a no-store explicit_export response across requests and verify the operation is blocked."
+    },
+    {
+      "id": "MOB-MEDIA-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/architecture_test.dart",
+      "summary": "Tier 0 volatile/no-store images bypass shared ImageCache via ui.instantiateImageCodec (Future<Codec>) -> Codec.getNextFrame() -> FrameInfo.image with explicit Codec.dispose() and ui.Image.dispose() (including stale late completions); Tier 1/2 images decode via ShScopedImage + ResizeImage with outermost ImageProvider key eviction, bounded ImageCache limits, and didHaveMemoryPressure cleanup across all 3 public downsampling sites and posts.dart:262.",
+      "negativeCase": "Use raw Image.memory or MemoryImage in lib/features, insert Tier 0 no-store images into shared ImageCache, or evict only an inner MemoryImage key and verify tests fail."
+    },
+    {
+      "id": "MOB-MEDIA-03",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "summary": "Async media consumers capture immutable context including cacheEpoch; late network or image decode completions after page exit, school switch, account switch, backgrounding, or revocation never display or repopulate caches.",
+      "negativeCase": "Resolve an in-flight image load after incrementing sessionEpoch, cacheEpoch, schoolEpoch, or sensitiveGeneration and verify zero pixels remain cached or shown."
+    },
+    {
+      "id": "MOB-LIST-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": [
+        "apps/native/test/architecture_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/architecture_test.dart": [
+          "native pagination uses the owning viewport",
+          "shrinkWrap\\s*:\\s*true"
+        ]
+      },
+      "summary": "Static architecture test prohibits shrinkWrap: true across Flutter lib/ Dart sources.",
+      "negativeCase": "Add shrinkWrap: true in any lib/ Dart file and verify architecture_test.dart fails."
+    },
+    {
+      "id": "MOB-WIKI-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": [
+        "apps/native/test/wiki_test.dart",
+        "apps/miniprogram/src/subpackages/wiki/ast.test.ts",
+        "apps/web/src/features/wiki/wiki.test.ts"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/wiki_test.dart": [
+          "validates external schemes, exact manifest identity and bounded parent chains"
+        ],
+        "apps/miniprogram/src/subpackages/wiki/ast.test.ts": [
+          "rejects cyclic or oversized parent chains",
+          "requires the current school, page, revision, asset, MIME and exact manifest path"
+        ],
+        "apps/web/src/features/wiki/wiki.test.ts": [
+          "renders every Wiki node via a fixed element set, including both link shapes and nested images",
+          "releases previews on revision changes, unmount and session loss, and rejects mismatched assets"
+        ]
+      },
+      "summary": "Existing client Wiki test suites verify bounded parent chains and manifest validation in Flutter and Mini Program, and fixed-element rendering, link visibility, and revision/asset cleanup in Web.",
+      "negativeCase": "Pass cyclic/oversized parent chains to Flutter or Mini Program Wiki tests, or break link rendering or mismatched asset rejection in Web Wiki tests, and verify the corresponding test suite fails."
+    },
+    {
+      "id": "WIKI-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": null,
+      "plannedVerifier": "crates/stuhelper-core-rs",
+      "summary": "Unified Rust wiki_index_v1 golden vectors enforce 20,000 nodes, 64-depth bounds (aligning Go root depth 1 vs client root depth 0), sparse table expansion limit (columns * rows.length > 20000), semantic blocks, and anchor indices across Go, Rust, Dart, and TypeScript while keeping host image binding validation and three-client unavailable link display rules intact.",
+      "negativeCase": "Supply out-of-order preorder subtrees, depth-65 trees, or sparse tables with columns * rows.length > 20000 and verify rejection on all three clients."
+    },
+    {
+      "id": "WIKI-02",
+      "status": "required",
+      "phase": "Phase 1B",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/wiki_test.dart",
+      "summary": "Flutter Wiki renderer consumes WikiStructureIndex via SliverList.builder semantic-block virtualization and two-step anchor positioning (anchor -> node -> blockIndex scroll followed by post-layout offset refinement).",
+      "negativeCase": "Jump to an off-screen heading anchor or rotate viewport on a long Wiki document and verify two-step positioning lands on the target block without eagerly building the entire document tree."
+    },
+    {
+      "id": "MOB-START-01",
+      "status": "required",
+      "phase": "Phase 1B",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/architecture_test.dart",
+      "summary": "Startup stages S0-S4 parallelize GET /api/v1/system/capabilities and SecureVault.read(), unify SessionController._refresh() and Dio _refreshing onto one refresh coordinator, replace latest.dart with isolate-consistent latest_10y.dart at home.dart:396 and schedule.dart:14, cache merged locale maps, add Android dark launch resources, and avoid eager kernel init before first frame.",
+      "negativeCase": "Import package:timezone/data/latest.dart inside lib/features, issue concurrent startup and Dio refreshes, or instantiate the Rust kernel in main() and verify tests fail."
+    },
+    {
+      "id": "MOB-PORT-01",
+      "status": "required",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/pigeons/platform_bridge.dart",
+      "summary": "Native platform ports (PushPort, LocalAuthenticationPort, SecureVault extensions) are generated via pinned Pigeon for Dart/Kotlin/Swift and checked against a controlled ArkTS operation manifest and serialization vectors.",
+      "negativeCase": "Call raw MethodChannel in feature code or introduce an undeclared error code between Pigeon output and ArkTS manifest."
+    },
+    {
+      "id": "MOB-PUSH-01",
+      "status": "required",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/push_lifecycle_test.dart",
+      "summary": "System push envelopes carry zero sensitive plaintext, defer SDK init and token fetch until privacy consent (verified by static merged Manifest audit plus runtime call counters), bind to TokenFamilyID, unbind on logout/terminal 401/RevokeFamily/CloseAccount (0 new server dispatches after online unbind and 0 local notifications), and bound offline/in-flight residual risk.",
+      "negativeCase": "Initialize push or fetch a token before consent, include user/school/content fields in push payload, or dispatch notifications after online unbind/RevokeFamily/CloseAccount and verify tests fail."
+    },
+    {
+      "id": "MOB-BIO-01",
+      "status": "required",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/runtime.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/biometric_lifecycle_test.dart",
+      "summary": "Hardware biometrics only unseal local credentials or confirm sensitive actions, invalidate keys on enrollment change, never substitute server authentication, and never block logout.",
+      "negativeCase": "Simulate biometric enrollment change or silent fallback to unauthenticated storage and verify forced re-authentication without blocking logout."
+    },
+    {
+      "id": "KERNEL-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": null,
+      "plannedVerifier": "Cargo.toml",
+      "summary": "Public core Rust workspace builds standalone under AGPL-3.0 with ffi-exports gating verified by resolved feature and symbol audits, zero downstream references, and no tokio/HTTP/image codec dependencies.",
+      "negativeCase": "Add tokio, reqwest, image, or a repo-escaping path to public Cargo.toml or export unexpected symbols when ffi-exports is disabled and verify audits fail."
+    },
+    {
+      "id": "KERNEL-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": null,
+      "plannedVerifier": "Makefile",
+      "summary": "Rust unit tests, Linux host dart:ffi tests, and real WASM execution produce 100% identical outputs on shared golden vectors.",
+      "negativeCase": "Perturb one boundary vector output across Rust, Dart FFI, or WASM and verify cross-target comparison fails."
+    },
+    {
+      "id": "KERNEL-03",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Each target platform removes duplicate TypeScript or Dart production algorithms only after that platform completes real native library or WASM linking, host assembly, runtime loading, and device acceptance.",
+      "negativeCase": "Delete a platform's legacy Dart algorithm before native target linking/assembly passes, or retain duplicate production TS Wiki validation after WASM acceptance, and verify checks fail."
+    },
+    {
+      "id": "ABI-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/abi.md",
+      "verifier": null,
+      "plannedVerifier": "Makefile",
+      "summary": "C ABI headers (cbindgen) and Dart bindings (ffigen) generate deterministically with explicit sh_core_abi_version checks, opaque ShCancelToken handle protocol, and no flutter_rust_bridge or wasm-bindgen.",
+      "negativeCase": "Drift generated .h or .gen.dart files, pass raw uint32_t* as AtomicBool, or change ABI version without updating loader assertions and verify CI fails."
+    },
+    {
+      "id": "ABI-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/abi.md",
+      "verifier": null,
+      "plannedVerifier": "crates/stuhelper-core-ffi",
+      "summary": "FFI and WASM linear-memory boundaries return structured Result error codes for invalid lengths, null pointers, memory overflows, and malformed structures under panic=abort (never unwinding across extern C), verify null-safe handle free, and forbid isLeaf on compute entrypoints.",
+      "negativeCase": "Pass null pointers, oversized buffers, or invalid UTF-8 across FFI/WASM and verify structured error codes without crashes or unwinding."
+    },
+    {
+      "id": "WASM-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Mini Program main package adds 0 B of WASM binaries and caps main-package loader glue at 4 KiB; no Base64-inlined WASM is allowed.",
+      "negativeCase": "Import a .wasm.br file into main package JS or place a .wasm.br outside declared async subpackages and verify build checks fail."
+    },
+    {
+      "id": "WASM-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Mini Program WASM lives in an ordinary async subpackage (pages: [], never independent: true), preserved via project.config.json packOptions.include, audited across all emitted JS files, and verified by manifest hashes.",
+      "negativeCase": "Set independent: true on subpackages/core-wasm or omit .wasm.br from packOptions.include and verify checks fail."
+    },
+    {
+      "id": "WASM-03",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": null,
+      "plannedVerifier": "Makefile",
+      "summary": "Final emitted .wasm artifacts pass strict wasm-tools validate --features=mvp (or equivalent wasmparser config) rejecting all post-MVP proposals (with deterministic #![no_std]+alloc fallback if precompiled std emits non-MVP instructions), with empty imports, zero exported Global, and bounded initial/maximum memory pages.",
+      "negativeCase": "Emit SIMD, reference-types, multivalue, bulk-memory, sign-extension, mutable-globals, tail-call, non-empty imports, or an exported Global and verify final binary validation fails."
+    },
+    {
+      "id": "WASM-04",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-weapp-globals.mjs",
+      "summary": "Node VM blocks standard WebAssembly, rejects free global WebAssembly in AST checks, verifies WXWebAssembly object + instantiate method check, enforces subpackage readiness before instantiate, and runs real Brotli-decompressed .wasm.br binaries.",
+      "negativeCase": "Call WXWebAssembly.instantiate before require.async loads the subpackage, reference global WebAssembly, or mischeck typeof WXWebAssembly !== 'function' and verify Node VM fails."
+    },
+    {
+      "id": "WASM-05",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/p01-weapp-globals.test.mjs",
+      "summary": "Full 9-scenario WASM failure matrix passes: cold-start zero load, targeted single-subpackage load, concurrent load dedup, fetch retry recovery, unsupported/blocked fail-closed, ABI mismatch fail-closed, corrupt binary fail-closed, cancel/revocation non-writeback, and zero active handles after repeated open/close.",
+      "negativeCase": "Fail any of the 9 failure matrix scenarios (e.g., cache rejected fetch Promise, render unvalidated AST on corrupt binary, or leak handles) and verify Node VM tests fail."
+    },
+    {
+      "id": "LIFE-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/kernel.md",
+      "verifier": null,
+      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "summary": "Sensitive buffers, linear memory regions, and in-flight kernel results are cleared or discarded on 401/403, logout, school switch, or backgrounding.",
+      "negativeCase": "Trigger logout or school switch while a kernel task is in flight and verify zero stale output is applied."
+    },
+    {
+      "id": "BUILD-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/toolchain.md",
+      "verifier": null,
+      "plannedVerifier": "Makefile",
+      "summary": "Routine Dart/TS development and standard ubuntu-latest CI require zero Android NDK, Xcode, or OpenHarmony SDK dependencies.",
+      "negativeCase": "Require NDK, Xcode, or OHOS SDK environment variables during standard make check and verify failure."
+    },
+    {
+      "id": "BUILD-02",
+      "status": "required",
+      "phase": "Phase 1B",
+      "doc": "docs/mobile/toolchain.md",
+      "verifier": null,
+      "plannedVerifier": ".github/workflows/rust-mobile-artifacts.yml",
+      "summary": "Mobile native artifacts record complete content-addressed digests (including root Cargo.toml, build config, linker/rustflags, and export signatures), verify Android 16 KiB ELF page alignment, iOS XCFramework symbol retention, and explicit OHOS aarch64-unknown-linux-ohos ELF/symbol checks.",
+      "negativeCase": "Supply a Linux ARM64 .so for OHOS or an unaligned Android .so and verify artifact checks fail."
+    },
+    {
+      "id": "MP-RENDER-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Mini Program never switches globally to Skyline or disables AB fallback globally; only pages approved in spec/mobile/renderers.json may enable Skyline after satisfying component prerequisites.",
+      "negativeCase": "Set renderer: skyline globally in app.json or on an unapproved page and verify checks fail."
+    },
+    {
+      "id": "MP-RENDER-02",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "WXML AST validation rejects loop-scoped <include> referencing wx:for item/index variables before enabling glass-easel.",
+      "negativeCase": "Place <include> reading item inside a wx:for block and verify the WXML scope check fails."
+    },
+    {
+      "id": "MP-RENDER-03",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Global app.wxss (including app.wxss:242 attribute selector) and Skyline-enabled pages disallow display: grid, position: sticky, attribute selectors, decorative pseudo-elements, and implicit flex directions.",
+      "negativeCase": "Retain app.wxss:242 attribute selector or introduce display: grid in a Skyline page stylesheet and verify the PostCSS check fails."
+    },
+    {
+      "id": "MP-SCROLL-01",
+      "status": "required",
+      "phase": "Phase 1A",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Pages share ScrollHost runtime abstraction; Skyline pages declare scroll-view type list or custom with direct recyclable list children.",
+      "negativeCase": "Wrap all list items in a single non-recyclable view inside scroll-view type=list and verify checks fail."
+    },
+    {
+      "id": "MP-TD-01",
+      "status": "required",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "summary": "Skyline pages only depend on TDesign 1.18.1 components (and transitive dependencies such as t-image via t-cell) verified in spec/mobile/renderers.json after replacing or approving retained tags (t-dialog, t-radio-group, t-textarea).",
+      "negativeCase": "Enable Skyline on votes/recent/wiki/page without replacing or approving t-dialog/t-radio-group/t-textarea or unverified transitive tags and verify checks fail."
+    },
+    {
+      "id": "MP-SHELL-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": [
+        "scripts/check-miniprogram.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "assert.equal(app.tabBar.custom, true)",
+          "const sheets = ['sh-compose-sheet', 'sh-school-sheet']",
+          "assert.match(markup, /direction: {{dir}}/)"
+        ]
+      },
+      "summary": "app.json globally configures tabBar.custom=true for the four root tabs while dual sheets (sh-compose-sheet, sh-school-sheet) are registered per root page (not globally in app.json), preserving !app.style and direction: {{dir}} bindings.",
+      "negativeCase": "Set tabBar.custom != true, register sh-compose-sheet globally in app.json, or omit direction: {{dir}} and verify check-miniprogram.mjs fails."
+    },
+    {
+      "id": "MP-RTL-01",
+      "status": "required",
+      "phase": "Phase 2",
+      "doc": "docs/mobile/rendering.md",
+      "verifier": null,
+      "plannedVerifier": "docs/mobile/acceptance.md",
+      "summary": "ar-EG RTL layout passes real-device verification for physical right-side capsule avoidance, bidirectional isolation, dark mode, large fonts, and 375px viewports on both WebView and Skyline.",
+      "negativeCase": "Mirror the WeChat capsule clearance to the left edge or clip Arabic text on 375px screens and verify device acceptance rejects the candidate."
+    },
+    {
+      "id": "MP-BUDGET-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": [
+        "scripts/check-miniprogram.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "['main', main, 1.2]",
+          "headroom >= 100 * 1024"
+        ]
+      },
+      "summary": "Public Mini Program stays strictly below 1.2 MiB main package with at least 100 KiB headroom and below 20 MiB total package size.",
+      "negativeCase": "Exceed main package budget or drop headroom below 100 KiB and verify check-miniprogram.mjs fails."
+    },
+    {
+      "id": "MP-VM-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/wasm.md",
+      "verifier": [
+        "scripts/check-weapp-globals.mjs",
+        "scripts/check-miniprogram.mjs",
+        "scripts/p01-weapp-globals.test.mjs",
+        ".github/workflows/ci.yml"
+      ],
+      "verifierAnchors": {
+        "scripts/check-weapp-globals.mjs": [
+          "export function checkWeappGlobals(",
+          "export async function runWeappModes(",
+          "for (const shadows of [[], ['URL'], ['URLSearchParams'], ['URL', 'URLSearchParams']])"
+        ],
+        "scripts/check-miniprogram.mjs": [
+          "checkWeappGlobals(dist, ['common.js', ...entries])",
+          "await runWeappModes(dist, async (vm) => {"
+        ],
+        "scripts/p01-weapp-globals.test.mjs": [
+          "isolates VMs and caches and shadows sync and async dependencies",
+          "synchronous subpackage dependencies still fail"
+        ],
+        ".github/workflows/ci.yml": [
+          "node --test scripts/p01-weapp-globals.test.mjs",
+          "pnpm --filter @stuhelper/miniprogram build"
+        ]
+      },
+      "summary": "check-weapp-globals.mjs and check-miniprogram.mjs verify emitted Mini Program JS chunks against free-global URL/URLSearchParams AST checks and all four URL/URLSearchParams shadowing VM modes, while p01-weapp-globals.test.mjs tests isolated VM fixtures in routine CI (.github/workflows/ci.yml).",
+      "negativeCase": "Introduce a free URL or URLSearchParams reference or synchronous subpackage require in emitted production JS to fail check-miniprogram.mjs / check-weapp-globals.mjs, or break VM shadowing/sync-require enforcement to fail the isolated fixture suite in p01-weapp-globals.test.mjs."
+    },
+    {
+      "id": "DEVICE-01",
+      "status": "required",
+      "phase": "Phase 0B",
+      "doc": "docs/mobile/acceptance.md",
+      "verifier": null,
+      "plannedVerifier": "docs/mobile/acceptance.md",
+      "summary": "Phase 0B performance baselines and every release candidate carry commit-bound and artifact-digest-bound real-device acceptance records recording WeChat client version, base library version, and observed renderer.",
+      "negativeCase": "Submit a device acceptance record pointing to an older commit, mismatched artifact_digest, or missing client/base-library/observed renderer fields and verify release verification rejects it."
+    },
+    {
+      "id": "DOC-MOB-01",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/README.md",
+      "verifier": [
+        "scripts/check-mobile-spec.mjs",
+        "scripts/check-mobile-spec.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-mobile-spec.mjs": [
+          "extractMarkdownHeadingSlugs",
+          "validatePublicSpecsSchema",
+          "validateMiniProgramRenderers"
+        ],
+        "scripts/check-mobile-spec.test.mjs": [
+          "rejects broken same-file and cross-file Markdown heading anchors"
+        ]
+      },
+      "summary": "AGENTS.md stays within 4096 bytes; relative Markdown links and GitHub-style heading anchors (preserving underscores) resolve across all 18 tracked docs; all 8 spec/mobile/*.json files pass schema, status/phase enum, cross-file WASM memory/ABI/strict --features=mvp, ABI error-code/export consistency, and image long-edge cap parity checks; mobile-spec.yml covers all 31 Open-Core files and current verifiers under both push and pull_request paths (with ordered negation support); and all 36 Mini Program pages match apps/miniprogram/src/app.json and page JSON effective renderers while forbidding duplicate pages, global skyline, retained-WebView skyline drift, and global/non-Skyline disableABTest.",
+      "negativeCase": "Exceed 4096 bytes in AGENTS.md, break a Markdown link or heading anchor, violate WASM/ABI/renderer invariants, drop a workflow trigger path, set global/non-Skyline disableABTest, add a duplicate page, or drift renderers.json from app.json/page configs and verify check-mobile-spec.mjs fails."
+    },
+    {
+      "id": "DOC-MOB-02",
+      "status": "current",
+      "phase": "Phase 0A",
+      "doc": "docs/mobile/README.md",
+      "verifier": [
+        "scripts/check-mobile-spec.mjs",
+        "scripts/check-mobile-spec.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-mobile-spec.mjs": [
+          "validateGateAuthenticity",
+          "statSync(absVerifier).isFile()"
+        ],
+        "scripts/check-mobile-spec.test.mjs": [
+          "rejects directory verifiers and unanchored current gates (DOC-MOB-02)"
+        ]
+      },
+      "summary": "Every gate marked status=current must forbid plannedVerifier/plannedVerifiers, reference existing regular files inside the repository (directories rejected), and bind verifierAnchors present in each verifier file; non-current gates must set verifier=null and declare plannedVerifier or plannedVerifiers.",
+      "negativeCase": "Attach plannedVerifiers to a current gate, reference a directory or missing file, or declare a verifierAnchor absent from the verifier file and verify check-mobile-spec.mjs fails."
+    }
+  ]
+}

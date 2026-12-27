@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "current",
+  "platforms": [
+    {
+      "id": "android",
+      "status": "current",
+      "framework": "Flutter 3.50.4",
+      "minOsBaseline": "Android API 24 (Impeller auto selection on API 29+)",
+      "rendererPolicy": {
+        "status": "required",
+        "phase": "Phase 1B",
+        "summary": "Keep official Impeller default selection (Vulkan with automatic Impeller OpenGLES fallback; Skia/OpenGLES fallback on older/unsupported builds). Forbid disabling Impeller globally in AndroidManifest.xml."
+      },
+      "nativeCapabilities": {
+        "status": "required",
+        "phase": "Phase 2",
+        "bridge": "Pigeon (Kotlin)",
+        "biometrics": "BiometricPrompt + FlutterFragmentActivity + Android Keystore CryptoObject",
+        "push": "Pluggable PushPort SPI; zero plaintext payload; deferred initialization after privacy consent"
+      },
+      "requiredVerificationDimensions": [
+        "mainstream_and_low_memory_real_devices",
+        "high_refresh_rate_frame_budget",
+        "16kib_elf_page_alignment",
+        "dark_launch_and_system_theme",
+        "ar_eg_rtl_and_1_5x_font_scale",
+        "401_403_background_sensitive_cleanup"
+      ]
+    },
+    {
+      "id": "ios",
+      "status": "current",
+      "framework": "Flutter 3.50.4",
+      "minOsBaseline": "iOS 15.0 (IPHONEOS_DEPLOYMENT_TARGET in project.pbxproj:363; Scene lifecycle with ATS enabled)",
+      "rendererPolicy": {
+        "status": "current",
+        "phase": "Phase 0A",
+        "summary": "Impeller/Metal mandatory; no supported Skia switch exists."
+      },
+      "nativeCapabilities": {
+        "status": "required",
+        "phase": "Phase 2",
+        "bridge": "Pigeon (Swift)",
+        "biometrics": "LocalAuthentication + Keychain SecAccessControl(.biometryCurrentSet)",
+        "push": "APNs; zero plaintext payload; deferred initialization after privacy consent"
+      },
+      "requiredVerificationDimensions": [
+        "mainstream_and_120hz_promotion_devices",
+        "xcframework_symbol_preservation",
+        "scene_background_privacy_cleanup",
+        "ar_eg_rtl_and_dynamic_type",
+        "biometry_enrollment_invalidation"
+      ]
+    },
+    {
+      "id": "harmonyos_next",
+      "status": "experimental",
+      "framework": "OpenHarmony-SIG/flutter_flutter oh-3.50.0-preview",
+      "lockedCommit": "9b4e3db89ed77afbfe625e074e78b70e4c6d928e",
+      "rendererPolicy": {
+        "status": "required",
+        "phase": "Phase 1B",
+        "summary": "Dual-artifact validation: Impeller/Vulkan release candidate HAP and explicit Skia/OpenGLES diagnostic HAP; do not assume Android automatic fallback."
+      },
+      "nativeAssetsCaveat": "native_assets/targets.dart exposes targetOS: OS.linux to third-party build hooks; native Rust libraries must be explicitly compiled for aarch64-unknown-linux-ohos and verified with readelf/nm.",
+      "nativeCapabilities": {
+        "status": "required",
+        "phase": "Phase 2",
+        "bridge": "Controlled ArkTS operation manifest and StandardMessageCodec serialization vectors",
+        "biometrics": "User Authentication Kit + HUKS identity authentication access control",
+        "push": "HarmonyOS Push Kit; zero plaintext payload; deferred initialization after privacy consent",
+        "vaultCurrent": "Asset Store Kit (DEVICE_FIRST_UNLOCKED, SyncType.NEVER)"
+      },
+      "requiredVerificationDimensions": [
+        "signed_hap_impeller_vulkan_and_skia_gles",
+        "observed_rendering_api_log_verification",
+        "aarch64_unknown_linux_ohos_elf_and_symbols",
+        "want_cold_and_warm_oidc_callback",
+        "ar_eg_rtl_and_1_5x_font_scale"
+      ]
+    },
+    {
+      "id": "wechat_miniprogram",
+      "status": "current",
+      "framework": "Native WXML/WXSS/TypeScript + weapp-vite 7.16.0 + TDesign 1.18.1",
+      "baseLibraryBaselines": {
+        "minWasmAndAsyncSubpackage": "3.0.0",
+        "harmonyWechatDeviceVerification": "3.7.0+",
+        "webviewGlassEaselMinimum": "3.8.12+",
+        "skylineAndroidIosMinWechat": "8.0.40+",
+        "skylineAndroidIosMinBaseLib": "3.0.2+",
+        "skylineHarmonyMinWechat": "1.0.10+",
+        "skylineHarmonyMinBaseLib": "3.11.3+"
+      },
+      "rendererPolicy": {
+        "status": "required",
+        "phase": "Phase 2",
+        "currentDefault": "webview",
+        "summary": "Default webview; fix glass-easel loop-include and global app.wxss prerequisites in Phase 1A, then opt in Skyline per page per spec/mobile/renderers.json while preserving WebView fallback and recording WeChat client version, base library version, and observed renderer."
+      },
+      "wasmPolicy": {
+        "status": "required",
+        "phase": "Phase 1A",
+        "summary": "Dedicated ordinary async subpackage (pages: [], never independent: true) with .wasm.br, strict MVP binary validation, zero imports, and zero exported Global."
+      },
+      "requiredVerificationDimensions": [
+        "android_ios_harmonyos_wechat_real_devices",
+        "windows_and_macos_devtools_and_desktop_wechat",
+        "ios_lockdown_mode_fail_closed_check",
+        "webview_fallback_and_glass_easel_3_8_12",
+        "skyline_client_base_lib_and_observed_renderer_recording",
+        "ar_eg_rtl_physical_capsule_clearance_and_dark_mode",
+        "upload_package_manifest_includes_wasm_br"
+      ]
+    },
+    {
+      "id": "web",
+      "status": "current",
+      "framework": "Vue 3 + Vite + Reka UI (Web) / Ant Design Vue (Admin)",
+      "wasmPolicy": {
+        "status": "required",
+        "phase": "Phase 1A",
+        "summary": "Content-hashed static .wasm served with application/wasm, executed via Web Worker on demand, compatible with append-only static asset pools."
+      },
+      "requiredVerificationDimensions": [
+        "chrome_safari_firefox_wasm_loading",
+        "application_wasm_mime_and_no_spa_fallback",
+        "csp_wasm_unsafe_eval_audit",
+        "ar_eg_rtl_375px_and_real_pg18_e2e"
+      ]
+    }
+  ]
+}

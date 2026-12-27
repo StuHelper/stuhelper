@@ -17,6 +17,12 @@
 
 `CI=true make check` 包含独立类型检查、单测、真实 PG18 契约测试和构建体积门禁。契约测试通过 `go run ./e2e/miniprogram` 创建隔离数据库、迁移、授予运行角色权限并启动真实 Go HTTP 服务。只模拟微信平台交换码和设备 API。可单独执行 `pnpm exec vitest run apps/miniprogram`。
 
-构建后按未压缩文件字节统计主包和所有分包，分别要求小于 2 MiB 和 20 MiB。脚本在没有浏览器全局变量的 JS 环境中加载构建产物，检查组件路径、七个异步语言包的内容和请求体转换。
+构建后按未压缩文件字节统计主包和所有分包：项目当前强制执行主包小于 1.2 MiB、主包增长预留不少于 100 KiB 以及总包小于 20 MiB（对应微信平台单包 2 MiB 与总包 20 MiB 上限）。脚本在没有浏览器全局变量的 JS 环境中加载构建产物，检查组件路径、七个异步语言包的内容和请求体转换。
 
 真机验收覆盖 iOS 和 Android 的登录与绑定、资料选择和预览、审核退页删除、撤权与远程下线、RTL 胶囊避让和系统暗色外观。自动化测试无法覆盖微信客户端的原生窗口行为。
+
+## 移动端分域规范入口
+
+- `glass-easel` 迁移前置、按页 Skyline 试点顺序、WXSS/WXML 约束与 RTL 验收见 [移动端渲染规范](../../docs/mobile/rendering.md)。
+- 微信小程序专用普通异步分包、`WXWebAssembly`（`.wasm.br`）打包与 Node VM 门禁见 [WebAssembly 规范](../../docs/mobile/wasm.md)。
+- 完整架构决策、机器可读规格与设备验收记录格式见 [移动端规范索引](../../docs/mobile/README.md) 与 [验收规范](../../docs/mobile/acceptance.md)。

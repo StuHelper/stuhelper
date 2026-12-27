@@ -1,0 +1,87 @@
+name: Mobile Spec
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'Makefile'
+      - 'eslint.config.mjs'
+      - 'docs/**'
+      - 'spec/**'
+      - 'apps/**/README.md'
+      - 'apps/**/docs/**'
+      - 'apps/miniprogram/src/app.json'
+      - 'apps/miniprogram/src/**/*.json'
+      - 'apps/miniprogram/src/subpackages/wiki/ast.test.ts'
+      - 'apps/native/test/architecture_test.dart'
+      - 'apps/native/test/client_test.dart'
+      - 'apps/native/test/p05_runtime_scope_test.dart'
+      - 'apps/native/test/wiki_test.dart'
+      - 'apps/native/test/fonts/LICENSE'
+      - 'apps/web/src/features/wiki/wiki.test.ts'
+      - 'scripts/check-mobile-spec*'
+      - 'scripts/check-miniprogram.mjs'
+      - 'scripts/check-weapp-globals.mjs'
+      - 'scripts/p01-weapp-globals.test.mjs'
+      - 'scripts/generate-client.mjs'
+      - 'scripts/prepare-flutter-api.mjs'
+      - 'scripts/sync-flutter-l10n.mjs'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/mobile-spec.yml'
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'AGENTS.md'
+      - 'README.md'
+      - 'CONTRIBUTING.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'Makefile'
+      - 'eslint.config.mjs'
+      - 'docs/**'
+      - 'spec/**'
+      - 'apps/**/README.md'
+      - 'apps/**/docs/**'
+      - 'apps/miniprogram/src/app.json'
+      - 'apps/miniprogram/src/**/*.json'
+      - 'apps/miniprogram/src/subpackages/wiki/ast.test.ts'
+      - 'apps/native/test/architecture_test.dart'
+      - 'apps/native/test/client_test.dart'
+      - 'apps/native/test/p05_runtime_scope_test.dart'
+      - 'apps/native/test/wiki_test.dart'
+      - 'apps/native/test/fonts/LICENSE'
+      - 'apps/web/src/features/wiki/wiki.test.ts'
+      - 'scripts/check-mobile-spec*'
+      - 'scripts/check-miniprogram.mjs'
+      - 'scripts/check-weapp-globals.mjs'
+      - 'scripts/p01-weapp-globals.test.mjs'
+      - 'scripts/generate-client.mjs'
+      - 'scripts/prepare-flutter-api.mjs'
+      - 'scripts/sync-flutter-l10n.mjs'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/mobile-spec.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  mobile-spec:
+    name: Mobile Docs & Spec Gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Verify mobile docs, specs and Open-Core boundaries
+        run: make check-mobile-spec

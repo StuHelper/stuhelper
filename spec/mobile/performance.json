@@ -1,0 +1,223 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "required",
+  "allowedMetricKinds": ["target", "baseline", "enforced_limit"],
+  "note": "Implementation state is tracked via status (current/required/experimental/deferred) and metric category via metricKind (enforced_limit/baseline/target). Phase 0A records enforced bundle limits and engineering target budgets; real-device baseline collection is tracked in Phase 0B.",
+  "refreshFrameBudgetsMs": {
+    "60Hz": 16.67,
+    "90Hz": 11.11,
+    "120Hz": 8.33
+  },
+  "imageDecodeLongEdgeCapsPx": {
+    "mainstream": {
+      "thumbnail": 1024,
+      "inline": 1600
+    },
+    "lowMemory": {
+      "thumbnail": 720,
+      "inline": 1200
+    }
+  },
+  "metrics": [
+    {
+      "id": "flutter.cold_start.ttff_p50_ms",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "ms",
+      "mainstreamMax": 600,
+      "lowMemoryMax": 900,
+      "methodology": "Release AOT cold start from process launch to first rasterized frame on real devices, minimum 50 samples (100 recommended before release), separating first-install and installed states."
+    },
+    {
+      "id": "flutter.cold_start.ttff_p95_ms",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "ms",
+      "mainstreamMax": 1000,
+      "lowMemoryMax": 1500,
+      "methodology": "Release AOT cold start P95 from process launch to first rasterized frame under fixed thermal and synthetic dataset conditions."
+    },
+    {
+      "id": "flutter.cold_start.home_usable_p95_ms",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "ms",
+      "mainstreamMax": 2000,
+      "lowMemoryMax": 3000,
+      "methodology": "Signed-in cold start under fixed normal RTT network until identity, consent, school, and first visible campus section are interactive."
+    },
+    {
+      "id": "flutter.rendering.standard_list_missed_frame_ratio",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "ratio",
+      "mainstreamMax": 0.01,
+      "lowMemoryMax": 0.03,
+      "methodology": "30-second continuous scroll repeated 5 times on Release AOT build; missed frames evaluated against device native refresh period (60/90/120Hz)."
+    },
+    {
+      "id": "flutter.rendering.media_list_missed_frame_ratio",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "ratio",
+      "mainstreamMax": 0.02,
+      "lowMemoryMax": 0.04,
+      "methodology": "30-second continuous scroll repeated 5 times across image-rich feeds and Wiki long documents on Release AOT build."
+    },
+    {
+      "id": "flutter.memory.shared_image_cache_mib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "MiB",
+      "mainstreamMax": 32,
+      "lowMemoryMax": 16,
+      "mainstreamMaxEntries": 128,
+      "lowMemoryMaxEntries": 64,
+      "methodology": "Configured PaintingBinding.instance.imageCache maximumSizeBytes and maximumSize limits."
+    },
+    {
+      "id": "flutter.memory.sensitive_image_decode_budget_mib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "MiB",
+      "mainstreamMax": 16,
+      "lowMemoryMax": 8,
+      "mainstreamMaxConcurrentDecodes": 2,
+      "lowMemoryMaxConcurrentDecodes": 1,
+      "methodology": "Decoded pixel memory cap for active volatile Tier 0 sensitive/no-store images outside shared ImageCache."
+    },
+    {
+      "id": "flutter.memory.list_journey_delta_mib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1B",
+      "unit": "MiB",
+      "mainstreamMax": 80,
+      "lowMemoryMax": 55,
+      "methodology": "Process PSS (Android) or Physical Footprint (iOS) increase over idle baseline during fixed paginated list and Wiki journey."
+    },
+    {
+      "id": "flutter.memory.twenty_cycle_retention_growth_mib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "MiB",
+      "mainstreamMax": 10,
+      "lowMemoryMax": 10,
+      "methodology": "Residual process memory growth after 20 repeated open-and-close cycles of media-bearing and sensitive pages."
+    },
+    {
+      "id": "miniprogram.bundle.main_package_kib",
+      "status": "current",
+      "metricKind": "enforced_limit",
+      "phase": "Phase 0A",
+      "unit": "KiB",
+      "max": 1228.8,
+      "requiredHeadroomKib": 100,
+      "wechatHardCapKib": 2048,
+      "methodology": "Uncompressed file bytes in public apps/miniprogram/dist outside declared subPackages, enforced by scripts/check-miniprogram.mjs."
+    },
+    {
+      "id": "miniprogram.bundle.subpackage_max_kib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "KiB",
+      "max": 1843.2,
+      "wechatHardCapKib": 2048,
+      "methodology": "Uncompressed file bytes inside any single ordinary subpackage in dist."
+    },
+    {
+      "id": "miniprogram.bundle.total_package_kib",
+      "status": "current",
+      "metricKind": "enforced_limit",
+      "phase": "Phase 0A",
+      "unit": "KiB",
+      "max": 20480,
+      "methodology": "Sum of uncompressed file bytes across all files in dist, enforced by scripts/check-miniprogram.mjs."
+    },
+    {
+      "id": "wasm.miniprogram.main_package_binary_delta_bytes",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "bytes",
+      "max": 0,
+      "methodology": "Zero .wasm or .wasm.br bytes permitted in Mini Program main package or inlined as Base64."
+    },
+    {
+      "id": "wasm.miniprogram.main_package_loader_glue_kib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "KiB",
+      "max": 4,
+      "methodology": "Total main-package async stub code added to invoke lazy WASM subpackages."
+    },
+    {
+      "id": "wasm.core_wiki.brotli_kib",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "KiB",
+      "max": 96,
+      "rawMaxKib": 384,
+      "methodology": "Brotli-11 compressed size of subpackages/core-wasm/wiki.wasm.br and uncompressed raw .wasm ceiling."
+    },
+    {
+      "id": "wasm.cold_start.instantiation_count",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "count",
+      "max": 0,
+      "methodology": "Count of WASM subpackage downloads or instantiations during cold start before entering a feature that requires computation."
+    },
+    {
+      "id": "ci.mobile_spec.duration_seconds",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 0A",
+      "unit": "seconds",
+      "max": 10,
+      "methodology": "Wall-clock duration of make check-mobile-spec and its unit tests on standard Linux CI."
+    },
+    {
+      "id": "ci.kernel.cached_linux_delta_seconds",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 1A",
+      "unit": "seconds",
+      "max": 25,
+      "incrementalRustP95Seconds": 10,
+      "methodology": "Warm-cache incremental Linux CI time added by Rust unit tests, host .so build, and .wasm.br build."
+    },
+    {
+      "id": "native.plugin.cold_start_ttff_p95_delta_ms",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 2",
+      "unit": "ms",
+      "max": 50,
+      "methodology": "Maximum acceptable TTFF P95 delta attributable to native system capability plugins on real devices."
+    },
+    {
+      "id": "miniprogram.skyline.missed_frame_improvement_ratio",
+      "status": "required",
+      "metricKind": "target",
+      "phase": "Phase 2",
+      "unit": "ratio",
+      "minRelativeReduction": 0.25,
+      "orAbsoluteMissedFrameMax": 0.01,
+      "methodology": "Relative missed-frame reduction versus WebView on the same Skyline pilot page, or absolute missed-frame ratio below 1%."
+    }
+  ]
+}

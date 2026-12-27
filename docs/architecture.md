@@ -16,7 +16,7 @@
 
 生产业务查询全部经 `sqlc` 生成。`TestNoInlineProductionSQL` 按 Go 类型检查后端源码，禁止绕过生成层直接执行 SQL。仅为 `db.VerifyCatalog` 的目录核验和 `appcore.Listen` 的一次直接订阅调用保留例外。
 
-### 新增领域扩展（Extension）开发闭环
+### 新增领域扩展（Extension）开发流程
 
 1. 在领域包定义能力和 `Register`，声明路由元数据、权限、作用域和强类型策略。确保离线导出不访问数据库或 River。
 2. 编写迁移、sqlc 查询和最小授权。涉及账号、审核或目录迁移时，接入相应钩子，核对全局锁序和幂等回放时的授权。
@@ -43,6 +43,10 @@
 - Web 使用 Vue 3、Reka UI 和 Lucide，支持 `zh-CN`、`en-US`、`fr-FR`、`ru-RU`、`ja-JP`、`ko-KR`、`es-ES`、`ar-EG`。中文随首屏加载，另外 7 种按语言懒加载，阿拉伯语启用 RTL。Admin 一次加载中英文，使用 Ant Design Vue，Tailwind CSS v4 只负责布局和间距。按路由、语言和依赖拆包，生产构建的 JS 分块目标为 < 500 kB。
 - 主题统一来自 `@stuhelper/design-tokens`。Web 和管理端分别使用 `tokens.gen.css` 和 `admin.gen.css`，管理端还通过 `ConfigProvider` 注入令牌。微信小程序导入生成的 `miniprogram.gen.wxss`，在页面根节点将主题变量映射到 TDesign。Flutter 从相同的 tokens.json 生成明暗主题，八语种词典保留点号键和插值，官方本地化委托处理 RTL 与日期格式。
 - 原生应用由 Riverpod 管理主体和凭据生命周期，GoRouter 按 AppRouteMeta 控制菜单及访问。系统浏览器使用 PKCE S256。刷新令牌存入平台安全存储，访问令牌驻内存。单一 Dio 处理 JSON 与文件流，使用按主体、学校、语言和 URI 隔离的 128 项 ETag 缓存。401 触发单次并发共享刷新，业务 403 清理视图并复核主体，注销或撤销会话会取消在途传输。审核数据、匿名反查与原始预览只驻内存。
+- **移动端混合架构边界与演进约定**（详细实施状态与机器规格见[移动端规范索引](mobile/README.md)与 `spec/mobile/`）：
+  - **现状基线（`current`）**：原生应用固定为 Flutter（`3.50.4`）+ Riverpod + GoRouter，微信小程序固定为原生 WXML/WXSS/TypeScript + `weapp-vite` + TDesign `1.18.1`，不引入第二套跨端 UI 框架；当前 36 个公开核心小程序页面全部运行在 WebView 模式，并执行 `< 1.2 MiB` 主包与 `≥ 100 KiB` 预留检查。
+  - **渲染与运行时规划（`required`，Phase 1A–2）**：Flutter 渲染按平台区分策略（iOS 固定 Impeller/Metal，Android 沿用引擎默认 Impeller 自动选择与回退路径，OpenHarmony NEXT 以 Impeller/Vulkan 候选包与 Skia/OpenGLES 诊断包分别实测）；微信小程序先完成 `glass-easel` 模板与滚动前置改造，再逐页试点 Skyline 并保留 WebView 回退。媒体与缓存按四级信任域划分，严格遵守服务端 `Cache-Control: no-store` 与 `memory_only` 优先于客户端缓存分类，统一 `401/403` 与 `304 + Cache-Control: no-store` 语义，经 OpenAPI 引入交付用途契约（`public_cacheable`、`explicit_export`、`memory_only`），并实施图片降采样与 `ImageCache` 内存上限。
+  - **共享纯计算内核与原生能力规划（`required`，Phase 1A–2）**：共享纯计算内核采用公开仓独立 Cargo Workspace（沿用 `AGPL-3.0`）、薄版本化 C ABI（`cbindgen` + `ffigen` + `dart:ffi`）与裸 `wasm32-unknown-unknown` 线性内存接口，严禁迁入服务端存储加密 `SHCE v1`、网络栈、认证状态机、UI 视图或 Go 后端领域逻辑；系统推送、硬件生物识别与受认证安全存储通过 `PushPort`、`LocalAuthenticationPort`、`SecureVault` 及 Pigeon（Dart/Kotlin/Swift）与 ArkTS 受控操作清单接入，Linux 测试使用内存替身。
 - 管理员在用户端读取未发布内容或隐私信息时，必须走独立的 `/api/v1/admin/...` 接口并强制 `no-store`，禁止混入普通读接口的私有缓存。
 
 ## 3. 数据库隔离、主键与对外标识
@@ -85,7 +89,7 @@ M6 正式迁入存量数据前，开发期结构调整合并到初始迁移。�
 
 ### 安全威胁模型（核心防御标尺）
 
-1. **校园公用电脑与浏览器状态残留**：假设前一名用户在图书馆或机房公用电脑上断网提交登录/退出、触发 `401/403` 或直接离开后，另一名用户接着操作——所有 Mutation 全局禁用离线暂停与自动重试（`networkMode: 'always', retry: false`），密码绝不进入 TanStack `variables`/`MutationCache`；终止性 `401/403` 在收到响应头后立即清空 L1 查询与活跃观察者数据（可恢复风控挑战由独立挑战协议处理，等待期间的保护与会话切换在接入真实风控时闭环）；主动退出立即同步清理本地会话与缓存，服务端退出失败时明确提示并支持重试。
+1. **校园公用电脑与浏览器状态残留**：假设前一名用户在图书馆或机房公用电脑上断网提交登录/退出、触发 `401/403` 或直接离开后，另一名用户接着操作——所有 Mutation 全局禁用离线暂停与自动重试（`networkMode: 'always', retry: false`），密码绝不进入 TanStack `variables`/`MutationCache`；终止性 `401/403` 在收到响应头后立即清空 L1 查询与活跃观察者数据（可恢复风控挑战由独立挑战协议处理，等待期间的保护与会话切换在接入真实风控时完善）；主动退出立即同步清理本地会话与缓存，服务端退出失败时明确提示并支持重试。
 2. **跨站请求与敏感缓存**：浏览器 Cookie 写请求强制校验唯一的允许来源（`Origin`）和双提交 CSRF 令牌。Bearer 写请求和声明 `AllowNoOrigin` 的公开接口允许省略来源，提供来源时必须唯一且在允许列表内。微信客户端的 PATCH 可经 POST 和精确的 `X-HTTP-Method-Override: PATCH` 进入同一条路由；敏感响应强制 `Cache-Control: no-store`，私有 `ETag` 绑定主体、学校、语言与响应体。
 3. **数据库运行角色越权与审计篡改**：受限运行角色仅拥有被显式分类的信任域对象权限，无超级权限、无 Schema、表、列、序列和函数级 `PUBLIC` 残留、无审计表表级或列级改写/删除/截断权限。
 4. **开发与测试能力外泄**：演示种子仅限本地源隔离库迁移时显式开启，服务运行期拒绝开启 `DevSeed`。本地密码登录由独立的 `STUHELPER_LOCAL_AUTH` 开关控制，默认关闭。

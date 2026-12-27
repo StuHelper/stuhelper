@@ -57,4 +57,15 @@ flutter devices
 hdc list targets
 ```
 
-安装签名 HAP 后检查系统浏览器登录、一次性码回跳、杀进程恢复、另一设备踢下线后的前台复核、4 MiB 以上文件上传、审核反查与附件在后台清空、阿拉伯语 RTL 和 1.5 倍字号。官方 SDK 下的覆盖依赖解析和 Dart 分析不能替代 ArkTS 编译或这些设备测试。
+安装签名 HAP 后检查系统浏览器登录、一次性码回跳、杀进程恢复、在另一设备撤销会话后的前台复核、4 MiB 以上文件上传、审核反查与附件在后台清空、阿拉伯语 RTL 和 1.5 倍字号。官方 SDK 下的覆盖依赖解析和 Dart 分析不能替代 ArkTS 编译或这些设备测试。
+
+## 渲染后端与原生资产装配
+
+基于当前锁定预览提交 `9b4e3db89ed77afbfe625e074e78b70e4c6d928e`（分支 `oh-3.50.0-preview`）的上游源码核查结果，OpenHarmony NEXT 构建须遵守以下两项事实约束（完整跨端规范见[移动端渲染规范](../../../docs/mobile/rendering.md)与[移动端工具链规范](../../../docs/mobile/toolchain.md)）：
+
+1. **渲染后端双路径（不得照搬 Android 自动回退假设）**：
+   - `FlutterLoader.ets` 读取 `buildinfo.json5` 中的 `enable_impeller`（模板默认 `"true"`，非模拟器且缺省时默认启用 Impeller），`ohos_main.cpp` 与 `platform_view_ohos.cpp` 同时包含 Impeller/Vulkan（`kImpellerVulkan`）与 Skia/OpenGLES（`kOpenGLES`）两条初始化路径，`ohos_builder.dart` 将构建信息写入 `rawfile`。
+   - 现有上游源码不提供与 Android 等价的 Vulkan 初始化失败自动回退保证。验收须产出并实测两份独立 HAP：一份 Impeller/Vulkan 候选包与一份显式关闭 Impeller 的 Skia/OpenGLES 诊断包，以启动日志中观测到的实际渲染后端为准，并确保视觉效果在 OpenGLES 安全子集下可用。
+2. **Dart Native Assets 钩子与原生动态库显式目标装配**：
+   - 锁定提交中的 `packages/flutter_tools/lib/src/isolated/native_assets/targets.dart` 在内部目标保留 `OS.ohos`，但向第三方构建钩子传递参数时为兼容 `package:code_assets` 暴露为 `targetOS: OS.linux`。
+   - 若仅依赖默认 Dart Native Assets 钩子读取目标操作系统来选择预编译动态库，可能错误装配普通 Linux ARM64 `.so`。引入 Rust C ABI 原生库时（Phase 1A 完成最小目标链接、宿主装配与删除旧实现前的设备验收，Phase 1B 建立正式制品工作流及性能验收），严禁将普通 Linux ARM64 动态库作为鸿蒙制品，必须使用 OHOS SDK Clang 与 sysroot 显式针对 `aarch64-unknown-linux-ohos` 目标编译，并在装配 HAP 前通过 `readelf -h/-d` 与 `nm -D` 核对目标 ABI、动态依赖与导出符号。

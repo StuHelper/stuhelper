@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "required",
+  "duplicateTsFallbackAllowed": false,
+  "perPlatformDeletionPrerequisite": "A target platform may delete its legacy TS or Dart production algorithm only after completing real native library or WASM linking, host assembly, runtime loading, golden vector parity, and device acceptance.",
+  "compilerProfile": {
+    "target": "wasm32-unknown-unknown",
+    "rustflags": ["-C", "target-cpu=mvp"],
+    "targetCpuMvpAloneGuaranteesStdMvp": false,
+    "optLevel": "z",
+    "lto": "fat",
+    "codegenUnits": 1,
+    "panic": "abort",
+    "strip": "symbols",
+    "compression": "node_zlib_brotli_quality_11",
+    "binaryValidatorCommand": "wasm-tools validate --features=mvp",
+    "equivalentValidator": "wasmparser WasmFeatures with all post-MVP proposals disabled",
+    "wasm32v1NoneEnablesMutableGlobals": true,
+    "wasm32v1NoneIsCandidateOnlyRequiresFinalMvpValidation": true,
+    "unresolvableNonMvpToolchainAction": "halt_delivery_and_escalate_toolchain_review",
+    "nonMvpStdContingency": "If precompiled std emits any post-MVP instruction rejected by wasm-tools validate --features=mvp, switch WASM crates to a #![no_std] + extern crate alloc candidate path. Note that wasm32v1-none targets WebAssembly Core 1.0 with +mutable-globals enabled and is only a candidate build path that must still pass final strict MVP binary validation; if the pinned Stable toolchain and precompiled core/alloc still cannot produce a compliant strict-MVP binary, halt delivery and follow the toolchain review process rather than weakening validation or restoring duplicate TypeScript code.",
+    "forbiddenProposals": [
+      "simd128",
+      "threads",
+      "shared_memory",
+      "reference_types",
+      "multivalue",
+      "bulk_memory",
+      "sign_extension",
+      "mutable_globals",
+      "tail_call",
+      "exceptions",
+      "memory64",
+      "extended_const",
+      "relaxed_simd",
+      "gc"
+    ]
+  },
+  "miniprogram": {
+    "minBaseLibrary": "3.0.0",
+    "independentSubpackageAllowed": false,
+    "forbidBase64InlineImport": true,
+    "requirePackOptionsIncludeWasmBr": true,
+    "mainPackageBinaryDeltaBytesMax": 0,
+    "hostDetectionCheck": "typeof WXWebAssembly === 'object' && WXWebAssembly !== null && typeof WXWebAssembly.instantiate === 'function'",
+    "asyncEdgeScanScope": "all_emitted_js_files",
+    "loadSequence": [
+      "literal_relative_require_async_subpackage_loader",
+      "check_wx_webassembly_object_and_instantiate_function",
+      "in_subpackage_wx_webassembly_instantiate_root_path",
+      "normalize_instance_return_shape_and_verify_abi_version"
+    ],
+    "modules": [
+      {
+        "id": "core-wiki-wasm",
+        "status": "required",
+        "phase": "Phase 1A",
+        "subpackageRoot": "subpackages/core-wasm",
+        "independent": false,
+        "pages": [],
+        "loaderPath": "subpackages/core-wasm/loader.js",
+        "packageAssetPath": "/subpackages/core-wasm/wiki.wasm.br",
+        "maxCompressedBytes": 98304,
+        "maxRawBytes": 393216,
+        "initialLinearMemoryPages": 16,
+        "maxLinearMemoryPages": 128,
+        "abiVersion": 1
+      }
+    ]
+  },
+  "web": {
+    "assetDelivery": "vite_content_hashed_static_wasm",
+    "contentType": "application/wasm",
+    "forbidBareWasmBrWithoutContentEncoding": true,
+    "requireWebWorkerForLongCompute": true,
+    "rejectSpaHtmlFallback": true,
+    "cspDirective": "wasm-unsafe-eval"
+  },
+  "failurePolicy": {
+    "networkOrSubpackageFetchError": "clear_rejected_promise_and_allow_retry",
+    "unsupportedEnvironmentOrPolicyBlock": "fail_closed_with_diagnostic_message",
+    "corruptBinaryOrAbiMismatch": "destroy_instance_and_fail_closed",
+    "runtimeTrapOrOom": "destroy_instance_and_fail_closed",
+    "scopeInvalidationOrCancel": "abort_discard_result_and_zero_sensitive_memory"
+  },
+  "nodeVmGate": {
+    "forbidFreeGlobalWebAssemblyInAst": true,
+    "shadowStandardWebAssemblyInVm": true,
+    "enforceSubpackageLoadedBeforeInstantiate": true,
+    "decompressRealBrotliAsset": true,
+    "verifyZeroImportsAndZeroGlobalExports": true,
+    "verifyBothInstantiateReturnShapes": true,
+    "asyncEdgeScanScope": "all_emitted_js_files",
+    "requiredNegativeTests": [
+      "cold_start_zero_wasm_load_and_instantiation",
+      "first_use_loads_only_target_subpackage",
+      "concurrent_load_deduplication_single_instance",
+      "network_subpackage_fetch_failure_then_retry_recovery",
+      "unsupported_or_blocked_wasm_fail_closed",
+      "abi_version_mismatch_fail_closed",
+      "corrupt_brotli_or_wasm_binary_fail_closed",
+      "scope_invalidation_or_cancel_no_stale_writeback",
+      "repeated_open_close_active_handles_return_to_zero"
+    ]
+  }
+}

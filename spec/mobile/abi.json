@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 1,
+  "scope": "public-core",
+  "status": "required",
+  "abiVersion": 1,
+  "symbolPrefix": "sh_core_",
+  "rejectedBridges": [
+    {
+      "name": "flutter_rust_bridge",
+      "reason": "Tightly couples build hooks, macros, and runtime size across native targets including preview OHOS/Hvigor."
+    },
+    {
+      "name": "wasm-bindgen",
+      "reason": "Default JS glue pulls browser globals (URL, TextDecoder, import.meta.url) incompatible with WeChat JSCore and AST global gates, and splits ABI contracts."
+    }
+  ],
+  "cAbi": {
+    "headerGenerator": "cbindgen",
+    "dartBindingGenerator": "ffigen",
+    "dartRuntime": "dart:ffi",
+    "structFieldWidthRule": "fixed_width_int32_uint32_uint64_uint8_only_in_repr_c_structs",
+    "sizeTNote": "size_t varies by target pointer width (32-bit on armeabi-v7a, 64-bit on arm64/x86_64); bounded uint32_t limits are enforced at every entrypoint.",
+    "pointerReturnFailurePolicy": "Allocation and opaque handle constructor functions (sh_core_alloc, sh_core_cancel_token_new, sh_core_sha256_stream_init) return NULL on failure; release/cancel functions return void and are null-safe no-ops; pure metadata getters return unsigned integers; all other fallible operations return int32_t ShErrorCode.",
+    "mandatoryExports": [
+      "sh_core_abi_version",
+      "sh_core_capabilities",
+      "sh_core_alloc",
+      "sh_core_free",
+      "sh_core_cancel_token_new",
+      "sh_core_cancel_token_cancel",
+      "sh_core_cancel_token_free"
+    ],
+    "operations": [
+      {
+        "name": "sh_core_abi_version",
+        "capabilityBit": null,
+        "params": [],
+        "returnType": "uint32_t",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible constant version query returning ABI major version.",
+        "handleReleaseRule": "none"
+      },
+      {
+        "name": "sh_core_capabilities",
+        "capabilityBit": null,
+        "params": [],
+        "returnType": "uint64_t",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible bitmask query returning compiled capability flags.",
+        "handleReleaseRule": "none"
+      },
+      {
+        "name": "sh_core_alloc",
+        "capabilityBit": null,
+        "params": ["uint32_t byte_len"],
+        "returnType": "uint8_t*",
+        "maxInputBytes": 8388608,
+        "maxOutputBytes": 8388608,
+        "errorHandling": "Pointer-returning allocator; returns NULL if byte_len == 0, byte_len > 8388608, or allocation fails.",
+        "handleReleaseRule": "Release via paired sh_core_free(ptr, byte_len); null-safe."
+      },
+      {
+        "name": "sh_core_free",
+        "capabilityBit": null,
+        "params": ["uint8_t* ptr", "uint32_t byte_len"],
+        "returnType": "void",
+        "maxInputBytes": 8388608,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible void cleanup; null pointer is a safe no-op.",
+        "handleReleaseRule": "Null pointer is a safe no-op."
+      },
+      {
+        "name": "sh_core_cancel_token_new",
+        "capabilityBit": null,
+        "params": [],
+        "returnType": "ShCancelToken*",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Pointer-returning handle constructor; returns NULL on allocation failure.",
+        "handleReleaseRule": "Release via sh_core_cancel_token_free(token) after all worker threads finish using it."
+      },
+      {
+        "name": "sh_core_cancel_token_cancel",
+        "capabilityBit": null,
+        "params": ["ShCancelToken* token"],
+        "returnType": "void",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible void signal; null pointer is a safe no-op.",
+        "handleReleaseRule": "AtomicU32 Release store; null-safe; host must never write raw cancellation memory."
+      },
+      {
+        "name": "sh_core_cancel_token_free",
+        "capabilityBit": null,
+        "params": ["ShCancelToken* token"],
+        "returnType": "void",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible void cleanup; null pointer is a safe no-op.",
+        "handleReleaseRule": "Null pointer is a safe no-op."
+      },
+      {
+        "name": "sh_core_wiki_index_v1",
+        "capabilityBit": 0,
+        "params": [
+          "const uint8_t* in_ptr",
+          "uint32_t in_len",
+          "uint8_t* out_ptr",
+          "uint32_t out_cap",
+          "uint32_t* out_len",
+          "const ShCancelToken* cancel_token"
+        ],
+        "returnType": "int32_t",
+        "maxInputBytes": 4194304,
+        "maxOutputBytes": 4194304,
+        "structuralBounds": {
+          "maxNodes": 20000,
+          "maxDepth": 64,
+          "maxSparseTableCells": 20000
+        },
+        "errorHandling": "Returns int32_t ShErrorCode (SH_OK, SH_ERR_CANCELLED, SH_ERR_INVALID_ARG, SH_ERR_LIMIT_EXCEEDED, SH_ERR_BUFFER_TOO_SMALL, SH_ERR_INVALID_STRUCTURE, or SH_ERR_INTERNAL).",
+        "handleReleaseRule": "Caller owns input/output buffers; returns SH_ERR_BUFFER_TOO_SMALL with required out_len if out_cap is insufficient."
+      },
+      {
+        "name": "sh_core_sha256_oneshot",
+        "capabilityBit": 1,
+        "params": [
+          "const uint8_t* in_ptr",
+          "uint32_t in_len",
+          "uint8_t* out32_ptr",
+          "uint32_t out_cap"
+        ],
+        "returnType": "int32_t",
+        "maxInputBytes": 8388608,
+        "maxOutputBytes": 32,
+        "errorHandling": "Returns int32_t ShErrorCode (SH_OK, SH_ERR_INVALID_ARG, SH_ERR_LIMIT_EXCEEDED, or SH_ERR_BUFFER_TOO_SMALL if out_cap < 32; fixed 32-byte digest output has no out_len write-back parameter).",
+        "handleReleaseRule": "Caller provides 32-byte fixed output buffer; zero heap handle retained."
+      },
+      {
+        "name": "sh_core_sha256_stream_init",
+        "capabilityBit": 1,
+        "params": [],
+        "returnType": "ShSha256Ctx*",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Pointer-returning handle constructor; returns NULL on allocation failure.",
+        "handleReleaseRule": "Every non-null handle must be released via sh_core_sha256_stream_free(ctx), including on error or cancellation paths."
+      },
+      {
+        "name": "sh_core_sha256_stream_update",
+        "capabilityBit": 1,
+        "params": [
+          "ShSha256Ctx* ctx",
+          "const uint8_t* chunk_ptr",
+          "uint32_t chunk_len"
+        ],
+        "returnType": "int32_t",
+        "maxInputBytes": 4194304,
+        "maxOutputBytes": 0,
+        "errorHandling": "Returns int32_t ShErrorCode (SH_OK, SH_ERR_INVALID_ARG on null ctx or null non-empty chunk_ptr, SH_ERR_LIMIT_EXCEEDED if chunk_len > 4194304).",
+        "handleReleaseRule": "Borrows ctx; caller retains ownership and must still release via sh_core_sha256_stream_free(ctx)."
+      },
+      {
+        "name": "sh_core_sha256_stream_finalize",
+        "capabilityBit": 1,
+        "params": [
+          "ShSha256Ctx* ctx",
+          "uint8_t* out32_ptr",
+          "uint32_t out_cap"
+        ],
+        "returnType": "int32_t",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 32,
+        "errorHandling": "Returns int32_t ShErrorCode (SH_OK, SH_ERR_INVALID_ARG on null ctx/out32_ptr or already-finalized ctx, SH_ERR_BUFFER_TOO_SMALL if out_cap < 32; fixed 32-byte digest output has no out_len write-back parameter).",
+        "handleReleaseRule": "Writes 32-byte digest into caller buffer and marks ctx finalized; caller must still release ctx via sh_core_sha256_stream_free(ctx)."
+      },
+      {
+        "name": "sh_core_sha256_stream_free",
+        "capabilityBit": 1,
+        "params": ["ShSha256Ctx* ctx"],
+        "returnType": "void",
+        "maxInputBytes": 0,
+        "maxOutputBytes": 0,
+        "errorHandling": "Infallible void cleanup; null pointer is a safe no-op.",
+        "handleReleaseRule": "Zeroes internal digest state before freeing memory; null-safe; handle must not be reused after free."
+      }
+    ],
+    "panicPolicy": {
+      "profilePanic": "abort",
+      "catchUnwindCannotCatchAbort": true,
+      "fallibleResultContract": "For operations returning ShErrorCode, all expected validation, bounds, and arithmetic errors return Result mapped to int32_t error codes; pointer-returning allocation and handle constructor operations (sh_core_alloc, sh_core_cancel_token_new, sh_core_sha256_stream_init) follow their NULL-on-failure contract; unexpected invariant violations abort rather than unwinding across extern C."
+    },
+    "cancellationProtocol": {
+      "mechanism": "opaque_handle_atomic_u32_release_acquire",
+      "forbidRawHostMemoryWrites": true,
+      "forbidUint32PtrAsAtomicBool": true,
+      "chunkedStepAllowedForSingleThreadHosts": true
+    },
+    "dartExecutionPolicy": {
+      "requireWorkerIsolateForCompute": true,
+      "forbidIsLeafOnComputeOrBlocking": true,
+      "frameBudgetsReferencedMs": [16.67, 11.11, 8.33]
+    },
+    "memoryOwnership": "explicit_ptr_len_and_paired_alloc_free_with_null_safe_free"
+  },
+  "wasmLinearMemoryAbi": {
+    "target": "wasm32-unknown-unknown",
+    "allowedExportValueTypes": ["i32"],
+    "requiredExports": [
+      "memory",
+      "sh_core_abi_version",
+      "sh_core_capabilities",
+      "sh_core_alloc",
+      "sh_core_free",
+      "sh_core_wiki_index_v1",
+      "sh_core_sha256_oneshot",
+      "sh_core_sha256_stream_init",
+      "sh_core_sha256_stream_update",
+      "sh_core_sha256_stream_finalize",
+      "sh_core_sha256_stream_free"
+    ],
+    "importsAllowed": false,
+    "exportedGlobalsAllowed": false,
+    "initialLinearMemoryPages": 16,
+    "maxLinearMemoryPages": 128,
+    "maxLinearMemoryBytes": 8388608,
+    "reacquireTypedArrayAfterMemoryGrow": true,
+    "zeroSensitiveRegionsAfterTask": true,
+    "destroyInstanceOnTrap": true,
+    "int64Encoding": {
+      "requireJsBigInt": false,
+      "allowedEncodings": [
+        "little_endian_8_byte_memory_layout",
+        "split_lo_u32_hi_u32_i32_pair"
+      ]
+    }
+  },
+  "errorCodes": [
+    { "code": 0, "name": "SH_OK", "meaning": "Success" },
+    { "code": 1, "name": "SH_ERR_CANCELLED", "meaning": "Cancelled via opaque cancel handle" },
+    { "code": 2, "name": "SH_ERR_INVALID_ARG", "meaning": "Invalid pointer, length, or argument" },
+    { "code": 3, "name": "SH_ERR_LIMIT_EXCEEDED", "meaning": "Input, depth, node, table cell, or memory limit exceeded" },
+    { "code": 4, "name": "SH_ERR_BUFFER_TOO_SMALL", "meaning": "Caller output buffer too small; variable-length operations with an out_len parameter write back the required byte length, whereas fixed 32-byte digest operations (sh_core_sha256_oneshot, sh_core_sha256_stream_finalize) have no out_len write-back parameter and preserve the fixed 32-byte contract" },
+    { "code": 5, "name": "SH_ERR_INVALID_STRUCTURE", "meaning": "Malformed structural input" },
+    { "code": 6, "name": "SH_ERR_ABI_MISMATCH", "meaning": "ABI version mismatch" },
+    { "code": 7, "name": "SH_ERR_INTERNAL", "meaning": "Internal error returned via Result (never unwinds)" }
+  ]
+}
