@@ -90,9 +90,12 @@ final class ApiPushBindings implements PushBindings {
 
   @override
   Future<void> unbind(PushTermination reason) async {
-    // Logout revokes by access/refresh. Server revocation and closure clear
-    // the handle in the same transaction, including when the client is offline.
-    if (reason == PushTermination.optOut) await api.unbindNativePush();
+    // Both actions leave the current session usable. Revocation clears its
+    // registration on the server even when the device is offline.
+    if (reason == PushTermination.optOut ||
+        reason == PushTermination.closeAccount) {
+      await api.unbindNativePush();
+    }
   }
 }
 
@@ -125,9 +128,15 @@ class PushCoordinator implements bridge.PushEvents {
     _started = true;
     try {
       await port.initialize();
-      if (current != _generation) return;
+      if (current != _generation) {
+        await _stopIfIdle();
+        return;
+      }
       final allowed = await port.requestPermission();
-      if (current != _generation) return;
+      if (current != _generation) {
+        await _stopIfIdle();
+        return;
+      }
       if (!allowed) {
         await terminate(PushTermination.optOut);
         return;
@@ -138,6 +147,12 @@ class PushCoordinator implements bridge.PushEvents {
       if (current == _generation) await terminate(PushTermination.optOut);
       rethrow;
     }
+  }
+
+  // A late initialization or permission prompt may reactivate the SDK.
+  // A later opt-in can already own the same port by the time it returns.
+  Future<void> _stopIfIdle() async {
+    if (!_started) await port.stop().catchError((Object _) {});
   }
 
   // Renew a 24-hour lease only while the active account still opts in.

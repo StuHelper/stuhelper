@@ -416,11 +416,13 @@ void main() {
   }
 
   test(
-    'login supersedes a pending startup refresh without resetting the form',
+    'login supersedes a pending startup refresh and rotates its own 401 once',
     () async {
       final started = Completer<void>(), finish = Completer<void>();
+      final rotating = Completer<void>(), release = Completer<void>();
       final vault = MemoryVault()..value = 'refresh-old';
       String? revoked;
+      var rotations = 0;
       final s = controller(
         Transport((o) async {
           if (o.path.endsWith('/capabilities')) {
@@ -430,9 +432,22 @@ void main() {
             });
           }
           if (o.path.endsWith('/refresh')) {
+            if ((o.data as Map)['refresh_token'] == 'refresh-new') {
+              rotations++;
+              if (!rotating.isCompleted) rotating.complete();
+              await release.future;
+              return response(tokens('rotated'));
+            }
             started.complete();
             await finish.future;
             return response(tokens('stale'));
+          }
+          if (o.path.endsWith('/schools')) {
+            if (o.headers['Authorization'] == 'Bearer new') {
+              return response({}, status: 401);
+            }
+            expect(o.headers['Authorization'], 'Bearer rotated');
+            return response([]);
           }
           if (o.path.endsWith('/revoke')) {
             revoked = (o.data as Map)['refresh_token'] as String;
@@ -443,16 +458,36 @@ void main() {
         }),
         vault: vault,
       );
+      // Hold cancellation delivery even after Dio cancels the startup request.
+      s.http.createApiClient(
+        (dio) => dio.interceptors.add(
+          InterceptorsWrapper(
+            onError: (error, handler) async {
+              if (CancelToken.isCancel(error)) await finish.future;
+              handler.next(error);
+            },
+          ),
+        ),
+      );
       final startup = s.start();
       await started.future;
       final epoch = s.sessionEpoch;
       await s.local('one', 'example');
+      expect((s.http.access, vault.value), ('new', 'refresh-new'));
+      final read = s.api.listSchools();
+      await rotating.future.timeout(const Duration(seconds: 3));
+      final active = s.http.refreshSession(epoch);
       finish.complete();
       await startup;
+      expect(s.http.refreshSession(epoch), same(active));
+      release.complete();
+      expect(await read, isEmpty);
+      expect(rotations, 1);
       expect(revoked, 'refresh-old');
       expect(s.sessionEpoch, epoch);
-      expect(s.http.access, 'new');
-      expect(vault.value, 'refresh-new');
+      expect(s.user?.id, 'one');
+      expect(s.http.access, 'rotated');
+      expect(vault.value, 'refresh-rotated');
     },
   );
 
@@ -619,6 +654,62 @@ void main() {
       expect(parts, [chunkBytes, 27]);
     },
   );
+
+  for (final cause in ['memory pressure', 'LRU eviction', 'replacement']) {
+    test(
+      'in-flight 304 refetches once without a validator after $cause',
+      () async {
+        final sent = Completer<void>(), release = Completer<void>();
+        final validators = <String?>[];
+        final s = controller(
+          Transport((o) async {
+            if (o.queryParameters['q'] != 'target') {
+              return response(
+                const SearchPage(items: [], nextCursor: ''),
+                tag: '"other"',
+              );
+            }
+            validators.add(o.headers['If-None-Match'] as String?);
+            if (validators.length == 2) {
+              sent.complete();
+              await release.future;
+              return response(null, status: 304);
+            }
+            final version = validators.length;
+            return response(
+              SearchPage(items: const [], nextCursor: 'v$version'),
+              tag: '"v$version"',
+            );
+          }),
+        );
+        Future<SearchPage> read() => s.api.searchCatalog(q: 'target');
+        await read();
+        final pending = read();
+        await sent.future;
+        switch (cause) {
+          case 'memory pressure':
+            s.didHaveMemoryPressure();
+          case 'LRU eviction':
+            for (var i = 0; i < 128; i++) {
+              await s.api.searchCatalog(q: 'other-$i');
+            }
+          case 'replacement':
+            await read();
+        }
+        release.complete();
+        expect(
+          (await pending).nextCursor,
+          cause == 'replacement' ? 'v4' : 'v3',
+        );
+        expect(validators, [
+          null,
+          '"v1"',
+          if (cause == 'replacement') '"v1"',
+          null,
+        ]);
+      },
+    );
+  }
 
   test(
     '304 with Cache-Control: no-store evicts cache and refetches without stale data',

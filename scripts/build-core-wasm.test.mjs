@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { validateWasmBinaryStrictMvp } from './build-core-wasm.mjs'
 
@@ -12,6 +13,20 @@ const validate = (hex) => validateWasmBinaryStrictMvp(Buffer.from(hex, 'hex'))
 test('validates a bounded MVP module', () => {
   const result = validate(simple + '0a0601040041010b')
   assert.deepEqual(result.memoryLimits, { min: 16, max: 128 })
+})
+
+test('stream allocation returns zero at the WASM memory limit and recovers after free', async () => {
+  const bytes = readFileSync(new URL('../target/stuhelper-wasm/wiki.wasm', import.meta.url))
+  const { instance } = await WebAssembly.instantiate(bytes)
+  const { sh_core_sha256_stream_init: init, sh_core_sha256_stream_free: free } = instance.exports
+  const first = init()
+  assert.notEqual(first, 0)
+  while (init() !== 0) {
+    // Fill this isolated instance's bounded heap with live handles.
+  }
+  assert.equal(init(), 0)
+  free(first)
+  assert.notEqual(init(), 0)
 })
 
 for (const [name, hex] of [

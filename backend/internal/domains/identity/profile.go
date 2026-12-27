@@ -228,7 +228,8 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		if err := appcore.GuardClosure(ctx, tx, uid); err != nil {
 			return err
 		}
-		state, err := sqlc.New(tx).LockClosure(ctx, uid)
+		q := sqlc.New(tx)
+		state, err := q.LockClosure(ctx, uid)
 		if err != nil {
 			return err
 		}
@@ -238,10 +239,12 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		if err := a.PrecheckClosure(ctx, tx, uid); err != nil {
 			return err
 		}
-		var e error
-		request, e = sqlc.New(tx).RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
-		if e != nil {
-			return e
+		request, err = q.RequestClosure(ctx, sqlc.RequestClosureParams{Uid: uid, Days: int32(days)})
+		if err != nil {
+			return err
+		}
+		if err := q.ClearUserPushRegistrations(ctx, uid); err != nil {
+			return err
 		}
 		return a.notifyClosure(ctx, tx, uid, "account.closure_requested", request.Token)
 	})

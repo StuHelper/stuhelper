@@ -91,6 +91,16 @@ func (q *Queries) BindWechat(ctx context.Context, arg BindWechatParams) error {
 	return err
 }
 
+const clearUserPushRegistrations = `-- name: ClearUserPushRegistrations :exec
+UPDATE identity.sessions SET push_handle=NULL, push_expires_at=NULL
+WHERE user_id=$1::text::uuid AND push_handle IS NOT NULL
+`
+
+func (q *Queries) ClearUserPushRegistrations(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, clearUserPushRegistrations, uid)
+	return err
+}
+
 const consumeExchangeCode = `-- name: ConsumeExchangeCode :execrows
 UPDATE identity.auth_exchange_codes SET used_at=clock_timestamp()
 WHERE code_hash=$1 AND purpose=$2 AND client_kind=$3 AND redirect_uri=$4 AND code_challenge=$5

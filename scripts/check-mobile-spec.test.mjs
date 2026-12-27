@@ -12,6 +12,7 @@ import {
   collectOpenCoreScannedFiles,
   extractMarkdownHeadingSlugs,
   matchesWorkflowPathList,
+  parseWorkflowEventPaths,
   validateMarkdownLinksAndAnchors,
 } from './check-mobile-spec.mjs'
 
@@ -110,6 +111,23 @@ test('passes baseline checkMobileSpec on repository and covers all 31 Open-Core 
   const scanned = new Set(collectOpenCoreScannedFiles(repoRoot))
   for (const required of ['README.md', 'CONTRIBUTING.md', '.github/workflows/ci.yml']) {
     assert(scanned.has(required), `Missing ${required} from Open-Core scan list`)
+  }
+})
+
+test('Android manifest audit covers native and plugin changes on push and PR (MOB-PUSH-01)', () => {
+  const workflow = join(repoRoot, '.github/workflows/rust-mobile-artifacts.yml')
+  const paths = parseWorkflowEventPaths(readFileSync(workflow, 'utf8'))
+  for (const event of ['push', 'pull_request']) {
+    for (const file of [
+      'apps/native/android/app/src/main/AndroidManifest.xml',
+      'apps/native/pubspec.yaml',
+      'apps/native/pubspec.lock',
+      'apps/native/ffigen.yaml',
+      'scripts/check-android-push.py',
+      'Makefile',
+    ]) {
+      assert(matchesWorkflowPathList(paths[event], file), `${event} misses ${file}`)
+    }
   }
 })
 

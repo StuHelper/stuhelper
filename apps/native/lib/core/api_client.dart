@@ -173,7 +173,10 @@ class StuHelperApiClient {
   int _credentialRevision = 0;
   int get credentialRevision => _credentialRevision;
   set access(String? value) {
-    if (_access != value) _credentialRevision++;
+    if (_access != value) {
+      _credentialRevision++;
+      cancelPendingRefresh();
+    }
     _access = value;
   }
 
@@ -254,7 +257,7 @@ class StuHelperApiClient {
     closePreviews();
     _cancelAll();
     _cache.clear();
-    _refreshing = null;
+    cancelPendingRefresh();
     _activeChallenge = null;
     _activeChallengeMode = null;
     onAuthorizationLost?.call();
@@ -322,22 +325,26 @@ class StuHelperApiClient {
   int _refreshRevision = 0;
   int get refreshRevision => _refreshRevision;
 
+  void cancelPendingRefresh() => _refreshing = null;
+
   Future<String?> refreshSession(int epoch, {String? saved}) {
     _check(epoch);
-    return _refreshing ??= _rotate(epoch, saved);
+    final active = _refreshing;
+    if (active != null) return active;
+    late final Future<String?> pending;
+    pending = _rotate(epoch, saved).whenComplete(() {
+      if (identical(_refreshing, pending)) _refreshing = null;
+    });
+    return _refreshing = pending;
   }
 
   Future<String?> _rotate(int epoch, String? saved) async {
     final revision = credentialRevision;
-    try {
-      final token = await refresh(epoch, saved);
-      _check(epoch);
-      if (revision != credentialRevision || token == null) return null;
-      _refreshRevision++;
-      return _access = token;
-    } finally {
-      if (epoch == sessionEpoch) _refreshing = null;
-    }
+    final token = await refresh(epoch, saved);
+    _check(epoch);
+    if (revision != credentialRevision || token == null) return null;
+    _refreshRevision++;
+    return _access = token;
   }
 
   void _check(int epoch) {
@@ -809,7 +816,7 @@ class _SessionDio extends DioForNative {
     final baseHeaders = Map<String, Object?>.from(request.headers);
     var rotatedOnce = false;
     var challengedOnce = false;
-    var refetchedNoStore304 = false;
+    var refetched304 = false;
     final recovery = Zone.current[_inRecovery] == true;
     final validate = request.validateStatus;
     request.validateStatus = (status) =>
@@ -907,7 +914,9 @@ class _SessionDio extends DioForNative {
       } else {
         request.headers.remove('Authorization');
       }
-      final entry = cacheable && cacheCurrent() ? c._cache[key] : null;
+      final entry = cacheable && !refetched304 && cacheCurrent()
+          ? c._cache[key]
+          : null;
       request.headers.remove('If-None-Match');
       if (entry != null) request.headers['If-None-Match'] = entry.tag;
       try {
@@ -941,26 +950,24 @@ class _SessionDio extends DioForNative {
         }
         check();
         final status = statusOf(e);
-        if (status == 304 &&
-            cacheCurrent() &&
-            entry != null &&
-            c._cache[key] == entry &&
-            generation == c.denialEpoch) {
-          c._cache.remove(key);
-          if (_noReuse(e.response!.headers)) {
-            if (!refetchedNoStore304) {
-              refetchedNoStore304 = true;
-              continue;
-            }
-            reject();
+        if (status == 304 && entry != null) {
+          final sameEntry = c._cache[key] == entry;
+          if (sameEntry) c._cache.remove(key);
+          if (sameEntry &&
+              cacheCurrent() &&
+              generation == c.denialEpoch &&
+              !_noReuse(e.response!.headers)) {
+            c._cache[key] = entry;
+            return Response<T>(
+              requestOptions: request,
+              statusCode: 200,
+              data: entry.data as T?,
+              headers: e.response!.headers,
+            );
           }
-          c._cache[key] = entry;
-          return Response<T>(
-            requestOptions: request,
-            statusCode: 200,
-            data: entry.data as T?,
-            headers: e.response!.headers,
-          );
+          // Even if a newer entry exists, retry once without a validator.
+          refetched304 = true;
+          continue;
         }
         if (status != 401 && status != 403) rethrow;
         if (!sameIdentity()) reject();

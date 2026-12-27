@@ -3,6 +3,11 @@ on:
   push:
     branches: ['**']
     paths:
+      - 'apps/native/android/**'
+      - 'apps/native/pubspec.*'
+      - 'apps/native/ffigen.yaml'
+      - 'scripts/check-android-push.py'
+      - 'Makefile'
       - 'crates/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -14,6 +19,11 @@ on:
     tags: ['v*']
   pull_request:
     paths:
+      - 'apps/native/android/**'
+      - 'apps/native/pubspec.*'
+      - 'apps/native/ffigen.yaml'
+      - 'scripts/check-android-push.py'
+      - 'Makefile'
       - 'crates/**'
       - 'Cargo.toml'
       - 'Cargo.lock'

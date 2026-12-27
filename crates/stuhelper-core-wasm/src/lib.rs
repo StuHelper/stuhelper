@@ -164,8 +164,13 @@ pub unsafe extern "C" fn sh_core_sha256_oneshot(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sh_core_sha256_stream_init() -> u32 {
-    let boxed = Box::new(Sha256State::new());
-    Box::into_raw(boxed) as usize as u32
+    // SAFETY: the nonzero layout matches Box::from_raw in stream_free.
+    let ctx = unsafe { alloc::alloc::alloc(Layout::new::<Sha256State>()).cast::<Sha256State>() };
+    if ctx.is_null() {
+        return 0;
+    }
+    unsafe { ctx.write(Sha256State::new()) };
+    ctx as usize as u32
 }
 
 #[unsafe(no_mangle)]

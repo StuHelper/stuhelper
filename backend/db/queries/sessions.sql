@@ -107,6 +107,10 @@ WHERE id=sqlc.arg(sid)::text::uuid AND user_id=sqlc.arg(uid)::text::uuid
 UPDATE identity.sessions SET push_handle=$1,push_expires_at=$2
 WHERE token_family_id=$3 AND revoked_at IS NULL AND client_kind='native' AND $2>clock_timestamp();
 
+-- name: ClearUserPushRegistrations :exec
+UPDATE identity.sessions SET push_handle=NULL, push_expires_at=NULL
+WHERE user_id=sqlc.arg(uid)::text::uuid AND push_handle IS NOT NULL;
+
 -- name: ActivePushRegistrations :many
 SELECT push_handle FROM identity.sessions
 WHERE user_id=sqlc.arg(uid)::text::uuid AND revoked_at IS NULL AND push_handle IS NOT NULL

@@ -1,6 +1,6 @@
 //! Thin versioned C ABI wrapper over `stuhelper-core-rs` (`sh_core_*` symbols).
 
-use std::alloc::{Layout, alloc_zeroed, dealloc};
+use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use std::ptr;
 use std::slice;
 use zeroize::Zeroize;
@@ -67,9 +67,19 @@ pub unsafe extern "C" fn sh_core_free(ptr: *mut u8, byte_len: u32) {
     }
 }
 
+fn new_handle<T>(value: T) -> *mut T {
+    const { assert!(size_of::<T>() > 0) };
+    // SAFETY: the nonzero layout matches Box::from_raw in the corresponding free.
+    let handle = unsafe { alloc(Layout::new::<T>()).cast::<T>() };
+    if !handle.is_null() {
+        unsafe { handle.write(value) };
+    }
+    handle
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn sh_core_cancel_token_new() -> *mut ShCancelToken {
-    Box::into_raw(Box::new(ShCancelToken::new()))
+    new_handle(ShCancelToken::new())
 }
 
 #[unsafe(no_mangle)]
@@ -180,9 +190,9 @@ pub unsafe extern "C" fn sh_core_sha256_oneshot(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sh_core_sha256_stream_init() -> *mut ShSha256Ctx {
-    Box::into_raw(Box::new(ShSha256Ctx {
+    new_handle(ShSha256Ctx {
         inner: Sha256State::new(),
-    }))
+    })
 }
 
 #[unsafe(no_mangle)]

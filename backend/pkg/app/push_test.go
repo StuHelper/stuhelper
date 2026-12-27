@@ -59,7 +59,7 @@ func TestPushFamilyLifecycle(t *testing.T) {
 	if strings.Contains(sessions.Body.String(), "registration") || strings.Contains(sessions.Body.String(), "family") {
 		t.Fatal("binding exposed")
 	}
-	const registered = "SELECT count(*) FROM identity.sessions WHERE push_handle IS NOT NULL"
+	const registered = "SELECT count(*) FROM identity.sessions WHERE push_handle IS NOT NULL OR push_expires_at IS NOT NULL"
 	f.count(1, registered)
 	send := func(want int32) {
 		t.Helper()
@@ -95,6 +95,15 @@ func TestPushFamilyLifecycle(t *testing.T) {
 	phone = mobileClient(t, api, login())
 	phone.do("PUT", path, body, 204)
 	f.exec("UPDATE identity.sessions SET push_expires_at=now()-interval '1 minute' WHERE push_handle IS NOT NULL")
+	send(2)
+	phone.do("PUT", path, body, 204)
+	second := mobileClient(t, api, login())
+	second.do("PUT", path, body, 204)
+	f.count(2, registered)
+	web.do("POST", "profile/closure", "", 200)
+	f.count(0, registered)
+	web.do("DELETE", "profile/closure", "", 204)
+	f.count(0, registered)
 	send(2)
 	phone.do("PUT", path, body, 204)
 	f.exec("UPDATE identity.users SET status='closing',closure_requested_at=now()-interval '20 days',closure_effective_at=now()-interval '1 minute' WHERE id=$1", uid)

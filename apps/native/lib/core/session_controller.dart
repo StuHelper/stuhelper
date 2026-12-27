@@ -199,6 +199,7 @@ class SessionController extends Notifier<Principal?>
     // A login from the anonymous shell can supersede restore without changing
     // sessionEpoch. A late refusal from that exchange must not clear the login.
     _rotationRequest?.cancel();
+    http.cancelPendingRefresh();
     final intent = pendingIntent;
     _authSeq++;
     if (intent != null) {

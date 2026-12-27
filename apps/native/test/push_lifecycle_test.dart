@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/platform/push.dart';
 
+import 'mobile_fixture.dart' show MobileFixture;
 import 'platform_fakes.dart';
 import 'transport.dart';
 
@@ -12,6 +13,30 @@ const valid = {
   'eventType': 'inbox_changed',
   'opaqueEventId': '10469f4f65d34f4099afc90fad4304de',
 };
+
+class _DelayedPushPort extends FakePushPort {
+  _DelayedPushPort(this.stage);
+  final String stage;
+  final entered = Completer<void>(), release = Completer<void>();
+
+  Future<void> _pause() {
+    if (entered.isCompleted) return Future.value();
+    entered.complete();
+    return release.future;
+  }
+
+  @override
+  Future<void> initialize() async {
+    await super.initialize();
+    if (stage == 'initialize') await _pause();
+  }
+
+  @override
+  Future<bool> requestPermission() async {
+    if (stage == 'permission') await _pause();
+    return super.requestPermission();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -86,6 +111,83 @@ void main() {
         expect(port.stops, 1);
       },
     );
+  }
+  test(
+    'closing an account deletes the current push binding and stops renewal',
+    () async {
+      final requests = <String>[];
+      final s = controller(
+        Transport((o) {
+          requests.add('${o.method} ${o.path}');
+          return response(null, status: 204);
+        }),
+      );
+      final push = PushCoordinator(FakePushPort(), ApiPushBindings(s.api));
+      await push.configure(consentRequired: false, optIn: true);
+      await push.terminate(PushTermination.closeAccount);
+      push.tokenChanged('late');
+      await push.renewIfNeeded();
+      expect(push.hasBinding, isFalse);
+      expect(requests, [
+        'PUT /api/v1/auth/sessions/current/push',
+        'DELETE /api/v1/auth/sessions/current/push',
+      ]);
+    },
+  );
+  test(
+    'cancelling closure does not restore the previous push opt-in',
+    () async {
+      final fixture = MobileFixture();
+      final port = FakePushPort();
+      final bindings = FakePushBindings();
+      final s = controller(
+        Transport(fixture.handle),
+        push: PushCoordinator(port, bindings),
+      );
+      await s.local('demo', 'test');
+      await s.setNotificationsEnabled(true);
+      expect(bindings.bound, isTrue);
+      fixture.closing = true;
+      await s.recheck();
+      expect(bindings.bound, isFalse);
+      fixture.closing = false;
+      await s.recheck();
+      await s.push.renewIfNeeded();
+      expect(s.closing, isFalse);
+      expect(bindings.bound, isFalse);
+      expect(port.initializations, 1);
+    },
+  );
+  for (final stage in ['initialize', 'permission']) {
+    test('a late $stage cannot stop a newer opted-in session', () async {
+      final port = _DelayedPushPort(stage);
+      final bindings = FakePushBindings();
+      final push = PushCoordinator(port, bindings);
+      final old = push.configure(consentRequired: false, optIn: true);
+      await port.entered.future;
+      await push.terminate(PushTermination.logout);
+      await push.configure(consentRequired: false, optIn: true);
+      expect(push.hasBinding, isTrue);
+      port.release.complete();
+      await old;
+      expect(port.stops, 1);
+      expect(port.tokenRequests, 1);
+      expect(bindings.bound, isTrue);
+    });
+    test('a late $stage completion stops the SDK again after logout', () async {
+      final port = _DelayedPushPort(stage);
+      final bindings = FakePushBindings();
+      final push = PushCoordinator(port, bindings);
+      final pending = push.configure(consentRequired: false, optIn: true);
+      await port.entered.future;
+      await push.terminate(PushTermination.logout);
+      expect(port.stops, 1);
+      port.release.complete();
+      await pending;
+      expect(port.stops, 2);
+      expect(port.tokenRequests, 0);
+      expect(bindings.bound, isFalse);
+    });
   }
   test('a late device token cannot bind after logout', () async {
     final port = FakePushPort();
