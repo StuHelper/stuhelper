@@ -6,7 +6,7 @@
     <view wx:if="{{model.disabled}}" class="empty">{{msg['notFound.disabled']}}</view>
     <block wx:else>
     <view class="card">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
         <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
         <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>

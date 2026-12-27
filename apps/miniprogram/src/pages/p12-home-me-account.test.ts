@@ -3,6 +3,7 @@ import type { HttpError } from '@stuhelper/client-core'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import type { screen } from '../runtime/page'
 import type { Schema } from '../runtime/session'
+import styles from '../app.wxss?raw'
 import auth from './auth.wxml?raw'
 import discover from './discover.wxml?raw'
 import me from './me.wxml?raw'
@@ -423,6 +424,81 @@ it('reprojects real settings and keeps the visible section anchored without repl
   expect(settings).not.toContain('<t-cell')
   expect(requests).toHaveLength(0)
   page.onUnload()
+})
+
+it('gives form fields and standalone inputs a full label row in either direction', () => {
+  expect(favorites).toMatch(
+    /<t-form-item\b[^>]*\slabel="{{msg\['favorites\.name'\]}}"[^>]*>\s*<t-input\b[^>]*\sdata-field="name"/,
+  )
+  const templates = import.meta.glob<string>('../**/*.wxml', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  })
+  expect(Object.keys(templates).length).toBeGreaterThan(0)
+  const forms = /<t-form(?=[\s>])([^>]*)>([\s\S]*?)<\/t-form\s*>/g
+  const labeledInput = /<t-input(?=\s)[^>]*\slabel\s*=[^>]*>/g
+  let formCount = 0
+  for (const [path, template] of Object.entries(templates)) {
+    for (const [, attrs, body] of template.matchAll(forms)) {
+      formCount++
+      expect(body, path).not.toMatch(labeledInput)
+      if (!/<t-form-item\b/.test(body)) continue
+      expect(attrs, path).toMatch(/\slabel-align\s*=\s*"top"/)
+      expect(attrs, path).toMatch(/\slabel-width\s*=\s*"100%"/)
+      expect(attrs, path).toContain(`content-align="{{dir==='rtl'?'right':'left'}}"`)
+      expect(body, path).not.toMatch(/<t-form-item\b[^>]*\blabel-width\s*=/)
+    }
+    for (const [input] of template.replace(forms, '').matchAll(labeledInput)) {
+      expect(input, path).toMatch(/\slayout\s*=\s*"vertical"/)
+    }
+  }
+  expect(formCount).toBeGreaterThan(0)
+})
+
+it('stacks form children and stretches controls from the logical start of each row', () => {
+  const rules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+  function check(selector: string, ...declarations: string[]) {
+    const rule = rules.find(([, selectors]) =>
+      selectors.split(',').some((s) => s.trim() === selector),
+    )
+    const properties = rule?.[2].split(';').map((s) => s.trim())
+    expect(properties, selector).toEqual(expect.arrayContaining(declarations))
+  }
+  check(
+    '.sh-page .t-form',
+    'display: flex',
+    'flex-direction: column',
+    'min-width: 0',
+    'gap: var(--space-item)',
+  )
+  check(
+    '.sh-page .t-form__item.t-form--top',
+    'padding-block: 0',
+    '--td-form-item-border-color: transparent',
+  )
+  const controls = '.sh-page .t-form__item--top .t-form__controls-content'
+  check(controls, 'justify-content: flex-start')
+  for (const host of ['t-input', 't-radio-group', 't-textarea']) {
+    check(controls + ' > ' + host, 'flex: 1', 'width: 100%', 'min-width: 0')
+    check(controls + ' .' + host, 'flex: 1', 'width: 100%', 'min-width: 0')
+  }
+  for (const cell of ['t-cell', 't-cell > .t-cell', '.t-cell']) {
+    check('.sh-page > .stack > ' + cell, 'overflow: hidden', 'border-radius: var(--radius-sm)')
+  }
+  const vertical = '.sh-page .t-input--layout-vertical '
+  for (const wrap of ['.t-input__wrap--prefix', '.t-input__wrap']) {
+    check(vertical + wrap, 'width: 100%', 'min-width: 0')
+  }
+  check(
+    vertical + '.t-input__label:not(:empty)',
+    'width: 100%',
+    'max-width: 100%',
+    'margin-inline: 0',
+    'text-align: start',
+  )
+  check('.sh-page .t-input__control', 'text-align: start')
+  check('.sh-page .t-textarea__wrapper-inner', 'text-align: start')
 })
 
 it('uses the same default folder label in both pickers and disallows editing only the default', async () => {

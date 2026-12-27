@@ -8,7 +8,7 @@
       <t-button data-action="mine" bind:tap="act" size="small">{{msg['resources.mine']}}</t-button>
       <t-button data-action="all" bind:tap="act" size="small">{{msg['common.all']}}</t-button>
     </view>
-    <t-input label="{{msg['common.search']}}" value="{{form.q}}" data-field="q" bind:change="change"/>
+    <t-input layout="vertical" label="{{msg['common.search']}}" value="{{form.q}}" data-field="q" bind:change="change"/>
     <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="load" wx:if="{{!model.mine}}"/>
     <t-button data-action="load" bind:tap="act" size="small" theme="primary">{{msg['common.search']}}</t-button>
     <view wx:for="{{model.items}}" wx:key="id" class="card">

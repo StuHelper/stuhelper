@@ -10,7 +10,7 @@
         <t-button size="small" data-action="exportAll" data-mode="file" bind:tap="act">{{msg['mp.exportFile']}}</t-button>
       </view>
       <view class="card">
-        <t-form required-mark="{{false}}" data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
           <t-radio-group value="{{form.folder}}" options="{{model.folders}}" data-field="folder" bind:change="change" data-action="list"/>
           <t-form-item name="name" label="{{msg['favorites.name']}}"><t-input value="{{form.name}}" data-field="name" bind:change="change"/></t-form-item>
           <view class="row">

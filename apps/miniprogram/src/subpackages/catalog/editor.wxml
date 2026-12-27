@@ -29,7 +29,7 @@
       </block>
       <block wx:else>
         <view class="card">
-          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <text class="title">{{msg['academic.kind.'+model.kind]}}</text>
             <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
             <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" maxlength="20000" data-field="body" bind:change="change" autosize/>
@@ -57,13 +57,13 @@
           </t-form>
         </view>
         <view class="card" wx:if="{{model.isCourse}}">
-          <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <text class="title">{{msg['academic.assessment.title']}}</text>
             <t-radio-group value="{{form.assessment}}" options="{{model.assessments}}" data-field="assessment" bind:change="change" allow-uncheck="{{!model.hasAssessment}}"/>
             <text class="title">{{msg['academic.grade.label']}}</text>
             <text class="muted">{{msg['academic.grade.hint']}}</text>
             <t-radio-group value="{{form.scale}}" options="{{model.scales}}" data-field="scale" data-action="scale" bind:change="change"/>
-            <t-input wx:if="{{form.scale==='percent'}}" data-field="score" value="{{form.score}}" label="{{msg['academic.grade.percentLabel']}}" type="number" bind:change="change"/>
+            <t-form-item wx:if="{{form.scale==='percent'}}" name="score" label="{{msg['academic.grade.percentLabel']}}"><t-input data-field="score" value="{{form.score}}" type="number" bind:change="change"/></t-form-item>
             <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" bind:change="change"/>
           </t-form>
         </view>

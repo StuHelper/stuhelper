@@ -28,7 +28,7 @@
         <t-tab-panel wx:for="{{model.sections}}" wx:key="value" value="{{item.value}}" label="{{item.label}}"/>
       </t-tabs>
       <view class="card" wx:if="{{!closing && model.manager && form.section==='announcements'}}">
-        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
           <t-form-item name="title" label="{{msg['groups.fields.announcementTitle']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
           <t-textarea placeholder="{{msg['groups.fields.announcementBody']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
           <t-cell title="{{msg['groups.pinAnnouncement']}}"><t-switch slot="note" value="{{flags.pinned}}" data-field="pinned" bind:change="change"/></t-cell>
@@ -36,7 +36,7 @@
         </t-form>
       </view>
       <view class="card" wx:if="{{!closing && model.manager && form.section==='invites'}}">
-        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
           <t-form-item name="uses" label="{{msg['groups.fields.maxUses']}}"><t-input value="{{form.uses}}" data-field="uses" bind:change="change" type="number"/></t-form-item>
           <t-form-item name="days" label="{{msg['groups.fields.expiresDays']}}"><t-input value="{{form.days}}" data-field="days" bind:change="change" type="number"/></t-form-item>
           <t-button data-action="issue" bind:tap="act" size="small">{{msg['groups.createInvite']}}</t-button>

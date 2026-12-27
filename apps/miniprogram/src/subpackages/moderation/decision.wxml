@@ -20,11 +20,11 @@
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <text wx:if="{{model.actions.length}}" class="title">{{msg['quick.action']}}</text>
         <t-radio-group wx:if="{{model.actions.length}}" value="{{form.decision}}" options="{{model.actions}}" data-field="decision" bind:change="change" data-action="select"/>
-        <block wx:if="{{model.destructive}}">
+        <view class="stack" wx:if="{{model.destructive}}">
           <text class="title">{{msg['quick.category']}}</text>
-          <text wx:if="{{!form.category}}">{{msg['violation.required']}}</text>
+          <text class="hint" wx:if="{{!form.category}}">{{msg['violation.required']}}</text>
           <t-radio-group allow-uncheck value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-        </block>
+        </view>
         <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" adjust-position="{{true}}" cursor-spacing="{{24}}" autosize maxlength="{{500}}"/>
         <t-button data-action="reveal" bind:tap="act" size="small" wx:if="{{model.reveal}}" disabled="{{!model.superuser && !form.reason}}" data-confirm="quick.audit">{{msg['quick.reveal']}}</t-button>
         <text class="error" wx:if="{{model.author}}">{{model.author.display_name}} · @{{model.author.username}} · {{model.author.user_id}}</text>

@@ -167,6 +167,19 @@ it('shows authorized case facts and never copies an allegation into a decision',
   }
 })
 
+it('stacks the category and its empty-selection hint above the destructive action options', () => {
+  const template = readFileSync(new URL('decision.wxml', import.meta.url), 'utf8')
+  const category = template.match(/<view class="stack" wx:if="{{model\.destructive}}">([\s\S]*?)<\/view>/)?.[1]
+  expect(category).toContain(`<text class="title">{{msg['quick.category']}}</text>`)
+  expect(category).toContain(
+    `<text class="hint" wx:if="{{!form.category}}">{{msg['violation.required']}}</text>`,
+  )
+  expect(category).toMatch(/<t-radio-group [^>]*allow-uncheck[^>]*value="{{form\.category}}"/)
+  expect(template).toMatch(
+    /data-action="submit"[^>]*disabled="[^"]*model\.destructive && !form\.category/,
+  )
+})
+
 it('keeps the reason and submit control inside the scroll area above a wrapping safe-area bar', () => {
   const source = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
   const template = source('decision.wxml')

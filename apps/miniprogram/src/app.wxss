@@ -70,7 +70,8 @@ page,
 .card,
 .hero,
 .column,
-.sheet {
+.sheet,
+.sh-page .t-form {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -246,10 +247,56 @@ page,
   display: block;
   min-width: 0;
 }
+.sh-page .t-form__item.t-form--top {
+  padding-block: 0;
+  --td-form-item-border-color: transparent;
+}
+.sh-page .t-form__label--top {
+  padding-inline: 0;
+  word-break: normal;
+}
+.sh-page .t-form__item--top .t-form__controls-content {
+  justify-content: flex-start;
+  --td-input-border-left-space: 0;
+  --td-radio-vertical-padding: var(--td-spacer-2) 0;
+}
+.sh-page .t-form__item--top .t-form__controls-content > t-input,
+.sh-page .t-form__item--top .t-form__controls-content > t-radio-group,
+.sh-page .t-form__item--top .t-form__controls-content > t-textarea,
+.sh-page .t-form__item--top .t-form__controls-content .t-input,
+.sh-page .t-form__item--top .t-form__controls-content .t-radio-group,
+.sh-page .t-form__item--top .t-form__controls-content .t-textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+.sh-page .t-form__item--top .t-radio__border {
+  inset-inline: 0;
+}
+.sh-page .t-input--layout-vertical {
+  --td-input-border-right-space: var(--td-spacer-2);
+}
+.sh-page .t-input--layout-vertical .t-input__wrap--prefix,
+.sh-page .t-input--layout-vertical .t-input__wrap {
+  width: 100%;
+  min-width: 0;
+}
+.sh-page .t-input--layout-vertical .t-input__label:not(:empty) {
+  width: 100%;
+  max-width: 100%;
+  margin-inline: 0;
+  text-align: start;
+}
+.sh-page .t-input__control,
+.sh-page .t-textarea__wrapper-inner {
+  text-align: start;
+}
 .sh-page t-loading {
   align-self: center;
 }
-.sh-page > .stack > t-cell {
+.sh-page > .stack > t-cell,
+.sh-page > .stack > t-cell > .t-cell,
+.sh-page > .stack > .t-cell {
   overflow: hidden;
   border-radius: var(--radius-sm);
 }

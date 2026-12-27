@@ -9,7 +9,7 @@
       <t-button wx:if="{{!closing}}" icon="add" theme="primary" data-action="create" bind:tap="act" size="small">{{msg['groups.new']}}</t-button>
     </view>
     <view class="card" wx:if="{{model.create}}">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="name" label="{{msg['groups.fields.name']}}"><t-input value="{{form.name}}" data-field="name" bind:change="change"/></t-form-item>
         <t-textarea placeholder="{{msg['groups.fields.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
         <text>{{msg['groups.kind']}}</text>
@@ -22,7 +22,7 @@
       </t-form>
     </view>
     <view class="card" wx:else>
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="invite" label="{{msg['groups.fields.inviteCode']}}"><t-input value="{{form.invite}}" data-field="invite" bind:change="change"/></t-form-item>
         <t-button data-action="invite" bind:tap="act" size="small">{{msg['groups.joinByInvite']}}</t-button>
         <t-search shape="round" data-field="q" bind:change="change" value="{{form.q}}" bind:submit="retry" placeholder="{{msg['groups.searchPlaceholder']}}"/>

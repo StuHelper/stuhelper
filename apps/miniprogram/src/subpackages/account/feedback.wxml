@@ -12,7 +12,7 @@
       <t-button variant="outline" size="small" data-action="back" bind:tap="act">{{msg['feedback.title']}}</t-button>
       <view class="card" wx:if="{{model.creating}}">
         <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-        <t-input label="{{msg['feedback.subject']}}" value="{{form.subject}}" data-field="subject" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['feedback.subject']}}" value="{{form.subject}}" data-field="subject" bind:change="change"/>
       </view>
       <block wx:else>
         <text class="title">{{model.ticket.subject}} · {{msg['feedback.states.'+model.ticket.state]}}</text>

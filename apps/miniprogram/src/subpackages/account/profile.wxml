@@ -4,7 +4,7 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <view class="card" wx:if="{{!closing}}">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
         <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" bind:change="change"/></t-form-item>
         <text wx:if="{{model.display_name_review_state}}" class="muted">{{msg['profile.reviewState.'+model.display_name_review_state]}} {{model.pending_display_name}}</text>
@@ -23,7 +23,7 @@
       </t-form>
     </view>
     <view class="card" id="closure">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <view class="line error"><t-icon name="secured"/><text class="strong">{{msg['security.closure.title']}}</text></view>
         <text>{{msg['security.closure.hint']}}</text>
         <block wx:if="{{!model.closing}}">

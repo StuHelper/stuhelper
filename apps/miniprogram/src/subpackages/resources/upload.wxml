@@ -4,7 +4,7 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <view class="card">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="title" label="{{msg['resources.name']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
         <t-textarea placeholder="{{msg['resources.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
         <t-radio-group value="{{form.access}}" options="{{model.levels}}" data-field="access" bind:change="change"/>
