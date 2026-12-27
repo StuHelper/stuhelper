@@ -126,6 +126,8 @@ class SessionController extends Notifier<Principal?>
 
   final SchoolStore schoolStore;
   final unreadCount = ValueNotifier<int?>(null);
+  UnreadSummary? _unreadSummary;
+  UnreadSummary? get unreadSummary => _unreadSummary;
   final reconfirmed = ValueNotifier<({int sessionEpoch, int denialEpoch})?>(
     null,
   );
@@ -184,7 +186,18 @@ class SessionController extends Notifier<Principal?>
       Map.unmodifiable({
         for (final e in params.entries)
           if ((fields.contains(e.key) ||
-                  (route == 'wikiPage' && e.key == 'anchor')) &&
+                  (route == 'wikiPage' && e.key == 'anchor') ||
+                  (route == 'feedback' &&
+                      const {
+                        'wikiSchool',
+                        'wikiCode',
+                        'wikiVersion',
+                      }.contains(e.key)) ||
+                  (route == 'publicProfile' && e.key == 'username') ||
+                  (route == 'legalReading' && e.key == 'version') ||
+                  (route == 'upload' && e.key == 'directory') ||
+                  (route == 'publish' &&
+                      const {'campus', 'zone'}.contains(e.key))) &&
               RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(e.value))
             e.key: e.value,
       }),
@@ -329,6 +342,7 @@ class SessionController extends Notifier<Principal?>
 
   void _clearUnread() {
     _unreadRequest++;
+    _unreadSummary = null;
     unreadCount.value = null;
     unreadError.value = null;
   }
@@ -341,6 +355,7 @@ class SessionController extends Notifier<Principal?>
         request == _unreadRequest &&
         member &&
         capabilities.contains('notifications')) {
+      _unreadSummary = result;
       unreadCount.value = result.count;
       unreadError.value = null;
     }
@@ -357,6 +372,7 @@ class SessionController extends Notifier<Principal?>
     try {
       final summary = await api.getNotificationUnreadCount();
       if (!ref.mounted || request != _unreadRequest) return;
+      _unreadSummary = summary;
       unreadCount.value = summary.count;
       unreadError.value = null;
     } catch (e) {

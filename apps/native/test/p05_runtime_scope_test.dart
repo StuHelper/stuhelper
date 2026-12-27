@@ -559,7 +559,17 @@ void main() {
     expect(s.pendingIntent!.school, 'west');
     expect(
       routes.entries.where((e) => e.value.protectedContent).map((e) => e.key),
-      unorderedEquals(['subject', 'resource', 'review', 'wiki', 'wikiPage']),
+      unorderedEquals([
+        'subject',
+        'resource',
+        'review',
+        'wiki',
+        'wikiPage',
+        'wikiEditor',
+        'wikiWorkspace',
+        'wikiHistory',
+        'group',
+      ]),
     );
   });
 

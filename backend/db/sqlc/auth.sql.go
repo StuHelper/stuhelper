@@ -119,7 +119,7 @@ func (q *Queries) Logout(ctx context.Context, tokenHash []byte) error {
 }
 
 const lookupBearer = `-- name: LookupBearer :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
 WHERE s.auth_kind='bearer' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
@@ -132,6 +132,7 @@ type LookupBearerRow struct {
 	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
 	CsrfToken          string             `json:"csrf_token"`
 	SessionID          string             `json:"session_id"`
+	ClientKind         string             `json:"client_kind"`
 }
 
 func (q *Queries) LookupBearer(ctx context.Context, tokenHash []byte) (LookupBearerRow, error) {
@@ -144,12 +145,13 @@ func (q *Queries) LookupBearer(ctx context.Context, tokenHash []byte) (LookupBea
 		&i.ClosureEffectiveAt,
 		&i.CsrfToken,
 		&i.SessionID,
+		&i.ClientKind,
 	)
 	return i, err
 }
 
 const lookupCookie = `-- name: LookupCookie :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
 WHERE s.auth_kind='cookie' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
@@ -162,6 +164,7 @@ type LookupCookieRow struct {
 	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
 	CsrfToken          string             `json:"csrf_token"`
 	SessionID          string             `json:"session_id"`
+	ClientKind         string             `json:"client_kind"`
 }
 
 func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCookieRow, error) {
@@ -174,6 +177,7 @@ func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCoo
 		&i.ClosureEffectiveAt,
 		&i.CsrfToken,
 		&i.SessionID,
+		&i.ClientKind,
 	)
 	return i, err
 }

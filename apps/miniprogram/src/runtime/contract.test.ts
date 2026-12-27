@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { it, expect, vi } from 'vitest'
 import { HttpClient } from '@stuhelper/client-core'
-import type { screen } from './page'
+import type { Binding, screen } from './page'
 import {
   createWechatTransport,
   type WechatRequestOptions,
@@ -29,6 +29,7 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     const block = 4 * 1024 * 1024
     const bridge = {
       navigateBack: vi.fn(),
+      showToast: vi.fn(),
       pageScrollTo: vi.fn(),
       chooseMessageFile: async () => ({
         tempFiles: [{ path: 'fixture', size: block + 7, name: 'notes.txt' }],
@@ -202,6 +203,8 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
       () => import('../subpackages/catalog/editor'),
       () => import('../subpackages/account/notifications'),
       () => import('../subpackages/account/settings'),
+      () => import('../subpackages/account/developerApps'),
+      () => import('../subpackages/wiki/wikiWorkspace'),
     ]) {
       await load()
       const rootState: Record<string, unknown> = {}
@@ -253,6 +256,25 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
         expect(rootState.model).toMatchObject({
           boxes: ['', 'interaction', 'review', 'verification', 'system'],
         })
+      }
+      if (route === 'developerApps') {
+        const view = (root as typeof root & Binding).context!
+        const name = 'Integration study calendar'
+        await root.perform('createApp')
+        view.fill({ name, clientType: 'public', redirects: 'https://calendar.example.org/sign-in' })
+        await root.perform('saveApp')
+        expect(rootState.error).toBe('')
+        const app = (await api().GET('/api/v1/me/developer-apps')).data!.items.find((a) => a.name === name)!
+        expect(app.client_type).toBe('public')
+        expect(rootState.model).toMatchObject({ items: [expect.objectContaining({ id: app.id })] })
+        await root.perform('editApp', { id: app.id })
+        view.fill({ description: 'Updated from a Mini Program' })
+        await root.perform('saveApp')
+        expect(rootState.error).toBe('')
+        expect((await api().GET('/api/v1/me/developer-apps')).data!.items[0].description).toBe('Updated from a Mini Program')
+        await root.perform('revokeApp', { id: app.id })
+        expect(rootState.error).toBe('')
+        expect(rootState.model).toMatchObject({ items: [expect.objectContaining({ state: 'revoked' })] })
       }
       if (route === 'settings') {
         expect(rootState.model).toMatchObject({

@@ -33,12 +33,24 @@ const document = {
 
 async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknown) {
   const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
-  const unlink = vi.fn(),
+  const drawImage = vi.fn(),
     abort = vi.fn(),
     navigateTo = vi.fn(),
     pageScrollTo = vi.fn()
   const requests: WechatRequestOptions[] = []
-  const downloads: WechatMiniprogram.DownloadFileOption[] = []
+  const downloads: WechatRequestOptions[] = []
+  const canvas = {
+    width: 0, height: 0, getContext: () => ({ drawImage }),
+    createImage: () => ({
+      width: 2400, height: 1200, onload: () => {},
+      set src(s: string) { if (s) queueMicrotask(() => this.onload()) },
+    }),
+  }
+  const query = {
+    select: () => query,
+    fields: () => query,
+    exec: (done: (data: unknown[]) => void) => done([{ node: canvas, width: 360 }]),
+  }
   vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki })
   vi.stubGlobal('Page', register)
   vi.stubGlobal('wx', {
@@ -47,20 +59,21 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
     navigateTo,
     pageScrollTo,
     showToast: vi.fn(),
-    getFileSystemManager: () => ({ unlink }),
-    downloadFile(options: WechatMiniprogram.DownloadFileOption) {
-      downloads.push(options)
-      return { abort }
-    },
+    createSelectorQuery: () => query,
+    arrayBufferToBase64: () => 'AAAAAAA=',
     request(o: WechatRequestOptions) {
       requests.push(o)
       const url = new URL(o.url)
+      if (url.pathname.includes('/images/')) {
+        downloads.push(o)
+        return { abort }
+      }
       const result = url.pathname.endsWith('/unread-count')
         ? { count: 0, by_box: { interaction: 0, review: 0, system: 0, verification: 0 } }
         : respond(url)
       queueMicrotask(() =>
         o.success({
-          header: { 'Content-Type': 'application/json' },
+          header: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
           statusCode: 200,
           data: new TextEncoder().encode(JSON.stringify(result)).buffer,
         }),
@@ -96,11 +109,13 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
   page.onShow()
   await vi.waitFor(() => expect(state).toMatchObject({ active: true, busy: false, error: '' }))
   function finish(statusCode: number, i = 0) {
-    downloads[i].success?.({
-      statusCode,
-      tempFilePath: 'temporary-' + i,
-    } as WechatMiniprogram.DownloadFileSuccessCallbackResult)
-    downloads[i].complete?.({ errMsg: 'ok' })
+    downloads[i].success({
+      statusCode, header: {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'no-store',
+        'X-StuHelper-Delivery-Purpose': 'memory_only',
+      }, data: new ArrayBuffer(5),
+    })
   }
   return {
     page,
@@ -108,7 +123,8 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
     session,
     downloads,
     finish,
-    unlink,
+    drawImage,
+    canvas,
     abort,
     navigateTo,
     pageScrollTo,
@@ -147,7 +163,7 @@ it('windows by UTF-8 bytes and mounts images only in the selected heading window
       { index: 7, parent_index: 0, type: 'image', asset_id: asset },
     ],
   }
-  const { page, downloads, pageScrollTo, state, abort, finish, unlink } = await mount(
+  const { page, downloads, pageScrollTo, state, abort, finish, drawImage } = await mount(
     () => import('./page'), u => u.pathname === base ? long : read(u),
   )
   expect(state['model.windowCount']).toBe(2)
@@ -155,44 +171,43 @@ it('windows by UTF-8 bytes and mounts images only in the selected heading window
   expect(downloads).toHaveLength(0)
   await page.perform('jump', { anchor: 'later' })
   expect(state['model.windowIndex']).toBe(1)
-  expect(downloads).toHaveLength(1)
+  await vi.waitFor(() => expect(downloads).toHaveLength(1))
   expect(pageScrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ selector: '#heading-5' }))
   await page.perform('readWindow', { index: '0' })
   expect(abort).toHaveBeenCalled()
   finish(200)
-  await vi.waitFor(() => expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-0' }))
+  expect(drawImage).not.toHaveBeenCalled()
   expect(state['model.images']).toEqual({})
   expect(state['model.windowIndex']).toBe(0)
   page.onUnload()
 })
 
-it('loads scoped images, retries failure, scrolls by safe id and unlinks on unload', async () => {
-  const { page, downloads, finish, state, unlink, pageScrollTo } = await mount(
+it('loads scoped bytes, retries failure, scrolls by safe id and releases the canvas on unload', async () => {
+  const { page, downloads, finish, state, drawImage, canvas, pageScrollTo } = await mount(
     () => import('./page'),
     read,
   )
   expect(downloads[0].url.endsWith(url)).toBe(true)
-  expect(downloads[0].header).toMatchObject({
-    Authorization: 'Bearer access',
-    'Cache-Control': 'no-store',
-  })
+  expect(new Headers(downloads[0].header).get('Authorization')).toBe('Bearer access')
+  expect(new Headers(downloads[0].header).get('Cache-Control')).toBe('no-store')
   expect(pageScrollTo).toHaveBeenCalledWith(expect.objectContaining({ selector: '#heading-1' }))
   finish(500)
   await vi.waitFor(() => expect(state['model.images']).toMatchObject({ [asset]: { failed: true } }))
   await page.perform('retryImage', { id: asset })
+  await vi.waitFor(() => expect(downloads).toHaveLength(2))
   finish(200, 1)
-  await vi.waitFor(() =>
-    expect(state['model.images']).toMatchObject({ [asset]: { path: 'temporary-1' } }),
-  )
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalledOnce())
+  expect(canvas.width).toBeLessThanOrEqual(1280)
+  expect(JSON.stringify(state)).not.toContain('base64')
   page.onUnload()
-  expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-1' })
+  expect(canvas.width).toBe(0)
   expect(page.context).toBeUndefined()
 })
 
 it.each([401, 403, 'session', 'unload'] as const)(
-  'clears the reader and discards late files on %s',
+  'clears the reader and discards late bytes on %s',
   async (cause) => {
-    const { page, finish, abort, unlink, state } = await mount(() => import('./page'), read)
+    const { page, finish, abort, drawImage, state } = await mount(() => import('./page'), read)
     if (typeof cause === 'number') finish(cause)
     else {
       if (cause === 'session') (await import('../../runtime/session')).clearSession()
@@ -200,7 +215,8 @@ it.each([401, 403, 'session', 'unload'] as const)(
       expect(abort).toHaveBeenCalled()
       finish(200)
     }
-    await vi.waitFor(() => expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-0' }))
+    await vi.waitFor(() => expect(page.context).toBeUndefined())
+    expect(drawImage).not.toHaveBeenCalled()
     expect(state.model).toEqual({})
     expect(page.context).toBeUndefined()
     page.onUnload()
@@ -325,5 +341,20 @@ it('loads history summaries and sends distinct favorite and report keys for the 
     revision_id: revision,
     reason: 'fix',
   })
+  page.onUnload()
+})
+
+it('offers only real heading links and copies them only after confirmation', async () => {
+  const { page, state } = await mount(() => import('./page'), read)
+  const copy = vi.fn()
+  Object.assign(wx, { setClipboardData: copy })
+  await page.perform('sectionLink', { anchor: 'not-an-anchor' })
+  expect(state['model.externalLink']).toBe('')
+  await page.perform('sectionLink', { anchor: 'top' })
+  expect(state['model.externalLink']).toBe('wiki://' + code + '#top')
+  expect(copy).not.toHaveBeenCalled()
+  await page.perform('copy')
+  expect(copy).toHaveBeenCalledWith({ data: 'wiki://' + code + '#top' })
+  expect(state['model.externalLink']).toBe('')
   page.onUnload()
 })

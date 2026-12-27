@@ -1,5 +1,5 @@
 import { routes, targets, corePath, type Route } from './core-routes'
-import type { ChallengeHandler, HttpError, NotificationTarget } from '@stuhelper/client-core'
+import type { components, ChallengeHandler, HttpError, NotificationTarget } from '@stuhelper/client-core'
 
 export type MiniProgramClearReason =
   | 'session'
@@ -13,6 +13,7 @@ export interface MiniProgramRouteMeta {
   path: string
   title: string
   member?: boolean
+  consentExempt?: boolean
   capability?: string
   permission?: string
   sensitive?: boolean
@@ -83,6 +84,15 @@ export interface MiniProgramExtension {
   routes?: Record<string, MiniProgramRouteMeta>
   entries?: readonly MiniProgramSlotEntry[]
   targets?: Record<string, string>
+  communityTargets?: Readonly<Record<string, {
+    labelKey: string
+    caption?(card: components['schemas']['CommunityLinkedCard']): string | undefined
+    search(
+      school: string,
+      query: { q?: string; id?: string },
+      signal: AbortSignal,
+    ): Promise<{ id: string; name: string }[]>
+  }>>
   /** Suggest slugs only. The core validates the active directory and uniqueness. */
   resolveDefaultSchool?: (context: {
     signal: AbortSignal
@@ -184,6 +194,29 @@ export function extensionRouteMeta(route: string): MiniProgramRouteMeta | undefi
     if (ext.routes && Object.hasOwn(ext.routes, route)) return ext.routes[route]
   }
   return undefined
+}
+
+// Expose only the text and link identifiers needed by the template. A
+// missing or mismatched card must never fall through to the legacy fields.
+export function communityCard(
+  post: Pick<
+    Extract<components['schemas']['CommunityPost'], { title: string }>,
+    'linked_card' | 'linked_kind' | 'linked_id' | 'unavailable_reason'
+  >,
+) {
+  const card = post.linked_card
+  if (!card) return
+  if (post.unavailable_reason || !card.available ||
+      post.linked_kind !== card.kind || post.linked_id !== card.id)
+    return { available: false }
+  const provider = registered.find(ext =>
+    ext.communityTargets && Object.hasOwn(ext.communityTargets, card.kind),
+  )?.communityTargets?.[card.kind]
+  const fallback = typeof card.meta?.caption === 'string' ? card.meta.caption : ''
+  return {
+    available: true, id: card.id, code: card.code, kind: card.kind, title: card.title,
+    subtitle: provider?.caption?.(card) || card.subtitle || fallback,
+  }
 }
 
 export function extensionTargetRoute(kind: string): string | undefined {

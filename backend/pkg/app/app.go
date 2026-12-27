@@ -68,7 +68,10 @@ const (
  DeliveryExplicitExport = appcore.DeliveryExplicitExport
  DeliveryMemoryOnly = appcore.DeliveryMemoryOnly
  DeliveryHeader = appcore.DeliveryHeader
+ StreamStatusHeader = appcore.StreamStatusHeader
 )
+
+func FullStreamHeader() *huma.Param { return appcore.FullStreamHeader() }
 
 type DeliveryPurpose = appcore.DeliveryPurpose
 type PushGateway = appcore.PushGateway

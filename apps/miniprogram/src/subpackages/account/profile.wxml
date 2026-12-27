@@ -3,37 +3,99 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card" wx:if="{{!closing}}">
-      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
-        <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" bind:change="change"/></t-form-item>
-        <text wx:if="{{model.display_name_review_state}}" class="muted">{{msg['profile.reviewState.'+model.display_name_review_state]}} {{model.pending_display_name}}</text>
-        <view class="row">
-          <t-button data-action="uploadAvatar" bind:tap="act" size="small">{{msg['profile.uploadAvatar']}}</t-button>
-          <text wx:if="{{model.avatar_review_state}}" class="muted">{{msg['profile.reviewState.'+model.avatar_review_state]}}</text>
+    <block wx:if="{{ready}}">
+      <block wx:if="{{!closing && !model.closing && !model.accountOnly}}">
+        <view class="card">
+          <view class="line">
+            <image wx:if="{{model.avatar}}" class="avatar" mode="aspectFill" src="{{model.avatar}}" data-action="avatarFailed" binderror="act"/>
+            <view wx:else class="avatar">{{model.initial}}</view>
+            <text class="grow link handle" data-route="publicProfile" data-username="{{model.username}}" bindtap="link" aria-role="link">@{{model.username}}</text>
+          </view>
+          <text class="muted">{{msg[model.dirty?'profile.previewSavedOnly':'profile.previewHint']}}</text>
+          <t-button wx:if="{{!model.preview}}" data-action="preview" bind:tap="act" size="small" variant="outline" disabled="{{busy}}">{{msg['profile.preview']}}</t-button>
+          <view wx:else class="stack">
+            <view class="between">
+              <text class="strong">{{msg['profile.previewTitle']}}</text>
+              <t-button variant="text" size="small" data-action="dismissPreview" bind:tap="act">{{msg['common.close']}}</t-button>
+            </view>
+            <view class="line">
+              <image wx:if="{{model.preview.avatar && !model.previewAvatarFailed}}" class="avatar" mode="aspectFill" src="{{model.preview.avatar}}" data-action="previewFailed" binderror="act"/>
+              <view wx:else class="avatar">{{model.preview.initial}}</view>
+              <view class="column grow">
+                <text class="strong">{{model.preview.displayName}}</text>
+                <text class="handle">@{{model.preview.username}}</text>
+                <text wx:if="{{model.preview.school}}">{{model.preview.school}}</text>
+              </view>
+            </view>
+            <view class="row" wx:if="{{model.preview.badge || model.preview.department || model.preview.grade}}">
+              <text wx:if="{{model.preview.badge}}" class="tag good">{{model.preview.badge}}</text>
+              <text wx:if="{{model.preview.department}}" class="tag">{{model.preview.department}}</text>
+              <text wx:if="{{model.preview.grade}}" class="tag">{{model.preview.grade}}</text>
+            </view>
+            <text wx:if="{{model.preview.bio}}" class="bio">{{model.preview.bio}}</text>
+            <t-button size="small" data-route="publicProfile" data-username="{{model.preview.username}}" bind:tap="link">{{msg['profile.openPublic']}}</t-button>
+          </view>
         </view>
-        <t-form-item name="avatar_url" label="{{msg['profile.avatar']}}"><t-input value="{{form.avatar_url}}" data-field="avatar_url" bind:change="change"/></t-form-item>
-        <t-textarea placeholder="{{msg['profile.bio']}}" value="{{form.bio}}" data-field="bio" bind:change="change" autosize/>
-        <t-form-item name="preferred_school" label="{{msg['profile.school']}}"><t-input value="{{form.preferred_school}}" data-field="preferred_school" bind:change="change"/></t-form-item>
-        <text class="title">{{msg['profile.privacy']}}</text>
-        <t-cell wx:for="{{model.privacyKeys}}" wx:key="*this" title="{{msg['profile.'+item]}}"><t-switch slot="note" value="{{flags[item]}}" data-field="{{item}}" bind:change="change"/></t-cell>
-        <text class="title">{{msg['privacy.groupCardTitle']}}</text>
-        <t-cell wx:for="{{model.groupCardKeys}}" wx:key="*this" title="{{msg['privacy.groupCard.'+item]}}"><t-switch slot="note" value="{{flags['gc_'+item]}}" data-field="{{'gc_'+item}}" bind:change="change"/></t-cell>
-        <t-button data-action="save" bind:tap="act" size="small" theme="primary">{{msg['profile.save']}}</t-button>
-      </t-form>
-    </view>
-    <view class="card" id="closure">
-      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <view class="line error"><t-icon name="secured"/><text class="strong">{{msg['security.closure.title']}}</text></view>
-        <text>{{msg['security.closure.hint']}}</text>
-        <block wx:if="{{!model.closing}}">
-          <text>{{model.hint}}</text>
-          <t-form-item name="phrase" label="{{msg['security.closure.title']}}"><t-input value="{{form.phrase}}" data-field="phrase" bind:change="change"/></t-form-item>
-          <t-button data-action="close" bind:tap="act" size="small" theme="danger" data-confirm="security.closure.request" disabled="{{form.phrase!==msg['security.closure.phrase']}}">{{msg['security.closure.submit']}}</t-button>
-        </block>
-        <t-button data-action="cancelClose" bind:tap="act" size="small" wx:else>{{msg['security.closure.cancel']}}</t-button>
-      </t-form>
-    </view>
+        <view class="card">
+          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+            <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" maxlength="{{32}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <text wx:if="{{model.changed}}" class="muted">{{model.changed}}</text>
+            <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" maxlength="{{80}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <text wx:if="{{model.display_name_review_state}}" class="muted">{{msg['profile.reviewState.'+model.display_name_review_state]}} {{model.pending_display_name}}</text>
+            <view class="row">
+              <t-button wx:if="{{caps.media}}" data-action="uploadAvatar" bind:tap="act" size="small" disabled="{{busy}}">{{msg['profile.uploadAvatar']}}</t-button>
+              <t-button wx:if="{{model.canClear}}" data-action="clearAvatar" bind:tap="act" size="small" variant="outline" disabled="{{busy}}">{{msg['profile.clearAvatar']}}</t-button>
+              <text wx:if="{{model.avatar_review_state}}" class="muted">{{msg['profile.reviewState.'+model.avatar_review_state]}}</text>
+            </view>
+            <view class="row" wx:if="{{model.uploading}}">
+              <text class="muted">{{model.progress}}%</text>
+              <t-button variant="outline" size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
+            </view>
+            <t-form-item name="avatar_url" label="{{msg['profile.avatar']}}"><t-input value="{{form.avatar_url}}" data-field="avatar_url" maxlength="{{1024}}" placeholder="https://" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <t-textarea placeholder="{{msg['profile.bio']}}" value="{{form.bio}}" data-field="bio" maxlength="{{500}}" data-edit="1" bind:change="change" autosize disabled="{{busy}}"/>
+            <text class="strong">{{msg['profile.school']}}</text>
+            <scroll-view scroll-y class="schools" wx:if="{{model.schools.length}}">
+              <t-radio-group value="{{form.preferred_school}}" options="{{model.schools}}" data-field="preferred_school" bind:change="change" data-edit="1" disabled="{{busy}}"/>
+            </scroll-view>
+            <t-form-item name="preferred_school" label="{{msg['profile.otherSchool']}}"><t-input value="{{form.preferred_school}}" data-field="preferred_school" maxlength="{{100}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <text class="strong">{{msg['profile.locale']}}</text>
+            <t-radio-group value="{{form.preferred_locale}}" options="{{model.languages}}" data-field="preferred_locale" bind:change="change" data-edit="1" disabled="{{busy}}"/>
+            <text class="error" wx:if="{{model.notice}}">{{model.notice}}</text>
+            <text class="muted" wx:if="{{model.dirty}}">{{msg['profile.unsaved']}}</text>
+            <t-button data-action="save" bind:tap="act" disabled="{{busy || !model.dirty}}" theme="primary">{{msg['profile.save']}}</t-button>
+          </t-form>
+        </view>
+        <view class="card">
+          <text class="title">{{msg['profile.privacy']}}</text>
+          <text class="muted">{{msg['profile.visibilityHint']}}</text>
+          <t-cell wx:for="{{model.privacyKeys}}" wx:key="*this" title="{{msg['profile.'+item]}}"><t-switch slot="note" value="{{flags[item]}}" data-field="{{item}}" bind:change="change" data-action="privacy" disabled="{{busy}}"/></t-cell>
+          <text class="title">{{msg['privacy.groupCardTitle']}}</text>
+          <text class="muted">{{msg['privacy.groupCardHint']}}</text>
+          <t-cell wx:for="{{model.groupCardKeys}}" wx:key="*this" title="{{msg['privacy.groupCard.'+item]}}"><t-switch slot="note" value="{{flags['gc_'+item]}}" data-field="{{'gc_'+item}}" bind:change="change" data-action="privacy" disabled="{{busy}}"/></t-cell>
+        </view>
+      </block>
+      <view class="group" wx:if="{{model.accountOnly}}">
+        <view class="list-row"><text class="strong grow">{{msg['security.title']}}</text><text class="handle">@{{model.username}}</text></view>
+        <view class="list-row" data-route="devices" bindtap="link"><text class="grow">{{msg['devices.title']}}</text><t-icon class="arrow" name="chevron-right"/></view>
+        <view wx:if="{{model.grants}}" class="list-row" data-route="grants" bindtap="link"><text class="grow">{{msg['openPlatform.authorizedApps.title']}}</text><t-icon class="arrow" name="chevron-right"/></view>
+      </view>
+      <view class="card">
+        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <view class="line error"><t-icon name="secured"/><text class="strong">{{msg['security.closure.title']}}</text></view>
+          <text>{{msg['security.closure.hint']}}</text>
+          <block wx:if="{{!model.closing}}">
+            <text class="muted">{{msg['profile.grace']}}</text>
+            <t-checkbox label="{{msg['security.closure.scope']}}" checked="{{flags.acknowledge}}" data-field="acknowledge" bind:change="change" disabled="{{busy}}"/>
+            <t-form-item name="phrase" label="{{model.hint}}"><t-input value="{{form.phrase}}" data-field="phrase" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <t-button data-action="close" bind:tap="act" size="small" theme="danger" data-confirm="security.closure.request" disabled="{{busy || !flags.acknowledge || form.phrase!==msg['security.closure.phrase']}}">{{msg['security.closure.submit']}}</t-button>
+          </block>
+          <block wx:else>
+            <text>{{model.effective}}</text>
+            <t-button data-action="cancelClose" data-confirm="security.closure.cancel" bind:tap="act" size="small" disabled="{{busy}}">{{msg['security.closure.cancel']}}</t-button>
+          </block>
+        </t-form>
+      </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

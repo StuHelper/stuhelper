@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "ملاحظة مع تأكيد الاستلام (اختياري)",
   "openPlatform.authorizedApps.partial": "إلغاء الأذونات المحددة",
   "openPlatform.authorizedApps.partialConfirm": "هل تريد إلغاء الأذونات التالية فقط؟",
-  "openPlatform.authorizedApps.fullConfirm": "هل تريد إلغاء جميع أذونات هذا التطبيق؟"
+  "openPlatform.authorizedApps.fullConfirm": "هل تريد إلغاء جميع أذونات هذا التطبيق؟",
+  "openPlatform.authorize.paste": "ألصق رابط التفويض الكامل الذي يقدمه التطبيق",
+  "openPlatform.authorize.preview": "مراجعة طلب التفويض",
+  "openPlatform.authorize.callbackUnavailable": "يتعذر على WeChat فتح رابط العودة. راجع التطبيقات المفوّضة أو أعد بدء التفويض في المتصفح من التطبيق الخارجي.",
+  "openPlatform.webhooks.edit": "تعديل Webhook",
+  "openPlatform.developers.showSecret": "إظهار السر",
+  "openPlatform.scopes.public_reviews:read": "قراءة التقييمات العامة"
 }

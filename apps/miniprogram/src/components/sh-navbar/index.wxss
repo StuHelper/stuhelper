@@ -38,5 +38,9 @@
 .nav-action .badge {
   position: absolute;
   top: 0;
-  inset-inline-end: 0;
+  right: 0;
+}
+.navbar.rtl .nav-action .badge {
+  right: auto;
+  left: 0;
 }

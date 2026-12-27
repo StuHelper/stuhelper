@@ -105,7 +105,7 @@ test('passes baseline checkMobileSpec on repository and covers all 31 Open-Core 
   assert(summary.agentsBytes <= AGENTS_MAX_BYTES)
   assert.equal(summary.checkedDocs, 18)
   assert.equal(summary.specCount, 8)
-  assert.equal(summary.pageCount, 36)
+  assert.equal(summary.pageCount, 43)
   assert.equal(summary.scannedOpenCoreFiles, 31)
 
   const scanned = new Set(collectOpenCoreScannedFiles(repoRoot))

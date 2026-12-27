@@ -1,18 +1,5 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<template name="inline">
-  <block wx:for="{{runs}}" wx:for-item="run" wx:key="index">
-    <block wx:if="{{run.image}}">
-      <image wx:if="{{images[run.image].path}}" class="illustration" mode="widthFix" src="{{images[run.image].path}}" aria-label="{{run.alt}}" data-id="{{run.image}}" data-src="{{images[run.image].path}}" binderror="imageError" data-action="follow" data-index="{{run.action}}" bind:tap="act"/>
-      <view wx:elif="{{images[run.image].failed}}" class="row">
-        <text class="muted">{{run.alt ? run.alt + ' · ' : ''}}{{msg['wiki.imageFailed']}}</text>
-        <t-button size="small" variant="outline" data-action="retryImage" data-id="{{run.image}}" bind:tap="act">{{msg['common.retry']}}</t-button>
-      </view>
-      <t-loading wx:else text="{{msg['common.loading']}}"/>
-    </block>
-    <text wx:elif="{{run.action}}" class="{{run.style}}" data-action="follow" data-index="{{run.action}}" bind:tap="act">{{run.text}}</text>
-    <text wx:else class="{{run.style}}">{{run.text}}</text>
-  </block>
-</template>
+<import src="./inline.wxml"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
@@ -23,55 +10,38 @@
         <text wx:for="{{model.breadcrumbs}}" wx:key="id" class="link" data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link">/ {{item.title}}</text>
       </view>
       <view class="hero">
-        <text class="muted">{{model.section}} · {{model.version}}</text>
+        <text class="muted">{{model.section}} · {{model.campus}} · {{model.version}}</text>
         <text class="headline">{{model.title}}</text>
-        <text class="muted">{{model.date}}</text>
+        <text wx:if="{{model.summary}}">{{model.summary}}</text>
+        <text class="muted">{{msg['wiki.' + model.protection]}} · {{model.date}}</text>
         <view class="row">
           <t-button wx:if="{{model.toc.length}}" size="small" theme="primary" data-action="toggleToc" data-open="{{!model.showToc}}" bind:tap="act">{{msg['wiki.toc']}}</t-button>
           <t-button wx:if="{{model.favoriteReady}}" size="small" data-action="favorite" bind:tap="act">{{model.favorite ? msg['favorites.remove'] : msg['favorites.add']}}</t-button>
-          <t-button size="small" data-action="{{model.history ? 'hideHistory' : 'history'}}" bind:tap="act">{{msg['wiki.history']}}</t-button>
-          <t-button size="small" data-action="flag" bind:tap="act">{{msg['wiki.report']}}</t-button>
+          <t-button size="small" data-route="wikiEditor" data-code="{{model.code}}" bind:tap="link">{{msg['wiki.edit']}}</t-button>
+          <t-button size="small" data-route="wikiHistory" data-code="{{model.code}}" bind:tap="link">{{msg['wiki.history']}}</t-button>
+          <t-button size="small" data-action="{{model.history ? 'hideHistory' : 'history'}}" bind:tap="act">{{msg['catalog.byRecent']}}</t-button>
+          <t-button wx:if="{{caps.feedback}}" size="small" data-route="feedback" data-params="{{model.feedback}}" bind:tap="link">{{msg['wiki.feedback']}}</t-button>
+          <t-button size="small" data-route="wikiWorkspace" data-tab="reports" bind:tap="link">{{msg['wiki.reports']}}</t-button>
+          <sh-mod-action module="wiki" target="{{model.target}}"/>
+          <t-button wx:if="{{!closing}}" size="small" data-action="flag" bind:tap="act">{{msg['wiki.report']}}</t-button>
         </view>
-      </view>
-      <view class="card" wx:if="{{model.showToc}}">
-        <text class="link" wx:for="{{model.toc}}" wx:key="id" style="padding-inline-start: {{(item.level - 1) * 24}}rpx;" data-action="jump" data-anchor="{{item.anchor}}" bind:tap="act">{{item.text}}</text>
       </view>
       <view class="card" wx:if="{{model.history}}">
         <text class="title">{{msg['wiki.history']}}</text>
-        <t-cell wx:for="{{model.history}}" wx:key="label" title="{{item.label}} · {{item.summary}}" description="{{item.detail}}"/>
+        <t-cell wx:for="{{model.history}}" wx:key="label" title="{{item.label}} · {{item.summary}}" description="{{item.detail}}" arrow data-route="wikiHistory" data-code="{{model.code}}" data-revision="{{item.id}}" bind:tap="link"/>
         <t-button wx:if="{{model.historyMore}}" data-action="older" bind:tap="act">{{msg['common.loadMore']}}</t-button>
       </view>
-      <view class="card body" id="wiki-body">
-        <view wx:if="{{model.windowCount > 1}}" class="between">
-          <t-button size="small" disabled="{{!model.windowIndex}}" data-action="readWindow" data-index="{{model.windowIndex - 1}}" bind:tap="act">{{msg['common.back']}}</t-button>
-          <text class="numbers">{{model.windowIndex + 1}} / {{model.windowCount}}</text>
-        </view>
-        <view wx:for="{{model.blocks}}" wx:key="index" class="block {{item.quote ? 'quote' : ''}}" id="{{item.id}}" style="margin-inline-start: {{item.indent * 24}}rpx;">
-          <text wx:if="{{item.marker}}" class="marker">{{item.marker}}</text>
-          <view wx:if="{{item.type === 'rule'}}" class="rule"/>
-          <scroll-view wx:elif="{{item.type === 'code_block'}}" scroll-x class="code pre">
-            <text class="muted" wx:if="{{item.language}}">{{item.language}}</text>
-            <view><text user-select>{{item.code}}</text></view>
-          </scroll-view>
-          <scroll-view wx:elif="{{item.type === 'table'}}" scroll-x class="table">
-            <view wx:for="{{item.rows}}" wx:for-item="row" wx:key="index" class="tr {{row.header ? 'th' : ''}}">
-              <view wx:for="{{row.cells}}" wx:for-item="cell" wx:key="index" class="td" style="text-align: {{cell.align}};">
-                <template is="inline" data="{{runs: cell.runs, images: model.images, msg: msg}}"/>
-              </view>
-            </view>
-          </scroll-view>
-          <view wx:else class="content {{item.level ? 'h' + item.level : ''}}">
-            <template is="inline" data="{{runs: item.runs, images: model.images, msg: msg}}"/>
-          </view>
-        </view>
-        <t-button wx:if="{{model.windowIndex + 1 < model.windowCount}}" data-action="readWindow" data-index="{{model.windowIndex + 1}}" bind:tap="act">{{msg['common.next']}}</t-button>
-      </view>
+    </block>
+    <block wx:if="{{model.windowCount}}">
+      <include src="./reader.wxml"/>
+    </block>
+    <block wx:if="{{model.title}}">
       <text class="title">{{msg['wiki.backlinks']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" arrow data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link"/>
       <text wx:if="{{!busy && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
-      <t-dialog visible="{{!!model.externalLink}}" title="{{msg['wiki.link']}}" content="{{model.externalLink}}" confirm-btn="{{msg['openPlatform.common.copy']}}" cancel-btn="{{msg['common.cancel']}}" data-action="copy" bind:confirm="act" bind:cancel="cancelLink"/>
       <t-dialog visible="{{model.flag}}" title="{{msg['wiki.report']}}" confirm-btn="{{msg['common.submit']}}" cancel-btn="{{msg['common.cancel']}}" data-action="report" bind:confirm="act" bind:cancel="cancelReport">
         <view slot="content">
+          <text>{{model.title}} · {{model.version}}</text>
           <scroll-view scroll-y class="categories">
             <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
           </scroll-view>

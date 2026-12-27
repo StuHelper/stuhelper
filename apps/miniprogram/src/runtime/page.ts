@@ -150,11 +150,28 @@ export function visibleFavorite(item: Schema['FavoriteItem']) {
     ? { ...item, title_snapshot: '', target_code: '' }
     : item
 }
-export function favorite(kind: 'course' | 'teacher' | 'post' | 'resource' | 'review', id: string) {
-  return api().POST('/api/v1/favorites/targets/set', {
+export async function favorite(v: View, kind: Exclude<Schema['FavoriteItem']['target_kind'], 'wiki'>, id: string) {
+  const { sessionEpoch, schoolEpoch, denialEpoch } = session
+  const current = () =>
+    !v.signal.aborted && session.foreground &&
+    sessionEpoch === session.sessionEpoch && schoolEpoch === session.schoolEpoch &&
+    denialEpoch === session.denialEpoch && allowed('favorites') &&
+    !session.principal?.consent_required && !session.principal?.closure_effective_at
+  if (!current()) return
+  // Setting an existing target without a folder would move it to the default folder.
+  const { data } = await api().GET('/api/v1/favorites/items', {
+    params: { query: { kind, target_ids: id, limit: 1 } },
+    signal: v.signal,
+  })
+  if (!current()) return
+  if (data!.items.some((row) => row.target_kind === kind && row.target_id === id))
+    return go('favorites', { kind, target_id: id })
+  await api().POST('/api/v1/favorites/targets/set', {
     params: mutation(),
     body: { target_kind: kind, target_id: id },
+    signal: v.signal,
   })
+  if (current()) v.done('favorites.saved')
 }
 
 interface Handlers {
@@ -425,8 +442,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         if (
           reason === 'access' &&
           session.principal?.consent_required &&
-          name !== 'consent' &&
-          name !== 'legalReading'
+          !meta(name)?.consentExempt
         )
           return go(name, this.query, true)
         if (reason === 'access' && name === 'triage' && !allowed(name)) return go('me')
@@ -598,7 +614,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
             home: root,
             active: true,
           })
-          if (!enabled(name)) {
+          if (!enabled(name, v.school)) {
             this.failure = { key: 'notFound.disabled' }
             this.setData({ ...phase('error'), ...projectFailure(this) })
             return
@@ -606,8 +622,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
           if (
             (current.member && !session.principal) ||
             (session.principal?.consent_required &&
-              name !== 'consent' &&
-              name !== 'legalReading') ||
+              !current.consentExempt) ||
             (current.requireSchool && !v.school)
           ) {
             go(name, v.query, true)
@@ -804,7 +819,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
     link(this: Binding, e: Event) {
       const { route, kind, code, params: staticParams, ...params } = e.currentTarget.dataset
       const school = params.school || this.context?.school || session.school
-      if (name === 'upload' && route === 'legalReading') this.reading = true
+      if (name === 'upload' && (route === 'legalReading' || route === 'resource')) this.reading = true
       if (route)
         go(route, {
           ...staticParams,

@@ -257,6 +257,11 @@ export interface CoreWasmClient {
   readonly capabilities: number
   activeAllocations(): number
   sha256(input: Uint8Array): Uint8Array
+  sha256Chunks(
+    size: number,
+    read: (offset: number, length: number) => ArrayBuffer | Promise<ArrayBuffer>,
+    signal: AbortSignal,
+  ): Promise<Uint8Array>
   indexWiki(nodes: readonly WikiStructureNodeInput[]): WikiStructureIndex
 }
 
@@ -329,6 +334,46 @@ export function createCoreWasmClient(
           if (input.length > 0) freeZeroed(inPtr, input.length)
         }
       })
+    },
+
+    async sha256Chunks(size, read, signal) {
+      signal.throwIfAborted()
+      if (!Number.isSafeInteger(size) || size < 0)
+        throw new CoreWasmError(SH_ERR_INVALID_ARG, 'Invalid file size')
+      const stride = Math.max(32, Math.min(size, 256 * 1024))
+      const ctx = runGuarded(() => exports.sh_core_sha256_stream_init() >>> 0)
+      if (!ctx) throw new CoreWasmError(SH_ERR_LIMIT_EXCEEDED, 'No hash handle available')
+      let ptr = 0
+      try {
+        ptr = runGuarded(() => alloc(stride))
+        for (let offset = 0; offset < size; offset += stride) {
+          // Yield between local file reads so the user can cancel large transfers.
+          if (offset) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+          signal.throwIfAborted()
+          const length = Math.min(size - offset, stride)
+          const bytes = await read(offset, length)
+          signal.throwIfAborted()
+          if (!(bytes instanceof ArrayBuffer) || bytes.byteLength !== length)
+            throw new CoreWasmError(SH_ERR_INVALID_ARG, 'Incomplete file read')
+          runGuarded(() => {
+            new Uint8Array(exports.memory.buffer, ptr, length).set(new Uint8Array(bytes))
+            const rc = exports.sh_core_sha256_stream_update(ctx, ptr, length)
+            if (rc !== SH_OK) throw new CoreWasmError(rc, 'Hash update failed')
+            new Uint8Array(exports.memory.buffer, ptr, length).fill(0)
+          })
+        }
+        return runGuarded(() => {
+          const rc = exports.sh_core_sha256_stream_finalize(ctx, ptr, 32)
+          if (rc !== SH_OK) throw new CoreWasmError(rc, 'Hash finalization failed')
+          return new Uint8Array(exports.memory.buffer, ptr, 32).slice()
+        })
+      } finally {
+        try {
+          freeZeroed(ptr, stride)
+        } finally {
+          exports.sh_core_sha256_stream_free(ctx)
+        }
+      }
     },
 
     indexWiki(nodes: readonly WikiStructureNodeInput[]): WikiStructureIndex {

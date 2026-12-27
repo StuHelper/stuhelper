@@ -3,22 +3,49 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view wx:if="{{model.doc}}" class="card">
+    <view class="row">
+      <t-button wx:if="{{model.mode!=='current'}}" data-action="current" bind:tap="act" size="small" variant="outline" disabled="{{busy}}">{{msg['legal.backToCurrent']}}</t-button>
+      <t-button wx:if="{{model.mode!=='history'}}" data-action="history" bind:tap="act" size="small" variant="outline" disabled="{{busy}}">{{msg['legal.viewVersions']}}</t-button>
+      <t-button wx:if="{{model.mode==='current' && model.doc.requires_reading && !guest}}" data-action="refreshStatus" bind:tap="act" size="small" variant="text" disabled="{{busy}}">{{msg['common.refresh']}}</t-button>
+    </view>
+    <block wx:if="{{model.mode==='history'}}">
+      <text class="headline">{{msg['legal.historyTitle']}}</text>
+      <view class="card" wx:for="{{model.versions}}" wx:key="version" data-action="version" data-version="{{item.version}}" bindtap="act" hover-class="pressed" aria-role="button">
+        <view class="row">
+          <text class="strong grow" style="direction: ltr;">{{item.version}}</text>
+          <text class="tag {{item.status==='published'?'good':'warn'}}">{{msg['legal.status.'+item.status]}}</text>
+        </view>
+        <text wx:if="{{item.effective}}">{{item.effective}}</text>
+        <text wx:if="{{item.published}}" class="muted">{{item.published}}</text>
+        <text class="caption" style="direction: ltr;">{{item.digest}}</text>
+      </view>
+      <text class="empty" wx:if="{{!model.versions.length && !busy && !error}}">{{msg['legal.noVersions']}}</text>
+    </block>
+    <view wx:elif="{{model.doc}}" class="card">
       <text class="headline">{{model.doc.title}}</text>
-      <text class="tag info">{{model.version}} · {{model.effective}}</text>
+      <view class="row">
+        <text class="tag {{model.doc.status==='published'?'good':'warn'}}">{{msg['legal.status.'+model.doc.status]}}</text>
+        <text class="tag info">{{model.version}}</text>
+        <text wx:if="{{model.effective}}" class="muted">{{model.effective}}</text>
+        <text wx:if="{{model.published}}" class="muted">{{model.published}}</text>
+      </view>
       <text wx:if="{{model.doc.fallback}}" class="muted">{{msg['legal.fallbackNotice']}}</text>
       <scroll-view id="reading-box" scroll-y lower-threshold="1" data-action="measure" bindscrolltolower="act">
         <view id="reading-body" style="direction: {{model.doc.locale === 'ar-EG' ? 'rtl' : 'ltr'}};">
           <rich-text nodes="{{model.doc.html}}" selectable/>
+          <view class="caption">{{msg['legal.digest']}}</view>
+          <text style="direction: ltr;" user-select class="caption">{{model.doc.digest}}</text>
         </view>
       </scroll-view>
-      <block wx:if="{{model.doc.requires_reading && !guest}}">
+      <text class="good" wx:if="{{model.confirmed}}">{{msg['legal.readingGate.confirmed']}}</text>
+      <block wx:if="{{!model.readOnly && !guest}}">
         <text wx:if="{{form.notice}}">{{form.notice}}</text>
         <text wx:if="{{!flags.scrolled}}" class="notice">{{msg['legal.readingGate.scrollHint']}}</text>
         <t-button data-action="confirmReading" bind:tap="act" theme="primary" disabled="{{busy || !flags.ready}}">{{form.label}}</t-button>
       </block>
-      <t-button wx:else data-action="back" bind:tap="act">{{msg['common.back']}}</t-button>
+      <t-button wx:else data-action="{{model.mode==='version'?'history':'back'}}" bind:tap="act">{{msg['common.back']}}</t-button>
     </view>
+    <t-button wx:elif="{{form.notice}}" data-action="load" bind:tap="act">{{form.notice}}</t-button>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

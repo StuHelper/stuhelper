@@ -1,0 +1,14 @@
+<template name="inline">
+  <block wx:for="{{runs}}" wx:for-item="run" wx:key="index">
+    <block wx:if="{{run.image}}">
+      <canvas type="2d" id="images-{{run.index}}" class="illustration" style="height: {{images[run.image].height || 1}}px;" aria-label="{{run.alt}}" data-confirm="{{run.leave ? 'common.leaveUnsaved' : ''}}" data-action="follow" data-index="{{run.action}}" bind:tap="act"/>
+      <view wx:if="{{images[run.image].failed}}" class="row">
+        <text class="muted">{{run.alt ? run.alt + ' · ' : ''}}{{msg['wiki.imageFailed']}}</text>
+        <t-button size="small" variant="outline" data-action="retryImage" data-id="{{run.image}}" bind:tap="act">{{msg['common.retry']}}</t-button>
+      </view>
+      <t-loading wx:elif="{{!images[run.image].ready}}" text="{{msg['common.loading']}}"/>
+    </block>
+    <text wx:elif="{{run.action}}" class="{{run.style}}" data-confirm="{{run.leave ? 'common.leaveUnsaved' : ''}}" data-action="follow" data-index="{{run.action}}" bind:tap="act">{{run.text}}</text>
+    <text wx:else class="{{run.style}}">{{run.unavailable ? msg['wiki.unavailable'] : run.text}}</text>
+  </block>
+</template>

@@ -3,7 +3,7 @@ import { screen, pagination } from '../../runtime/page'
 import { api } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
-import { reviewExpansion } from './actions'
+import { reviewExpansion, draftExpiry } from './actions'
 
 function entry(item: Schema['ReviewDraft'] | Schema['Review']) {
   const updated = formatInstant(item.updated_at, ui.loadedLocale)
@@ -13,6 +13,7 @@ function entry(item: Schema['ReviewDraft'] | Schema['Review']) {
   return {
     ...item,
     updated,
+    expiry: draftExpiry(item),
     available: !!(target && item.school && item.target_id),
     context: t('academic.draft.context', {
       school,

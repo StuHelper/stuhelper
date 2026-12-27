@@ -111,6 +111,8 @@
     { "path": "subpackages/catalog/editor", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/catalog/drafts", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/catalog/schedule", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/portal", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/catalog/campusDirectory", "package": "subpackages/catalog", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
 
     { "path": "subpackages/resources/resources", "package": "subpackages/resources", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/resources/resource", "package": "subpackages/resources", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
@@ -118,6 +120,9 @@
 
     { "path": "subpackages/wiki/wiki", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M3", "status": "current", "skylineStatus": "required" },
     { "path": "subpackages/wiki/page", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "skyline", "migrationStage": "M4", "status": "current", "skylineStatus": "required" },
+    { "path": "subpackages/wiki/wikiEditor", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/wiki/wikiWorkspace", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/wiki/wikiHistory", "package": "subpackages/wiki", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
 
     { "path": "subpackages/community/post", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "M8", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/community/publish", "package": "subpackages/community", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
@@ -133,6 +138,8 @@
     { "path": "subpackages/account/devices", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/account/legalReading", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/account/settings", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/publicProfile", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
+    { "path": "subpackages/account/oauthAuthorize", "package": "subpackages/account", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
 
     { "path": "subpackages/moderation/triage", "package": "subpackages/moderation", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" },
     { "path": "subpackages/moderation/quick", "package": "subpackages/moderation", "currentRenderer": "webview", "targetRenderer": "webview", "migrationStage": "webview_retained", "status": "current", "skylineStatus": "deferred" }

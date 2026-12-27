@@ -4,13 +4,17 @@
 
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |
+| 按页渲染资料 PDF | `go-pdfium` v1.22.0 及其嵌入的 PDFium | MIT、BSD-3-Clause，第三方组件另见随包许可 |
+| PDF 渲染沙箱 | `wazero` v1.12.0、`go-commons-pool/v2` v2.1.2 | Apache-2.0 |
 | Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
 | Wiki 变更行数统计 | `github.com/aymanbagabas/go-udiff` v0.4.2 | MIT、BSD-3-Clause |
 | 共享内核 SHA-256 与 WASM 分配器 | RustCrypto `sha2`、`zeroize`、`dlmalloc` | MIT OR Apache-2.0 |
 | 跨端测试向量读取 | `serde_json` | MIT OR Apache-2.0 |
+| 小程序内存图片尺寸预检 | `image-size` 2.4.0 | MIT |
 | 小程序 WXML 与 WXSS 静态检查 | `htmlparser2`、`postcss`、`postcss-selector-parser` | MIT |
 | 构建期 WebAssembly MVP 校验 | `wasmparser` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | 文本差异与行内标记 | `diff` (jsdiff) 10.0.1 | BSD-3-Clause |
+| 原生百科逐行和字素差异 | `diffutil_dart` 5.0.0 | Apache-2.0 |
 | Wiki Markdown 编辑器 | CodeMirror 6（`@codemirror/view`、`state`、`lang-markdown`、`language`、`autocomplete`、`commands`） | MIT |
 | Markdown 解析 | `github.com/yuin/goldmark` | MIT |
 | HTTP、数据库、依赖注入 | `huma/v2`、`chi/v5`、`pgx/v5`、`goose/v3`、`go.uber.org/fx` | MIT |

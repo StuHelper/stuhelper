@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "回执说明（选填）",
   "openPlatform.authorizedApps.partial": "撤销选中的权限",
   "openPlatform.authorizedApps.partialConfirm": "确定仅撤销以下权限吗？",
-  "openPlatform.authorizedApps.fullConfirm": "确定撤销该应用的全部授权吗？"
+  "openPlatform.authorizedApps.fullConfirm": "确定撤销该应用的全部授权吗？",
+  "openPlatform.authorize.paste": "粘贴第三方应用提供的完整授权链接",
+  "openPlatform.authorize.preview": "查看授权请求",
+  "openPlatform.authorize.callbackUnavailable": "微信无法打开此回调地址。请核对已授权应用，或从第三方应用在浏览器中重新发起授权。",
+  "openPlatform.webhooks.edit": "编辑 Webhook",
+  "openPlatform.developers.showSecret": "显示密钥",
+  "openPlatform.scopes.public_reviews:read": "读取公开评价"
 }

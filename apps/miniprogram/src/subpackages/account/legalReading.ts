@@ -1,45 +1,57 @@
-import { HttpError } from '@stuhelper/client-core'
+import { formatInstant, HttpError } from '@stuhelper/client-core'
 import { api } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import { screen } from '../../runtime/page'
 import { session, type Schema } from '../../runtime/session'
 
 type Document = Schema['PublicLegalDocument']
+type Summary = Schema['PublicLegalVersionSummary']
+const validVersion = (v: string) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(v || '')
+const published = (status: string) => status === 'archived' || status === 'published'
 
 Page(
   screen('legalReading', (v) => {
-    const { slug } = v.query
-    const locale = ui.loadedLocale
-    const signal = v.signal
+    const { slug, section, version } = v.query
+    const { signal } = v
+    let mode: 'history' | 'current' | 'version' = version !== undefined ? 'version' : section === 'history' ? 'history' : 'current'
+    let selected: { version: string; digest?: string } | undefined = version !== undefined ? { version } : undefined
+    let versions: Summary[] = []
+    let count = 20
     let doc: Document | undefined
+    let locale = ui.loadedLocale
+    let confirmed = false
     let deadline = Infinity
     let scrolled = false
     let timer: ReturnType<typeof setInterval> | undefined
+    const owner = session.principal?.id
+    const epoch = session.sessionEpoch
+    const canRead = () => mode === 'current' && !!owner && session.principal?.id === owner &&
+      epoch === session.sessionEpoch && session.foreground && locale === ui.loadedLocale
 
     function stop() {
       if (timer !== undefined) clearInterval(timer)
       timer = undefined
     }
     signal.addEventListener('abort', stop)
-
+    function reset() {
+      stop()
+      doc = undefined
+      confirmed = scrolled = false
+      deadline = Infinity
+      v.set({ doc: null, mode, versions: [], more: false, confirmed: false, readOnly: true })
+      v.fill({ label: '', notice: '' }, { ready: false, scrolled: false })
+    }
     function update() {
-      if (signal.aborted || !Number.isFinite(deadline)) return
+      if (signal.aborted || !canRead() || !Number.isFinite(deadline)) return stop()
       const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       if (!seconds) stop()
-      // Send only the changing controls across the bridge, not the whole document.
-      v.fill(
-        {
-          label: seconds
-            ? t('legal.readingGate.waitSeconds', { seconds })
-            : t('legal.readingGate.confirm'),
-        },
-        { scrolled, ready: scrolled && !seconds },
-      )
+      v.fill({
+        label: seconds ? t('legal.readingGate.waitSeconds', { seconds }) : t('legal.readingGate.confirm'),
+      }, { scrolled, ready: scrolled && !seconds })
     }
-
     function measure() {
       const current = doc
-      if (!current?.requires_reading || scrolled || signal.aborted) return
+      if (!current?.requires_reading || confirmed || !canRead() || scrolled || signal.aborted) return
       const query = v.select()
       query.select('#reading-box').boundingClientRect()
       query.select('#reading-body').boundingClientRect()
@@ -51,16 +63,54 @@ Page(
         }
       })
     }
+    function project() {
+      if (mode === 'history') {
+        v.set({
+          versions: versions.slice(0, count).map((item) => ({
+            version: item.version,
+            status: item.status,
+            digest: item.digest.slice(0, 16),
+            effective: item.effective_date ? t('legal.effectiveDate', { date: item.effective_date }) : '',
+            published: item.published_at ? formatInstant(item.published_at, ui.loadedLocale) : '',
+          })),
+          more: versions.length > count,
+        })
+      } else if (locale !== ui.loadedLocale) {
+        reset()
+        v.fill({ notice: t('common.refresh') })
+      } else if (doc) {
+        v.set({
+          doc,
+          confirmed,
+          readOnly: confirmed || !canRead() || !doc.requires_reading,
+          version: t('consent.version', { version: doc.version }),
+          effective: doc.effective_date ? t('legal.effectiveDate', { date: doc.effective_date }) : '',
+          published: doc.published_at ? formatInstant(doc.published_at, locale) : '',
+        }, measure)
+      }
+    }
 
-    async function start(current: Document, retry = false) {
-      const { data } = await api().POST('/api/v1/legal/reading/{slug}/start', {
-        params: { path: { slug } },
-        body: { locale },
-        signal,
-      })
+    async function sync(current: Document, statusOnly = false, retry = false): Promise<void> {
+      if (!canRead() || !current.requires_reading) return
+      const { data } = statusOnly
+        ? await api().GET('/api/v1/legal/reading/{slug}', {
+            params: { path: { slug }, query: { locale } }, signal,
+          })
+        : await api().POST('/api/v1/legal/reading/{slug}/start', {
+            params: { path: { slug } }, body: { locale }, signal,
+          })
       signal.throwIfAborted()
+      if (!canRead()) return
       if (data?.slug !== slug || data.version !== current.version || data.digest !== current.digest)
         throw new HttpError(409, 'conflict')
+      if (statusOnly && !data.confirmed && !data.available_at) return sync(current)
+      stop()
+      confirmed = data.confirmed === true
+      deadline = Infinity
+      if (confirmed) {
+        v.fill({ notice: '' }, { ready: false })
+        return
+      }
       const available = Date.parse(data.available_at ?? '')
       if (!Number.isFinite(available)) throw new HttpError(422, 'invalid')
       deadline = retry ? Math.max(Date.now() + 1000, available) : available
@@ -68,56 +118,98 @@ Page(
       update()
     }
 
-    async function load() {
-      stop()
-      doc = undefined
-      deadline = Infinity
-      scrolled = false
-      v.set({ doc: null })
-      v.fill({ label: '', notice: '' }, { ready: false, scrolled: false })
+    async function load(checkStatus = false) {
+      reset()
+      locale = ui.loadedLocale
       if (!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(slug ?? '')) throw new HttpError(422, 'invalid')
-      const { data } = await api().GET('/api/v1/legal/documents/{slug}', {
-        params: { path: { slug }, query: { locale } },
-        signal,
-      })
-      if (data?.slug !== slug || !data.html?.trim() || data.status !== 'published')
-        throw new HttpError(422, 'invalid')
+      if (mode === 'history') {
+        versions = []
+        const { data } = await api().GET('/api/v1/legal/documents/{slug}/versions', {
+          params: { path: { slug } }, signal,
+        })
+        signal.throwIfAborted()
+        if (data?.some((item) => !validVersion(item.version) || !published(item.status) || !item.digest))
+          throw new HttpError(422, 'invalid')
+        versions = data ?? []
+        project()
+        return
+      }
+      const pinned = mode === 'version' ? selected : undefined
+      if (mode === 'version' && (!pinned || !validVersion(pinned.version))) throw new HttpError(422, 'invalid')
+      const { data } = pinned
+        ? await api().GET('/api/v1/legal/documents/{slug}/versions/{version}', {
+            params: { path: { slug, version: pinned.version }, query: { locale } }, signal,
+          })
+        : await api().GET('/api/v1/legal/documents/{slug}', {
+            params: { path: { slug }, query: { locale } }, signal,
+          })
       signal.throwIfAborted()
-      if (data.requires_reading && session.principal) await start(data)
+      if (data?.slug !== slug || !data.html?.trim() || !data.digest || !validVersion(data.version) ||
+        !published(data.status) || (pinned ? data.version !== pinned.version || (pinned.digest && data.digest !== pinned.digest)
+          : data.status !== 'published')) throw new HttpError(422, 'invalid')
+      if (data.requires_reading && canRead()) await sync(data, checkStatus)
       doc = data
-      v.set(
-        {
-          doc,
-          version: t('consent.version', { version: doc.version }),
-          effective: t('legal.effectiveDate', { date: doc.effective_date }),
-        },
-        measure,
-      )
+      project()
     }
 
     return {
-      load,
-      conflict: load,
+      load: () => load(mode === 'current' && (section === 'status' || !!doc)),
+      conflict: () => load(),
       measure,
+      project,
       back: v.back,
+      history() {
+        mode = 'history'
+        selected = undefined
+        return load()
+      },
+      more() {
+        if (mode !== 'history') return
+        count += 20
+        project()
+      },
+      version({ version }) {
+        if (mode !== 'history' || !validVersion(version)) throw new HttpError(422, 'invalid')
+        selected = versions.find((item) => item.version === version)
+        if (!selected) throw new HttpError(422, 'invalid')
+        mode = 'version'
+        return load()
+      },
+      current() {
+        mode = 'current'
+        selected = undefined
+        return load(true)
+      },
+      async refreshStatus() {
+        if (!doc?.requires_reading || !canRead()) return
+        await sync(doc, true)
+        project()
+      },
       async confirmReading() {
-        if (!doc?.requires_reading || !scrolled || Date.now() < deadline) return
+        const current = doc
+        if (!current?.requires_reading || !canRead() || confirmed || !scrolled || Date.now() < deadline) return
         try {
           const { data } = await api().PUT('/api/v1/legal/reading/{slug}/confirm', {
             params: { path: { slug } },
-            body: { locale, version: doc.version, digest: doc.digest, scrolled_to_end: scrolled },
+            body: { locale, version: current.version, digest: current.digest, scrolled_to_end: scrolled },
             signal,
           })
+          signal.throwIfAborted()
+          if (current !== doc || !canRead()) return
           if (!data?.confirmed) throw new HttpError(422, 'invalid')
+          if ((data.slug && data.slug !== slug) || (data.version && data.version !== current.version)
+            || (data.digest && data.digest !== current.digest)) throw new HttpError(409, 'conflict')
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 422) throw error
-          // Same-version starts return the original attempt and authoritative deadline.
           deadline = Infinity
           v.fill({ notice: t('legal.readingGate.description') }, { ready: false })
-          await start(doc, true)
+          await sync(current, false, true)
+          project()
           return
         }
         deadline = Infinity
+        confirmed = true
+        project()
         v.done('legal.readingGate.confirmed')
         v.back()
       },

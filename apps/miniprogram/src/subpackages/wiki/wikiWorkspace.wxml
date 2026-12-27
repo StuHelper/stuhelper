@@ -1,0 +1,31 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{model.reports ? msg['wiki.reports'] : heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <view class="row">
+      <t-button size="small" theme="{{!model.reports ? 'primary' : 'default'}}" data-action="work" bind:tap="act">{{msg['wiki.mine']}}</t-button>
+      <t-button size="small" theme="{{model.reports ? 'primary' : 'default'}}" data-action="reports" bind:tap="act">{{msg['wiki.reports']}}</t-button>
+    </view>
+    <include src="../../components/status.wxml"/>
+    <block wx:if="{{model.reports}}">
+      <view class="card" wx:for="{{model.items}}" wx:key="id">
+        <text class="title">{{item.title || msg['wiki.unavailable']}}</text>
+        <text>{{item.ticket}} · {{msg[item.state]}}</text>
+        <text class="muted">{{msg['violation.categories.' + item.category + '.name']}} · {{item.date}}</text>
+        <t-button wx:if="{{item.code}}" size="small" variant="outline" data-kind="wiki" data-code="{{item.code}}" bind:tap="link">{{msg['wiki.title']}}</t-button>
+      </view>
+      <text wx:if="{{!busy && !error && !model.items.length}}" class="empty">{{msg['common.empty']}}</text>
+    </block>
+    <block wx:else>
+      <view class="between">
+        <text wx:if="{{model.mode}}" class="muted">{{msg['wiki.' + model.mode]}}</text>
+        <t-button wx:if="{{model.create}}" size="small" theme="primary" data-route="wikiEditor" bind:tap="link">{{msg['wiki.new']}}</t-button>
+      </view>
+      <view class="group" wx:if="{{model.work.length}}">
+        <t-cell wx:for="{{model.work}}" wx:key="key" arrow title="{{item.code}}" description="{{msg[item.state]}}" data-route="wikiEditor" data-code="{{item.code}}" data-proposal="{{item.proposal}}" bind:tap="link"/>
+      </view>
+      <text wx:if="{{!busy && !error && !model.work.length}}" class="empty">{{msg['common.empty']}}</text>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

@@ -9,9 +9,19 @@ const (
 	DeliveryExplicitExport  DeliveryPurpose = "explicit_export"
 	DeliveryMemoryOnly      DeliveryPurpose = "memory_only"
 
-	DeliveryHeader    = "X-StuHelper-Delivery-Purpose"
-	deliveryExtension = "x-delivery-purpose"
+	DeliveryHeader     = "X-StuHelper-Delivery-Purpose"
+	StreamStatusHeader = "X-StuHelper-Stream-Status"
+	deliveryExtension  = "x-delivery-purpose"
 )
+
+// FullStreamHeader lets hosts without an early HTTP status verify that
+// the server selected the complete 200 stream before consuming its chunks.
+func FullStreamHeader() *huma.Param {
+	return &huma.Param{
+		Description: "Full, successful stream. Never set on errors, redirects or range responses.",
+		Schema:      &huma.Schema{Type: "string", Enum: []any{"200"}},
+	}
+}
 
 func (DeliveryPurpose) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Ref: "#/components/schemas/DeliveryPurpose"}

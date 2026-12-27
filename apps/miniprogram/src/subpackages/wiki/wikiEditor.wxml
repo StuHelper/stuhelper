@@ -1,0 +1,105 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<import src="./inline.wxml"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{model.code ? heading : msg['wiki.new']}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <t-loading wx:if="{{busy && !model.uploading}}" text="{{msg['common.loading']}}"/>
+    <view class="card error" wx:if="{{error || model.stale || model.blocked}}">
+      <text role="alert">{{error || (model.stale ? msg['error.wiki_draft_changed'] : msg['error.wiki_page_changed'])}}</text>
+      <view class="row">
+        <t-button wx:if="{{errorAction}}" size="small" theme="primary" bind:tap="runErrorAction">{{errorAction.label}}</t-button>
+        <t-button wx:if="{{model.editable || model.stale}}" size="small" variant="outline" data-confirm="wiki.reload" data-action="reload" bind:tap="act">{{msg['wiki.reload']}}</t-button>
+        <t-button wx:else size="small" variant="outline" bind:tap="retry">{{msg['common.retry']}}</t-button>
+      </view>
+    </view>
+    <view wx:if="{{model.mode}}" class="row muted">
+      <text wx:if="{{model.code}}">{{model.code}}</text>
+      <text>{{msg['wiki.' + model.mode]}} · {{msg['wiki.' + model.protection]}}</text>
+    </view>
+    <include src="./proposal.wxml"/>
+    <text wx:if="{{!model.editable && !busy && !error}}" class="muted">{{msg['wiki.read_only']}}</text>
+    <block wx:if="{{model.editable}}">
+      <view wx:if="{{!model.code}}" class="card">
+        <text class="strong">{{msg['wiki.section']}}</text>
+        <t-radio-group value="{{form.section}}" options="{{model.sections}}" data-field="section" data-action="location" bind:change="change" disabled="{{busy}}"/>
+        <text class="strong">{{msg['catalog.campus']}}</text>
+        <t-radio-group value="{{form.campus}}" options="{{model.campuses}}" data-field="campus" data-action="location" bind:change="change" disabled="{{busy}}"/>
+        <view class="between">
+          <text class="strong">{{msg['wiki.parent']}}</text>
+          <t-button size="small" variant="outline" data-action="chooseParent" bind:tap="act">{{model.parentName || msg['common.notSpecified']}}</t-button>
+        </view>
+        <block wx:if="{{model.choosingParent}}">
+          <t-search value="{{form.parentQuery}}" placeholder="{{msg['wiki.search']}}" data-field="parentQuery" data-action="filterParent" bind:change="change"/>
+          <view class="row">
+            <t-button size="small" data-action="setParent" data-id="" bind:tap="act">{{msg['common.notSpecified']}}</t-button>
+            <t-button size="small" data-action="closeParent" bind:tap="act">{{msg['common.cancel']}}</t-button>
+          </view>
+          <scroll-view scroll-y class="parent-list">
+            <view class="list-row" wx:for="{{model.parents}}" wx:key="id" hover-class="pressed" data-action="setParent" data-id="{{item.id}}" bind:tap="act">
+              <text class="grow">{{item.title}}</text>
+              <text class="muted">{{item.short_code}}</text>
+            </view>
+            <t-button wx:if="{{model.parentMore}}" size="small" data-action="parentMore" bind:tap="act">{{msg['common.loadMore']}}</t-button>
+          </scroll-view>
+        </block>
+      </view>
+      <view class="card">
+        <text class="strong">{{msg['wiki.article']}}</text>
+        <t-input value="{{form.title}}" maxlength="{{200}}" data-field="title" bind:change="change" disabled="{{busy || model.stale || model.blocked}}" aria-label="{{msg['wiki.article']}}"/>
+        <text class="muted">{{msg['wiki.slug']}}</text>
+        <t-input value="{{form.slug}}" maxlength="{{96}}" data-field="slug" bind:change="change" disabled="{{busy || model.stale || model.blocked}}" aria-label="{{msg['wiki.slug']}}"/>
+      </view>
+      <view wx:if="{{model.conflict}}" class="card" id="wiki-merge">
+        <text class="strong">{{msg['wiki.merge']}}</text>
+        <text class="muted">{{model.baseTitle}} · {{model.baseSlug}} · {{msg['wiki.' + model.protection]}}</text>
+        <include src="./comparison.wxml"/>
+      </view>
+      <view class="card">
+        <view class="tools">
+          <t-button wx:for="{{model.tools}}" wx:key="*this" size="small" variant="outline" data-action="insert" data-key="{{item}}" bind:tap="act" disabled="{{busy || model.stale || model.blocked}}">{{msg['wiki.' + item]}}</t-button>
+          <t-button size="small" data-action="upload" bind:tap="act" disabled="{{busy || model.stale || model.blocked}}">{{msg['wiki.image']}}</t-button>
+        </view>
+        <text class="muted">{{msg['wiki.imageLimit']}}</text>
+        <view wx:if="{{model.uploading}}" class="between">
+          <t-loading text="{{model.progress + '%'}}"/>
+          <t-button size="small" variant="outline" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
+        </view>
+        <t-textarea value="{{form.markdown}}" maxlength="{{262144}}" cursor="{{model.cursor}}" focus="{{model.focus}}" bordered
+          autosize="{{model.editorSize}}" aria-label="{{msg['academic.editor.body']}}"
+          disabled="{{busy || model.stale || model.blocked}}" bind:change="inputMarkdown" bind:blur="blurMarkdown"/>
+        <text class="muted">{{msg['wiki.complete']}}</text>
+        <scroll-view wx:if="{{model.suggestions.length}}" scroll-y class="completion-list">
+          <view wx:for="{{model.suggestions}}" wx:key="short_code" class="list-row" hover-class="pressed" data-action="complete" data-code="{{item.short_code}}" bind:tap="act">
+            <text class="grow">{{item.title}}</text>
+            <text class="muted">{{item.short_code}}</text>
+          </view>
+        </scroll-view>
+        <text class="strong">{{msg['wiki.summary']}}</text>
+        <t-input value="{{form.summary}}" maxlength="{{300}}" aria-label="{{msg['wiki.summary']}}" data-field="summary" bind:change="change" disabled="{{busy || model.stale || model.blocked}}"/>
+        <block wx:if="{{model.direct}}">
+          <text class="muted">{{msg['wiki.hold']}}</text>
+          <view class="between">
+            <text class="grow">{{msg['wiki.requestReview']}}</text>
+            <t-switch value="{{flags.review}}" data-field="review" bind:change="change" disabled="{{busy || model.stale || model.blocked}}"/>
+          </view>
+        </block>
+        <view class="row">
+          <t-button size="small" disabled="{{busy || model.stale || model.blocked || (!model.code && !form.section)}}" data-action="save" bind:tap="act">{{msg['academic.editor.saveDraft']}}</t-button>
+          <t-button size="small" theme="primary" data-action="submit" bind:tap="act"
+            disabled="{{busy || model.stale || model.blocked || !form.title || !form.markdown || !form.summary || (!model.code && !form.section) || ((!model.direct || flags.review) && !model.reviewAllowed)}}">{{model.conflict ? msg['common.retryOriginal'] : model.direct && !flags.review ? msg['wiki.publish'] : msg['wiki.review']}}</t-button>
+        </view>
+      </view>
+      <view class="row">
+        <t-button size="small" variant="outline" data-action="preview" bind:tap="act" disabled="{{busy || model.stale || model.blocked}}">{{msg['wiki.preview']}}</t-button>
+        <t-loading wx:if="{{model.previewing}}" text="{{msg['common.loading']}}"/>
+        <t-button wx:if="{{model.toc.length}}" size="small" data-action="toggleToc" data-open="{{!model.showToc}}" bind:tap="act">{{msg['wiki.toc']}}</t-button>
+      </view>
+      <text class="error" wx:if="{{model.previewError}}">{{msg[model.previewError]}}</text>
+      <block wx:if="{{model.windowCount}}">
+        <include src="./reader.wxml"/>
+      </block>
+    </block>
+    <t-button wx:if="{{model.draft}}" theme="danger" variant="outline" disabled="{{busy || model.stale}}" data-action="remove" data-confirm="me.deleteDraftConfirm" bind:tap="act">{{msg['me.deleteDraft']}}</t-button>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

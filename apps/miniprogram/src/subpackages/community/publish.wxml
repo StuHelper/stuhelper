@@ -1,30 +1,49 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <sh-navbar heading="{{model.edit?msg['community.edit']:heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <view wx:if="{{model.disabled}}" class="empty">{{msg['notFound.disabled']}}</view>
-    <block wx:else>
-    <view class="card">
-      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-        <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-        <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
-        <text wx:if="{{!model.edit}}" class="strong">{{msg['community.channel']}}</text>
-        <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" bind:change="change" wx:if="{{!model.edit}}"/>
-        <block wx:if="{{model.channelZones[form.channel]==='mutual_aid'}}">
-          <t-form-item name="location" label="{{msg['community.location']}}"><t-input value="{{form.location}}" data-field="location" bind:change="change"/></t-form-item>
-          <t-form-item name="time" label="{{msg['community.time']}}"><t-input value="{{form.time}}" data-field="time" bind:change="change"/></t-form-item>
-          <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input value="{{form.contact}}" data-field="contact" bind:change="change"/></t-form-item>
+    <block wx:elif="{{ready}}">
+      <text class="notice" wx:if="{{model.pending}}">{{msg['community.pendingHint']}}</text>
+      <view class="card">
+        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input maxlength="120" value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+          <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" maxlength="8000" autosize/>
+          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow || flags.anonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+          <block wx:if="{{!model.edit}}">
+            <text class="strong">{{msg['community.zone']}}</text>
+            <t-radio-group value="{{form.zone}}" options="{{model.zones}}" data-field="zone" data-action="zone" bind:change="change"/>
+            <text class="strong">{{msg['community.channel']}}</text>
+            <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" bind:change="change"/>
+            <block wx:if="{{model.campuses.length>1}}">
+              <text class="strong">{{msg['catalog.campus']}}</text>
+              <t-radio-group value="{{form.campusId}}" options="{{model.campuses}}" data-field="campusId" bind:change="change"/>
+            </block>
+          </block>
+          <block wx:if="{{form.zone==='mutual_aid'}}">
+            <t-form-item name="location" label="{{msg['community.location']}}"><t-input maxlength="200" value="{{form.location}}" data-field="location" bind:change="change"/></t-form-item>
+            <t-form-item name="time" label="{{msg['community.time']}}"><t-input maxlength="200" value="{{form.time}}" data-field="time" bind:change="change"/></t-form-item>
+            <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input maxlength="200" value="{{form.contact}}" data-field="contact" bind:change="change"/></t-form-item>
+          </block>
+          <t-form-item name="tags" label="{{msg['resources.tags']}} · 4"><t-textarea value="{{form.tags}}" data-field="tags" bind:change="change" autosize/></t-form-item>
+        </t-form>
+      </view>
+      <view class="card"><include src="../../pages/feed.targets.wxml"/></view>
+      <view class="card">
+        <t-button icon="camera" data-action="image" bind:tap="act" disabled="{{busy || model.images.length>=9}}" size="small">{{msg['community.image']}} · {{model.images.length}} / 9</t-button>
+        <view class="row" wx:for="{{model.images}}" wx:key="index">
+          <text class="grow">{{item}}</text>
+          <t-button size="small" data-action="removeImage" data-index="{{index}}" bind:tap="act">{{msg['common.remove']}}</t-button>
+        </view>
+        <block wx:if="{{model.uploading}}">
+          <t-progress percentage="{{model.progress}}"/>
+          <t-button size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
         </block>
-      </t-form>
-    </view>
-    <view class="card">
-      <t-button icon="camera" data-action="image" bind:tap="act" size="small">{{msg['community.image']}}</t-button>
-      <text class="tag" wx:for="{{model.images}}" wx:key="*this">{{item}}</text>
-      <t-progress wx:if="{{model.progress}}" percentage="{{model.progress}}"/>
-      <t-button data-action="submit" bind:tap="act" block theme="primary">{{msg['common.submit']}}</t-button>
-    </view>
+        <t-button wx:if="{{model.conflict}}" data-action="reload" data-confirm="common.leaveUnsaved" bind:tap="act" block>{{msg['common.refresh']}}</t-button>
+        <t-button wx:else data-action="submit" bind:tap="act" disabled="{{busy || !form.title || !form.body || (form.linkedKind && !form.linkedId)}}" block theme="primary">{{msg['common.submit']}}</t-button>
+        <t-button data-action="cancel" data-confirm="common.leaveUnsaved" bind:tap="act" block>{{msg['common.cancel']}}</t-button>
+      </view>
     </block>
     <include src="../../components/feedback.wxml"/>
   </view>

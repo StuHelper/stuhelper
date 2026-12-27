@@ -268,7 +268,7 @@ async function launch(app, wx, runtime, enabled) {
   serve(wx, ({ method }, url) => {
     origins.add(url.origin)
     requests.push(method + ' ' + url.pathname)
-    if (url.pathname === schools) return [200, [{ slug: 'east', name: 'East', status: 'active' }]]
+    if (url.pathname === schools) return [200, [{ slug: 'east', name: 'East', status: 'active', campuses: [] }]]
     if (url.pathname === capabilities) return [200, { enabled }]
     assert.fail('Unexpected startup request ' + url.pathname)
   })
@@ -337,7 +337,8 @@ async function checkSerialization(context, runtime) {
   await api.POST('/api/v1/auth/sessions/revoke-others')
 }
 
-async function checkFiles(wx, runtime, view, origin) {
+async function checkFiles(context, runtime, view, origin) {
+  const { wx } = context
   const { files, signal } = view
   const archive = '/api/v1/schools/east/resources/packages/bundle/download'
   const ticket = archive + '?ticket=ok'
@@ -352,9 +353,46 @@ async function checkFiles(wx, runtime, view, origin) {
     })
     return { abort() {} }
   }
-  wx.getFileSystemManager = () => ({ unlink() {} })
-  wx.shareFileMessage = ({ fileName }) => assert.equal(fileName, 'StuHelper.zip')
+  // Exercise the built serializer and delivery policy in the JSCore realm.
+  // An in-memory preview must never create a temporary export.
+  let purpose = 'memory_only'
+  wx.env = { USER_DATA_PATH: '/local' }
+  const writes = new Map()
+  wx.getFileSystemManager = () => ({
+    writeFileSync(path, bytes) { writes.set(path, [...new Uint8Array(bytes)]) },
+    appendFileSync(path, bytes) { writes.get(path).push(...new Uint8Array(bytes)) },
+    unlink({ filePath }) { writes.delete(filePath) },
+  })
+  wx.request = ({ url, header, success, method }) => {
+    // whatwg-fetch adds one timestamp for cache: 'no-store'.
+    const target = url.replace(/&_=[0-9]+$/, '')
+    assert.equal(target, origin + ticket)
+    assert.equal(method, 'GET')
+    assert.equal(header.authorization, 'Bearer old')
+    if (purpose === 'explicit_export') downloads.push(target)
+    queueMicrotask(() => success({
+      statusCode: 200,
+      header: {
+        'Content-Type': 'application/zip', 'Cache-Control': 'no-store',
+        'X-StuHelper-Delivery-Purpose': purpose,
+      },
+      data: runInContext('new Uint8Array([80, 75, 3, 4]).buffer', context),
+    }))
+    return { abort() {} }
+  }
+  let shared = 0
+  wx.shareFileMessage = ({ filePath, fileName }) => {
+    assert.equal(fileName, 'StuHelper.zip')
+    assert.deepEqual(writes.get(filePath), [80, 75, 3, 4])
+    shared++
+  }
+  await assert.rejects(files.archive(ticket, 'east', 'bundle'), { status: 403 })
+  assert.equal(shared, 0)
+  assert.equal(writes.size, 0)
+  purpose = 'explicit_export'
   await files.archive(ticket, 'east', 'bundle')
+  assert.equal(shared, 1)
+  assert.equal(writes.size, 0)
   const image = await files.open(preview, 'image/png', 1, { inline: true })
   assert.equal(image.image, 'temp')
   assert.deepEqual(downloads, [origin + ticket, origin + preview])
@@ -466,7 +504,7 @@ export async function checkWeappRuntime({ app, context }, runtime, enabled = ['c
   assert.equal(typeof context.URLSearchParams, 'function')
   await checkSerialization(context, runtime)
   Object.assign(runtime.session, { access: 'old', refresh: 'rotate' })
-  await checkFiles(wx, runtime, page.context, origin)
+  await checkFiles(context, runtime, page.context, origin)
   page.onUnload()
   await checkRefresh(wx, runtime)
 }

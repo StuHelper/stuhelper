@@ -100,6 +100,7 @@ class StuHelperNativeExtension {
     this.resolveDefaultSchool,
     this.errorActionBuilder,
     this.communityLinkBuilders = const {},
+    this.communityTargets = const {},
     this.resourceBannerBuilder,
     this.onDeepLink,
     this.loginBuilder,
@@ -129,6 +130,20 @@ class StuHelperNativeExtension {
     )
   >
   communityLinkBuilders;
+  final Map<
+    String,
+    ({
+      String labelKey,
+      Future<List<({String id, String name})>> Function(
+        BuildContext context,
+        String school,
+        String? q,
+        String? id,
+      )
+      search,
+    })
+  >
+  communityTargets;
   final Widget Function(
     BuildContext context,
     Resource resource,

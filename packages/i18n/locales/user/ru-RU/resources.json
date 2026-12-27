@@ -63,5 +63,8 @@
   "resources.restricted": "Доступ ограничен",
   "resources.selectBatches": "В один архив можно включить до 50 файлов общим объёмом до 2 ГиБ. Выберите файлы и скачайте их несколькими партиями.",
   "resources.receipt": "Обращение отправлено. Результат проверки придёт в сообщении. Номер обращения",
-  "resources.batchDownload": "Скачать несколько файлов"
+  "resources.batchDownload": "Скачать несколько файлов",
+  "resources.preview": "Предпросмотр",
+  "resources.previousPage": "Предыдущая страница",
+  "resources.pageNumber": "Номер страницы"
 }

@@ -7,8 +7,21 @@
       <text class="link" data-action="load" bindtap="act">{{msg['search.submit']}}</text>
     </view>
     <include src="../../components/status.wxml"/>
-    <block wx:if="{{!form.q && model.popular.length}}">
+    <block wx:if="{{ready}}">
+      <view class="column" wx:for="{{model.filters}}" wx:for-item="filter" wx:key="field">
+        <text class="caption">{{msg[filter.label]}}</text>
+        <scroll-view scroll-x class="strip" show-scrollbar="{{false}}">
+          <view class="strip-row">
+            <text wx:for="{{filter.choices}}" wx:key="id" class="chip {{filter.active===item.id?'selected':''}}" aria-role="button" data-action="filter" data-field="{{filter.field}}" data-value="{{item.id}}" bindtap="act">{{item.name}}</text>
+          </view>
+        </scroll-view>
+      </view>
+      <text wx:if="{{model.filtered}}" class="link" aria-role="button" data-action="clear" bindtap="act">{{msg['common.clearFilters']}}</text>
+    </block>
+    <block wx:if="{{ready && !form.q && model.scope && model.popularKinds.length}}">
+      <view class="row"><text wx:for="{{model.popularKinds}}" wx:key="*this" data-action="popular" data-value="{{item}}" aria-role="button" bindtap="act" class="chip {{model.popularKind===item?'selected':''}}">{{msg['search.kinds.'+item]}}</text></view>
       <text class="strong">{{msg['search.popular.title']}}</text>
+      <text wx:if="{{!model.popular.length && !busy}}" class="caption">{{msg['search.popular.empty']}}</text>
       <view class="group">
         <view class="list-row" wx:for="{{model.popular}}" wx:key="id" data-action="visit" data-kind="{{item.kind}}" data-code="{{item.short_code}}" bindtap="act" hover-class="pressed">
           <text class="tag {{index<3?'warn':''}}">{{index+1}}</text>
@@ -16,11 +29,17 @@
           <t-icon name="chevron-right" class="arrow"/>
         </view>
       </view>
+      <t-button wx:if="{{model.canViewRecent && !model.showRecent}}" variant="text" size="small" bind:tap="act" data-action="recent">{{msg['compare.recentCourses']}}</t-button>
+      <view wx:if="{{model.showRecent}}" class="group">
+        <text class="strong">{{msg['compare.recentCourses']}}</text>
+        <text wx:if="{{!model.recent.length}}" class="caption">{{msg['common.empty']}}</text>
+        <view class="list-row" wx:for="{{model.recent}}" wx:key="course_id" data-action="visit" data-kind="course" data-code="{{item.short_code}}" data-school="{{item.school}}" bindtap="act">{{item.name}} · {{item.course_code}}</view>
+      </view>
     </block>
     <view wx:elif="{{model.items.length}}" class="group">
-      <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-action="visit" data-kind="{{item.kind}}" data-school="{{item.school}}" data-code="{{item.short_code}}" bindtap="act" hover-class="pressed">
+      <view class="list-row" wx:for="{{model.items}}" wx:key="key" data-action="visit" data-kind="{{item.kind}}" data-school="{{item.school}}" data-code="{{item.short_code}}" bindtap="act" hover-class="pressed">
         <text class="tag info">{{msg['search.kinds.'+item.kind]}}</text>
-        <view class="column grow"><text class="strong">{{item.name || item.title}}</text><text class="caption">{{item.school}} · {{item.short_code || item.code}}</text></view><t-icon class="arrow" name="chevron-right"/>
+        <view class="column grow"><text class="strong">{{item.name || item.title}}</text><text class="caption">{{item.description}}</text></view><t-icon class="arrow" name="chevron-right"/>
       </view>
     </view>
     <view wx:elif="{{!busy && !error}}" class="empty">{{model.items?msg['search.noMatch']:msg['search.typeToSearch']}}</view>

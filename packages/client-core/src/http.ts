@@ -208,6 +208,24 @@ async function problemCode(response: Response) {
   const problem = await response.json().catch(() => null)
   return typeof problem?.code === 'string' ? problem.code : fallbackErrorCode(response.status)
 }
+/** Opt into protected delivery before any bytes are exposed to the caller. */
+export interface ResponsePolicy {
+  requireNoStore: true
+  onEventChunk?: (bytes: Uint8Array) => void
+  onExportChunk?: (bytes: Uint8Array) => void
+}
+
+export interface ChunkDelivery {
+  kind: 'event' | 'export'
+  consume: (bytes: Uint8Array) => void
+}
+
+export function hasNoStore(headers: Headers) {
+  const value = headers.get('Cache-Control')
+  return !!value && !value.includes('"') &&
+    value.split(',').some(directive => directive.trim().toLowerCase() === 'no-store')
+}
+
 export interface HttpClientOptions {
   scope: () => Scope
   baseUrl: string
@@ -221,7 +239,7 @@ export interface HttpClientOptions {
   onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
   extraHeaders?: () => Record<string, string>
-  transport?: (r: Request) => Promise<Response>
+  transport?: (r: Request, chunk?: ChunkDelivery) => Promise<Response>
 }
 const RESERVED_EXTRA_HEADERS = /^(?:accept-language|authorization|x-csrf-token|cookie|if-none-match)$/i
 export class HttpClient {
@@ -232,7 +250,7 @@ export class HttpClient {
   private readonly csrf: () => string
   private readonly guard: GuardChallengeCoordinator
   private readonly extraHeaders?: HttpClientOptions['extraHeaders']
-  private readonly transport: (r: Request) => Promise<Response>
+  private readonly transport: NonNullable<HttpClientOptions['transport']>
   private readonly onAuthError: (status: 401 | 403) => void
   private readonly onSessionDenied?: () => void
   private readonly onTerminalDenial?: HttpClientOptions['onTerminalDenial']
@@ -346,22 +364,26 @@ export class HttpClient {
       if (offset === size) return data
     }
   }
-  private authenticated(request: Request, check: () => void) {
+  private authenticated(request: Request, check: () => void, chunk?: ChunkDelivery) {
     // Keep the cookie path synchronous up to transport. Even an extra promise
     // hop here can delay a denial past the completion of a concurrent write.
-    return this.bearer ? this.sendBearer(request, check) : this.transport(request)
+    return this.bearer ? this.sendBearer(request, check, chunk) : this.transport(request)
   }
-  private async sendBearer(request: Request, check: () => void) {
+  private async sendBearer(request: Request, check: () => void, chunk?: ChunkDelivery) {
     const session = this.sessionController.signal
     const token = this.getAccessToken?.()
     const send = (value?: string) => {
       check()
       request.signal.throwIfAborted()
-      const next = new Request(request.clone(), { credentials: 'omit', redirect: 'error' })
+      const next = new Request(request.clone(), {
+        signal: request.signal,
+        credentials: 'omit',
+        redirect: 'error',
+      })
       next.headers.delete('X-CSRF-Token')
       if (value) next.headers.set('Authorization', 'Bearer ' + value)
       else next.headers.delete('Authorization')
-      return this.transport(next)
+      return chunk ? this.transport(next, chunk) : this.transport(next)
     }
     const response = await send(token)
     if (
@@ -685,11 +707,11 @@ export class HttpClient {
   forQuery(ctx: QueryFunctionContext) {
     return <P extends object = paths>() => this.api<P>(ctx)
   }
-  api<P extends object = paths>(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
+  api<P extends object = paths>(ctx?: QueryFunctionContext | readonly QueryFunctionContext[], policy?: ResponsePolicy) {
     const client = createClient<P>({
       baseUrl: this.baseUrl,
       credentials: this.bearer ? 'omit' : 'same-origin',
-      fetch: this.fetcher(ctx),
+      fetch: this.fetcher(ctx, policy),
     })
     const currentSession = () => this.sessionEpoch
     const methods = new Set([
@@ -718,7 +740,7 @@ export class HttpClient {
       },
     })
   }
-  private fetcher(ctx?: QueryFunctionContext | readonly QueryFunctionContext[]) {
+  private fetcher(ctx?: QueryFunctionContext | readonly QueryFunctionContext[], policy?: ResponsePolicy) {
     const scope = { ...this.scope() }
     const session = this.sessionEpoch
     const cache = this.cacheEpoch
@@ -732,7 +754,10 @@ export class HttpClient {
       const key = this.cache.key(scope, request.url)
       const get = request.method === 'GET'
       const read = get || request.method === 'HEAD'
-      const entry = get ? this.cache.get(key) : undefined
+      if (policy?.onExportChunk && (!get || policy.onEventChunk))
+        throw new HttpError(400, 'invalid')
+      if (policy?.requireNoStore) this.cache.delete(key)
+      const entry = get && !policy?.requireNoStore ? this.cache.get(key) : undefined
       const authFlow = [
         '/api/v1/auth/login',
         '/api/v1/auth/logout',
@@ -788,7 +813,16 @@ export class HttpClient {
         next.headers.set('Accept-Language', scope.locale)
         if (entry) next.headers.set('If-None-Match', entry.tag)
         if (csrfToken !== undefined) next.headers.set('X-CSRF-Token', csrfToken)
-        return this.authenticated(next, checkEpoch)
+        const onChunk = policy?.onEventChunk ?? policy?.onExportChunk
+        return this.authenticated(next, checkEpoch, onChunk && {
+          kind: policy?.onExportChunk ? 'export' : 'event',
+          consume: (bytes) => {
+            signal.throwIfAborted()
+            checkSession()
+            if (cache !== this.cacheEpoch) throw new DOMException('Scope changed', 'AbortError')
+            onChunk(bytes)
+          },
+        })
       }
       let response: Response
       try {
@@ -876,6 +910,15 @@ export class HttpClient {
         } finally {
           detachSession()
         }
+      }
+      if (policy?.requireNoStore && (!hasNoStore(response.headers) ||
+        (policy.onExportChunk && (response.status !== 200 || purpose !== 'explicit_export')))) {
+        detachSession()
+        void response.body?.cancel().catch(() => {})
+        // The server may already have committed this mutation. A malformed
+        // success response must not masquerade as an authorization refusal.
+        if (!hasNoStore(response.headers)) throw new TypeError('Missing no-store response policy')
+        throw new HttpError(403, 'forbidden')
       }
       const tag = response.headers.get('ETag')
       if (get && tag && !sensitive) {

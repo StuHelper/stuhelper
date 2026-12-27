@@ -312,6 +312,7 @@ type requestKey struct{}
 type Session struct {
 	Principal
 	token, sessionID string
+	ClientKind       string `json:"-"`
 }
 
 func Current(ctx context.Context) Principal { return ctx.Value(requestKey{}).(Session).Principal }
@@ -394,6 +395,7 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 	if p.Auth != Public {
 		u, err := a.auth.Session(r.Context(), s.token, bearer)
 		s.sessionID = u.SessionID
+		s.ClientKind = u.ClientKind
 		s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
 		if u.ClosureEffectiveAt.Valid {
 			s.ClosureEffectiveAt = &u.ClosureEffectiveAt.Time

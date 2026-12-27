@@ -1,0 +1,30 @@
+<view class="card" wx:if="{{model.showToc}}">
+  <text class="link" wx:for="{{model.toc}}" wx:key="id" style="padding-inline-start: {{(item.level - 1) * 24}}rpx;" data-action="jump" data-anchor="{{item.anchor}}" bind:tap="act">{{item.text}}</text>
+</view>
+<view class="card body" id="wiki-body">
+  <view wx:if="{{model.windowCount > 1}}" class="between">
+    <t-button size="small" disabled="{{!model.windowIndex}}" data-action="readWindow" data-index="{{model.windowIndex - 1}}" bind:tap="act">{{msg['common.back']}}</t-button>
+    <text class="numbers">{{model.windowIndex + 1}} / {{model.windowCount}}</text>
+  </view>
+  <view wx:for="{{model.blocks}}" wx:key="index" class="block {{item.quote ? 'quote' : ''}}" id="{{item.id}}" style="margin-inline-start: {{item.indent * 24}}rpx;">
+    <text wx:if="{{item.marker}}" class="marker">{{item.marker}}</text>
+    <view wx:if="{{item.type === 'rule'}}" class="rule"/>
+    <scroll-view wx:elif="{{item.type === 'code_block'}}" scroll-x class="code pre">
+      <text class="muted" wx:if="{{item.language}}">{{item.language}}</text>
+      <view><text user-select>{{item.code}}</text></view>
+    </scroll-view>
+    <scroll-view wx:elif="{{item.type === 'table'}}" scroll-x class="table">
+      <view wx:for="{{item.rows}}" wx:for-item="row" wx:key="index" class="tr {{row.header ? 'th' : ''}}">
+        <view wx:for="{{row.cells}}" wx:for-item="cell" wx:key="index" class="td" style="text-align: {{cell.align}};">
+          <template is="inline" data="{{runs: cell.runs, images: model.images, msg: msg}}"/>
+        </view>
+      </view>
+    </scroll-view>
+    <view wx:else class="content {{item.level ? 'h' + item.level : ''}}">
+      <template is="inline" data="{{runs: item.runs, images: model.images, msg: msg}}"/>
+      <text wx:if="{{routeName === 'wikiPage' && item.anchor}}" aria-role="button" aria-label="{{msg['wiki.anchor']}}" class="heading-link" data-action="sectionLink" data-anchor="{{item.anchor}}" bind:tap="act">#</text>
+    </view>
+  </view>
+  <t-button wx:if="{{model.windowIndex + 1 < model.windowCount}}" data-action="readWindow" data-index="{{model.windowIndex + 1}}" bind:tap="act">{{msg['common.next']}}</t-button>
+</view>
+<t-dialog visible="{{!!model.externalLink}}" title="{{msg[model.linkTitle]}}" content="{{model.externalLink}}" confirm-btn="{{msg['openPlatform.common.copy']}}" cancel-btn="{{msg['common.cancel']}}" data-action="copy" bind:confirm="act" bind:cancel="cancelLink"/>

@@ -1,0 +1,5 @@
+@import "./reader.wxss";
+@import "./comparison.wxss";
+.parent-list, .proposal-text { max-height: 36vh; }
+.completion-list { max-height: 24vh; }
+.proposal-text, .parent-list, .completion-list { word-break: break-word; }

@@ -57,6 +57,61 @@ class _Documents extends TemporaryFiles {
   }
 }
 
+// Exercise a newly created page even when the school has no published entries.
+Future<void> checkDraft(
+  SessionController phone,
+  SessionController admin,
+) async {
+  final section = await admin.api.createAdminWikiSection(
+    school: 'east',
+    idempotencyKey: nonce(),
+    body: const CreateSectionInputBody(
+      slug: 'mobile',
+      names: {'zh-CN': 'Mobile'},
+      reason: 'Mobile integration',
+    ),
+  );
+  final created = await phone.api.createSchoolWikiPage(
+    school: 'east',
+    idempotencyKey: nonce(),
+    body: CreatePageInputBody(sectionId: section.id, title: 'New article'),
+  );
+  final code = created.page.shortCode;
+  final draft = created.draft;
+  final edit = SaveDraftInputBody(
+    expectedDraftRevision: draft.revision,
+    title: 'Mobile integration example',
+    markdown: 'A private draft',
+    summary: 'Update the introduction',
+  );
+  final saved = await phone.api.saveMyWikiDraft(
+    school: 'east',
+    id: draft.id,
+    body: edit,
+  );
+  expect(saved.revision, greaterThan(draft.revision));
+  await expectLater(
+    phone.api.saveMyWikiDraft(school: 'east', id: draft.id, body: edit),
+    throwsA(predicate<Object>((error) => statusOf(error) == 409)),
+  );
+  final receipt = NoStoreReceipt();
+  final work = await phone.api.getMyWikiWorkspace(
+    school: 'east',
+    extra: receipt.extra,
+  );
+  expect(work.items.map((w) => w.draftId), contains(draft.id));
+  final otherWork = await admin.api.getMyWikiWorkspace(school: 'east');
+  expect(otherWork.items.map((w) => w.draftId), isNot(contains(draft.id)));
+  final context = await phone.api.getSchoolWikiEditContext(
+    school: 'east',
+    shortCode: code,
+  );
+  expect(context.draft?.markdown, edit.markdown);
+  await phone.api.deleteMyWikiDraft(school: 'east', id: draft.id);
+  final remaining = await phone.api.getMyWikiWorkspace(school: 'east');
+  expect(remaining.items.map((w) => w.draftId), isNot(contains(draft.id)));
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global =
@@ -196,6 +251,7 @@ void main() {
     expect(phone.sessionEpoch, epoch);
     expect((await phone.api.session()).id, phone.user!.id);
     expect((await phone.api.listMyDeveloperApps()).items, isEmpty);
+    await checkDraft(phone, admin);
     phone.capabilities = (await phone.api.capabilities()).enabled!;
     await phone.refreshUnread();
     expect(

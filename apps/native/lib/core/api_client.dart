@@ -106,6 +106,25 @@ class PreviewCancellation {
 
 const _purposeHeader = 'x-stuhelper-delivery-purpose';
 
+/// Supply [extra] to a generated operation that must never return cacheable
+/// content. Response metadata stays local to this request, including streams.
+final class NoStoreReceipt {
+  static const _key = 'stuhelper.requireNoStore';
+  Map<String, Object?> get extra => {_key: this};
+  String? _cacheControl;
+  String? get cacheControl => _cacheControl;
+
+  void _accept(Headers headers) {
+    final policy = headers['cache-control']?.join(',');
+    if (policy == null ||
+        policy.contains('"') ||
+        !policy.split(',').any((v) => v.trim().toLowerCase() == 'no-store')) {
+      throw StateError('Response requires Cache-Control: no-store');
+    }
+    _cacheControl = policy;
+  }
+}
+
 bool _noReuse(Headers headers) {
   final purposes = headers[_purposeHeader];
   return (headers['cache-control']
@@ -356,15 +375,24 @@ class StuHelperApiClient {
     CreateUploadBodyPurpose purpose, {
     String? schoolSlug,
     void Function(int)? progress,
+    void Function(Upload)? onComplete,
+    PreviewCancellation? cancellation,
   }) async {
     final epoch = sessionEpoch, schoolVersion = schoolEpoch;
+    final owner = principal, generation = denialEpoch;
+    final token = cancellation?.cancelToken ?? CancelToken();
     void checkUpload() {
+      if (token.isCancelled) throw token.cancelError!;
       _check(epoch);
       if (schoolVersion != schoolEpoch) throw StateError('Expired upload');
     }
 
+    checkUpload();
     var upload = await api.createUpload(
-      school: schoolSlug ?? (school.isEmpty ? null : school),
+      cancelToken: token,
+      school: purpose == CreateUploadBodyPurpose.feedbackAttachment
+          ? null
+          : schoolSlug ?? (school.isEmpty ? null : school),
       idempotencyKey: nonce(),
       body: CreateUploadBody(
         declaredSize: file.size,
@@ -373,47 +401,77 @@ class StuHelperApiClient {
       ),
     );
     checkUpload();
-    if (upload.assetId != null) return upload.assetId!;
-    var skip = upload.uploadedBytes;
-    final buffer = BytesBuilder(copy: false);
-    await for (final part in file.bytes) {
-      checkUpload();
-      var index = min(skip, part.length);
-      skip -= index;
-      while (index < part.length) {
-        final end = min(index + chunkBytes - buffer.length, part.length);
-        buffer.add(Uint8List.sublistView(part, index, end));
-        index = end;
-        final offset = upload.uploadedBytes;
-        final next = offset + buffer.length;
-        if (next > file.size) throw const FormatException();
-        if (buffer.length == chunkBytes || next == file.size) {
-          final endpoint = offset == 0 && next == file.size
-              ? BinaryEndpoint.uploadPUT
-              : BinaryEndpoint.uploadPATCH;
-          final path = endpoint.template.replaceFirst(
-            '{id}',
-            Uri.encodeComponent(upload.id),
-          );
-          final result = await _dio.request<Map<String, dynamic>>(
-            path,
-            data: buffer.takeBytes(),
-            options: Options(
-              method: endpoint.method,
-              contentType: 'application/octet-stream',
-              headers: {'Upload-Offset': offset},
-            ),
-          );
-          checkUpload();
-          upload = Upload.fromJson(result.data!);
-          if (upload.uploadedBytes != next) throw const FormatException();
-          progress?.call(next);
+    if (upload.assetId != null) {
+      onComplete?.call(upload);
+      return upload.assetId!;
+    }
+    final id = upload.id;
+    final input = StreamIterator(file.bytes);
+    _active.add(token);
+    _schoolRequests.add(token);
+    unawaited(token.whenCancel.then((_) => input.cancel()));
+    try {
+      var skip = upload.uploadedBytes;
+      final buffer = BytesBuilder(copy: false);
+      while (await input.moveNext()) {
+        final part = input.current;
+        checkUpload();
+        var index = min(skip, part.length);
+        skip -= index;
+        while (index < part.length) {
+          final end = min(index + chunkBytes - buffer.length, part.length);
+          buffer.add(Uint8List.sublistView(part, index, end));
+          index = end;
+          final offset = upload.uploadedBytes;
+          final next = offset + buffer.length;
+          if (next > file.size) throw const FormatException();
+          if (buffer.length == chunkBytes || next == file.size) {
+            final endpoint = offset == 0 && next == file.size
+                ? BinaryEndpoint.uploadPUT
+                : BinaryEndpoint.uploadPATCH;
+            final path = endpoint.template.replaceFirst(
+              '{id}',
+              Uri.encodeComponent(upload.id),
+            );
+            final result = await _dio.request<Map<String, dynamic>>(
+              path,
+              cancelToken: token,
+              data: buffer.takeBytes(),
+              options: Options(
+                method: endpoint.method,
+                contentType: 'application/octet-stream',
+                headers: {'Upload-Offset': offset},
+              ),
+            );
+            checkUpload();
+            upload = Upload.fromJson(result.data!);
+            if (upload.uploadedBytes != next) throw const FormatException();
+            progress?.call(next);
+          }
         }
       }
+      checkUpload();
+      if (upload.uploadedBytes != file.size || upload.assetId == null) {
+        throw const FormatException();
+      }
+    } catch (_) {
+      // The failed request's token may already be cancelled. Cleanup is a
+      // separate operation, scoped to the same owner and school only.
+      if (upload.assetId == null &&
+          sessionEpoch == epoch &&
+          schoolEpoch == schoolVersion &&
+          generation == denialEpoch &&
+          principal == owner) {
+        api.uploadDELETE(id: id).ignore();
+      }
+      rethrow;
+    } finally {
+      _active.remove(token);
+      _schoolRequests.remove(token);
+      await input.cancel();
     }
-    if (upload.uploadedBytes != file.size || upload.assetId == null) {
-      throw const FormatException();
-    }
+    checkUpload();
+    onComplete?.call(upload);
     return upload.assetId!;
   }
 
@@ -505,7 +563,9 @@ class StuHelperApiClient {
         options: Options(
           responseType: ResponseType.stream,
           headers: {
-            if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage)
+            if (coreEndpoint == BinaryEndpoint.getSchoolWikiRevisionImage ||
+                coreEndpoint == BinaryEndpoint.getMyWikiDraftImage ||
+                coreEndpoint == BinaryEndpoint.getMyWikiSubmissionImage)
               'Cache-Control': 'no-store',
           },
           validateStatus: (status) =>
@@ -541,14 +601,7 @@ class StuHelperApiClient {
         }
         // The signed URL authorizes one object. Never forward session headers
         // or follow another redirect. The session still owns cancellation.
-        final storage = DioForNative(
-          BaseOptions(
-            followRedirects: false,
-            connectTimeout: _dio.options.connectTimeout,
-            receiveTimeout: _dio.options.receiveTimeout,
-          ),
-        )..httpClientAdapter = _dio.httpClientAdapter;
-        res = await storage.getUri<ResponseBody>(
+        res = await _anonymous().getUri<ResponseBody>(
           location,
           cancelToken: token,
           options: Options(
@@ -610,6 +663,78 @@ class StuHelperApiClient {
     denialEpoch,
     _previewGeneration,
   );
+
+  DioForNative _anonymous() => DioForNative(
+    BaseOptions(
+      followRedirects: false,
+      connectTimeout: _dio.options.connectTimeout,
+      receiveTimeout: _dio.options.receiveTimeout,
+    ),
+  )..httpClientAdapter = _dio.httpClientAdapter;
+
+  /// User-provided avatars never receive account, language or extension
+  /// headers. Keep the same preview lifecycle and decode budget as local images.
+  Future<Uint8List> externalAvatar(
+    String url, {
+    PreviewCancellation? cancellation,
+  }) async {
+    final uri = Uri.tryParse(url);
+    if (url.length > 1024 ||
+        uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasFragment ||
+        (uri.origin == origin && uri.path.startsWith('/api/'))) {
+      throw const FormatException();
+    }
+    final token = cancellation?.cancelToken ?? CancelToken();
+    final scope = _previewScope;
+    _previews.add(token);
+    try {
+      final response = await _anonymous().getUri<ResponseBody>(
+        uri,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.stream,
+          validateStatus: (status) => status == 200,
+        ),
+      );
+      const limit = 2 * 1024 * 1024;
+      final type = response.headers
+          .value('content-type')
+          ?.split(';')
+          .first
+          .trim()
+          .toLowerCase();
+      final body = response.data!.stream;
+      if (type == null ||
+          !type.startsWith('image/') ||
+          !isPreviewableMime(type) ||
+          (int.tryParse(response.headers.value('content-length') ?? '') ?? 0) >
+              limit) {
+        await body.listen(null).cancel();
+        throw const FormatException();
+      }
+      final buffer = BytesBuilder(copy: false);
+      await for (final chunk in body) {
+        if (token.isCancelled || scope != _previewScope) {
+          throw StateError('Expired preview');
+        }
+        if (chunk.length > limit - buffer.length) throw const FormatException();
+        buffer.add(chunk);
+      }
+      if (token.isCancelled || scope != _previewScope) {
+        throw StateError('Expired preview');
+      }
+      final result = buffer.takeBytes();
+      _memoryOnly[result] = true;
+      return result;
+    } finally {
+      _previews.remove(token);
+      token.cancel();
+    }
+  }
 
   Future<Uint8List> preview(
     String path,
@@ -805,7 +930,13 @@ class _SessionDio extends DioForNative {
       c.locale,
       uri.toString(),
     );
+    final receipt = request.extra[NoStoreReceipt._key] as NoStoreReceipt?;
+    if (receipt != null) {
+      receipt._cacheControl = null;
+      c._cache.remove(key);
+    }
     final cacheable =
+        receipt == null &&
         request.method == 'GET' &&
         request.responseType == ResponseType.json &&
         // The public startup response must not populate the session cache.
@@ -924,6 +1055,16 @@ class _SessionDio extends DioForNative {
         check();
         if (generation != c.denialEpoch && !auth && !session) {
           throw StateError('Access changed');
+        }
+        if (receipt != null) {
+          try {
+            receipt._accept(response.headers);
+          } on StateError {
+            if (response.data case ResponseBody body) {
+              await body.stream.listen(null).cancel();
+            }
+            rethrow;
+          }
         }
         final tag = response.headers.value('etag');
         if (cacheable && cacheCurrent()) {

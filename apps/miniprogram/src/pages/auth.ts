@@ -4,16 +4,27 @@ import { screen } from '../runtime/page'
 import { api, login } from '../runtime/http'
 import { miniProgramExtensions } from '../runtime/extensions'
 import { has, menu } from '../runtime/routes'
-import { session } from '../runtime/session'
+import { onClear, session } from '../runtime/session'
 
 const initial = () => ({ model: { entries: [], wechat: false, local: false } })
 
 Page(
-  screen('auth', ({ set, form, signal }) => {
+  screen('auth', ({ set, form, fill, signal }) => {
+    const off = onClear((reason) => {
+      if (!signal.aborted && (reason === 'background' || reason === 'denied'))
+        fill({ password: '', bind: '' })
+    })
+    signal.addEventListener('abort', off)
     async function authenticate(wechat: boolean) {
-      const { username, password, bind } = form
+      const enabled = () => has(wechat ? 'auth.wechat_mp' : 'auth.local') && session.foreground
+      if (!enabled()) return
+      const { username, password } = form
+      const bind = form.bind?.trim()
+      if (wechat && bind && bind.length > 256) throw new HttpError(422, 'invalid')
       const code = wechat ? (await wx.login()).code : ''
       signal.throwIfAborted()
+      if (!enabled()) return
+      if (wechat && !code) throw new HttpError(422, 'invalid')
       await login(() =>
         wechat
           ? api().POST('/api/v1/auth/wechat/login', {

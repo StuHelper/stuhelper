@@ -2,7 +2,9 @@ import '../features/account/account.dart';
 import '../features/account/grants.dart';
 import '../features/account/me.dart';
 import '../features/auth/login.dart';
+import '../features/campus/directory.dart';
 import '../features/campus/home.dart';
+import '../features/campus/portal.dart';
 import '../features/catalog/catalog.dart';
 import '../features/catalog/compare.dart';
 import '../features/catalog/study.dart';
@@ -33,6 +35,7 @@ class AppRouteMeta {
     this.sliver = false,
     this.creates = false,
     this.member = true,
+    this.consentExempt = false,
     this.permission,
     this.globalScope = false,
     this.capability,
@@ -46,7 +49,13 @@ class AppRouteMeta {
   final String titleKey;
   final Map<String, String> titleKeysByKind;
   final WidgetBuilder view;
-  final bool sensitive, sliver, creates, member, globalScope, school;
+  final bool sensitive,
+      sliver,
+      creates,
+      member,
+      globalScope,
+      school,
+      consentExempt;
   final String? permission, capability;
   final RouteSchoolSource schoolSource;
   final bool protectedContent, currentWhenUntargeted;
@@ -130,11 +139,13 @@ final routes = <String, AppRouteMeta>{
     ),
   ),
   'consent': const AppRouteMeta(
+    consentExempt: true,
     sensitive: true,
     titleKey: 'consent.title',
     view: consent,
   ),
   'legalReading': AppRouteMeta(
+    consentExempt: true,
     sensitive: true,
     capability: 'legal',
     titleKey: 'legal.title',
@@ -157,7 +168,31 @@ final routes = <String, AppRouteMeta>{
     view: square,
   ),
   'me': const AppRouteMeta(titleKey: 'nav.me', member: false, view: me),
+  'portal': const AppRouteMeta(
+    titleKey: 'nav.products',
+    member: false,
+    view: portal,
+  ),
+  'campusDirectory': const AppRouteMeta(
+    titleKey: 'nav.campusSections',
+    sliver: true,
+    school: true,
+    capability: 'catalog',
+    view: campusDirectory,
+  ),
+  'publicProfile': const AppRouteMeta(
+    titleKey: 'profile.public',
+    member: false,
+    view: publicProfile,
+  ),
+  'oauthAuthorize': const AppRouteMeta(
+    titleKey: 'openPlatform.authorize.title',
+    capability: 'open_platform',
+    sensitive: true,
+    view: oauthAuthorize,
+  ),
   'developerApps': const AppRouteMeta(
+    sensitive: true,
     titleKey: 'openPlatform.developers.title',
     capability: 'open_platform',
     sliver: true,
@@ -251,6 +286,39 @@ final routes = <String, AppRouteMeta>{
     capability: 'wiki',
     view: wiki,
   ),
+  'wikiEditor': const AppRouteMeta(
+    sliver: true,
+    protectedContent: true,
+    titleKey: 'wiki.edit',
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
+    sensitive: true,
+    school: true,
+    capability: 'wiki',
+    view: wikiEditor,
+  ),
+  'wikiWorkspace': const AppRouteMeta(
+    sliver: true,
+    protectedContent: true,
+    titleKey: 'wiki.mine',
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
+    sensitive: true,
+    school: true,
+    capability: 'wiki',
+    view: wikiWorkspace,
+  ),
+  'wikiHistory': const AppRouteMeta(
+    sliver: true,
+    protectedContent: true,
+    titleKey: 'wiki.history',
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
+    sensitive: true,
+    school: true,
+    capability: 'wiki',
+    view: wikiHistory,
+  ),
   'wikiPage': const AppRouteMeta(
     sliver: true,
     protectedContent: true,
@@ -262,6 +330,9 @@ final routes = <String, AppRouteMeta>{
     view: wikiPage,
   ),
   'resources': const AppRouteMeta(
+    sensitive: true,
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sliver: true,
     titleKey: 'resources.title',
     school: true,
@@ -286,6 +357,8 @@ final routes = <String, AppRouteMeta>{
     view: upload,
   ),
   'community': const AppRouteMeta(
+    schoolSource: RouteSchoolSource.resource,
+    currentWhenUntargeted: true,
     sliver: true,
     titleKey: 'community.title',
     capability: 'community',
@@ -317,6 +390,7 @@ final routes = <String, AppRouteMeta>{
     view: groups,
   ),
   'group': const AppRouteMeta(
+    protectedContent: true,
     schoolSource: RouteSchoolSource.resource,
     sliver: true,
     titleKey: 'groups.title',
@@ -324,6 +398,7 @@ final routes = <String, AppRouteMeta>{
     view: group,
   ),
   'grants': const AppRouteMeta(
+    sensitive: true,
     titleKey: 'openPlatform.authorizedApps.title',
     capability: 'open_platform',
     view: grants,
@@ -337,7 +412,7 @@ final routes = <String, AppRouteMeta>{
     schoolSource: RouteSchoolSource.resource,
     currentWhenUntargeted: true,
     sliver: true,
-    titleKey: 'portal.campus.points.compare.title',
+    titleKey: 'compare.title',
     school: true,
     capability: 'reviews',
     view: (_) => const CourseCompare(),
@@ -355,17 +430,21 @@ final routes = <String, AppRouteMeta>{
     view: myReview,
   ),
   'feedback': const AppRouteMeta(
+    sensitive: true,
     sliver: true,
     titleKey: 'feedback.title',
     capability: 'feedback',
     view: feedbackTickets,
   ),
   'feedbackDetail': const AppRouteMeta(
+    sensitive: true,
+    sliver: true,
     titleKey: 'feedback.detailTitle',
     capability: 'feedback',
     view: feedbackDetail,
   ),
   'favorites': const AppRouteMeta(
+    sensitive: true,
     sliver: true,
     titleKey: 'favorites.title',
     capability: 'favorites',
@@ -470,9 +549,7 @@ class NativeRouter {
     final uri = router.state.uri;
     final name = uri.pathSegments.lastOrNull;
     final meta = all[name];
-    if (s.user?.consentRequired == true &&
-            name != 'consent' &&
-            name != 'legalReading' ||
+    if (s.user?.consentRequired == true && meta?.consentExempt != true ||
         s.member &&
             (name == 'auth' ||
                 name == 'consent' &&
@@ -543,7 +620,7 @@ class NativeRouter {
       return '/auth';
     }
     if (s.user?.consentRequired == true) {
-      if (name == 'legalReading' || name == 'consent') return null;
+      if (meta.consentExempt) return null;
       if (name != 'auth' &&
           name != 'campus' &&
           name != 'triage' &&

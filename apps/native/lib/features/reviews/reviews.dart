@@ -28,8 +28,21 @@ Widget reviewTile(
     reload();
   }
 
+  final grade = r.grade?.toJson() as Map<String, Object?>?;
+  final scale = grade?['scale'];
   final content = [
     if (r.folded) c.tr('academic.review.lowScoreWarning') else body,
+    if (!r.folded && grade != null)
+      if (scale == 'withdrawn')
+        c.tr('academic.grade.withdrawnDisplay')
+      else
+        c.tr('academic.grade.display', {
+          'value': scale == 'percent'
+              ? grade['value']
+              : c.tr(
+                  "academic.grade.${scale == 'two_level' ? 'two' : 'five'}.${grade['value']}",
+                ),
+        }),
     if (detail && r.ratings != null)
       for (final score in r.ratings!.toJson().entries)
         '${c.tr('academic.ratings.${score.key}.label')}  ${score.value}/5',
@@ -60,6 +73,8 @@ Widget reviewTile(
                 ? 'academic.review.officialTeacherReply'
                 : 'academic.review.verifiedTeacher',
           ),
+        if (r.featured) c.tr('academic.review.featured'),
+        if (r.publishedAt case final at?) c.date(at),
         if (r.mine) c.tr('academic.state.${r.state.value}'),
         if (r.kind == ReviewKind.mentor) c.tr('academic.kind.mentor'),
         if (r.termName.isNotEmpty) r.termName,
@@ -97,22 +112,57 @@ Widget reviewTile(
           child: ProtectedContentScope(child: Text(content)),
         ),
       if (r.folded) _FoldedBody(body, protectBody, key: ValueKey(r.id)),
-      if (!c.session.closing &&
-          r.state == ReviewState.published &&
-          r.kind != ReviewKind.reply) ...[
+      if (detail &&
+          r.kind != ReviewKind.reply &&
+          r.targetShortCode.isNotEmpty &&
+          c.allowed('subject'))
+        TextButton(
+          onPressed: () => c.visit('subject', {
+            'school': r.school,
+            'kind': r.targetKind.value,
+            'code': r.targetShortCode,
+          }),
+          child: Text(
+            c.tr(
+              r.targetKind.value == 'teacher'
+                  ? 'academic.subject.teacherTitle'
+                  : 'academic.subject.courseTitle',
+            ),
+          ),
+        ),
+      if (!c.session.closing && r.state == ReviewState.published) ...[
         Run(
           c.tr('academic.review.upvote', {'count': r.upvotes}),
           () => vote(1),
+          filled: r.myVote == 1,
         ),
         Run(
           c.tr('academic.review.downvote', {'count': r.downvotes}),
           () => vote(-1),
+          filled: r.myVote == -1,
         ),
-        if (c.allowed('favorites')) favorite(c, 'review', r.id),
+        if (r.kind != ReviewKind.reply && c.allowed('favorites'))
+          favorite(c, 'review', r.id),
       ],
+      if (!detail && r.ratings != null && !r.folded)
+        Run(c.tr('academic.editor.sections.ratings'), () async {
+          await panel(
+            c,
+            c.tr('academic.editor.sections.ratings'),
+            StackList([
+              for (final score in r.ratings!.toJson().entries)
+                ShCompactRow(
+                  c.tr('academic.ratings.${score.key}.label'),
+                  caption: c.tr(
+                    'academic.ratings.${score.key}.level${score.value}',
+                  ),
+                ),
+            ]),
+          );
+        }),
       if (!c.session.closing && r.state == ReviewState.published)
         Run(c.tr('academic.review.reply'), () async {
-          var signed = false, body = '';
+          var signed = false, body = '', sending = false;
           await panel(
             c,
             c.tr('academic.review.reply'),
@@ -136,20 +186,76 @@ Widget reviewTile(
                       ? null
                       : (v) => set(() => signed = v),
                 ),
-                Run(c.tr('common.submit'), () async {
-                  await api.replyToReview(
-                    shortCode: r.rootShortCode ?? code,
-                    idempotencyKey: nonce(),
-                    body: ReviewReply(
-                      body: body,
-                      signed: r.canTeacherReply || signed,
-                      teacherReply: r.canTeacherReply,
-                      parentId: r.kind == ReviewKind.reply ? r.id : null,
-                    ),
-                  );
-                  if (context.mounted) context.pop();
-                  reload();
-                }, filled: true),
+                if (!r.canTeacherReply)
+                  Run(
+                    c.tr('academic.editor.saveDraft'),
+                    sending
+                        ? null
+                        : () async {
+                            if (sending) return;
+                            if (body.trim().isEmpty) {
+                              throw const FormatException();
+                            }
+                            final root = r.rootId ?? r.id;
+                            set(() => sending = true);
+                            try {
+                              await api.createReviewDraft(
+                                idempotencyKey: nonce(),
+                                body: NewDraft(
+                                  kind: NewDraftKind.reply,
+                                  school: r.school,
+                                  targetKind: NewDraftTargetKind.fromJson(
+                                    r.targetKind.value,
+                                  ),
+                                  targetId: r.targetId,
+                                  rootId: root,
+                                  parentId: r.id,
+                                  payload: DraftPayload(
+                                    body: body.trim(),
+                                    signed: signed,
+                                  ),
+                                ),
+                              );
+                              if (context.mounted) context.pop();
+                              if (c.mounted) {
+                                c.toast('academic.editor.draftSaved');
+                              }
+                            } finally {
+                              if (context.mounted) set(() => sending = false);
+                            }
+                          },
+                  ),
+                Run(
+                  c.tr('common.submit'),
+                  sending
+                      ? null
+                      : () async {
+                          if (sending) return;
+                          if (body.trim().isEmpty) {
+                            throw const FormatException();
+                          }
+                          set(() => sending = true);
+                          try {
+                            await api.replyToReview(
+                              shortCode: r.rootShortCode ?? code,
+                              idempotencyKey: nonce(),
+                              body: ReviewReply(
+                                body: body,
+                                signed: r.canTeacherReply || signed,
+                                teacherReply: r.canTeacherReply,
+                                parentId: r.kind == ReviewKind.reply
+                                    ? r.id
+                                    : null,
+                              ),
+                            );
+                            if (context.mounted) context.pop();
+                            reload();
+                          } finally {
+                            if (context.mounted) set(() => sending = false);
+                          }
+                        },
+                  filled: true,
+                ),
               ]),
             ),
           );
@@ -209,15 +315,152 @@ Widget reviewList(
   required String school,
   String? kind,
   String? id,
-}) => Pages<Review>((cursor) async {
-  final page = await c.session.api.listReviews(
-    school: school,
-    cursor: cursor,
-    targetId: id,
-    targetKind: kind == null ? null : ListReviewsTargetKind.fromJson(kind),
-  );
-  return (items: page.items, next: page.nextCursor);
-}, (r, reload) => reviewTile(c, r, reload, showTarget: id == null));
+  bool teaching = false,
+  bool showFilters = true,
+  List<Course> courses = const [],
+}) => _ReviewFeed(
+  school,
+  kind,
+  id,
+  teaching,
+  showFilters,
+  courses,
+  key: ValueKey((school, kind, id, teaching)),
+);
+
+class _ReviewFeed extends StatefulWidget {
+  const _ReviewFeed(
+    this.school,
+    this.kind,
+    this.id,
+    this.teaching,
+    this.showFilters,
+    this.courses, {
+    super.key,
+  });
+  final String school;
+  final String? kind, id;
+  final bool teaching, showFilters;
+  final List<Course> courses;
+  @override
+  State<_ReviewFeed> createState() => _ReviewFeedState();
+}
+
+class _ReviewFeedState extends State<_ReviewFeed> {
+  String term = '', course = '', teacher = '';
+  late String sort = widget.kind == null ? 'recent' : 'votes';
+  @override
+  Widget build(BuildContext c) {
+    final api = c.session.api,
+        school = widget.school,
+        kind = widget.kind,
+        id = widget.id;
+    final teaching = widget.teaching, mentor = kind == 'teacher' && !teaching;
+    if (!c.allowed('reviews')) {
+      return box(ShEmptyState(c.tr('notFound.disabled')));
+    }
+    return slivers([
+      if (widget.showFilters)
+        box(
+          ShPillBar(
+            {
+              'votes': c.tr('academic.feed.upvotes'),
+              'recent': c.tr('academic.feed.newest'),
+              'rating': c.tr('browse.mostRecommended'),
+              'replies': c.tr('academic.replies.title'),
+            },
+            sort,
+            (v) => setState(() => sort = v),
+          ),
+        ),
+      if (widget.showFilters && kind != null && id != null && !mentor)
+        box(
+          Load(
+            () async {
+              // Mentor composers have no course terms. The teacher summary covers
+              // the terms in which a course review was attributed to this teacher.
+              if (teaching) {
+                final summary = await api.getReviewSummary(
+                  school: school,
+                  targetKind: GetReviewSummaryTargetKind.teacher,
+                  targetId: id,
+                );
+                return (
+                  targetId: summary.targetId,
+                  terms: {
+                    for (final row in summary.terms) row.termId: row.termName,
+                  },
+                  teachers: const <ReviewTeacher>[],
+                );
+              }
+              final options = await api.getReviewComposer(
+                school: school,
+                targetKind: GetReviewComposerTargetKind.course,
+                targetId: id,
+              );
+              return (
+                targetId: options.targetId,
+                terms: {for (final row in options.terms) row.id: row.name},
+                teachers: options.teachers,
+              );
+            },
+            (options, _) {
+              if (options.targetId != id) return const SizedBox.shrink();
+              return StackList([
+                if (options.terms.isNotEmpty)
+                  Choice(c.tr('academic.feed.term'), term, {
+                    '': c.tr('common.all'),
+                    ...options.terms,
+                  }, (v) => setState(() => term = v)),
+                if (teaching && widget.courses.isNotEmpty)
+                  Choice(c.tr('academic.course'), course, {
+                    '': c.tr('common.all'),
+                    for (final row in widget.courses) row.id: row.name,
+                  }, (v) => setState(() => course = v)),
+                if (!teaching && options.teachers.isNotEmpty)
+                  Choice(c.tr('academic.feed.teacher'), teacher, {
+                    '': c.tr('common.all'),
+                    for (final row in options.teachers) row.id: row.name,
+                  }, (v) => setState(() => teacher = v)),
+              ]);
+            },
+            protectedContent: false,
+          ),
+        ),
+      Pages<Review>(
+        (cursor) async {
+          final page = await api.listReviews(
+            school: school,
+            cursor: cursor,
+            targetId: teaching ? (course.isEmpty ? null : course) : id,
+            targetKind: kind == null
+                ? null
+                : mentor
+                ? ListReviewsTargetKind.teacher
+                : ListReviewsTargetKind.course,
+            kind: kind == null
+                ? null
+                : mentor
+                ? ListReviewsKind.mentor
+                : ListReviewsKind.course,
+            teacherId: teaching ? id : (teacher.isEmpty ? null : teacher),
+            termId: term.isEmpty ? null : term,
+            sort: ListReviewsSort.fromJson(sort),
+          );
+          return (items: page.items, next: page.nextCursor);
+        },
+        (r, reload) =>
+            reviewTile(c, r, reload, showTarget: id == null || teaching),
+        key: ValueKey((sort, term, course, teacher)),
+        emptyKey: mentor
+            ? 'academic.feed.emptyMentor'
+            : kind == null
+            ? 'common.empty'
+            : 'academic.feed.empty',
+      ),
+    ]);
+  }
+}
 
 Widget review(BuildContext c) {
   final code = c.param('code'), api = c.session.api;
@@ -260,6 +503,15 @@ Widget review(BuildContext c) {
   );
 }
 
+String draftExpiry(BuildContext c, ReviewDraft draft) {
+  final seconds = draft.expiresAt.difference(DateTime.now()).inSeconds;
+  final minutes = seconds <= 0 ? 0 : (seconds + 59) ~/ 60;
+  return c.tr('academic.editor.remaining', {
+    'hours': minutes ~/ 60,
+    'minutes': minutes % 60,
+  });
+}
+
 String draftContext(
   BuildContext c,
   ReviewDraft draft, {
@@ -289,7 +541,12 @@ Widget drafts(BuildContext c, {String? section}) {
         },
         (d, refresh) => Tile(
           d.payload.title ?? c.tr('academic.editor.untitled'),
-          caption: [draftContext(c, d), ?d.payload.body].join('\n'),
+          caption: [
+            draftContext(c, d),
+            c.date(d.updatedAt),
+            if (d.withdrawn) draftExpiry(c, d),
+            ?d.payload.body,
+          ].join('\n'),
           actions: [
             if (!c.session.closing && d.targetName.trim().isNotEmpty)
               Run(c.tr('me.continueEditing'), () async {
@@ -458,13 +715,16 @@ Widget reviewVotes(BuildContext c) => Pages<MyReviewVote>(
   },
   (vote, refresh) => Tile(
     vote.shortCode,
-    caption: c.tr(vote.vote > 0 ? 'me.voteUp' : 'me.voteDown'),
+    caption: [
+      c.tr('search.votes.review'),
+      c.tr(vote.vote > 0 ? 'search.votes.up' : 'search.votes.down'),
+    ].join(' · '),
     onTap: () async {
       await c.push<void>(c.route('review', {'code': vote.shortCode}));
       refresh();
     },
     actions: [
-      Run(c.tr('common.undo'), () async {
+      Run(c.tr('search.votes.cancel'), () async {
         await c.session.api.voteReview(
           shortCode: vote.shortCode,
           body: VoteInputBody(vote: VoteInputBodyVote.fromJson(0)),
@@ -473,4 +733,5 @@ Widget reviewVotes(BuildContext c) => Pages<MyReviewVote>(
       }),
     ],
   ),
+  emptyKey: 'search.votes.empty',
 );

@@ -16,6 +16,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 )
@@ -339,11 +340,18 @@ func TestWave1WP02SignedDownload(t *testing.T) {
 	    JOIN core.media_blobs b ON b.id=a.blob_id WHERE r.state='published' LIMIT 1`).Scan(&code, &id, &key, &size); err != nil {
 		t.Fatal(err)
 	}
+	file, err := os.ReadFile(filepath.Join(db.Config.StorageRoot, key))
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodHead || r.URL.Path != "/files/"+key {
+		if (r.Method != http.MethodHead && r.Method != http.MethodGet) || r.URL.Path != "/files/"+key {
 			t.Errorf("unexpected upstream request %s %s", r.Method, r.URL.Path)
 		}
 		w.Header().Set("Content-Length", fmt.Sprint(size))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write(file)
+		}
 	}))
 	defer server.Close()
 	for k, v := range map[string]string{"DRIVER": "s3", "S3_ENDPOINT": server.URL, "S3_ACCESS_KEY": "example", "S3_SECRET_KEY": "example", "S3_PATH_STYLE": "true", "S3_REGION": "us-east-1", "S3_BUCKET": "files"} {
@@ -358,6 +366,18 @@ func TestWave1WP02SignedDownload(t *testing.T) {
 	u, err := url.Parse(w.Header().Get("Location"))
 	if err != nil || !strings.HasPrefix(u.String(), server.URL+"/files/"+key+"?") || u.Query().Get("X-Amz-Signature") == "" || u.Query().Get("X-Amz-Expires") != "60" || w.Header().Get("Cache-Control") != "no-store" || w.Body.Len() != 0 {
 		t.Fatal("invalid signed redirect")
+	}
+	if w.Header().Get(StreamStatusHeader) != "" {
+		t.Fatal("a redirect must never start a full stream")
+	}
+	// A Mini Program must receive the authorized bytes on the API origin.
+	// A redirect can lose the delivery policy or forward the session off-site.
+	pair := decode[auth.TokenPair](t, m.do("POST", "auth/tokens", strings.Replace(localDevice, "native", "miniprogram", 1), 200))
+	mp := mobileClient(t, m.api, pair)
+	got := mp.do("GET", path, "", 200)
+	if got.Header().Get("Location") != "" || got.Header().Get(StreamStatusHeader) != "200" || got.Header().Get("X-StuHelper-Delivery-Purpose") != "explicit_export" ||
+		got.Header().Get("Cache-Control") != "no-store" || got.Body.String() != string(file) {
+		t.Fatal("Mini Program download lost its file or authorization headers")
 	}
 	// Validate the byte ceiling from the manifest before touching the driver.
 	f.exec("UPDATE core.media_blobs SET size_bytes=2147483649,stored_size_bytes=2147483649 WHERE object_key=$1", key)

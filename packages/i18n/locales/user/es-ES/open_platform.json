@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "Nota del acuse de recibo (opcional)",
   "openPlatform.authorizedApps.partial": "Revocar los permisos seleccionados",
   "openPlatform.authorizedApps.partialConfirm": "¿Quieres revocar solo los siguientes permisos?",
-  "openPlatform.authorizedApps.fullConfirm": "¿Quieres revocar todos los permisos de esta aplicación?"
+  "openPlatform.authorizedApps.fullConfirm": "¿Quieres revocar todos los permisos de esta aplicación?",
+  "openPlatform.authorize.paste": "Pega el enlace de autorización completo de la aplicación",
+  "openPlatform.authorize.preview": "Revisar solicitud",
+  "openPlatform.authorize.callbackUnavailable": "WeChat no puede abrir esta dirección de retorno. Revisa las aplicaciones autorizadas o reinicia la autorización en el navegador desde la aplicación.",
+  "openPlatform.webhooks.edit": "Editar webhook",
+  "openPlatform.developers.showSecret": "Mostrar secreto",
+  "openPlatform.scopes.public_reviews:read": "Leer reseñas públicas"
 }

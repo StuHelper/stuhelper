@@ -1,7 +1,11 @@
 {
   "usingComponents": {
     "t-button": "tdesign-miniprogram/button/button",
+    "t-checkbox": "tdesign-miniprogram/checkbox/checkbox",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
-    "t-loading": "tdesign-miniprogram/loading/loading"
+    "t-input": "tdesign-miniprogram/input/input",
+    "t-loading": "tdesign-miniprogram/loading/loading",
+    "t-radio-group": "tdesign-miniprogram/radio-group/radio-group",
+    "t-textarea": "tdesign-miniprogram/textarea/textarea"
   }
 }

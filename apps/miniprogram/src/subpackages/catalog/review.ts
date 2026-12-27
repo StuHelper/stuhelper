@@ -2,8 +2,9 @@ import { HttpError } from '@stuhelper/client-core'
 import { screen, pagination, favorite, violations } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
-import type { Schema } from '../../runtime/session'
-import { labels, reviewActions, reviewExpansion } from './actions'
+import { session, type Schema } from '../../runtime/session'
+import { has } from '../../runtime/routes'
+import { labels, reviewFacts, reviewActions, reviewExpansion } from './actions'
 
 const initial = () => ({
   form: { body: '', parent: '', reason: '', content: '', category: 'wrong_info' },
@@ -34,13 +35,25 @@ Page(
   screen('review', (v) => {
     const path = { short_code: v.query.code }
     let review: Schema['Review']
+    const canVote = () =>
+      !!session.principal &&
+      !session.principal.closure_effective_at &&
+      review?.state === 'published'
+    const canReply = () => canVote() && review.kind !== 'reply'
+    const replyTargets = new Map<string, { name: string; official: boolean }>()
+    const official = () =>
+      v.form.parent
+        ? replyTargets.get(v.form.parent)?.official === true
+        : !!review.can_teacher_reply
     let own = v.query.mine === '1' ? v.query.id : ''
     let selected: Schema['ReviewAction']['action'] | undefined
-    function target({ id, name = t('academic.author.anonymous') }: Record<string, string> = {}) {
-      v.fill({ parent: id || '' })
+    function target({ id }: Record<string, string> = {}) {
+      const row = replyTargets.get(id)
+      v.fill({ parent: row ? id : '' })
       v.set({
-        replyPlaceholder: id
-          ? t('academic.replies.placeholder', { name })
+        official: official(),
+        replyPlaceholder: row
+          ? t('academic.replies.placeholder', { name: row.name })
           : t('community.replyPlaceholder'),
       })
     }
@@ -56,6 +69,10 @@ Page(
           if (focus && error instanceof HttpError && error.status === 404) target()
           throw error
         })
+      if (!cursor) replyTargets.clear()
+      for (const row of [...data!.items, ...(data!.focused_chain ?? [])]) {
+        replyTargets.set(row.id, { name: displayName(row), official: !!row.can_teacher_reply })
+      }
       if (focus) {
         const parent =
           data!.focused_chain?.find((item) => item.id === focus) ??
@@ -75,16 +92,23 @@ Page(
               signal: v.signal,
             })
           ).data!
-        : (await api().GET('/api/v1/reviews/{short_code}', { params: { path }, signal: v.signal }))
-            .data!
+        : (
+            await api().GET('/api/v1/reviews/{short_code}', {
+              params: { path },
+              signal: v.signal,
+            })
+          ).data!
       path.short_code = review.short_code
+      if (review.school) v.school = review.school
       if (review.mine) own = review.id
       selected = undefined
       const available = reviewActions(review)
       const discussion = review.state === 'published' && review.kind !== 'reply'
       v.set({
         review,
+        facts: reviewFacts(review),
         displayName: displayName(review),
+        official: !!review.can_teacher_reply,
         discussion,
         edit: available.edit,
         items: [],
@@ -134,6 +158,12 @@ Page(
         v.fill({ content: selected === 'request_edit' ? review.body : '', reason: '' })
       },
       async apply() {
+        if (
+          session.principal?.closure_effective_at &&
+          selected !== 'withdraw' &&
+          selected !== 'delete'
+        )
+          return
         if (!selected || !reviewActions(review).actions.includes(selected)) return
         const body: Schema['ReviewAction'] = {
           action: selected,
@@ -165,6 +195,7 @@ Page(
       },
       target,
       async vote({ vote }) {
+        if (!canVote() || !['1', '-1'].includes(vote)) return
         const value = vote === '1' ? 1 : -1
         await api().PUT('/api/v1/reviews/{short_code}/vote', {
           signal: v.signal,
@@ -173,16 +204,38 @@ Page(
         })
         await load()
       },
+      async saveReply() {
+        if (!canReply() || official() || !review.school || !review.target_id || !review.id) return
+        const body = v.form.body?.trim()
+        if (!body) return v.done('error.invalid')
+        await api().POST('/api/v1/me/review-drafts', {
+          signal: v.signal,
+          params: mutation(),
+          body: {
+            kind: 'reply',
+            school: review.school,
+            target_id: review.target_id,
+            target_kind: review.target_kind,
+            root_id: review.id,
+            parent_id: v.form.parent || review.id,
+            payload: { body, signed: !!v.flags.signed },
+          },
+        })
+        target()
+        v.fill({ body: '' }, { signed: false })
+        v.done('academic.editor.draftSaved')
+      },
       async reply() {
-        const official = review.can_teacher_reply
+        if (!canReply() || !v.form.body?.trim()) return v.done('error.invalid')
+        const teacherReply = official()
         await api().POST('/api/v1/reviews/{short_code}/replies', {
           signal: v.signal,
           params: { path, ...mutation() },
           body: {
             parent_id: v.form.parent || undefined,
             body: v.form.body,
-            signed: official || v.flags.signed,
-            teacher_reply: official || undefined,
+            signed: teacherReply || v.flags.signed,
+            teacher_reply: teacherReply || undefined,
           },
         })
         target()
@@ -190,8 +243,8 @@ Page(
         await load()
       },
       async save() {
-        await favorite('review', review.id)
-        v.done('favorites.saved')
+        if (!canReply() || !has('favorites')) return
+        await favorite(v, 'review', review.id)
       },
     }
   }, { initial }),

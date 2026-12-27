@@ -2,6 +2,10 @@
 <view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
   <include src="../components/root-header.wxml"/>
   <view wx:if="{{active}}" class="stack">
+    <view wx:if="{{guest}}" class="card">
+      <text class="title">{{msg['home.title']}}</text>
+      <text class="muted">{{msg['home.description']}}</text>
+    </view>
     <include src="../components/guest.wxml"/>
     <include src="../components/status.wxml"/>
     <view wx:if="{{ready && !error && scheduleEnabled && !guest && !missingSchool && model.state}}" class="hero">
@@ -42,6 +46,31 @@
       <view class="list-row" data-route="feed" data-section="posts" bindtap="link"><text class="title grow">{{msg['community.square']}}</text><t-icon class="arrow" name="chevron-right"/></view>
       <view wx:for="{{model.posts}}" wx:key="id" class="list-row" data-route="post" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
         <text class="grow clamp">{{item.title}}</text><view class="caption inline-meta"><t-icon name="chat"/><text class="numbers">{{item.comment_count}}</text></view>
+      </view>
+    </view>
+    <view wx:if="{{ready && !error && model.visits.length}}" class="group">
+      <view class="list-row title">{{msg['browse.recentlyViewed']}}</view>
+      <view wx:for="{{model.visits}}" wx:key="key" class="list-row" aria-role="button" data-kind="{{item.kind}}" data-code="{{item.code}}" data-school="{{item.school}}" bindtap="link">
+        <text class="grow strong">{{item.title}}</text>
+        <text class="caption">{{item.kind==='course'?msg['nav.courses']:msg['nav.teachers']}}</text>
+        <t-icon class="arrow" name="chevron-right"/>
+      </view>
+    </view>
+    <view wx:if="{{guest}}" class="card">
+      <text class="strong">{{msg['home.entries.courses.title']}}</text><text class="muted">{{msg['home.entries.courses.text']}}</text>
+      <text class="strong">{{msg['home.entries.teachers.title']}}</text><text class="muted">{{msg['home.entries.teachers.text']}}</text>
+      <text class="strong">{{msg['home.entries.me.title']}}</text><text class="muted">{{msg['home.entries.me.text']}}</text>
+    </view>
+    <text wx:if="{{!guest && ready && !error}}" class="title">{{model.greeting}}</text>
+    <view class="group">
+      <view wx:for="{{model.additional}}" wx:key="value" class="list-row" aria-role="button" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link">
+        <t-icon name="{{item.icon}}"/><text class="grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
+      <view wx:if="{{!guest && model.directory}}" class="list-row" data-route="campusDirectory" aria-role="button" bindtap="link">
+        <t-icon name="book-open"/><text class="grow">{{msg['nav.campusSections']}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
+      <view wx:if="{{model.portal}}" class="list-row" data-route="portal" aria-role="button" bindtap="link">
+        <t-icon name="app"/><text class="grow">{{msg['nav.products']}}</text><t-icon class="arrow" name="chevron-right"/>
       </view>
     </view>
     <include src="../components/feedback.wxml"/>

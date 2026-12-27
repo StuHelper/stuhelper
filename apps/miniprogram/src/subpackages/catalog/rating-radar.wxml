@@ -1,0 +1,18 @@
+<view class="radar" style="direction: {{dir}};" aria-hidden="true">
+  <text>{{axes[0].label}}</text>
+  <view class="radar-row">
+    <text class="radar-axis" style="direction: {{dir}};">{{axes[4].label}}</text>
+    <view class="radar-box"><canvas id="radar" type="2d" class="radar-canvas"/></view>
+    <text class="radar-axis" style="direction: {{dir}};">{{axes[1].label}}</text>
+  </view>
+  <view class="radar-row">
+    <text class="radar-axis" style="direction: {{dir}};">{{axes[3].label}}</text>
+    <text class="radar-axis" style="direction: {{dir}};">{{axes[2].label}}</text>
+  </view>
+  <view class="radar-legend">
+    <view wx:for="{{series}}" wx:key="id" class="radar-key">
+      <view class="radar-dot radar-dot-{{index}}"/>
+      <text>{{item.name || subject}}</text>
+    </view>
+  </view>
+</view>

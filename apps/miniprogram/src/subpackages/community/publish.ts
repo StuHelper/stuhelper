@@ -1,136 +1,249 @@
-import { screen, options } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
-import { myPost } from './owner'
-import { upload } from '../../runtime/files'
 import { t } from '../../runtime/i18n'
+import { screen, options, type Binding } from '../../runtime/page'
+import { api } from '../../runtime/http'
+import { go } from '../../runtime/routes'
+import { myPost, editable, type Post } from './owner'
+import { upload } from '../../runtime/files'
 import { publishSession, session, type Schema } from '../../runtime/session'
+import { channels, zones, targetPicker } from '../../pages/feed.targets'
+import { campuses, schoolChoices, tags, writes } from './fields'
 
-const CORE_CHANNELS = ['campus', 'market', 'team', 'errand', 'agency'] as const
-
-Page(
-  screen('publish', (v) => {
-    const path = { short_code: v.query.code },
-      school = v.school
-    let original: Schema['EditPost'] | undefined
-    let linkedKind = v.query.linked_kind || undefined
-    let linkedId = v.query.linked_id || undefined
-    let channelZones: Record<string, 'square' | 'mutual_aid'> = {
-      campus: 'square',
-      market: 'mutual_aid',
-      team: 'mutual_aid',
-      errand: 'mutual_aid',
-      agency: 'mutual_aid',
+const warn = () => wx.enableAlertBeforeUnload?.({ message: t('common.leaveUnsaved') })
+const editor = screen('publish', (v) => {
+  const path = { short_code: v.query.code },
+    { school, signal } = v
+  const write = writes(v)
+  let original: Post | undefined,
+    meta: Schema['CommunityMeta'] | undefined,
+    prepared = false
+  let transfer: AbortController | undefined
+  const files: { id: string; name: string }[] = []
+  signal.addEventListener(
+    'abort',
+    () => {
+      transfer?.abort()
+      original = meta = undefined
+      files.length = 0
+      wx.disableAlertBeforeUnload?.({})
+    },
+    { once: true },
+  )
+  const picker = targetPicker(v, () => meta?.extension_channels ?? [])
+  const writable = () =>
+    prepared && !signal.aborted && !!session.principal && !session.principal.closure_effective_at
+  function project() {
+    if (!meta) return
+    picker.project()
+    v.set({
+      allow: meta.allow_anonymous,
+      pending: meta.moderation_mode === 'pending',
+      edit: !!original,
+      channels: channels(meta.extension_channels ?? [], v.form.zone),
+      zones: options('community.', zones),
+      campuses: schoolChoices(school),
+      images: files.map((f) => f.name),
+    })
+  }
+  async function load() {
+    if (prepared) return
+    const { data } = await api().GET('/api/v1/schools/{school}/community/meta', {
+      params: { path: { school } },
+      signal,
+    })
+    signal.throwIfAborted()
+    meta = data!
+    if (school === session.school) {
+      session.postsEnabled = meta.posts_enabled
+      publishSession()
     }
-    const ids: string[] = [],
-      images: string[] = []
-    return {
-      async load() {
-        const { data } = await api().GET('/api/v1/schools/{school}/community/meta', {
-          params: { path: { school } },
-          signal: v.signal,
-        })
-        v.signal.throwIfAborted()
-        if (school === session.school) {
-          session.postsEnabled = data!.posts_enabled
-          publishSession()
-        }
-        if (data!.posts_enabled === false) return v.set({ disabled: true })
-        const extChannels = (data?.extension_channels ?? []).filter(
-          (spec) => !(CORE_CHANNELS as readonly string[]).includes(spec.channel),
-        )
-        channelZones = {
-          campus: 'square',
-          market: 'mutual_aid',
-          team: 'mutual_aid',
-          errand: 'mutual_aid',
-          agency: 'mutual_aid',
-        }
-        for (const spec of extChannels) {
-          channelZones[spec.channel] = spec.zone === 'mutual_aid' ? 'mutual_aid' : 'square'
-        }
-        const channels = [
-          ...options('community.', CORE_CHANNELS),
-          ...extChannels.map((spec) => ({
-            value: spec.channel,
-            label: t(spec.label_key || 'community.' + spec.channel),
-          })),
-        ]
-        v.set({
-          allow: data!.allow_anonymous,
-          edit: !!path.short_code,
-          channels,
-          channelZones,
-        })
-        const initialChannel =
-          v.query.channel && Object.hasOwn(channelZones, v.query.channel)
-            ? v.query.channel
-            : 'campus'
-        v.fill({ channel: initialChannel })
-        if (path.short_code) {
-          const p =
-            v.query.mine === '1'
-              ? await myPost(path.short_code, v.signal)
-              : (await api().GET('/api/v1/community/posts/{short_code}', { params: { path } }))
-                  .data!
-          if (!('body' in p)) return v.back()
-          original = { expected_revision: p.revision }
-          linkedKind = p.linked_kind || undefined
-          linkedId = p.linked_id || undefined
-          v.fill(
-            {
-              title: p.title,
-              body: p.body,
-              channel: p.channel,
-              location: p.mutual_aid?.location || '',
-              time: p.mutual_aid?.time_hint || '',
-              contact: p.mutual_aid?.contact_hint || '',
-            },
-            { anonymous: p.anonymous },
-          )
-          ids.length = 0
-          images.length = 0
-          ids.push(...p.images.map((i) => i.media_asset_id))
-          images.push(...p.images.map((i) => i.mime_type))
-          v.set({ images })
-        }
+    if (!meta.posts_enabled) return v.set({ disabled: true })
+    const p = !path.short_code
+      ? undefined
+      : v.query.mine === '1'
+        ? await myPost(path.short_code, signal)
+        : (await api().GET('/api/v1/community/posts/{short_code}', { params: { path }, signal }))
+            .data
+    signal.throwIfAborted()
+    if (path.short_code && (!p || !('body' in p) || !editable(p) || p.school !== school))
+      return v.set({ disabled: true })
+    original = p && 'body' in p ? p : undefined
+    const specs = meta.extension_channels ?? []
+    const zone =
+      original?.zone ||
+      zones.find((z) => z === v.query.zone) ||
+      zones.find((z) => channels(specs, z).some((c) => c.value === v.query.channel)) ||
+      'square'
+    const choices = channels(specs, zone)
+    const channel =
+      original?.channel ||
+      choices.find((c) => c.value === v.query.channel)?.value ||
+      choices[0].value
+    if (!choices.some((c) => c.value === channel)) return v.set({ disabled: true })
+    const linkedKind = original ? original.linked_kind : v.query.linked_kind
+    const linkedId = original ? original.linked_id : v.query.linked_id
+    if (
+      !original &&
+      (!!linkedKind !== !!linkedId || (v.query.channel && channel !== v.query.channel))
+    )
+      return v.set({ disabled: true })
+    v.fill(
+      {
+        title: original?.title ?? '',
+        body: original?.body ?? '',
+        tags: original?.tags.join(', ') ?? '',
+        zone,
+        channel,
+        campusId: campuses(school).find((c) => c.slug === v.query.campus)?.id ?? '',
+        location: original?.mutual_aid?.location ?? '',
+        time: original?.mutual_aid?.time_hint ?? '',
+        contact: original?.mutual_aid?.contact_hint ?? '',
       },
-      async image() {
+      { anonymous: !!original?.anonymous },
+    )
+    if (linkedKind && !original && !picker.allowed(linkedKind)) return v.set({ disabled: true })
+    await picker.restore(
+      linkedKind || '',
+      linkedId || '',
+      original?.linked_title || original?.linked_card?.title,
+    )
+    signal.throwIfAborted()
+    files.length = 0
+    for (const image of original?.images ?? [])
+      files.push({ id: image.media_asset_id, name: image.mime_type })
+    prepared = true
+    v.set({ disabled: false, conflict: false })
+    project()
+  }
+  return {
+    load,
+    project,
+    ...picker.actions,
+    conflict() {
+      if (original) v.set({ conflict: true })
+    },
+    reload() {
+      prepared = false
+      return load()
+    },
+    cancel() {
+      wx.disableAlertBeforeUnload?.({})
+      v.back()
+    },
+    zone() {
+      if (!meta || original || !writable()) return
+      if (!zones.some((z) => z === v.form.zone)) return
+      v.fill({ channel: channels(meta.extension_channels, v.form.zone)[0].value })
+      if (!picker.allowed(v.form.linkedKind)) picker.reset()
+      project()
+    },
+    cancelUpload() {
+      transfer?.abort()
+    },
+    async image() {
+      if (!writable() || files.length >= 9) return
+      const controller = new AbortController()
+      transfer = controller
+      try {
         const f = await v.pick(true)
-        ids.push(
-          await upload(f, school, 'community_image', v.signal, (n) =>
-            v.set({ progress: Math.round((n * 100) / f.size) }),
-          ),
+        controller.signal.throwIfAborted()
+        if (!Number.isSafeInteger(f.size) || f.size < 1 || f.size > 10 * 1024 * 1024)
+          return v.done('error.payload_too_large')
+        if (!/\.(png|jpe?g|webp|gif)$/i.test(f.name)) return v.done('error.unsupported_media_type')
+        v.set({ uploading: true, progress: 0 })
+        warn()
+        const id = await upload(f, school, 'community_image', controller.signal, (n) => {
+          if (!controller.signal.aborted) v.set({ progress: Math.round((n * 100) / f.size) })
+        })
+        if (controller.signal.aborted || !writable()) return
+        if (id && !files.some((x) => x.id === id)) files.push({ id, name: f.name })
+        project()
+      } catch (error) {
+        if (
+          !controller.signal.aborted &&
+          !/cancel/i.test(String((error as { errMsg?: string })?.errMsg))
         )
-        images.push(f.name)
-        v.set({ images })
-      },
-      async submit() {
-        const { title, body, location, time, contact } = v.form
-        const channel = v.form.channel as Schema['NewPost']['channel']
-        const zone = channelZones[channel] ?? (channel === 'campus' ? 'square' : 'mutual_aid')
-        const aid = zone === 'mutual_aid'
-        const linked =
-          linkedKind && linkedId ? { linked_kind: linkedKind, linked_id: linkedId } : {}
-        const fields = {
-          title,
-          body,
-          anonymous: !!v.flags.anonymous,
-          media_asset_ids: ids,
-          mutual_aid: aid ? { location, time_hint: time, contact_hint: contact } : undefined,
-          ...linked,
-        }
-        if (original)
-          await api().PATCH('/api/v1/community/posts/{short_code}', {
-            params: { path, ...mutation() },
-            body: { ...original, ...fields },
-          })
-        else
-          await api().POST('/api/v1/schools/{school}/community/posts', {
-            params: { path: { school }, ...mutation() },
-            body: { ...fields, channel, zone },
-          })
-        v.back()
-      },
-    }
-  }),
-)
+          throw error
+      } finally {
+        transfer = undefined
+        if (!signal.aborted) v.set({ uploading: false, progress: 0 })
+      }
+    },
+    removeImage({ index }) {
+      if (!writable() || !/^\d+$/.test(index) || Number(index) >= files.length) return
+      warn()
+      files.splice(Number(index), 1)
+      project()
+    },
+    async submit() {
+      if (!writable() || !meta?.posts_enabled || (!!path.short_code && !original)) return
+      const { title, body, channel, campusId, linkedKind, linkedId, location, time, contact } =
+        v.form
+      const zone = zones.find((z) => z === v.form.zone),
+        values = tags(v.form.tags, 4, 64)
+      if (
+        !zone ||
+        !channels(meta.extension_channels ?? [], zone).some((o) => o.value === channel) ||
+        !title.trim() ||
+        [...title].length > 120 ||
+        !body.trim() ||
+        [...body].length > 8000 ||
+        !values ||
+        !!linkedKind !== !!linkedId ||
+        (linkedKind && !picker.allowed(linkedKind)) ||
+        (v.flags.anonymous && !meta.allow_anonymous) ||
+        (!original && campusId && !campuses(school).some((c) => c.id === campusId)) ||
+        (zone === 'mutual_aid' && [location, time, contact].some((x) => [...x].length > 200))
+      )
+        return v.done('error.invalid')
+      const fields = {
+        title,
+        body,
+        tags: values,
+        anonymous: !!v.flags.anonymous,
+        linked_kind: linkedKind,
+        linked_id: linkedId || undefined,
+        media_asset_ids: files.map((f) => f.id),
+        mutual_aid:
+          zone === 'mutual_aid' ? { location, time_hint: time, contact_hint: contact } : undefined,
+      }
+      const { data } = original
+        ? await write(['edit', path, original.revision, fields], (headers) =>
+            api().PATCH('/api/v1/community/posts/{short_code}', {
+              signal,
+              params: { path, ...headers },
+              body: { ...fields, expected_revision: original!.revision },
+            }),
+          )
+        : await write(['create', school, zone, channel, campusId, fields], (headers) =>
+            api().POST('/api/v1/schools/{school}/community/posts', {
+              signal,
+              params: { path: { school }, ...headers },
+              body: { ...fields, zone, channel, campus_id: campusId || undefined },
+            }),
+          )
+      prepared = false
+      wx.disableAlertBeforeUnload?.({})
+      if (data?.state === 'pending') {
+        v.done('resources.pending')
+        go('feed', { section: 'posts', mine: '1' })
+      } else if (!original && data?.short_code) go('post', { school, code: data.short_code }, true)
+      else v.back()
+    },
+  }
+})
+Page({
+  ...editor,
+  change(this: Binding, e: Parameters<typeof editor.change>[0]) {
+    if (!this.context || this.busy) return
+    if (e.currentTarget.dataset.field !== 'targetQuery') warn()
+    editor.change.call(this, e)
+  },
+  act(this: Binding, e: Parameters<typeof editor.act>[0]) {
+    if (!this.context || this.busy) return
+    if (['linkKind', 'chooseTarget'].includes(e.currentTarget.dataset.action)) warn()
+    editor.act.call(this, e)
+  },
+  cancelUpload(this: Binding) {
+    void this.handlers?.cancelUpload?.({})
+  },
+})

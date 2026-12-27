@@ -6,6 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 import '../../core/class_day.dart';
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
+import 'visits.dart';
 
 Widget home(BuildContext c) => _Home(c.session);
 
@@ -237,6 +238,7 @@ class _HomeState extends State<_Home> {
         picking = false;
       });
     }
+    final visits = campusVisits(s, school);
     final tiles = [
       for (final (name, icon) in const [
         ('recentCourses', Icons.history),
@@ -248,6 +250,7 @@ class _HomeState extends State<_Home> {
           ShIconTile(
             switch (name) {
               'recentCourses' => c.tr('browse.recentlyViewed'),
+              'compare' => c.tr('portal.campus.points.compare.title'),
               'groups' => c.tr('groups.viewAll'),
               _ => c.title(name),
             },
@@ -271,7 +274,17 @@ class _HomeState extends State<_Home> {
         ]);
       },
       slivers: [
+        if (!s.member)
+          box(Tile(c.tr('home.title'), caption: c.tr('home.description'))),
         if (!ready) box(accessPrompt(c, 'auth')),
+        if (!s.member)
+          for (final entry in ['courses', 'teachers', 'me'])
+            box(
+              Tile(
+                c.tr('home.entries.$entry.title'),
+                caption: c.tr('home.entries.$entry.text'),
+              ),
+            ),
         if (ready && c.allowed('schedule'))
           box(
             block(
@@ -367,6 +380,87 @@ class _HomeState extends State<_Home> {
               ]),
             ),
           ),
+        if (ready && visits.isNotEmpty)
+          box(
+            _summary(c, 'browse.recentlyViewed', 'recentCourses', [
+              for (final item in visits)
+                ShCompactRow(
+                  item.title,
+                  caption: c.tr(
+                    item.kind == 'course' ? 'nav.courses' : 'nav.teachers',
+                  ),
+                  onTap: () => openTarget(c, item.kind, item.code, item.school),
+                ),
+            ]),
+          ),
+        // The first row stays compact. Additional services and the directory
+        // are still reachable without another school request on startup.
+        if (tiles.length > 4)
+          box(
+            ShCard(
+              Column(
+                children: [
+                  for (var i = 4; i < tiles.length; i += 4)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final tile in tiles.skip(i).take(4))
+                          Expanded(child: tile),
+                      ],
+                    ),
+                ],
+              ),
+              inset: 4,
+            ),
+          ),
+        if (s.member)
+          box(
+            ShSectionHeader(
+              c.tr(
+                switch (DateTime.now().hour) {
+                  < 6 => 'browse.lateNight',
+                  < 12 => 'browse.goodMorning',
+                  < 18 => 'browse.goodAfternoon',
+                  _ => 'browse.goodEvening',
+                },
+                {
+                  'name': s.user!.displayName.isEmpty
+                      ? c.tr('browse.studentFallback')
+                      : s.user!.displayName,
+                },
+              ),
+            ),
+          ),
+        box(
+          ShCard(
+            Column(
+              children: [
+                if (s.member && c.allowed('campusDirectory'))
+                  c.routeRow('campusDirectory', Icons.school_outlined),
+                if (s.member && c.allowed('search'))
+                  c.routeRow(
+                    'search',
+                    Icons.local_fire_department_outlined,
+                    label: c.tr('browse.popular'),
+                  ),
+                if (s.member && c.allowed('favorites'))
+                  c.routeRow(
+                    'favorites',
+                    Icons.bookmark_outline,
+                    label: c.tr('browse.favorites'),
+                  ),
+                if (s.member && s.capabilities.contains('community'))
+                  c.routeRow(
+                    'square',
+                    Icons.forum_outlined,
+                    label: c.tr('community.title'),
+                  ),
+                c.routeRow('portal', Icons.apps_outlined),
+              ],
+            ),
+            inset: 0,
+          ),
+        ),
       ],
     );
   }

@@ -1,61 +1,123 @@
-import { screen, pagination, options } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { screen, pagination } from '../../runtime/page'
+import { api } from '../../runtime/http'
 import { go } from '../../runtime/routes'
-import type { Schema } from '../../runtime/session'
+import { session } from '../../runtime/session'
+import { t } from '../../runtime/i18n'
+import {
+  campuses,
+  groupBody,
+  groupForm,
+  groupKind,
+  groupOptions,
+  schoolChoices,
+  writes,
+} from './fields'
+
 Page(
   screen('groups', (v) => {
-    let mine = false
-    const path = { school: v.school }
-    const list = pagination(v, async (cursor) =>
-      mine
-        ? (await api().GET('/api/v1/me/groups', { params: { query: { cursor } } })).data!
-        : (
-            await api().GET('/api/v1/schools/{school}/groups', {
-              params: { path, query: { cursor, q: v.form.q || undefined } },
-            })
-          ).data!,
-    )
+    const { school, signal } = v
+    const write = writes(v)
+    const active = () => !!session.principal && !session.principal.closure_effective_at
+    let mine = false,
+      creating = false
+    let filters = { campus: '', filterKind: '', q: '' }
+    v.fill({ ...filters, invite: '' })
+    function project() {
+      const choices = groupOptions()
+      v.set({
+        ...choices,
+        filterKinds: [{ value: '', label: t('common.all') }, ...choices.kinds],
+        campusFilters: schoolChoices(school, true),
+        campuses: schoolChoices(school),
+      })
+    }
+    const list = pagination(v, async (cursor) => {
+      if (mine)
+        return (
+          await api().GET('/api/v1/me/groups', { params: { query: { cursor, limit: 20 } }, signal })
+        ).data!
+      return (
+        await api().GET('/api/v1/schools/{school}/groups', {
+          signal,
+          params: {
+            path: { school },
+            query: {
+              cursor,
+              limit: 20,
+              q: filters.q || undefined,
+              kind: groupKind(filters.filterKind),
+              campus: filters.campus || undefined,
+            },
+          },
+        })
+      ).data!
+    })
     async function browse(own = false) {
       mine = own
-      v.set({ create: false })
+      creating = false
+      filters = { campus: v.form.campus, filterKind: v.form.filterKind, q: v.form.q.trim() }
+      v.set({ create: false, mine, items: [], more: false })
       await list()
     }
     return {
-      load: () => list(),
-      more: () => list(true),
+      project,
+      async load() {
+        project()
+        await browse(mine)
+      },
+      more: () => (creating ? undefined : list(true)),
       browse: () => browse(),
+      pickKind({ value }) {
+        v.fill({ filterKind: value })
+        return browse()
+      },
+      pickCampus({ value }) {
+        v.fill({ campus: value })
+        return browse()
+      },
       mine: () => browse(true),
+      clear() {
+        v.fill({ q: '', filterKind: '', campus: '' })
+        return browse()
+      },
       create() {
-        v.fill({ kind: 'study', mode: 'open', visibility: 'school' })
-        v.set({
-          create: true,
-          kinds: options('groups.kinds.', ['study', 'club', 'course', 'project', 'interest']),
-          modes: options('groups.joinModes.', ['open', 'approval', 'invite_only']),
-          visibility: options('groups.visibilities.', ['school', 'members_only']),
-        })
+        if (!active()) return
+        creating = true
+        groupForm(v)
+        v.set({ create: true })
+      },
+      cancel() {
+        creating = false
+        v.set({ create: false })
       },
       async submit() {
-        type Body = Schema['CreateGroupBody']
-        const { name, kind, mode, description, visibility } = v.form
-        await api().POST('/api/v1/schools/{school}/groups', {
-          params: { path, ...mutation() },
-          body: {
-            name,
-            description,
-            kind: kind as Body['kind'],
-            join_mode: mode as Body['join_mode'],
-            visibility: visibility as Body['visibility'],
-          },
-        })
+        if (!active() || !creating) return
+        const body = groupBody(v),
+          campus_id = v.form.campusId
+        if (!body || (campus_id && !campuses(school).some((c) => c.id === campus_id)))
+          return v.done('error.invalid')
+        if (campus_id) body.campus_id = campus_id
+        const { data } = await write(['create', school, body], (headers) =>
+          api().POST('/api/v1/schools/{school}/groups', {
+            signal,
+            params: { path: { school }, ...headers },
+            body,
+          }),
+        )
+        creating = false
+        v.set({ create: false })
         v.done('groups.created')
-        await browse(true)
+        go('group', { school, code: data!.short_code })
       },
       async invite() {
-        const { data } = await api().POST('/api/v1/groups/join-by-invite', {
-          params: mutation(),
-          body: { code: v.form.invite },
-        })
-        v.signal.throwIfAborted()
+        if (!active()) return
+        const code = v.form.invite.trim()
+        if (code.length < 12 || code.length > 128) return v.done('error.invalid')
+        const { data } = await write(['invite', code], (params) =>
+          api().POST('/api/v1/groups/join-by-invite', { signal, params, body: { code } }),
+        )
+        v.fill({ invite: '' })
+        v.done('groups.joined')
         go('group', { code: data!.short_code })
       },
     }

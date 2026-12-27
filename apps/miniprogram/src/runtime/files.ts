@@ -41,25 +41,71 @@ export async function upload(
   signal: AbortSignal,
   progress: (bytes: number) => void,
 ) {
+  return (await uploadAsset(file, school, purpose, signal, progress)).asset_id!
+}
+
+export async function uploadAsset(
+  file: LocalFile,
+  school: string,
+  purpose: Schema['CreateUploadBody']['purpose'],
+  signal: AbortSignal,
+  progress: (bytes: number) => void,
+  digest?: string,
+) {
+  signal = AbortSignal.any([signal, http.binarySignal])
   signal.throwIfAborted()
+  const { sessionEpoch, schoolEpoch, school: activeSchool, denialEpoch } = session
+  const principal = session.principal?.id
+  const current = () =>
+    session.sessionEpoch === sessionEpoch &&
+    session.schoolEpoch === schoolEpoch &&
+    session.denialEpoch === denialEpoch &&
+    session.school === activeSchool &&
+    principal === session.principal?.id
   const { data } = await api().POST('/api/v1/media/uploads', {
     params: { query: school ? { school } : {}, ...mutation() },
     signal,
-    body: { declared_size: file.size, filename: file.name, purpose },
+    body: {
+      declared_size: file.size,
+      filename: file.name,
+      purpose,
+      ...(digest ? { expected_sha256: digest, reuse_existing: true } : {}),
+    },
   })
-  signal.throwIfAborted()
-  if (data!.asset_id) return data!.asset_id
-  const result = await http.upload({
-    id: data!.id,
-    file,
-    offset: data!.uploaded_bytes,
-    signal,
-    progress,
-    chunkReader: (offset, length) =>
-      wx.getFileSystemManager().readFileSync(file.path, undefined, offset, length) as ArrayBuffer,
-  })
-  if (!result.asset_id) throw new HttpError(409, 'conflict')
-  return result.asset_id
+  if (!data || !current()) throw new DOMException('Expired', 'AbortError')
+  let complete = !!data.asset_id
+  try {
+    signal.throwIfAborted()
+    if (data.asset_id) return data
+    const result = await http.upload({
+      id: data.id,
+      file,
+      offset: data.uploaded_bytes,
+      signal,
+      progress,
+      chunkReader: (offset, length) =>
+        wx.getFileSystemManager().readFileSync(file.path, undefined, offset, length) as ArrayBuffer,
+    })
+    complete = !!result.asset_id
+    signal.throwIfAborted()
+    if (!current()) throw new DOMException('Expired', 'AbortError')
+    if (!complete) throw new HttpError(409, 'conflict')
+    return result
+  } finally {
+    // An abort only releases an unfinished upload owned by this exact session.
+    // Do not use the already aborted request signal for its cleanup.
+    if (!complete && signal.aborted && principal && current() && data.id) {
+      const cleanup = new AbortController()
+      const off = onClear(() => cleanup.abort())
+      void api()
+        .DELETE('/api/v1/media/uploads/{id}', {
+          params: { path: { id: data.id } },
+          signal: cleanup.signal,
+        })
+        .catch(() => {})
+        .finally(off)
+    }
+  }
 }
 
 function unlink(filePath: string) {
@@ -84,9 +130,12 @@ export class PreviewFiles {
   private paths = new Set<string>()
   private downloads = new Set<{ abort(): void }>()
   private generation = 0
+  private transfer?: AbortController
   clear() {
     this.viewing = false
     this.generation++
+    this.transfer?.abort()
+    this.transfer = undefined
     active.delete(this)
     this.downloads.forEach((task) => task.abort())
     this.downloads.clear()
@@ -141,6 +190,87 @@ export class PreviewFiles {
       this.clear()
     }
   }
+  private async resourceExport(
+    url: URL,
+    target: { school: string; id: string } | { short_code: string; file_id: string },
+    name: string,
+    mime: string,
+  ) {
+    const ticket = url.searchParams.get('ticket')
+    if (!ticket || [...url.searchParams].length !== 1 || this.transfer)
+      throw new HttpError(400, 'invalid')
+    const type =
+      documents.get(mime) ??
+      (mime === 'application/octet-stream'
+        ? [...documents.values()].find((ext) => name.toLowerCase().endsWith('.' + ext))
+        : undefined)
+    const fileName = name.replace(/[\\/<>:"|?*]/g, '_').slice(-100) || 'document'
+    const path =
+      wx.env.USER_DATA_PATH +
+      '/stuhelper-' +
+      Date.now() +
+      '-' +
+      Math.random().toString(36).slice(2) +
+      (type ? '.' + type : mime === 'application/zip' ? '.zip' : '')
+    const transfer = (this.transfer = new AbortController())
+    const signal = AbortSignal.any([transfer.signal, http.binarySignal])
+    active.add(this)
+    try {
+      let written = 0
+      const write = (bytes: Uint8Array) => {
+        signal.throwIfAborted()
+        if (!bytes.byteLength) return
+        const fs = wx.getFileSystemManager()
+        const block =
+          bytes.byteOffset === 0 &&
+          bytes.byteLength === bytes.buffer.byteLength &&
+          bytes.buffer instanceof ArrayBuffer
+            ? bytes.buffer
+            : bytes.slice().buffer
+        if (!written) {
+          this.paths.add(path)
+          fs.writeFileSync(path, block)
+        } else {
+          fs.appendFileSync(path, block)
+        }
+        written += bytes.byteLength
+      }
+      const client = http.api(undefined, { requireNoStore: true, onExportChunk: write })
+      const common = {
+        signal,
+        parseAs: 'arrayBuffer' as const,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+      const { data, response } =
+        'school' in target
+          ? await client.GET('/api/v1/schools/{school}/resources/packages/{id}/download', {
+              ...common,
+              params: { path: target, query: { ticket } },
+            })
+          : await client.GET('/api/v1/resources/{short_code}/files/{file_id}/download', {
+              ...common,
+              params: { path: target, query: { ticket } },
+            })
+      signal.throwIfAborted()
+      if (
+        response.status !== 200 ||
+        response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export'
+      )
+        throw new HttpError(403, 'forbidden')
+      if (!written && data?.byteLength) write(new Uint8Array(data))
+      if (!written) throw new HttpError(400, 'invalid')
+      signal.throwIfAborted()
+      if (!type) return await this.send(path, fileName)
+      this.viewing = true
+      await wx.openDocument({ filePath: path, fileType: type, showMenu: true })
+    } catch (e) {
+      this.release(path)
+      if (this.transfer === transfer) this.clear()
+      throw e
+    } finally {
+      if (this.transfer === transfer) this.transfer = undefined
+    }
+  }
   async archive(path: string, school: string, id: string) {
     const url = new URL(path, origin)
     const expected =
@@ -152,22 +282,20 @@ export class PreviewFiles {
     if (
       url.origin !== new URL(origin).origin ||
       url.pathname !== expected ||
-      url.pathname + url.search !== path ||
-      !url.searchParams.get('ticket') ||
-      [...url.searchParams].length !== 1
+      url.pathname + url.search !== path
     )
       throw new HttpError(400, 'invalid')
-    active.add(this)
-    const generation = this.generation
-    const filePath = await this.download(url.href, generation, true)
-    if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-    await this.send(filePath, 'StuHelper.zip')
+    await this.resourceExport(url, { school, id }, 'StuHelper.zip', 'application/zip')
   }
   async open(
     path: string,
     mime: string,
     size: number,
-    { inline, resourceName, noStore = false }: { inline?: boolean; resourceName?: string; noStore?: boolean } = {},
+    {
+      inline,
+      resourceName,
+      noStore = false,
+    }: { inline?: boolean; resourceName?: string; noStore?: boolean } = {},
   ) {
     const url = new URL(path, origin)
     const download = /^\/api\/v1\/resources\/[\w-]+\/files\/[\w-]+\/download$/.test(url.pathname)
@@ -183,24 +311,27 @@ export class PreviewFiles {
         !(download && url.searchParams.has('ticket') && [...url.searchParams].length === 1))
     )
       throw new HttpError(400, 'invalid')
-    const resource = download && resourceName !== undefined
-    const preview = isPreviewableMime(mime)
-    const fileType =
-      resource && !preview
-        ? (documents.get(mime) ??
-          [...documents.values()].find((ext) => resourceName.toLowerCase().endsWith('.' + ext)))
-        : undefined
-    if (!resource && !preview && !fileType) throw new HttpError(415, 'unsupported_media_type')
-    if (!resource && size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
+    if (download) {
+      if (!resourceName) throw new HttpError(400, 'invalid')
+      const parts = url.pathname.split('/')
+      await this.resourceExport(
+        url,
+        { short_code: parts[4], file_id: parts[6] },
+        resourceName,
+        mime,
+      )
+      return {}
+    }
+    // Member previews are never passed to downloadFile or a platform viewer.
+    if (resourceName !== undefined || url.pathname.startsWith('/api/v1/resources/'))
+      throw new HttpError(400, 'invalid')
+    if (!isPreviewableMime(mime)) throw new HttpError(415, 'unsupported_media_type')
+    if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
     const generation = this.generation
     active.add(this)
     const filePath = await this.download(url.href, generation, noStore)
     if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-    if (resource && ((!preview && !fileType) || size > PREVIEW_MAX_BYTES)) {
-      await this.send(filePath, resourceName)
-      return {}
-    }
-    if (mime.startsWith('text/') && !fileType) {
+    if (mime.startsWith('text/')) {
       // Bound setData payloads on JSCore. The document itself stays temporary.
       return {
         text: String(
@@ -208,12 +339,12 @@ export class PreviewFiles {
         ),
       }
     }
-    const image = mime.startsWith('image/') && !fileType
+    const image = mime.startsWith('image/')
     if (inline && image) return { image: filePath }
     this.viewing = true
     try {
       if (image) await wx.previewImage({ urls: [filePath] })
-      else await wx.openDocument({ filePath, fileType: fileType ?? 'pdf', showMenu: resource })
+      else await wx.openDocument({ filePath, fileType: 'pdf', showMenu: false })
     } catch (error) {
       this.clear()
       throw error

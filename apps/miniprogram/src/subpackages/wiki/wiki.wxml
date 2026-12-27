@@ -6,8 +6,19 @@
     <t-button wx:if="{{model.missingSchool}}" data-route="discover" bind:tap="link">{{msg['wiki.selectSchool']}}</t-button>
     <block wx:if="{{model.school}}">
       <view class="card">
-        <text class="title">{{model.school}}</text>
-        <t-search placeholder="{{msg['wiki.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+        <view class="between">
+          <text class="title grow">{{model.school}}</text>
+          <t-button wx:if="{{model.schools.length}}" size="small" variant="text" data-action="choose" data-open="{{!model.choosing}}" bind:tap="act">{{msg['home.chooseSchool']}}</t-button>
+        </view>
+        <scroll-view wx:if="{{model.choosing}}" scroll-y class="school-list">
+          <t-cell wx:for="{{model.schools}}" wx:key="slug" title="{{item.name}}" arrow data-route="wiki" data-school="{{item.slug}}" bind:tap="link"/>
+        </scroll-view>
+        <view class="row">
+          <t-button wx:if="{{model.create}}" size="small" theme="primary" data-route="wikiEditor" bind:tap="link">{{msg['wiki.new']}}</t-button>
+          <t-button size="small" data-route="wikiWorkspace" bind:tap="link">{{msg['wiki.mine']}}</t-button>
+          <t-button size="small" data-route="wikiWorkspace" data-tab="reports" bind:tap="link">{{msg['wiki.reports']}}</t-button>
+        </view>
+        <t-search placeholder="{{msg['wiki.search']}}" data-field="q" bind:change="change" bind:submit="submitSearch" maxlength="{{150}}" value="{{form.q}}"/>
         <view class="row">
           <t-button size="small" theme="primary" data-action="browse" bind:tap="act">{{msg['common.search']}}</t-button>
           <t-button wx:if="{{model.searching}}" size="small" data-action="resetSearch" bind:tap="act">{{msg['wiki.directory']}}</t-button>
@@ -24,6 +35,7 @@
         <view wx:for="{{model.rows}}" wx:key="code" class="branch" style="margin-inline-start: {{item.depth * 30}}rpx;" data-kind="wiki" data-code="{{item.code}}" bind:tap="link">
           <text>{{item.title}}</text><text class="muted">{{model.labels[item.section]}}</text>
         </view>
+        <t-button wx:if="{{model.treeMore}}" size="small" data-action="treeMore" bind:tap="act">{{msg['common.loadMore']}}</t-button>
       </view>
       <text class="title">{{model.searching ? msg['search.results'] : msg['catalog.byRecent']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" description="{{model.labels[item.section_id] || item.section_name}} · {{item.published_at || item.short_code}}" data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link" arrow/>

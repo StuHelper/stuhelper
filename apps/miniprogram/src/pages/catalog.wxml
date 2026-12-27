@@ -21,23 +21,34 @@
       </view>
       <include src="../components/guest.wxml"/>
       <scroll-view wx:if="{{form.kind==='teacher'||form.kind==='course'}}" class="strip" scroll-x show-scrollbar="{{false}}">
-        <view class="strip-row"><view wx:for="{{model.sorts}}" wx:key="value" class="chip {{model.sort===item.value?'selected':''}}" data-action="sort" data-value="{{item.value}}" bindtap="act">{{msg[item.key]}}</view></view>
+        <view class="strip-row"><text wx:if="{{!guest && !missingSchool}}" aria-role="button" class="chip {{model.filtered?'selected':''}}" data-action="filters" bindtap="act">{{msg['common.filters']}}</text><view wx:for="{{model.sorts}}" wx:key="value" class="chip {{model.sort===item.value?'selected':''}}" data-action="sort" data-value="{{item.value}}" bindtap="act">{{msg[item.key]}}</view></view>
       </scroll-view>
+      <block wx:if="{{model.expanded}}">
+        <view wx:for="{{model.filters}}" wx:for-item="filter" wx:key="field" class="column">
+          <text class="caption">{{msg[filter.label]}}</text>
+          <scroll-view class="strip" scroll-x show-scrollbar="{{false}}">
+            <view class="strip-row">
+              <text wx:for="{{filter.choices}}" wx:key="id" aria-role="button" class="chip {{filter.active===item.id?'selected':''}}" data-action="filter" data-field="{{filter.field}}" data-value="{{item.id}}" bindtap="act">{{item.name}}</text>
+            </view>
+          </scroll-view>
+        </view>
+        <text wx:if="{{model.filtered}}" class="link" aria-role="button" bindtap="act" data-action="clearFilters">{{msg['common.clearFilters']}}</text>
+      </block>
       <view class="empty" wx:if="{{!busy && !guest && !missingSchool && !model.items.length}}">{{msg['search.noMatch']}}</view>
       <view wx:elif="{{form.kind==='teacher' && model.items.length}}" class="grid">
         <view class="card teacher" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="teacher" bindtap="link" hover-class="pressed">
           <view class="avatar">{{item.initial}}</view><text class="title">{{item.name}}</text>
           <text class="muted clamp">{{item.department || item.title}}</text>
-          <text wx:if="{{item.badge}}" class="tag {{item.positive?'good':''}}">{{msg[item.badge]}}</text><text class="caption">{{item.count}}</text>
+          <text wx:if="{{caps.reviews && item.badge}}" class="tag {{item.positive?'good':''}}">{{msg[item.badge]}}</text><text wx:if="{{caps.reviews}}" class="caption">{{item.count}}</text>
         </view>
       </view>
       <view wx:elif="{{form.kind==='course' && model.items.length}}" class="group">
         <view wx:for="{{model.items}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
           <view class="column grow">
             <text class="strong clamp">{{item.name}}</text>
-            <view class="row muted"><text class="numbers">{{item.course_code}}</text><text wx:if="{{item.department}}">{{item.department}}</text><text>{{item.count}}</text></view>
+            <view class="row muted"><text class="numbers">{{item.course_code}}</text><text wx:if="{{item.department}}">{{item.department}}</text><text wx:if="{{caps.reviews}}">{{item.count}}</text></view><text class="caption clamp" wx:if="{{item.teachers || item.credits}}">{{item.credits}} {{item.teachers}}</text>
           </view>
-          <text class="tag {{item.positive?'good':''}}" wx:if="{{item.badge}}">{{msg[item.badge]}}</text><t-icon t-class="arrow" name="chevron-right"/>
+          <text class="tag {{item.positive?'good':''}}" wx:if="{{caps.reviews && item.badge}}">{{msg[item.badge]}}</text><t-icon t-class="arrow" name="chevron-right"/>
         </view>
       </view>
       <view wx:elif="{{form.kind==='resource' && model.items.length}}" class="group">

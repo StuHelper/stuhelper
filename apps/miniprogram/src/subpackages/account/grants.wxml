@@ -4,16 +4,27 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <text class="muted">{{msg['openPlatform.authorizedApps.subtitle']}}</text>
-    <text wx:if="{{!busy && !model.grants.length}}">{{msg['openPlatform.authorizedApps.empty']}}</text>
+    <view class="row" wx:if="{{!model.uncertain && !guest && caps.open_platform}}">
+      <t-button wx:if="{{!closing}}" size="small" theme="primary" data-route="oauthAuthorize" bind:tap="link">{{msg['openPlatform.authorize.title']}}</t-button>
+      <t-button size="small" variant="outline" disabled="{{busy}}" data-action="load" bind:tap="act">{{msg['common.refresh']}}</t-button>
+    </view>
+    <view class="card" wx:elif="{{model.uncertain}}">
+      <text>{{msg['common.uncertain']}}</text>
+      <t-button theme="primary" disabled="{{busy}}" data-action="retryWrite" bind:tap="act">{{msg['common.retryOriginal']}}</t-button>
+      <t-button variant="outline" disabled="{{busy}}" data-action="refresh" data-confirm="common.leaveUncertain" bind:tap="act">{{msg['common.refresh']}}</t-button>
+    </view>
+    <text wx:if="{{!busy && !error && !model.grants.length}}">{{msg['openPlatform.authorizedApps.empty']}}</text>
     <view class="card" wx:for="{{model.grants}}" wx:key="grant_id">
       <view class="line"><view class="tile purple"><t-icon name="link"/></view><text class="title grow">{{item.name}}</text></view>
-      <text>{{item.description}}</text>
-      <text class="muted">{{item.client_id}} · {{item.updated_at}}</text>
-      <view class="row" wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this">
-        <text class="tag info">{{msg['openPlatform.scopes.'+scope] || scope}}</text>
-        <t-button wx:if="{{item.scopes.length>1}}" data-action="partial" data-id="{{item.grant_id}}" data-scope="{{scope}}" data-confirm="openPlatform.authorizedApps.revokeOne" bind:tap="act" size="small">{{msg['openPlatform.authorizedApps.revokeOne']}}</t-button>
-      </view>
-      <t-button data-action="full" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.fullConfirm" bind:tap="act" theme="danger" variant="outline" size="small">{{msg['openPlatform.authorizedApps.revoke']}}</t-button>
+      <text class="tag {{item.app_state==='active'?'good':'warn'}}">{{msg['openPlatform.states.'+item.app_state]}}</text>
+      <text wx:if="{{item.description}}">{{item.description}}</text>
+      <text class="muted" style="direction: ltr;">{{item.client_id}} · {{item.updated}}</text>
+      <block wx:if="{{item.scopes.length>1}}">
+        <t-checkbox wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this" disabled="{{busy || model.uncertain}}" label="{{msg['openPlatform.scopes.'+scope] || scope}}" checked="{{!!flags[item.grant_id+'_'+scope]}}" data-field="{{item.grant_id+'_'+scope}}" data-action="project" bind:change="change"/>
+        <t-button disabled="{{busy || model.uncertain || !item.selected || item.selected>=item.scopes.length}}" data-action="partial" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.partial" bind:tap="act" size="small">{{msg['openPlatform.authorizedApps.partial']}}</t-button>
+      </block>
+      <text wx:else class="tag info">{{msg['openPlatform.scopes.'+item.scopes[0]] || item.scopes[0]}}</text>
+      <t-button disabled="{{busy || model.uncertain}}" data-action="full" data-id="{{item.grant_id}}" data-confirm="openPlatform.authorizedApps.fullConfirm" bind:tap="act" theme="danger" variant="outline" size="small">{{msg['openPlatform.authorizedApps.revoke']}}</t-button>
     </view>
     <include src="../../components/feedback.wxml"/>
   </view>

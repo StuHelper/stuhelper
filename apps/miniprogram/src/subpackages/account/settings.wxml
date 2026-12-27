@@ -33,17 +33,17 @@
     <block wx:if="{{caps.legal}}">
       <text class="strong">{{msg['me.legalPrivacy']}}</text>
       <view class="group">
-        <view class="list-row" data-route="legalReading" data-slug="terms" bindtap="link" hover-class="pressed">
+        <view class="list-row" data-route="legalReading" data-section="status" data-slug="terms" bindtap="link" hover-class="pressed">
           <t-icon name="file" size="20px"/>
           <text class="grow">{{msg['consent.documents.terms']}}</text><t-icon class="arrow" name="chevron-right"/>
         </view>
-        <view class="list-row" data-route="legalReading" data-slug="privacy" bindtap="link" hover-class="pressed">
+        <view class="list-row" data-route="legalReading" data-section="status" data-slug="privacy" bindtap="link" hover-class="pressed">
           <t-icon name="file-safety" size="20px"/>
           <text class="grow">{{msg['consent.documents.privacy']}}</text><t-icon class="arrow" name="chevron-right"/>
         </view>
         <view wx:if="{{!guest}}" class="list-row" data-route="consent" bindtap="link" hover-class="pressed">
           <t-icon name="lock-on" size="20px"/>
-          <text class="grow">{{msg['me.links.privacy']}}</text><t-icon class="arrow" name="chevron-right"/>
+          <text class="grow">{{msg['privacy.agreements']}}</text><t-icon class="arrow" name="chevron-right"/>
         </view>
       </view>
     </block>

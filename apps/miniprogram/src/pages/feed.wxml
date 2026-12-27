@@ -15,6 +15,19 @@
           <text wx:for="{{model.channels}}" wx:key="value" class="chip {{form.channel===item.value?'selected':''}}" data-action="filter" data-channel="{{item.value}}" bindtap="act">{{item.label}}</text>
         </view>
       </scroll-view>
+      <view wx:if="{{form.section==='posts' && !guest && !missingSchool}}" class="stack">
+        <view class="row">
+          <text class="muted">{{msg['community.zone']}}</text>
+          <text wx:for="{{model.zones}}" wx:key="value" class="chip {{form.zone===item.value?'selected':''}}" data-action="zone" data-value="{{item.value}}" bindtap="act">{{item.label}}</text>
+          <t-button wx:if="{{model.postsEnabled && !closing}}" data-route="publish" data-zone="{{form.zone}}" data-channel="{{form.channel==='mine'||form.channel==='all'?'':form.channel}}" data-campus="{{form.campus}}" bind:tap="link" size="small" theme="primary">{{msg['community.new']}}</t-button>
+        </view>
+        <view class="row" wx:if="{{model.campuses.length>1 && form.channel!=='mine'}}">
+          <text class="muted">{{msg['catalog.campus']}}</text>
+          <text wx:for="{{model.campuses}}" wx:key="value" class="chip {{form.campus===item.value?'selected':''}}" data-action="campus" data-value="{{item.value}}" bindtap="act">{{item.label}}</text>
+        </view>
+        <block wx:if="{{form.channel!=='mine'}}"><include src="./feed.targets.wxml"/></block>
+        <t-button wx:if="{{form.q||form.zone||form.campus||form.linkedKind||form.channel!=='all'}}" data-action="clear" bind:tap="act" size="small">{{msg['common.clearFilters']}}</t-button>
+      </view>
       <view wx:if="{{form.section==='groups'}}" class="tools">
         <view wx:if="{{caps.groups}}" class="chip" data-route="groups" bindtap="link"><t-icon name="usergroup"/><text>{{msg['groups.viewAll']}}</text><t-icon name="chevron-right" t-class="arrow"/></view>
         <view wx:for="{{model.directory}}" wx:key="value" class="chip" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
@@ -23,36 +36,45 @@
       <t-search wx:if="{{!guest && (form.section==='posts' || (form.section==='groups' && caps.groups))}}" shape="round" placeholder="{{msg['common.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
       <view wx:if="{{form.section==='posts'}}" class="stream">
         <view class="card post {{item.images.length && item.body.length<100?'visual':''}}" wx:for="{{model.items}}" wx:key="id">
-          <block wx:if="{{!item.unavailable_reason}}">
+          <block wx:if="{{item.title}}">
             <view class="line">
               <t-icon name="user-circle" size="20px"/>
-              <text class="grow clip strong">{{item.author.display_name || item.anonymous_label || msg['academic.author.anonymous']}}</text>
+              <text wx:if="{{item.author.username}}" class="grow clip strong link" data-route="publicProfile" data-username="{{item.author.username}}" bindtap="link">{{item.author.display_name || item.author.username}}</text>
+              <text wx:else class="grow clip strong">{{item.anonymous?(item.anonymous_label||msg['academic.author.anonymous']):(item.author.display_name||msg['academic.author.unavailable'])}}</text>
               <text class="tag info" wx:if="{{model.channelLabels[item.channel]}}">{{model.channelLabels[item.channel]}}</text>
               <sh-mod-action module="community" target="{{item}}"/>
             </view>
-            <view class="column" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && item.state!=='published'?'1':'0'}}" bindtap="link">
+            <view class="column" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && (item.state!=='published' || item.unavailable_reason)?'1':'0'}}" bindtap="link">
               <view class="photos" wx:if="{{model.images[item.id] && model.images[item.id].length}}">
                 <image wx:for="{{model.images[item.id]}}" wx:key="*this" src="{{item}}" mode="aspectFill"/>
               </view>
               <view class="row" wx:if="{{item.pinned||item.locked}}"><text class="tag info" wx:if="{{item.pinned}}">{{msg['community.pinned']}}</text><text class="tag warn" wx:if="{{item.locked}}">{{msg['community.locked']}}</text></view>
               <text class="title clamp">{{item.title}}</text><text class="clamp excerpt">{{item.body}}</text>
+              <text wx:if="{{item.mutual_aid}}" class="muted">{{msg['community.'+item.mutual_aid.status]}} · {{item.mutual_aid.location}} {{item.mutual_aid.time_hint}}</text>
               <view class="row muted">
-                <text wx:if="{{item.mine && item.state!=='published'}}" class="tag warn">{{msg['academic.state.'+item.state]}}</text>
-                <view class="inline-meta"><t-icon name="{{item.liked?'heart-filled':'heart'}}"/><text class="numbers">{{item.like_count}}</text></view>
-                <view class="inline-meta"><t-icon name="chat"/><text class="numbers">{{item.comment_count}}</text></view>
+                <text class="caption">{{item.date}}</text>
+                <text wx:if="{{item.mine}}" class="tag warn">{{msg['resources.'+item.state]}}</text>
+                <text wx:if="{{item.unavailable_reason}}" class="tag warn">{{msg['community.unavailable']}}</text>
+                <text wx:for="{{item.tags}}" wx:key="*this" class="tag">#{{item}}</text>
                 <text class="link push">{{msg['browse.viewDetails']}}</text>
               </view>
             </view>
-            <view class="notice" wx:if="{{item.linked_card.available}}" data-kind="{{item.linked_card.kind}}" data-code="{{item.linked_card.code}}" data-id="{{item.linked_card.id}}" data-school="{{item.school}}" bindtap="link">
+            <view class="row" wx:if="{{!item.unavailable_reason && item.state==='published'}}">
+              <view wx:if="{{!closing}}" class="chip" data-action="like" data-id="{{item.id}}" bindtap="act" aria-label="{{msg['community.like']}}"><t-icon name="{{item.liked?'heart-filled':'heart'}}"/><text class="numbers">{{item.like_count}}</text></view>
+              <view class="chip" data-route="post" data-section="comments" data-school="{{item.school}}" data-code="{{item.short_code}}" bindtap="link" aria-label="{{msg['community.comments']}}"><t-icon name="chat"/><text class="numbers">{{item.comment_count}}</text></view>
+              <view wx:if="{{!closing && caps.favorites}}" class="chip" data-action="favorite" data-id="{{item.id}}" bindtap="act"><t-icon name="star"/>{{msg['favorites.add']}}</view>
+            </view>
+            <view class="notice" wx:if="{{!item.unavailable_reason && item.linked_card.available}}" data-kind="{{item.linked_card.kind}}" data-code="{{item.linked_card.code}}" data-id="{{item.linked_card.id}}" data-school="{{item.school}}" bindtap="link">
               <t-icon name="link"/><view class="grow column"><text>{{item.linked_card.title}}</text><text class="caption">{{item.linked_card.subtitle}}</text></view><t-icon t-class="arrow" name="chevron-right"/>
             </view>
             <text wx:elif="{{item.linked_card}}" class="muted">{{msg['notifications.unavailable']}}</text>
+            <view class="notice" wx:elif="{{!item.unavailable_reason && item.linked_short_code}}" data-kind="{{item.linked_kind}}" data-code="{{item.linked_short_code}}" data-id="{{item.linked_id}}" data-school="{{item.school}}" bindtap="link">{{item.linked_title || item.linked_short_code}}</view>
           </block>
           <text wx:else>{{msg['notifications.unavailable']}}</text>
         </view>
       </view>
       <view wx:elif="{{form.section==='groups' && model.items.length}}" class="group">
-        <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-kind="group" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
+        <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-kind="group" data-school="{{item.school}}" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
           <view class="tile purple"><t-icon name="usergroup"/></view>
           <view class="column grow"><text class="strong">{{item.name}}</text><text class="clamp muted">{{item.description}}</text></view>
           <text class="tag">{{msg['groups.tabs.members']}} {{item.member_count}}</text><t-icon t-class="arrow" name="chevron-right"/>

@@ -63,5 +63,8 @@
   "resources.restricted": "Restringido",
   "resources.selectBatches": "Cada archivo comprimido admite hasta 50 archivos y un máximo de 2 GiB en total. Selecciona y descarga los archivos por lotes más pequeños.",
   "resources.receipt": "Solicitud enviada. Te enviaremos el resultado por mensaje. Número de referencia",
-  "resources.batchDownload": "Descargar en lote"
+  "resources.batchDownload": "Descargar en lote",
+  "resources.preview": "Vista previa",
+  "resources.previousPage": "Página anterior",
+  "resources.pageNumber": "Número de página"
 }

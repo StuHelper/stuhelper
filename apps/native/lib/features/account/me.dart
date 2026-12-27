@@ -122,10 +122,19 @@ class _MeState extends State<_Me> {
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
-                            Text(
-                              '@${user.username}',
-                              textDirection: TextDirection.ltr,
-                              style: TextStyle(color: c.secondary),
+                            Semantics(
+                              link: true,
+                              label: c.tr('profile.openPublic'),
+                              child: InkWell(
+                                onTap: () => c.visit('publicProfile', {
+                                  'username': user.username,
+                                }),
+                                child: Text(
+                                  '@${user.username}',
+                                  textDirection: TextDirection.ltr,
+                                  style: TextStyle(color: c.secondary),
+                                ),
+                              ),
                             ),
                             if (s.currentSchool case final school?)
                               Text(

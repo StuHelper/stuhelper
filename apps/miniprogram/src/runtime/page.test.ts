@@ -200,12 +200,18 @@ it('replaces loaded post images on retry', async () => {
   const { page, state } = await mount(
     () => import('../subpackages/community/publish'),
     (o) => {
-      if (o.url.endsWith('/meta')) return [200, {}]
+      if (o.url.endsWith('/meta')) return [200, { posts_enabled: true, extension_channels: [] }]
       if (o.data) submitted = JSON.parse(new TextDecoder().decode(o.data))
       return [
         200,
         {
           body: 'ok',
+          title: 'Title',
+          school: 'east',
+          zone: 'square',
+          state: 'published',
+          mine: true,
+          tags: [],
           channel: 'campus',
           revision: 1,
           images: [{ media_asset_id: 'asset', mime_type: 'image/png' }],
@@ -1350,3 +1356,43 @@ it('keeps the school preference write separate and sends the latest profile revi
   expect(writes).toEqual([{ preferred_school: 'west', expected_revision: 42 }])
   page.onUnload()
 })
+
+it.each(['saved', 'new', 'signedOut'] as const)(
+  'favorites preserve an existing folder and recheck the session before writing (%s)',
+  async (scenario) => {
+    const id = '01944000-0000-7000-8000-000000000001'
+    const writes: string[] = []
+    const { session } = await import('./session')
+    const { page } = await mount(
+      async () => {
+        const { screen, favorite } = await import('./page')
+        Page(screen('subject', (v) => ({
+          load() {},
+          save: () => favorite(v, 'course', id),
+        })))
+      },
+      (o) => {
+        const url = new URL(o.url)
+        if (url.pathname.endsWith('/favorites/items')) {
+          expect(url.searchParams.get('kind')).toBe('course')
+          expect(url.searchParams.get('target_ids')).toBe(id)
+          if (scenario === 'signedOut') session.sessionEpoch++
+          return [200, { items: scenario === 'saved'
+            ? [{ target_id: id, target_kind: 'course', folder_id: 'custom' }]
+            : [] }]
+        }
+        writes.push(url.pathname)
+        return [200, {}]
+      },
+      '1234567890',
+    )
+    await page.perform('save')
+    expect(writes).toEqual(scenario === 'new' ? ['/api/v1/favorites/targets/set'] : [])
+    if (scenario === 'saved') {
+      expect(wx.navigateTo).toHaveBeenCalledWith(expect.objectContaining({
+        url: expect.stringContaining('target_id=' + id),
+      }))
+    } else expect(wx.navigateTo).not.toHaveBeenCalled()
+    page.onUnload()
+  },
+)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { compareText, type Comparison, type DiffBlock } from './textDiff'
+import { compareText, type Comparison, type DiffBlock } from '@stuhelper/client-core/text-diff'
 
 const props = defineProps<Comparison>()
 const { t } = useI18n()

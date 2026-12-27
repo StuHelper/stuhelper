@@ -1,19 +1,30 @@
 import { indexWikiWithCoreWasm } from './wasm'
+import { shortCode as code, uuid } from './identifiers'
 import type { paths } from '@stuhelper/client-core'
 import type { Schema } from '../../runtime/session'
 
 type Node = Schema['WikiNode']
-type Article = Pick<
+export type Article = Pick<
   Schema['WikiPage'],
-  'school' | 'short_code' | 'nodes' | 'images' | 'resolved_links'
+  'school' | 'short_code' | 'nodes' | 'resolved_links'
 > & {
   revision: { id: string }
+  images: Schema['WikiPreviewImage'][]
+  preview?: { draft?: string; staged: ReadonlyMap<string, string> }
 }
+export type ImageBinding =
+  | { kind: 'revision'; code: string; id: string; asset: Schema['WikiPreviewImage'] }
+  | { kind: 'draft'; id: string; asset: Schema['WikiPreviewImage'] }
+  | { kind: 'staged'; path: string; asset: Schema['WikiPreviewImage'] }
+  | { kind: 'proposal'; id: string; asset: { asset_id: string } }
+
 type Run = {
   index: number
   text: string
   style?: string
   action?: number
+  leave?: boolean
+  unavailable?: boolean
   image?: string
   alt?: string
 }
@@ -26,6 +37,7 @@ type Block = {
   marker?: string
   level?: number
   id?: string
+  anchor?: string
   runs?: Run[]
   code?: string
   language?: string
@@ -45,26 +57,27 @@ export function external(raw?: string) {
   }
 }
 
-const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
-const code = /^[1-9]\d{9}$/
 const imageEndpoint =
   '/api/v1/schools/{school}/wiki/pages/{short_code}/revisions/{revision_id}/images/{asset_id}' satisfies keyof paths
-function revisionImage(page: Article, asset: Schema['WikiImage']) {
+function bindImage(page: Article, asset: Schema['WikiPreviewImage']): ImageBinding | undefined {
+  if (!/^[a-z0-9][a-z0-9-]{1,47}$/.test(page.school) || !uuid.test(asset.asset_id) ||
+    !['image/png', 'image/jpeg'].includes(asset.mime_type) ||
+    !Number.isSafeInteger(asset.size_bytes) || asset.size_bytes <= 0 || asset.size_bytes > 20 * 1024 * 1024)
+    return
+  if (page.preview) {
+    const path = page.preview.staged.get(asset.asset_id)
+    if (path) return { kind: 'staged', path, asset }
+    const id = page.preview.draft
+    if (id) return uuid.test(id) ? { kind: 'draft', id, asset } : undefined
+  }
+  if (!code.test(page.short_code) || !uuid.test(page.revision.id)) return
   const expected = imageEndpoint
     .replace('{school}', page.school)
     .replace('{short_code}', page.short_code)
     .replace('{revision_id}', page.revision.id)
     .replace('{asset_id}', asset.asset_id)
-  return (
-    /^[a-z0-9-]+$/.test(page.school) &&
-    code.test(page.short_code) &&
-    uuid.test(page.revision.id) &&
-    uuid.test(asset.asset_id) &&
-    asset.url === expected &&
-    ['image/png', 'image/jpeg'].includes(asset.mime_type) &&
-    asset.size_bytes > 0 &&
-    asset.size_bytes <= 20 * 1024 * 1024
-  )
+  if ((!page.preview || 'url' in asset) && (!('url' in asset) || asset.url !== expected)) return
+  return { kind: 'revision', code: page.short_code, id: page.revision.id, asset }
 }
 
 // Only display values cross the WXML bridge. Keep URLs and original nodes out of setData.
@@ -80,7 +93,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
   const nested = (n: Node) => children.get(n.index) ?? []
   const links = new Map(page.resolved_links.map((l) => [l.short_code, l]))
   const assets = new Map(page.images.map((i) => [i.asset_id, i]))
-  const images = new Map<string, Schema['WikiImage']>()
+  const images = new Map<string, ImageBinding>()
   const actions = new Map<number, Action>()
   const headingIndex = new Map(index.headings.map((entry) => [entry.nodeIndex, entry]))
   const headings = new Map<string, { id: string; level: number; text: string }>()
@@ -115,7 +128,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
           if (node.type === 'wiki_link') {
             const target = links.get(node.short_code ?? '')
             if (!target?.available || !code.test(target.short_code)) {
-              runs.push({ index: node.index, text: unavailable })
+              runs.push({ index: node.index, text: unavailable, unavailable: true })
               break
             }
             actions.set(node.index, { code: target.short_code, anchor: node.fragment ?? '' })
@@ -138,20 +151,28 @@ export async function article(page: Article, unavailable: string, signal?: Abort
         }
         case 'image': {
           const asset = assets.get(node.asset_id ?? '')
-          if (!asset || !revisionImage(page, asset)) {
+          const binding = asset && bindImage(page, asset)
+          if (!binding) {
             text(node.alt ?? '')
             break
           }
-          images.set(asset.asset_id, asset)
+          images.set(binding.asset.asset_id, binding)
           runs.push({
             index: node.index,
-            image: asset.asset_id,
+            image: binding.asset.asset_id,
             text: '',
             alt: node.alt ?? '',
             action,
           })
           break
         }
+      }
+    }
+    if (page.preview) {
+      for (const run of runs) {
+        const target = run.action && actions.get(run.action)
+        if (target && 'code' in target && (target.code !== page.short_code || !target.anchor))
+          run.leave = true
       }
     }
     return runs
@@ -194,7 +215,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
             level,
             text: runs.map((s) => s.alt || s.text).join(''),
           })
-        blocks.push({ ...base, type: 'heading', runs, level, id })
+        blocks.push({ ...base, type: 'heading', runs, level, id, anchor: heading?.anchor })
         break
       }
       case 'code_block':
@@ -238,7 +259,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
     }
   }
   for (const block of index.blocks) visit(page.nodes[block.rootNodeIndex])
-  const windows: { start: number; end: number; assets: Set<string> }[] = []
+  const windows: { start: number; end: number; assets: Map<string, number[]> }[] = []
   const windowByHeading = new Map<string, number>()
   const encoder = new TextEncoder()
   let bytes = 0
@@ -248,7 +269,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
     // Do not split a table or inline run. patchModel handles an oversized
     // individual structure without re-sending the rest of the document.
     if (!part || i - part.start >= 64 || bytes + size > 128 * 1024) {
-      part = { start: i, end: i, assets: new Set() }
+      part = { start: i, end: i, assets: new Map() }
       windows.push(part)
       bytes = 0
     }
@@ -256,7 +277,12 @@ export async function article(page: Article, unavailable: string, signal?: Abort
     part.end = i + 1
     if (block.id) windowByHeading.set(block.id, windows.length - 1)
     const collect = (runs?: Run[]) => {
-      for (const run of runs ?? []) if (run.image) part.assets.add(run.image)
+      for (const run of runs ?? []) {
+        if (!run.image) continue
+        const slots = part.assets.get(run.image) ?? []
+        slots.push(run.index)
+        part.assets.set(run.image, slots)
+      }
     }
     collect(block.runs)
     for (const row of block.rows ?? []) for (const cell of row.cells) collect(cell.runs)

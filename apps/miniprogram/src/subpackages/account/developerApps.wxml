@@ -3,12 +3,159 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card" wx:for="{{model.items}}" wx:key="id">
-      <view class="between"><text class="title">{{item.name}}</text><text class="tag info">{{msg['openPlatform.states.'+item.state]}}</text></view>
-      <text user-select class="muted">{{item.client_id}}</text>
-      <text class="notice" wx:if="{{item.decision_reason}}">{{item.decision_reason}}</text>
+    <view wx:if="{{model.uncertain}}" class="card">
+      <text>{{msg['common.uncertain']}}</text>
+      <t-button theme="primary" data-action="retryWrite" bind:tap="act" disabled="{{busy}}">{{msg['common.retryOriginal']}}</t-button>
+      <t-button variant="outline" data-action="discard" data-confirm="common.leaveUncertain" bind:tap="act" disabled="{{busy}}">{{msg['common.close']}}</t-button>
     </view>
-    <text wx:if="{{!busy && !model.items.length}}">{{msg['common.empty']}}</text>
+    <view wx:elif="{{model.mode==='secret'}}" class="card">
+      <text class="title">{{msg['openPlatform.developers.oneTimeSecretTitle']}}</text>
+      <text class="muted" style="direction: ltr;">{{model.label}}</text>
+      <text wx:if="{{model.replay}}" class="notice">{{msg[model.replay]}}</text>
+      <block wx:else>
+        <text class="notice">{{msg['openPlatform.developers.oneTimeSecretHint']}}</text>
+        <text wx:if="{{model.secret}}" class="body" style="direction: ltr;" user-select>{{model.secret}}</text>
+        <t-button wx:else theme="primary" data-action="reveal" bind:tap="act" disabled="{{busy}}">{{msg['openPlatform.developers.showSecret']}}</t-button>
+        <t-button wx:if="{{model.secret}}" theme="primary" data-action="copy" bind:tap="act" disabled="{{busy}}">{{msg['openPlatform.common.copy']}}</t-button>
+      </block>
+      <t-button variant="outline" data-action="dismiss" bind:tap="act" disabled="{{busy}}">{{msg['common.close']}}</t-button>
+    </view>
+    <block wx:elif="{{model.mode==='apps'}}">
+      <view class="hero">
+        <text class="muted">{{msg['openPlatform.developers.subtitle']}}</text>
+        <t-button wx:if="{{!closing}}" theme="primary" icon="add" data-action="createApp" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.createApp']}}</t-button>
+        <view class="row">
+          <t-button wx:if="{{!closing}}" size="small" variant="outline" data-route="oauthAuthorize" bind:tap="link">{{msg['openPlatform.authorize.title']}}</t-button>
+          <t-button size="small" variant="outline" data-route="grants" bind:tap="link">{{msg['openPlatform.authorizedApps.title']}}</t-button>
+          <t-button size="small" variant="text" data-action="load" disabled="{{busy}}" bind:tap="act">{{msg['common.refresh']}}</t-button>
+        </view>
+      </view>
+      <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.developers.empty']}}</text>
+      <view class="card" wx:for="{{model.items}}" wx:key="id">
+        <view class="between">
+          <text class="title grow">{{item.name}}</text>
+          <text class="tag {{item.state==='active'?'good':'warn'}}">{{msg['openPlatform.states.'+item.state]}}</text>
+        </view>
+        <text user-select class="muted" style="direction: ltr;">{{item.client_id}}</text>
+        <text class="tag">{{msg['openPlatform.clientTypes.'+item.client_type]}}</text>
+        <text wx:if="{{item.description}}">{{item.description}}</text>
+        <text wx:if="{{item.reason}}" class="notice">{{item.reason}}</text>
+        <view class="row">
+          <text wx:for="{{item.allowed_scopes}}" wx:for-item="scope" wx:key="*this" class="tag info">{{msg['openPlatform.scopes.'+scope] || scope}}</text>
+        </view>
+        <text wx:if="{{item.secret_prefix}}" class="muted">{{msg['openPlatform.developers.secretPrefix']}} · {{item.secret_prefix}}…</text>
+        <view class="row" wx:if="{{item.state!=='revoked' || item.client_type==='public'}}">
+          <t-button wx:if="{{item.client_type==='public'}}" size="small" data-action="notices" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.notices.title']}}</t-button>
+          <block wx:if="{{item.state!=='revoked'}}">
+            <t-button wx:if="{{!closing}}" size="small" data-action="editApp" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.editApp']}}</t-button>
+            <t-button size="small" data-action="hooks" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.title']}}</t-button>
+            <t-button wx:if="{{!closing && item.client_type==='confidential'}}" size="small" variant="outline" data-action="rotateApp" data-confirm="openPlatform.developers.rotateSecret" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.rotateSecret']}}</t-button>
+            <t-button size="small" theme="danger" variant="outline" data-action="revokeApp" data-confirm="openPlatform.developers.revokeApp" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.revokeApp']}}</t-button>
+          </block>
+        </view>
+      </view>
+    </block>
+    <block wx:elif="{{model.mode}}">
+      <view class="row">
+        <t-button size="small" variant="outline" data-action="back" disabled="{{busy}}" bind:tap="act">{{msg['common.back']}}</t-button>
+        <text class="strong grow" wx:if="{{model.app}}">{{model.app.name}}</text>
+        <t-button wx:if="{{model.mode!=='app' && model.mode!=='hook'}}" size="small" variant="text" data-action="load" disabled="{{busy}}" bind:tap="act">{{msg['common.refresh']}}</t-button>
+      </view>
+      <block wx:if="{{model.mode==='app'}}">
+        <view class="card">
+          <text class="title">{{msg[model.editing?'openPlatform.developers.editApp':'openPlatform.developers.createApp']}}</text>
+          <t-input layout="vertical" label="{{msg['openPlatform.fields.name']}}" maxlength="80" value="{{form.name}}" data-field="name" disabled="{{busy}}" bind:change="change"/>
+          <text class="strong">{{msg['openPlatform.fields.description']}}</text>
+          <t-textarea autosize maxlength="500" value="{{form.description}}" data-field="description" disabled="{{busy}}" bind:change="change"/>
+          <t-input layout="vertical" label="{{msg['openPlatform.fields.homepageUrl']}}" maxlength="512" placeholder="https://example.org" value="{{form.homepage}}" data-field="homepage" disabled="{{busy}}" bind:change="change"/>
+          <text class="strong">{{msg['openPlatform.fields.clientType']}}</text>
+          <text wx:if="{{model.editing}}" class="muted">{{msg['openPlatform.clientTypes.'+form.clientType]}}</text>
+          <t-radio-group wx:else value="{{form.clientType}}" options="{{model.types}}" data-field="clientType" data-action="changeType" disabled="{{busy}}" bind:change="change"/>
+          <text class="strong">{{msg['openPlatform.fields.redirectUris']}}</text>
+          <t-textarea autosize maxlength="5130" value="{{form.redirects}}" placeholder="https://example.org/callback" data-field="redirects" disabled="{{busy}}" bind:change="change"/>
+        </view>
+        <view class="card">
+          <text class="strong">{{msg['openPlatform.fields.allowedScopes']}}</text>
+          <t-checkbox wx:for="{{model.available}}" wx:key="*this" label="{{msg['openPlatform.scopes.'+item] || item}}" checked="{{!!flags[item]}}" data-field="{{item}}" disabled="{{busy}}" bind:change="change"/>
+        </view>
+        <view class="card">
+          <text class="strong">{{msg['openPlatform.fields.grantTypes']}}</text>
+          <t-checkbox wx:for="{{model.grantTypes}}" wx:key="*this" label="{{msg['openPlatform.grantTypes.'+item]}}" checked="{{!!flags[item]}}" data-field="{{item}}" disabled="{{busy || (item==='client_credentials' && form.clientType==='public')}}" bind:change="change"/>
+        </view>
+        <t-button theme="primary" data-action="saveApp" disabled="{{busy || !form.name}}" bind:tap="act">{{msg[model.editing?'common.save':'openPlatform.developers.createApp']}}</t-button>
+        <t-button variant="outline" data-action="back" disabled="{{busy}}" bind:tap="act">{{msg['common.cancel']}}</t-button>
+      </block>
+      <block wx:elif="{{model.mode==='hooks'}}">
+        <t-button wx:if="{{!closing}}" theme="primary" icon="add" data-action="createHook" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.add']}}</t-button>
+        <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.webhooks.empty']}}</text>
+        <view class="card" wx:for="{{model.items}}" wx:key="id">
+          <text class="strong" style="direction: ltr;">{{item.url}}</text>
+          <text class="tag {{item.enabled?'good':''}}">{{msg[item.enabled?'openPlatform.webhooks.enabled':'openPlatform.webhooks.disabled']}}</text>
+          <text wx:if="{{item.description}}">{{item.description}}</text>
+          <view class="row">
+            <text class="tag info" wx:for="{{item.events}}" wx:for-item="event" wx:key="*this">{{msg['openPlatform.webhookEvents.'+event] || event}}</text>
+          </view>
+          <view class="row">
+            <block wx:if="{{!closing}}">
+              <t-button size="small" data-action="editHook" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.edit']}}</t-button>
+              <t-button size="small" data-action="toggleHook" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg[item.enabled?'openPlatform.webhooks.disable':'openPlatform.webhooks.enable']}}</t-button>
+              <t-button size="small" data-action="rotateHook" data-id="{{item.id}}" data-confirm="openPlatform.developers.rotateSecret" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.rotateSecret']}}</t-button>
+              <t-button wx:if="{{item.enabled && model.app.state==='active'}}" size="small" theme="primary" variant="outline" data-action="testHook" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.sendTest']}}</t-button>
+            </block>
+            <t-button size="small" variant="outline" data-action="deliveries" data-id="{{item.id}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.deliveries']}}</t-button>
+            <t-button size="small" theme="danger" variant="outline" data-action="deleteHook" data-id="{{item.id}}" data-confirm="openPlatform.webhooks.delete" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.delete']}}</t-button>
+          </view>
+        </view>
+      </block>
+      <view class="card" wx:elif="{{model.mode==='hook'}}">
+        <text class="title">{{msg[model.editing?'openPlatform.webhooks.edit':'openPlatform.webhooks.add']}}</text>
+        <t-input layout="vertical" label="{{msg['openPlatform.webhooks.url']}}" maxlength="512" placeholder="https://example.org/hooks" value="{{form.url}}" data-field="url" disabled="{{model.editing || busy}}" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['openPlatform.fields.description']}}" maxlength="200" value="{{form.description}}" data-field="description" disabled="{{busy}}" bind:change="change"/>
+        <text class="strong">{{msg['openPlatform.webhooks.events']}}</text>
+        <t-checkbox wx:for="{{model.events}}" wx:key="*this" label="{{msg['openPlatform.webhookEvents.'+item]}}" checked="{{!!flags[item]}}" data-field="{{item}}" disabled="{{busy}}" bind:change="change"/>
+        <t-button theme="primary" data-action="saveHook" disabled="{{busy || !form.url}}" bind:tap="act">{{msg[model.editing?'common.save':'openPlatform.webhooks.add']}}</t-button>
+        <t-button variant="outline" data-action="back" disabled="{{busy}}" bind:tap="act">{{msg['common.cancel']}}</t-button>
+      </view>
+      <block wx:elif="{{model.mode==='deliveries'}}">
+        <text class="title">{{msg['openPlatform.webhooks.deliveries']}}</text>
+        <text class="muted" style="direction: ltr;">{{model.label}}</text>
+        <text class="error" wx:if="{{model.pollError}}">{{msg['error.network']}}</text>
+        <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.webhooks.emptyDeliveries']}}</text>
+        <view class="card" wx:for="{{model.items}}" wx:key="id">
+          <view class="between">
+            <text class="strong grow">{{msg['openPlatform.webhookEvents.'+item.event_type] || item.event_type}}</text>
+            <text class="tag {{item.status==='delivered'?'good':'warn'}}">{{msg['openPlatform.deliveryStates.'+item.status]}}</text>
+          </view>
+          <text class="muted">{{item.created}}</text>
+          <view class="row" wx:if="{{item.http_status || item.error_code}}">
+            <text class="tag" wx:if="{{item.http_status}}">HTTP {{item.http_status}}</text>
+            <text class="muted" wx:if="{{item.error_code}}">{{item.error_code}}</text>
+          </view>
+        </view>
+      </block>
+      <block wx:elif="{{model.mode==='notices'}}">
+        <text class="title">{{msg['openPlatform.notices.title']}}</text>
+        <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.notices.empty']}}</text>
+        <view class="card" wx:for="{{model.items}}" wx:key="id">
+          <view class="row">
+            <text class="tag {{item.acknowledgement==='deleted'?'good':'warn'}}">{{msg['openPlatform.notices.'+item.acknowledgement]}}</text>
+            <text class="muted">{{item.created}}</text>
+          </view>
+          <text>{{item.reason}}</text>
+          <text user-select style="direction: ltr;">{{item.user_ref}}</text>
+          <view class="row">
+            <text class="tag info" wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this">{{msg['openPlatform.scopes.'+scope] || scope}}</text>
+          </view>
+          <text class="muted" wx:if="{{item.acknowledged}}">{{item.acknowledged}} · {{item.ack_note}}</text>
+          <block wx:if="{{item.next.length}}">
+            <t-input layout="vertical" label="{{msg['openPlatform.notices.note']}}" maxlength="500" value="{{form[item.id] || ''}}" data-field="{{item.id}}" disabled="{{busy}}" bind:change="change"/>
+            <view class="row">
+              <t-button wx:for="{{item.next}}" wx:for-item="next" wx:key="*this" size="small" data-action="ack" data-id="{{item.id}}" data-next="{{next}}" data-confirm="{{'openPlatform.notices.'+next}}" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.notices.'+next]}}</t-button>
+            </view>
+          </block>
+        </view>
+      </block>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

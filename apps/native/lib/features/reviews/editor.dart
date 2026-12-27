@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 import 'reviews.dart';
@@ -7,6 +9,9 @@ Widget editorScreen(BuildContext c) {
       c.param('draft').isNotEmpty ||
       c.param('reviewId').isNotEmpty) {
     return box(editor(c));
+  }
+  if (!c.allowed('courses')) {
+    return box(ShEmptyState(c.tr('notFound.disabled')));
   }
   var tab = 'courses';
   return StatefulBuilder(
@@ -19,6 +24,36 @@ Widget editorScreen(BuildContext c) {
           (v) => set(() => tab = v),
         ),
       ),
+      if (tab == 'courses' && c.allowed('recentCourses'))
+        box(
+          ExpansionTile(
+            title: Text(c.tr('academic.launcher.recent')),
+            children: [
+              Load(
+                () => c.session.api.listRecentCourses(
+                  school: c.school,
+                  limit: 12,
+                ),
+                (data, _) => StackList([
+                  if (data == null || data.isEmpty) Text(c.tr('common.empty')),
+                  for (final item in data ?? const <RecentCourse>[])
+                    if (item.school == c.school)
+                      ShCompactRow(
+                        item.name,
+                        caption: item.courseCode,
+                        onTap: () => c.pushReplacement(
+                          c.route('editor', {
+                            'kind': 'course',
+                            'id': item.courseId,
+                            'school': item.school,
+                          }),
+                        ),
+                      ),
+                ]),
+              ),
+            ],
+          ),
+        ),
       Filtered(
         (q) =>
             directoryRows(c, teachers: tab == 'teachers', query: q, pick: true),
@@ -45,6 +80,16 @@ Widget editor(BuildContext c) {
       final review = reviewId.isEmpty
           ? null
           : await api.getMyReview(id: reviewId);
+      bool editable() =>
+          review == null ||
+          review.mine &&
+              review.id == reviewId &&
+              (review.state == ReviewState.withdrawn ||
+                  review.state == ReviewState.published &&
+                      review.editUntil?.isAfter(DateTime.now()) == true);
+      if (!editable()) {
+        throw const FormatException();
+      }
       final original = draftId.isEmpty
           ? null
           : await api.getReviewDraft(id: draftId);
@@ -85,7 +130,7 @@ Widget editor(BuildContext c) {
         throw const FormatException();
       }
       Composer? composer;
-      if (!unavailable && review == null && course) {
+      if (!unavailable && review == null && !reply) {
         try {
           composer = await api.getReviewComposer(
             school: school,
@@ -101,13 +146,23 @@ Widget editor(BuildContext c) {
           unavailable = true;
         }
       }
+      if (!c.mounted) throw StateError('Editor closed');
       final payload = draft?.payload;
       var title = review?.title ?? payload?.title ?? '',
-          body = review?.body ?? payload?.body ?? '';
+          body =
+              review?.body ??
+              payload?.body ??
+              (draft == null
+                  ? c.tr(
+                      course
+                          ? 'academic.editor.courseTemplate'
+                          : 'academic.editor.mentorTemplate',
+                    )
+                  : '');
       var term =
               review?.termId ??
               payload?.termId ??
-              (course ? composer?.enrolledTermId : null),
+              (course && draft == null ? composer?.enrolledTermId : null),
           signed = review?.signed ?? payload?.signed ?? false;
       String? assessment =
           review?.assessmentMethod?.value ?? payload?.assessmentMethod?.value;
@@ -140,20 +195,40 @@ Widget editor(BuildContext c) {
           (review?.grade ?? payload?.grade)?.toJson() as Map<String, Object?>?;
       var scale = grade?['scale'] as String? ?? 'none',
           score = grade?['value']?.toString() ?? '';
-      Grade? result() => !course || scale == 'none'
-          ? null
-          : Grade.fromJson(<String, Object?>{
-              'scale': scale,
-              if (scale != 'withdrawn')
-                'value': scale == 'percent' ? int.parse(score) : score,
-            });
-      Future<void> save() async {
-        final fields = DraftPayload(
-          title: title,
+      Grade? result() {
+        if (!course || scale == 'none') return null;
+        if (scale == 'percent' &&
+            (!RegExp(r'^\d{1,3}$').hasMatch(score.trim()) ||
+                int.parse(score) > 100)) {
+          throw const FormatException();
+        }
+        if (scale.endsWith('_level') && score.isEmpty) {
+          throw const FormatException();
+        }
+        return Grade.fromJson(<String, Object?>{
+          'scale': scale,
+          if (scale != 'withdrawn')
+            'value': scale == 'percent' ? int.parse(score) : score,
+        });
+      }
+
+      bool conflict = false;
+      ReviewDraft? latest;
+      var formVersion = 0;
+      ({String id, int revision, String key, String payload})? publication;
+      List<String> selectedTeachers() => teachers
+          .where((id) => composer?.termTeacherIds[term]?.contains(id) ?? false)
+          .toList();
+      DraftPayload fields() {
+        if (title.runes.length > 200 || body.runes.length > 20000) {
+          throw const FormatException();
+        }
+        return DraftPayload(
+          title: reply ? null : title,
           body: body,
           termId: course ? term : null,
           signed: signed,
-          teacherIds: course ? teachers.toList() : null,
+          teacherIds: course ? selectedTeachers() : null,
           ratings: course ? DraftRatings.fromJson(ratings) : null,
           grade: result(),
           assessmentMethod: course && assessment != null
@@ -162,8 +237,12 @@ Widget editor(BuildContext c) {
           enrollmentStatus: course
               ? DraftPayloadEnrollmentStatus.fromJson(enrollment)
               : null,
-          disclosures: payload?.disclosures,
+          disclosures: draft?.payload.disclosures,
         );
+      }
+
+      Future<void> save({bool publish = false}) async {
+        final values = fields();
         final saved = draft == null
             ? await api.createReviewDraft(
                 idempotencyKey: nonce(),
@@ -172,20 +251,72 @@ Widget editor(BuildContext c) {
                   school: school,
                   targetId: id,
                   targetKind: NewDraftTargetKind.fromJson(kind),
-                  payload: fields,
+                  payload: values,
                 ),
               )
             : await api.updateReviewDraft(
                 id: draft!.id,
                 body: EditDraftInputBody(
                   expectedRevision: draft!.revision,
-                  payload: fields,
+                  withdrawn: publish && draft!.withdrawn ? false : null,
+                  payload: values,
                 ),
               );
         // An update can lose its target between opening and publishing.
         unavailable =
             !matches(saved) || (draft != null && draft!.id != saved.id);
-        if (!unavailable) draft = saved;
+        if (!unavailable) {
+          draft = saved;
+          teachers
+            ..clear()
+            ..addAll(saved.payload.teacherIds ?? const <String>[]);
+        }
+      }
+
+      void resolve({required bool keep}) {
+        final fresh = latest!;
+        final p = fresh.payload;
+        final previous = draft!.payload.teacherIds ?? const <String>[];
+        final sameTeachers =
+            teachers.length == previous.length &&
+            teachers.containsAll(previous);
+        if (!keep || sameTeachers) {
+          teachers
+            ..clear()
+            ..addAll(p.teacherIds ?? const <String>[]);
+        }
+        if (!keep) {
+          title = p.title ?? '';
+          body = p.body ?? '';
+          term = p.termId;
+          assessment = p.assessmentMethod?.value;
+          enrollment =
+              p.enrollmentStatus?.value ??
+              composer?.enrollmentStatus?.value ??
+              'unknown';
+          signed = p.signed ?? false;
+          ratings
+            ..clear()
+            ..addAll(p.ratings?.toJson() ?? const <String, Object?>{});
+          final scoreData = p.grade?.toJson() as Map<String, Object?>?;
+          scale = scoreData?['scale'] as String? ?? 'none';
+          score = scoreData?['value']?.toString() ?? '';
+          formVersion++;
+        }
+        draft = fresh;
+        conflict = false;
+        latest = null;
+        publication = null;
+      }
+
+      void onError(Object error) {
+        if (statusOf(error) == 409 && draft != null && !unavailable) {
+          conflict = true;
+          publication = null;
+          latest = null;
+        } else {
+          throw error;
+        }
       }
 
       var sending = false;
@@ -199,10 +330,55 @@ Widget editor(BuildContext c) {
             ),
             if (title.isNotEmpty) SelectableText(title),
             if (body.isNotEmpty) SelectableText(body),
+            if (draft != null && draft!.id == draftId)
+              Run(c.tr('me.deleteDraft'), () async {
+                if (!await confirm(c, 'me.deleteDraftConfirm') ||
+                    !context.mounted) {
+                  return;
+                }
+                await api.deleteReviewDraft(id: draft!.id);
+                if (context.mounted) context.pop();
+              }),
           ]);
         }
         return StackList([
-          if (draft case final saved?) Text(draftContext(c, saved)),
+          if (draft case final saved?) ...[
+            Text(draftContext(c, saved)),
+            if (saved.withdrawn) Text(draftExpiry(c, saved)),
+          ],
+          if (conflict) ...[
+            Text(c.tr('academic.editor.conflict')),
+            Run(c.tr('academic.editor.loadLatest'), () async {
+              final fresh = await api.getReviewDraft(id: draft!.id);
+              if (!context.mounted || !conflict) return;
+              set(() {
+                unavailable = !matches(fresh) || fresh.id != draft!.id;
+                if (!unavailable) latest = fresh;
+              });
+            }),
+            if (latest case final remote?) ...[
+              ShCard(
+                StackList([
+                  Text(
+                    remote.payload.title ?? c.tr('academic.editor.untitled'),
+                  ),
+                  Text(remote.payload.body ?? ''),
+                ]),
+              ),
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: () => set(() => resolve(keep: false)),
+                    child: Text(c.tr('academic.editor.useLatest')),
+                  ),
+                  TextButton(
+                    onPressed: () => set(() => resolve(keep: true)),
+                    child: Text(c.tr('academic.editor.keepMine')),
+                  ),
+                ],
+              ),
+            ],
+          ],
           Text(
             c.tr(
               reply
@@ -213,6 +389,8 @@ Widget editor(BuildContext c) {
             ),
           ),
           if (course && composer != null) ...[
+            if (draft == null && composer.enrolledTermId != null)
+              Text(c.tr('academic.enrollment.autoPrefilled')),
             Choice(
               c.tr('academic.editor.term'),
               term,
@@ -221,6 +399,17 @@ Widget editor(BuildContext c) {
                 if (v != term) teachers.clear();
                 term = v;
               }),
+            ),
+            Text(
+              c.tr(
+                composer.terms.isEmpty
+                    ? 'academic.editor.noTerms'
+                    : term == null
+                    ? 'academic.editor.teachersPending'
+                    : composer.termTeacherIds[term]?.isNotEmpty == true
+                    ? 'academic.editor.teacherHint'
+                    : 'academic.editor.noTeachers',
+              ),
             ),
             for (final t in composer.teachers)
               if (composer.termTeacherIds[term]?.contains(t.id) ?? false)
@@ -254,15 +443,22 @@ Widget editor(BuildContext c) {
               c.tr('academic.editor.title'),
               (v) => title = v,
               initial: title,
+              key: ValueKey(('title', formVersion)),
             ),
           Input(
             c.tr('academic.editor.body'),
             (v) => body = v,
             initial: body,
+            key: ValueKey(('body', formVersion)),
             multiline: true,
           ),
+          if (review == null && !reply) ...[
+            if (course) Text(c.tr('academic.editor.courseWritingTip')),
+            if (draft == null) Text(c.tr('academic.editor.templateHint')),
+          ],
           SwitchListTile(
             value: signed,
+            subtitle: signed ? Text(c.tr('academic.editor.signedHint')) : null,
             title: Text(c.tr('academic.editor.signed')),
             onChanged: review?.teacherReply == true
                 ? null
@@ -307,6 +503,7 @@ Widget editor(BuildContext c) {
                 c.tr('academic.grade.percentLabel'),
                 (v) => score = v,
                 initial: score,
+                key: ValueKey(('score', formVersion)),
               )
             else if (scale.endsWith('_level'))
               Choice(c.tr('academic.grade.levelLabel'), score, {
@@ -321,15 +518,19 @@ Widget editor(BuildContext c) {
           if (review == null)
             Run(
               c.tr('academic.editor.saveDraft'),
-              sending
+              sending || conflict
                   ? null
                   : () async {
+                      if (sending || conflict) return;
                       set(() => sending = true);
                       try {
+                        publication = null;
                         await save();
                         if (c.mounted && !unavailable) {
                           c.toast('academic.editor.draftSaved');
                         }
+                      } catch (error) {
+                        onError(error);
                       } finally {
                         if (context.mounted) set(() => sending = false);
                       }
@@ -343,16 +544,33 @@ Widget editor(BuildContext c) {
                   ? 'common.save'
                   : 'academic.editor.publish',
             ),
-            sending
+            sending || conflict || composer?.eligible == false
                 ? null
                 : () async {
-                    if (body.trim().isEmpty ||
+                    if (sending || conflict) return;
+                    if (!editable() ||
+                        body.trim().isEmpty ||
+                        (!reply &&
+                            body.trim() ==
+                                c.tr(
+                                  course
+                                      ? 'academic.editor.courseTemplate'
+                                      : 'academic.editor.mentorTemplate',
+                                )) ||
+                        title.runes.length > 200 ||
+                        body.runes.length > 20000 ||
                         (course &&
                             (term == null ||
                                 (composer != null &&
                                     !composer.terms.any((t) => t.id == term)) ||
                                 !dimensions.every(
-                                  (k) => ratings[k] != null,
+                                  (k) => const {
+                                    1,
+                                    2,
+                                    3,
+                                    4,
+                                    5,
+                                  }.contains(ratings[k]),
                                 )))) {
                       throw const FormatException();
                     }
@@ -400,15 +618,32 @@ Widget editor(BuildContext c) {
                       } else if (draft != null) {
                         final session = c.session;
                         final epoch = session.denialEpoch;
-                        await save();
+                        final pending = publication;
+                        if (pending == null ||
+                            pending.id != draft!.id ||
+                            pending.revision != draft!.revision ||
+                            pending.payload != jsonEncode(fields().toJson())) {
+                          await save(publish: true);
+                          if (!context.mounted ||
+                              unavailable ||
+                              session.denialEpoch != epoch) {
+                            return;
+                          }
+                          publication = (
+                            id: draft!.id,
+                            revision: draft!.revision,
+                            key: nonce(),
+                            payload: jsonEncode(fields().toJson()),
+                          );
+                        }
                         if (!context.mounted ||
                             unavailable ||
                             session.denialEpoch != epoch) {
                           return;
                         }
                         await api.publishReviewDraft(
-                          id: draft!.id,
-                          idempotencyKey: nonce(),
+                          id: publication!.id,
+                          idempotencyKey: publication!.key,
                           body: ExpectedRevision(
                             expectedRevision: draft!.revision,
                           ),
@@ -422,7 +657,7 @@ Widget editor(BuildContext c) {
                             body: body,
                             signed: signed,
                             ratings: values,
-                            teacherIds: course ? teachers.toList() : null,
+                            teacherIds: course ? selectedTeachers() : null,
                             termId: course ? term : null,
                             kind: course
                                 ? NewReviewKind.course
@@ -440,6 +675,8 @@ Widget editor(BuildContext c) {
                         );
                       }
                       if (context.mounted) context.pop();
+                    } catch (error) {
+                      onError(error);
                     } finally {
                       if (context.mounted) set(() => sending = false);
                     }

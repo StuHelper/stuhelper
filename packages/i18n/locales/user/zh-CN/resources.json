@@ -63,5 +63,8 @@
   "resources.restricted": "受限",
   "resources.selectBatches": "每次最多打包 50 个文件，合计不超过 2 GiB。请分批勾选下载。",
   "resources.receipt": "已提交，审核结果将通过消息通知。回执单号",
-  "resources.batchDownload": "批量下载"
+  "resources.batchDownload": "批量下载",
+  "resources.preview": "预览",
+  "resources.previousPage": "上一页",
+  "resources.pageNumber": "页码"
 }

@@ -37,8 +37,12 @@
 .dock-icon .badge {
   position: absolute;
   top: -5px;
-  inset-inline-start: 50%;
+  left: 50%;
   white-space: nowrap;
+}
+.sh-tabbar.rtl .dock-icon .badge {
+  left: auto;
+  right: 50%;
 }
 .dock-item.active {
   color: var(--accent);

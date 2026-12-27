@@ -3,23 +3,43 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../components/status.wxml"/>
-    <view class="card">
+    <view wx:if="{{ready}}" class="card">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <view class="line"><view class="tile"><t-icon name="secured"/></view><text class="title">{{msg['consent.title']}}</text></view>
         <view wx:for="{{model.documents}}" wx:key="document_key" class="stack">
           <text class="title">{{item.title}}</text>
           <view class="row"><text class="tag">{{item.version}}</text><t-icon wx:if="{{item.accepted}}" name="check-circle" class="good"/></view>
-          <t-button size="small" data-route="legalReading" data-slug="{{item.document_key}}" bind:tap="link">{{msg['legal.readFull']}}</t-button>
+          <view class="row" wx:if="{{caps.legal}}">
+            <t-button size="small" data-route="legalReading" data-slug="{{item.document_key}}" data-section="status" bind:tap="link">{{msg['legal.readFull']}}</t-button>
+            <t-button size="small" variant="outline" data-route="legalReading" data-slug="{{item.document_key}}" data-section="history" bind:tap="link">{{msg['legal.viewVersions']}}</t-button>
+          </view>
         </view>
         <text wx:if="{{model.accepted}}">{{msg['consent.allAccepted']}}</text>
-        <block wx:else>
+        <block wx:elif="{{model.documents.length}}">
           <t-checkbox label="{{model.agreement}}" checked="{{flags.agree}}" data-field="agree" bind:change="change"/>
-          <t-button data-action="agree" bind:tap="act" block disabled="{{!flags.agree}}" theme="primary">{{msg['consent.submit']}}</t-button>
+          <t-button data-action="agree" bind:tap="act" block disabled="{{busy || !flags.agree}}" theme="primary">{{msg['consent.submit']}}</t-button>
           <text>{{msg['consent.decline']}}</text>
         </block>
-        <t-button data-action="logout" bind:tap="act" size="small">{{msg['auth.logout']}}</t-button>
       </t-form>
     </view>
+    <view wx:if="{{model.services.length}}" class="group">
+      <view class="list-row" wx:for="{{model.services}}" wx:key="value" data-action="service" data-route="{{item.value}}" bindtap="act" aria-role="link">
+        <t-icon name="{{item.icon}}" size="20px"/><text class="grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+      </view>
+    </view>
+    <view wx:if="{{model.choosing}}" class="card">
+      <view class="between">
+        <text class="strong">{{msg['home.chooseSchool']}}</text>
+        <t-button size="small" variant="text" data-action="dismiss" bind:tap="act">{{msg['common.cancel']}}</t-button>
+      </view>
+      <scroll-view wx:if="{{model.schools.length}}" scroll-y style="max-height: 38vh;">
+        <view wx:for="{{model.schools}}" wx:key="slug" class="list-row" data-action="service" data-route="{{model.choosing}}" data-school="{{item.slug}}" bindtap="act" aria-role="button">
+          <text class="grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+        </view>
+      </scroll-view>
+      <text wx:else class="empty">{{msg['common.empty']}}</text>
+    </view>
+    <t-button data-action="logout" bind:tap="act" size="small" disabled="{{busy}}">{{msg['auth.logout']}}</t-button>
     <include src="../components/feedback.wxml"/>
   </view>
 </view>

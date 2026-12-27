@@ -1,11 +1,8 @@
 {
   "usingComponents": {
     "t-button": "tdesign-miniprogram/button/button",
-    "t-cell": "tdesign-miniprogram/cell/cell",
     "t-checkbox": "tdesign-miniprogram/checkbox/checkbox",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
-    "t-form": "tdesign-miniprogram/form/form",
-    "t-form-item": "tdesign-miniprogram/form-item/form-item",
     "t-input": "tdesign-miniprogram/input/input",
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-progress": "tdesign-miniprogram/progress/progress",

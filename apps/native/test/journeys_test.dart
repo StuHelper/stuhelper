@@ -1291,6 +1291,7 @@ void main() {
       var cleared = false;
       final session = controller(
         Transport((o) {
+          if (o.path.endsWith('/session')) return response(principal());
           expect(o.path, '/api/v1/me/recent-courses');
           if (o.method == 'DELETE') {
             cleared = true;
@@ -1312,6 +1313,8 @@ void main() {
           ]);
         }),
       );
+      await signIn(tester, session, 'reviews');
+      session.capabilities = ['catalog', 'reviews'];
       await mount(tester, session, 'recentCourses');
       await tap(tester, find.text(label('compare.add')));
       expect(find.text(id), findsOneWidget);

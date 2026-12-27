@@ -1,29 +1,94 @@
+import 'dart:async';
+
 import '../../api/binary.gen.dart';
 import '../../core/router.dart' show AppRouteMeta;
 import '../../platform/file_bridge.dart';
 import '../../core/ui.dart';
-import '../resources/resources.dart';
+import '../notifications/member_content.dart';
 
-Widget feedbackTickets(BuildContext c) {
-  final api = c.session.api;
-  var generation = 0;
-  return StatefulBuilder(
-    builder: (context, set) => slivers([
+Widget feedbackTickets(BuildContext c) => const _Tickets();
+
+class _Tickets extends StatefulWidget {
+  const _Tickets();
+  @override
+  State<_Tickets> createState() => _TicketsState();
+}
+
+class _TicketsState extends State<_Tickets> {
+  late final s = context.session;
+  int generation = 0;
+  bool started = false, composing = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (started) return;
+    started = true;
+    final school = context.param('wikiSchool'),
+        code = context.param('wikiCode'),
+        version = context.param('wikiVersion');
+    if (context.param('category') != 'suggestion' ||
+        !RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$').hasMatch(school) ||
+        !RegExp(r'^[1-9]\d{9}$').hasMatch(code) ||
+        !RegExp(r'^[1-9]\d{0,9}$').hasMatch(version)) {
+      return;
+    }
+    final epoch = s.sensitive.value;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          s.sensitive.value == epoch &&
+          ModalRoute.isCurrentOf(context) == true) {
+        unawaited(
+          compose({'school': school, 'code': code, 'version': version}),
+        );
+      }
+    });
+  }
+
+  Future<void> compose([Map<String, String>? correction]) async {
+    if (composing ||
+        !s.member ||
+        s.closing ||
+        !s.foreground.value ||
+        !context.allowed('feedback')) {
+      return;
+    }
+    composing = true;
+    final epoch = s.sensitive.value;
+    try {
+      final ticket = await _message(context, correction: correction);
+      if (!mounted ||
+          ticket == null ||
+          epoch != s.sensitive.value ||
+          !s.member ||
+          !s.foreground.value ||
+          !context.allowed('feedbackDetail')) {
+        return;
+      }
+      await context.push<void>(context.route('feedbackDetail', {'id': ticket}));
+      if (mounted && epoch == s.sensitive.value) setState(() => generation++);
+    } finally {
+      composing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => MemberContent(
+    'feedback',
+    slivers([
       box(
         StackList([
           Text(c.tr('feedback.description')),
-          if (!c.session.closing)
-            Run(c.tr('feedback.newTicket'), () async {
-              final ticket = await _message(c);
-              if (ticket == null || !context.mounted) return;
-              await c.push<void>(c.route('feedbackDetail', {'id': ticket}));
-              if (context.mounted) set(() => generation++);
-            }, filled: true),
+          if (!s.closing)
+            Run(c.tr('feedback.newTicket'), compose, filled: true),
         ]),
       ),
       Pages<MemberFeedbackTicket>(
         (cursor) async {
-          final page = await api.listMyFeedbackTickets(cursor: cursor);
+          final page = await s.api.listMyFeedbackTickets(
+            cursor: cursor,
+            limit: 20,
+          );
           return (items: page.items, next: page.nextCursor);
         },
         (t, reload) => Tile(
@@ -35,10 +100,12 @@ Widget feedbackTickets(BuildContext c) {
             c.date(t.updatedAt),
           ].join(' · '),
           onTap: () async {
+            final epoch = s.sensitive.value;
             await c.push<void>(c.route('feedbackDetail', {'id': t.id}));
-            reload();
+            if (mounted && epoch == s.sensitive.value) reload();
           },
         ),
+        emptyKey: 'feedback.empty',
         key: ValueKey(generation),
       ),
     ]),
@@ -46,104 +113,338 @@ Widget feedbackTickets(BuildContext c) {
 }
 
 bool canReplyToTicket(MemberFeedbackDetailState state) =>
-    state != MemberFeedbackDetailState.spam &&
-    state != MemberFeedbackDetailState.resolved;
+    state == MemberFeedbackDetailState.new2 ||
+    state == MemberFeedbackDetailState.processing;
 
 Widget feedbackDetail(BuildContext c) {
-  final api = c.session.api, id = c.param('id');
-  return Load(
-    () => api.getMyFeedbackTicket(id: id),
-    (t, reload) => StackList([
-      Tile(
-        t.subject,
-        caption: '${t.ticketNo} · ${c.tr('feedback.states.${t.state.value}')}',
-        actions: [
-          TextButton(onPressed: reload, child: Text(c.tr('common.refresh'))),
-        ],
-      ),
-      for (final m in t.messages)
-        Tile(
-          c.tr(
-            m.direction == FeedbackMessageDirection.outbound
-                ? 'feedback.staffReply'
-                : 'feedback.yourMessage',
+  final s = c.session, id = c.param('id');
+  if (id.isEmpty) return box(Text(c.tr('error.invalid')));
+  return MemberContent(
+    'feedbackDetail',
+    Load.sliver(
+      () async {
+        final ticket = await s.api.getMyFeedbackTicket(id: id);
+        if (ticket.id != id) throw const FormatException();
+        return ticket;
+      },
+      (t, reload) => slivers([
+        box(
+          Tile(
+            t.subject,
+            caption: [
+              t.ticketNo,
+              c.tr('feedback.categories.${t.category.value}'),
+              c.tr('feedback.states.${t.state.value}'),
+              c.date(t.updatedAt),
+            ].join(' · '),
+            actions: [
+              TextButton(
+                onPressed: reload,
+                child: Text(c.tr('common.refresh')),
+              ),
+            ],
           ),
-          caption: '${c.date(m.createdAt)}\n${m.body}',
-          actions: [
-            for (final file in m.attachments) _attachment(c, t.id, file),
-          ],
         ),
-      if (!c.session.closing && canReplyToTicket(t.state))
-        Run(c.tr('feedback.sendReply'), () async {
-          if (await _message(c, id: id) != null) reload();
-        }, filled: true),
-    ]),
-  );
-}
-
-Future<String?> _message(BuildContext c, {String? id}) async {
-  var subject = '', body = '';
-  var category = CreateFeedbackTicketRequestCategory.general;
-  final files = <String, String>{};
-  final api = c.session.api;
-  String? submitted;
-  await panel(
-    c,
-    c.tr(id == null ? 'feedback.newTicket' : 'feedback.sendReply'),
-    StatefulBuilder(
-      builder: (sheet, set) => StackList([
-        if (id == null) ...[
-          Choice(sheet.tr('feedback.category'), category, {
-            for (final k in CreateFeedbackTicketRequestCategory.values)
-              k: sheet.tr('feedback.categories.${k.value}'),
-          }, (v) => set(() => category = v)),
-          Input(sheet.tr('feedback.subject'), (v) => subject = v),
-        ],
-        Input(
-          sheet.tr(id == null ? 'feedback.body' : 'feedback.replyPlaceholder'),
-          (v) => body = v,
-          multiline: true,
-        ),
-        assetPicker(
-          sheet,
-          files,
-          purpose: CreateUploadBodyPurpose.feedbackAttachment,
-          maxFiles: 5,
-          label: 'feedback.addAttachment',
-        ),
-        Run(sheet.tr('common.submit'), () async {
-          if (body.trim().isEmpty || id == null && subject.trim().isEmpty) {
-            throw const FormatException();
-          }
-          final attachments = files.keys.toList();
-          if (id == null) {
-            final ticket = await api.createFeedbackTicket(
-              idempotencyKey: nonce(),
-              body: CreateFeedbackTicketRequest(
-                category: category,
-                subject: subject.trim(),
-                body: body.trim(),
-                mediaAssetIds: attachments,
+        SliverList.builder(
+          itemCount: t.messages.length,
+          itemBuilder: (context, index) {
+            final m = t.messages[index];
+            return Tile(
+              c.tr(
+                m.direction == FeedbackMessageDirection.outbound
+                    ? 'feedback.staffReply'
+                    : 'feedback.yourMessage',
               ),
+              caption: '${c.date(m.createdAt)}\n${m.body}',
+              actions: [
+                for (final file in m.attachments) _attachment(c, t.id, file),
+              ],
             );
-            submitted = ticket.id;
-          } else {
-            await api.appendMyFeedbackMessage(
-              id: id,
-              idempotencyKey: nonce(),
-              body: AppendMyFeedbackMessageRequest(
-                body: body.trim(),
-                mediaAssetIds: attachments,
-              ),
-            );
-            submitted = id;
-          }
-          if (sheet.mounted) sheet.pop();
-        }, filled: true),
+          },
+        ),
+        if (!s.closing && canReplyToTicket(t.state))
+          box(
+            Run(c.tr('feedback.sendReply'), () async {
+              final generation = s.sensitive.value;
+              if (await _message(c, id: id) != null &&
+                  generation == s.sensitive.value) {
+                reload();
+              }
+            }, filled: true),
+          ),
       ]),
     ),
   );
-  return submitted;
+}
+
+Future<String?> _message(
+  BuildContext c, {
+  String? id,
+  Map<String, String>? correction,
+}) => showModalBottomSheet<String>(
+  context: c,
+  useSafeArea: true,
+  isScrollControlled: true,
+  builder: (_) => _Message(ticket: id, correction: correction),
+);
+
+class _Message extends StatefulWidget {
+  const _Message({this.ticket, this.correction});
+  final String? ticket;
+  final Map<String, String>? correction;
+  @override
+  State<_Message> createState() => _MessageState();
+}
+
+class _MessageState extends State<_Message> {
+  late final session = context.session;
+  late final generation = session.sensitive.value;
+  final files = <String, String>{};
+  (String, String, CreateFeedbackTicketRequestCategory, String)? attempt;
+  String? idempotencyKey;
+  final subject = TextEditingController(), body = TextEditingController();
+  var category = CreateFeedbackTicketRequestCategory.general;
+  PreviewCancellation? upload;
+  double? progress;
+  bool sending = false, initialized = false;
+  bool get active =>
+      mounted &&
+      session.foreground.value &&
+      session.member &&
+      session.sensitive.value == generation &&
+      !session.closing &&
+      session.capabilities.contains('feedback');
+  bool get valid =>
+      active &&
+      upload == null &&
+      !sending &&
+      body.text.trim().isNotEmpty &&
+      body.text.trim().runes.length <= 20000 &&
+      (widget.ticket != null ||
+          (subject.text.trim().isNotEmpty &&
+              subject.text.trim().runes.length <= 200));
+  @override
+  void initState() {
+    super.initState();
+    session.sensitive.addListener(expire);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (initialized) return;
+    initialized = true;
+    final source = widget.correction;
+    if (source != null) {
+      category = CreateFeedbackTicketRequestCategory.suggestion;
+      subject.text = context.tr('wiki.feedbackSubject', source);
+      body.text = context.tr('wiki.feedbackBody', source);
+    }
+  }
+
+  void expire() {
+    upload?.cancel();
+    subject.clear();
+    body.clear();
+    files.clear();
+    attempt = null;
+    idempotencyKey = null;
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    session.sensitive.removeListener(expire);
+    upload?.cancel();
+    files.clear();
+    attempt = null;
+    idempotencyKey = null;
+    subject.dispose();
+    body.dispose();
+    super.dispose();
+  }
+
+  Future<void> attach({bool image = false}) async {
+    if (!active || files.length >= 5 || upload != null || sending) return;
+    final op = PreviewCancellation();
+    setState(() => upload = op);
+    try {
+      final file = await session.picker.pick(image: image);
+      if (!active || !op.active || file == null) return;
+      if (file.size < 1 || file.name.isEmpty) throw const FormatException();
+      final asset = await session.http.upload(
+        file,
+        CreateUploadBodyPurpose.feedbackAttachment,
+        cancellation: op,
+        progress: (n) {
+          if (active && op.active) setState(() => progress = n / file.size);
+        },
+      );
+      if (active && op.active && asset.isNotEmpty) files[asset] = file.name;
+    } catch (_) {
+      if (active && op.active) rethrow;
+    } finally {
+      if (mounted) {
+        setState(() {
+          upload = null;
+          progress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> send() async {
+    if (!valid) return;
+    setState(() => sending = true);
+    final id = widget.ticket, attachments = files.keys.toList();
+    final input = (
+      subject.text.trim(),
+      body.text.trim(),
+      category,
+      attachments.join(','),
+    );
+    if (attempt != input) {
+      attempt = input;
+      idempotencyKey = nonce();
+    }
+    try {
+      String submitted;
+      if (id == null) {
+        final result = await session.api.createFeedbackTicket(
+          idempotencyKey: idempotencyKey!,
+          body: CreateFeedbackTicketRequest(
+            category: category,
+            subject: subject.text.trim(),
+            body: body.text.trim(),
+            mediaAssetIds: attachments,
+          ),
+        );
+        submitted = result.id;
+      } else {
+        await session.api.appendMyFeedbackMessage(
+          id: id,
+          idempotencyKey: idempotencyKey!,
+          body: AppendMyFeedbackMessageRequest(
+            body: body.text.trim(),
+            mediaAssetIds: attachments,
+          ),
+        );
+        submitted = id;
+      }
+      if (!mounted || !active || ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      context.toast(id == null ? 'feedback.submitted' : 'feedback.replied');
+      Navigator.of(context).pop(submitted);
+    } catch (error) {
+      if (!mounted || !active) return;
+      if (id == null || statusOf(error) != 409) rethrow;
+      context.toast('error.conflict');
+      Navigator.of(context).pop(id);
+    } finally {
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    if (!active) {
+      return TextButton(
+        onPressed: () => Navigator.of(c).pop(),
+        child: Text(c.tr('common.close')),
+      );
+    }
+    final create = widget.ticket == null;
+    return PopScope(
+      canPop: !sending,
+      child: SingleChildScrollView(
+        padding: EdgeInsetsDirectional.fromSTEB(
+          16,
+          16,
+          16,
+          16 + MediaQuery.viewInsetsOf(c).bottom,
+        ),
+        child: StackList([
+          ListTile(
+            title: Text(
+              c.tr(create ? 'feedback.newTicket' : 'feedback.sendReply'),
+            ),
+            trailing: IconButton(
+              icon: const Icon(Icons.close),
+              tooltip: c.tr('common.cancel'),
+              onPressed: sending ? null : () => Navigator.of(c).pop(),
+            ),
+          ),
+          if (create) ...[
+            Choice(
+              c.tr('feedback.category'),
+              category,
+              {
+                for (final k in CreateFeedbackTicketRequestCategory.values)
+                  k: c.tr('feedback.categories.${k.value}'),
+              },
+              (v) {
+                if (!sending) setState(() => category = v);
+              },
+            ),
+            TextFormField(
+              controller: subject,
+              maxLength: 200,
+              enabled: !sending,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(labelText: c.tr('feedback.subject')),
+            ),
+          ],
+          TextFormField(
+            controller: body,
+            minLines: 4,
+            maxLines: 10,
+            maxLength: 20000,
+            enabled: !sending,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: c.tr(
+                create ? 'feedback.body' : 'feedback.replyPlaceholder',
+              ),
+            ),
+          ),
+          for (final entry in files.entries)
+            ListTile(
+              title: Text(entry.value),
+              trailing: IconButton(
+                tooltip: c.tr('common.remove'),
+                icon: const Icon(Icons.close),
+                onPressed: sending
+                    ? null
+                    : () => setState(() => files.remove(entry.key)),
+              ),
+            ),
+          if (upload != null) ...[
+            LinearProgressIndicator(value: progress),
+            TextButton(
+              onPressed: upload!.cancel,
+              child: Text(c.tr('common.cancel')),
+            ),
+          ] else
+            Wrap(
+              children: [
+                Run(
+                  "${c.tr('feedback.addAttachment')} (${files.length}/5)",
+                  sending || files.length >= 5 ? null : attach,
+                ),
+                Run(
+                  c.tr('community.image'),
+                  sending || files.length >= 5
+                      ? null
+                      : () => attach(image: true),
+                ),
+              ],
+            ),
+          Run(c.tr('common.submit'), valid ? send : null, filled: true),
+        ]),
+      ),
+    );
+  }
 }
 
 // The contract only exposes the globally authorized attachment reader.

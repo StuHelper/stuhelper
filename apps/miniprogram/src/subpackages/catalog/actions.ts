@@ -1,3 +1,6 @@
+import { formatInstant } from '@stuhelper/client-core'
+import { t, ui } from '../../runtime/i18n'
+import { dimensions } from './ratings'
 import type { Schema } from '../../runtime/session'
 import type { View } from '../../runtime/page'
 
@@ -8,6 +11,12 @@ export function reviewExpansion(v: View) {
     expanded[id] = !expanded[id]
     v.set({ expanded })
   }
+}
+
+export function draftExpiry(draft?: Schema['ReviewDraft']) {
+  if (!draft?.withdrawn || !draft.expires_at) return ''
+  const minutes = Math.max(0, Math.ceil((Date.parse(draft.expires_at) - Date.now()) / 60000))
+  return t('academic.editor.remaining', { hours: Math.floor(minutes / 60), minutes: minutes % 60 })
 }
 
 export function reviewActions(review: Schema['Review'], now = Date.now()) {
@@ -43,3 +52,36 @@ export const labels = {
   request_delete: 'academic.review.requestDelete',
   save_withdrawn: 'me.draftWithdrawn',
 } satisfies Record<Schema['ReviewAction']['action'], string>
+
+export function reviewFacts(r: Schema['Review']) {
+  const grade = r.grade
+  const score =
+    grade?.scale === 'withdrawn'
+      ? t('academic.grade.withdrawnDisplay')
+      : grade
+        ? t('academic.grade.display', {
+            value:
+              grade.scale === 'percent'
+                ? grade.value
+                : t(
+                    'academic.grade.' +
+                      (grade.scale === 'five_level' ? 'five.' : 'two.') +
+                      grade.value,
+                  ),
+          })
+        : ''
+  return {
+    authorLabel: r.signed
+      ? r.author?.display_name || r.teacher_name || t('academic.author.unavailable')
+      : t('academic.author.anonymous'),
+    published: r.published_at ? formatInstant(r.published_at, ui.loadedLocale) : '',
+    teachers: r.teacher_names?.join(' · '),
+    score,
+    bands: r.ratings
+      ? dimensions.map((key) => ({
+          label: t('academic.ratings.' + key + '.label'),
+          level: t('academic.ratings.' + key + '.level' + r.ratings![key]),
+        }))
+      : [],
+  }
+}

@@ -28,4 +28,4 @@ function initial() {
   }
 }
 
-Page(screen('triage', (v) => queue(v), { initial }))
+Page(screen('triage', (v) => queue(v), { initial, incremental: true }))

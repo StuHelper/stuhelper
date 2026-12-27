@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "Примечание к подтверждению (необязательно)",
   "openPlatform.authorizedApps.partial": "Отозвать выбранные разрешения",
   "openPlatform.authorizedApps.partialConfirm": "Отозвать только следующие разрешения?",
-  "openPlatform.authorizedApps.fullConfirm": "Отозвать все разрешения этого приложения?"
+  "openPlatform.authorizedApps.fullConfirm": "Отозвать все разрешения этого приложения?",
+  "openPlatform.authorize.paste": "Вставьте полную ссылку для авторизации из приложения",
+  "openPlatform.authorize.preview": "Просмотреть запрос",
+  "openPlatform.authorize.callbackUnavailable": "WeChat не может открыть адрес возврата. Проверьте список авторизованных приложений или запустите авторизацию в браузере из стороннего приложения.",
+  "openPlatform.webhooks.edit": "Изменить вебхук",
+  "openPlatform.developers.showSecret": "Показать секрет",
+  "openPlatform.scopes.public_reviews:read": "Читать общедоступные отзывы"
 }

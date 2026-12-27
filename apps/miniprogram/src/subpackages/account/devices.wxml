@@ -3,18 +3,18 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card" wx:if="{{model.wechat}}">
-      <t-button data-action="bind" bind:tap="act" size="small">{{msg['devices.bind']}}</t-button>
-      <text wx:if="{{model.code}}" class="headline numbers" user-select>{{model.code}}</text>
+    <view class="card" wx:if="{{ready && model.wechat}}">
+      <t-button data-action="bind" disabled="{{busy}}" bind:tap="act" size="small">{{msg['devices.bind']}}</t-button>
+      <text wx:if="{{model.code}}" class="headline numbers" style="direction: ltr;">{{model.code}}</text>
       <text class="muted">{{msg['devices.hint']}}</text>
     </view>
     <view wx:for="{{model.items}}" wx:key="id" class="card">
-      <view class="line"><view class="tile"><t-icon name="{{item.client_kind==='web'?'desktop':'mobile'}}"/></view><text class="strong grow">{{item.device_label || msg['devices.'+item.client_kind]}}</text></view>
-      <text class="muted">{{item.created_at}}</text>
+      <view class="line"><view class="tile"><t-icon name="{{item.client_kind==='web'?'desktop':'mobile'}}"/></view><text class="strong grow">{{item.label}}</text></view>
+      <text class="muted">{{item.period}}</text>
       <text class="tag good" wx:if="{{item.current}}">{{msg['devices.current']}}</text>
-      <t-button data-action="revoke" bind:tap="act" size="small" wx:else data-id="{{item.id}}" data-confirm="devices.confirmOne">{{msg['devices.revoke']}}</t-button>
+      <t-button data-action="revoke" disabled="{{busy}}" bind:tap="act" size="small" wx:else data-id="{{item.id}}" data-confirm="devices.confirmOne">{{msg['devices.revoke']}}</t-button>
     </view>
-    <t-button data-action="others" bind:tap="act" size="small" data-confirm="devices.confirmOthers" theme="danger">{{msg['devices.others']}}</t-button>
+    <t-button wx:if="{{model.others}}" data-action="others" disabled="{{busy}}" bind:tap="act" size="small" data-confirm="devices.confirmOthers" theme="danger">{{msg['devices.others']}}</t-button>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

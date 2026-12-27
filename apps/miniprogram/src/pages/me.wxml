@@ -6,10 +6,10 @@
     <block wx:if="{{!guest && model.name}}">
       <view class="hero">
         <view class="line">
-          <view class="avatar">{{model.initial}}</view>
+          <view class="avatar" data-route="publicProfile" data-username="{{model.username}}" bindtap="link" aria-role="button" aria-label="{{msg['profile.openPublic']}}">{{model.initial}}</view>
           <view class="column grow">
             <text class="headline">{{model.name || model.username}}</text>
-            <text class="muted handle" wx:if="{{model.username}}">@{{model.username}}</text>
+            <text class="muted handle" data-route="publicProfile" data-username="{{model.username}}" bindtap="link" aria-role="link" wx:if="{{model.username}}">@{{model.username}}</text>
           </view>
           <text class="chip" data-route="profile" bindtap="link">{{msg['me.profile.edit']}}</text>
         </view>

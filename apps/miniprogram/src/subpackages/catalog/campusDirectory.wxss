@@ -1,0 +1,3 @@
+.list-row .column {
+  gap: 2px;
+}

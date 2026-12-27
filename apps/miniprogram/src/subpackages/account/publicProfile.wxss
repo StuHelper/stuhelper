@@ -1,0 +1,12 @@
+.avatar {
+  width: 56px;
+  height: 56px;
+}
+.handle {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.bio {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

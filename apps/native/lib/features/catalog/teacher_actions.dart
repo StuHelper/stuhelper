@@ -29,7 +29,9 @@ Widget teacherNotes(BuildContext c, String school, String code) {
               '${c.tr('academic.teacherNotes.officeHours')} · ${note.officeHours}',
           ].join('\n'),
         ),
-      if (notes.canEdit && notes.editableTeacherId?.isNotEmpty == true) ...[
+      if (!c.session.closing &&
+          notes.canEdit &&
+          notes.editableTeacherId?.isNotEmpty == true) ...[
         Run(c.tr('academic.teacherNotes.edit'), () async {
           var assessment = mine?.assessment ?? '',
               references = mine?.referencesText ?? '',
@@ -106,7 +108,8 @@ Widget homepageActions(
 ) {
   final api = c.session.api;
   return StackList([
-    if (hp.profile != null &&
+    if (!c.session.closing &&
+        hp.profile != null &&
         hp.pageVisibility ==
             TeacherHomepagePublicResponsePageVisibility.visible)
       report(c, (category, reason) async {
@@ -122,160 +125,162 @@ Widget homepageActions(
         if (c.mounted) await showTaskReceipt(c, receipt.taskId);
       }, label: 'teacherHomepage.complaint'),
     if (hp.canManage) ...[
-      Run(c.tr('teacherHomepage.manageSelf'), () async {
-        var kind = SubmitTeacherHomepageRequestRequestKind.correction;
-        var reason = '', note = '', text = '', label = '';
-        var field = HomepageFieldSelectorField.position;
-        var hidden = false;
-        final rules = <HomepageFieldSelector, HomepageFieldRule>{};
-        final photos = <String, String>{};
-        await panel(
-          c,
-          c.tr('teacherHomepage.manageTitle'),
-          StatefulBuilder(
-            builder: (sheet, set) {
-              final hidePage =
-                  kind == SubmitTeacherHomepageRequestRequestKind.hide2;
-              final dynamicField =
-                  field == HomepageFieldSelectorField.fields ||
-                  field == HomepageFieldSelectorField.sections;
-              return StackList([
-                Text(sheet.tr('teacherHomepage.manageIntro')),
-                Choice(sheet.tr('teacherHomepage.requestKind'), kind, {
-                  for (final k
-                      in SubmitTeacherHomepageRequestRequestKind.values)
-                    k: sheet.tr('teacherHomepage.kinds.${k.value}'),
-                }, (v) => set(() => kind = v)),
-                if (!hidePage) ...[
-                  for (final rule in rules.values)
-                    ListTile(
-                      title: Text(
-                        sheet.tr(
-                          'teacherHomepage.fields.${rule.field.field.value}',
+      if (!c.session.closing)
+        Run(c.tr('teacherHomepage.manageSelf'), () async {
+          var kind = SubmitTeacherHomepageRequestRequestKind.correction;
+          var reason = '', note = '', text = '', label = '';
+          var field = HomepageFieldSelectorField.position;
+          var hidden = false;
+          final rules = <HomepageFieldSelector, HomepageFieldRule>{};
+          final photos = <String, String>{};
+          await panel(
+            c,
+            c.tr('teacherHomepage.manageTitle'),
+            StatefulBuilder(
+              builder: (sheet, set) {
+                final hidePage =
+                    kind == SubmitTeacherHomepageRequestRequestKind.hide2;
+                final dynamicField =
+                    field == HomepageFieldSelectorField.fields ||
+                    field == HomepageFieldSelectorField.sections;
+                return StackList([
+                  Text(sheet.tr('teacherHomepage.manageIntro')),
+                  Choice(sheet.tr('teacherHomepage.requestKind'), kind, {
+                    for (final k
+                        in SubmitTeacherHomepageRequestRequestKind.values)
+                      k: sheet.tr('teacherHomepage.kinds.${k.value}'),
+                  }, (v) => set(() => kind = v)),
+                  if (!hidePage) ...[
+                    for (final rule in rules.values)
+                      ListTile(
+                        title: Text(
+                          sheet.tr(
+                            'teacherHomepage.fields.${rule.field.field.value}',
+                          ),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (rule.field.label != null) rule.field.label!,
+                            rule.hidden
+                                ? sheet.tr('teacherHomepage.fieldHide')
+                                : rule.override!.text!,
+                          ].join(' · '),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close),
+                          tooltip: sheet.tr('teacherHomepage.removeRule'),
+                          onPressed: () => set(() => rules.remove(rule.field)),
                         ),
                       ),
-                      subtitle: Text(
-                        [
-                          if (rule.field.label != null) rule.field.label!,
-                          rule.hidden
-                              ? sheet.tr('teacherHomepage.fieldHide')
-                              : rule.override!.text!,
-                        ].join(' · '),
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.close),
-                        tooltip: sheet.tr('teacherHomepage.removeRule'),
-                        onPressed: () => set(() => rules.remove(rule.field)),
-                      ),
-                    ),
-                  Choice(
-                    sheet.tr('teacherHomepage.fieldTarget'),
-                    field,
-                    {
-                      for (final f in HomepageFieldSelectorField.values)
-                        if (f != HomepageFieldSelectorField.supervisors &&
-                            f != HomepageFieldSelectorField.photo)
-                          f: sheet.tr('teacherHomepage.fields.${f.value}'),
-                    },
-                    (v) => set(() {
-                      field = v;
-                      text = '';
-                      label = '';
-                    }),
-                  ),
-                  if (dynamicField)
-                    Input(
+                    Choice(
                       sheet.tr('teacherHomepage.fieldTarget'),
-                      (v) => label = v,
-                      key: ValueKey(('label', field, rules.length)),
+                      field,
+                      {
+                        for (final f in HomepageFieldSelectorField.values)
+                          if (f != HomepageFieldSelectorField.supervisors &&
+                              f != HomepageFieldSelectorField.photo)
+                            f: sheet.tr('teacherHomepage.fields.${f.value}'),
+                      },
+                      (v) => set(() {
+                        field = v;
+                        text = '';
+                        label = '';
+                      }),
                     ),
-                  SwitchListTile(
-                    title: Text(sheet.tr('teacherHomepage.fieldHide')),
-                    value: hidden,
-                    onChanged: (v) => set(() => hidden = v),
+                    if (dynamicField)
+                      Input(
+                        sheet.tr('teacherHomepage.fieldTarget'),
+                        (v) => label = v,
+                        key: ValueKey(('label', field, rules.length)),
+                      ),
+                    SwitchListTile(
+                      title: Text(sheet.tr('teacherHomepage.fieldHide')),
+                      value: hidden,
+                      onChanged: (v) => set(() => hidden = v),
+                    ),
+                    if (!hidden)
+                      Input(
+                        sheet.tr('teacherHomepage.fieldOverride'),
+                        (v) => text = v,
+                        multiline: true,
+                        initial: text,
+                        key: ValueKey((field, rules.length)),
+                      ),
+                    Run(sheet.tr('teacherHomepage.addRule'), () async {
+                      if ((!hidden && text.trim().isEmpty) ||
+                          dynamicField && label.trim().isEmpty) {
+                        throw const FormatException();
+                      }
+                      final selector = HomepageFieldSelector(
+                        field: field,
+                        label: dynamicField ? label.trim() : null,
+                      );
+                      set(() {
+                        rules.removeWhere(
+                          (k, _) =>
+                              k.field == field && k.label == selector.label,
+                        );
+                        rules[selector] = HomepageFieldRule(
+                          field: selector,
+                          hidden: hidden,
+                          override: hidden
+                              ? null
+                              : HomepageFieldOverride(text: text.trim()),
+                        );
+                        text = '';
+                        label = '';
+                        hidden = false;
+                      });
+                    }),
+                    assetPicker(
+                      sheet,
+                      photos,
+                      image: true,
+                      maxFiles: 1,
+                      purpose: CreateUploadBodyPurpose.teacherHomepageImage,
+                      label: 'teacherHomepage.uploadPhoto',
+                    ),
+                  ],
+                  Input(
+                    sheet.tr('teacherHomepage.reason'),
+                    (v) => reason = v,
+                    initial: reason,
+                    multiline: true,
+                    key: const ValueKey('reason'),
                   ),
-                  if (!hidden)
-                    Input(
-                      sheet.tr('teacherHomepage.fieldOverride'),
-                      (v) => text = v,
-                      multiline: true,
-                      initial: text,
-                      key: ValueKey((field, rules.length)),
-                    ),
-                  Run(sheet.tr('teacherHomepage.addRule'), () async {
-                    if ((!hidden && text.trim().isEmpty) ||
-                        dynamicField && label.trim().isEmpty) {
+                  Input(
+                    sheet.tr('teacherHomepage.note'),
+                    (v) => note = v,
+                    initial: note,
+                    multiline: true,
+                    key: const ValueKey('note'),
+                  ),
+                  Run(sheet.tr('teacherHomepage.submitRequest'), () async {
+                    if (reason.trim().isEmpty ||
+                        !hidePage && rules.isEmpty && photos.isEmpty) {
                       throw const FormatException();
                     }
-                    final selector = HomepageFieldSelector(
-                      field: field,
-                      label: dynamicField ? label.trim() : null,
+                    final receipt = await api.submitTeacherHomepageRequest(
+                      school: school,
+                      shortCode: code,
+                      idempotencyKey: nonce(),
+                      body: SubmitTeacherHomepageRequestRequest(
+                        kind: kind,
+                        reason: reason.trim(),
+                        note: note.trim(),
+                        rules: hidePage ? null : rules.values.toList(),
+                        photoAssetId: hidePage ? null : photos.keys.firstOrNull,
+                      ),
                     );
-                    set(() {
-                      rules.removeWhere(
-                        (k, _) => k.field == field && k.label == selector.label,
-                      );
-                      rules[selector] = HomepageFieldRule(
-                        field: selector,
-                        hidden: hidden,
-                        override: hidden
-                            ? null
-                            : HomepageFieldOverride(text: text.trim()),
-                      );
-                      text = '';
-                      label = '';
-                      hidden = false;
-                    });
-                  }),
-                  assetPicker(
-                    sheet,
-                    photos,
-                    image: true,
-                    maxFiles: 1,
-                    purpose: CreateUploadBodyPurpose.teacherHomepageImage,
-                    label: 'teacherHomepage.uploadPhoto',
-                  ),
-                ],
-                Input(
-                  sheet.tr('teacherHomepage.reason'),
-                  (v) => reason = v,
-                  initial: reason,
-                  multiline: true,
-                  key: const ValueKey('reason'),
-                ),
-                Input(
-                  sheet.tr('teacherHomepage.note'),
-                  (v) => note = v,
-                  initial: note,
-                  multiline: true,
-                  key: const ValueKey('note'),
-                ),
-                Run(sheet.tr('teacherHomepage.submitRequest'), () async {
-                  if (reason.trim().isEmpty ||
-                      !hidePage && rules.isEmpty && photos.isEmpty) {
-                    throw const FormatException();
-                  }
-                  final receipt = await api.submitTeacherHomepageRequest(
-                    school: school,
-                    shortCode: code,
-                    idempotencyKey: nonce(),
-                    body: SubmitTeacherHomepageRequestRequest(
-                      kind: kind,
-                      reason: reason.trim(),
-                      note: note.trim(),
-                      rules: hidePage ? null : rules.values.toList(),
-                      photoAssetId: hidePage ? null : photos.keys.firstOrNull,
-                    ),
-                  );
-                  if (sheet.mounted) sheet.pop();
-                  if (c.mounted) await showTaskReceipt(c, receipt.taskId);
-                  reload();
-                }, filled: true),
-              ]);
-            },
-          ),
-        );
-      }),
+                    if (sheet.mounted) sheet.pop();
+                    if (c.mounted) await showTaskReceipt(c, receipt.taskId);
+                    reload();
+                  }, filled: true),
+                ]);
+              },
+            ),
+          );
+        }),
       ExpansionTile(
         title: Text(c.tr('teacherHomepage.myRequests')),
         children: [
@@ -294,6 +299,7 @@ Widget homepageActions(
                   caption: [
                     c.tr('teacherHomepage.kinds.${r.payload.kind.value}'),
                     c.tr('teacherHomepage.requestStates.${r.state.value}'),
+                    c.date(r.createdAt),
                     r.reason,
                     ?r.decisionReason,
                   ].join('\n'),

@@ -1,0 +1,18 @@
+<view id="wiki-diff" class="comparison">
+  <text wx:if="{{!model.diff.length}}" class="muted">—</text>
+  <view wx:for="{{model.diff}}" wx:key="index" wx:for-item="block">
+    <block wx:if="{{block.kind === 'context'}}">
+      <t-button wx:if="{{block.hidden}}" variant="text" size="small" data-action="expand" data-index="{{block.index}}" bind:tap="act">{{block.caption}}</t-button>
+      <text wx:if="{{block.text}}" user-select>{{block.text}}</text>
+    </block>
+    <block wx:else>
+      <view class="before"><text>− </text><text wx:for="{{block.left}}" wx:key="index" class="{{item.changed ? 'removed' : ''}}" user-select>{{item.text}}</text></view>
+      <view class="after"><text>+ </text><text wx:for="{{block.right}}" wx:key="index" class="{{item.changed ? 'added' : ''}}" user-select>{{item.text}}</text></view>
+    </block>
+  </view>
+  <view class="between" wx:if="{{model.diffCount > 1}}">
+    <t-button size="small" disabled="{{!model.diffPage}}" data-action="diffPage" data-index="{{model.diffPage - 1}}" bind:tap="act">{{msg['common.back']}}</t-button>
+    <text>{{model.diffPage + 1}} / {{model.diffCount}}</text>
+    <t-button size="small" disabled="{{model.diffPage + 1 >= model.diffCount}}" data-action="diffPage" data-index="{{model.diffPage + 1}}" bind:tap="act">{{msg['common.next']}}</t-button>
+  </view>
+</view>

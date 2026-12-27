@@ -1,0 +1,45 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<import src="./inline.wxml"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <view class="between">
+      <text class="link" data-kind="wiki" data-code="{{model.code}}" bind:tap="link">{{msg['wiki.title']}} · {{model.code}}</text>
+      <t-button wx:if="{{model.detail || model.from || model.to}}" size="small" variant="outline" data-action="close" bind:tap="act">{{msg['common.close']}}</t-button>
+    </view>
+    <include src="../../components/status.wxml"/>
+    <view class="card" wx:if="{{model.items.length > 1}}">
+      <text>{{msg['wiki.from']}} · {{model.from.label || '—'}}</text>
+      <text>{{msg['wiki.to']}} · {{model.to.label || '—'}}</text>
+      <t-button wx:if="{{model.from && model.to && model.from.id !== model.to.id && !model.comparing}}" size="small" data-action="compare" bind:tap="act">{{msg['compare.open']}}</t-button>
+    </view>
+    <view wx:if="{{model.comparing}}" class="card" id="wiki-comparison">
+      <text class="title">{{model.before}} → {{model.after}}</text>
+      <text class="numbers">{{model.changes}}</text>
+      <include src="./comparison.wxml"/>
+    </view>
+    <view wx:if="{{model.detail}}" class="hero" id="wiki-version">
+      <text class="headline">{{model.detail.title}} · {{model.detail.label}}</text>
+      <text>{{model.detail.summary}}</text>
+      <text class="muted">{{model.detail.detail}}</text>
+      <t-button wx:if="{{model.toc.length}}" size="small" data-action="toggleToc" data-open="{{!model.showToc}}" bind:tap="act">{{msg['wiki.toc']}}</t-button>
+    </view>
+    <block wx:if="{{model.windowCount}}">
+      <include src="./reader.wxml"/>
+    </block>
+    <view class="card" wx:for="{{model.items}}" wx:key="id">
+      <view class="row">
+        <t-button size="small" theme="primary" data-action="revision" data-id="{{item.id}}" bind:tap="act">{{item.label}}</t-button>
+        <text class="strong grow">{{item.title}}</text>
+      </view>
+      <text>{{item.summary}}</text>
+      <text class="muted">{{item.detail}}</text>
+      <view wx:if="{{model.items.length > 1}}" class="row">
+        <t-button size="small" variant="{{model.from.id === item.id ? 'base' : 'outline'}}" theme="primary" data-action="select" data-field="from" data-id="{{item.id}}" bind:tap="act">{{msg['wiki.from']}}</t-button>
+        <t-button size="small" variant="{{model.to.id === item.id ? 'base' : 'outline'}}" theme="primary" data-action="select" data-field="to" data-id="{{item.id}}" bind:tap="act">{{msg['wiki.to']}}</t-button>
+      </view>
+    </view>
+    <text wx:if="{{!busy && !error && !model.items.length}}" class="empty">{{msg['common.empty']}}</text>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

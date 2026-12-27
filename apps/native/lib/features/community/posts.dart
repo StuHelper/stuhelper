@@ -3,7 +3,11 @@ import '../../platform/memory_preview.dart';
 import '../favorites/favorites.dart';
 import '../moderation/report.dart';
 import '../moderation/triage.dart';
-import '../resources/resources.dart';
+import 'fields.dart';
+
+part 'targets.dart';
+part 'composer.dart';
+part 'comments.dart';
 
 String _author(
   BuildContext c,
@@ -66,165 +70,312 @@ class _Feed extends StatefulWidget {
 
 class _FeedState extends State<_Feed> {
   late bool mine = context.param('mine') == '1';
-  String channel = '', query = '';
-  late Future<CommunityMeta> metadata = loadMeta();
+  late String channel = context.param('channel'),
+      campus = context.param('campus'),
+      zone = context.param('zone');
+  late _Link link = (
+    kind: context.param('linked_kind'),
+    id: context.param('linked_id'),
+    name: '',
+  );
+  String query = '';
+  bool filters = false;
+  int reset = 0;
 
-  Future<CommunityMeta> loadMeta() =>
-      context.session.api.communityMeta(school: context.school);
+  void clear() {
+    setState(() {
+      channel = campus = zone = query = '';
+      link = _none;
+      reset++;
+    });
+  }
 
   @override
-  Widget build(BuildContext c) =>
-      FutureBuilder(future: metadata, builder: content);
+  Widget build(BuildContext c) {
+    final school = c.school;
+    return Load.sliver(
+      () => c.session.api.communityMeta(school: school),
+      (meta, retry) => content(c, meta),
+      key: ValueKey(school),
+    );
+  }
 
-  Widget content(BuildContext c, AsyncSnapshot<CommunityMeta> snapshot) {
-    final api = c.session.api, school = c.school;
-    final labels = {
-      for (final name in [
-        'campus',
-        'mutual_aid',
-        'market',
-        'team',
-        'errand',
-        'agency',
-      ])
-        name: c.tr('community.$name'),
-      for (final item
-          in snapshot.data?.extensionChannels ?? const <CommunityChannelSpec>[])
-        item.channel: c.tr(item.labelKey),
-    };
+  Widget content(BuildContext c, CommunityMeta meta) {
+    final api = c.session.api, school = c.school, campuses = schoolCampuses(c);
+    final validZone = _coreChannels.containsKey(zone) ? zone : '';
+    final labels = _channels(c, meta, validZone);
+    final selected = labels.containsKey(channel) ? channel : '';
+    final kind = _kinds(c, meta, validZone).contains(link.kind)
+        ? link.kind
+        : null;
+    final id = kind != null && link.id.isNotEmpty ? link.id : null;
+    final filtered = [
+      validZone,
+      selected,
+      campus,
+      query,
+      link.kind,
+    ].any((v) => v.isNotEmpty);
+    final listing = Pages<CommunityPost>(
+      (cursor) async {
+        final page = mine
+            ? await api.listMyPosts(
+                cursor: cursor,
+                q: query.isEmpty ? null : query,
+                zone: validZone.isEmpty
+                    ? null
+                    : ListMyPostsZone.fromJson(validZone),
+                channel: selected.isEmpty ? null : selected,
+              )
+            : await api.listCommunityPosts(
+                school: school,
+                cursor: cursor,
+                q: query.isEmpty ? null : query,
+                campus: campus.isEmpty ? null : campus,
+                zone: validZone.isEmpty
+                    ? null
+                    : ListCommunityPostsZone.fromJson(validZone),
+                channel: selected.isEmpty ? null : selected,
+                linkedKind: kind,
+                linkedId: id,
+              );
+        return (items: page.items, next: page.nextCursor);
+      },
+      (p, refresh) {
+        if (p is! CommunityPostObject) {
+          return ShEmptyState(c.tr('community.unavailable'));
+        }
+        final live =
+            p.state == CommunityPostObjectState.published &&
+            p.unavailableReason == null;
+        final available = live && !c.session.closing;
+        Future<void> open({bool comments = false}) async {
+          await c.push<void>(
+            c.route('post', {
+              'code': p.shortCode,
+              'school': p.school,
+              if (p.mine && !live) 'mine': '1',
+              if (comments) 'section': 'comments',
+            }),
+          );
+          if (mounted) refresh();
+        }
+
+        final linked = _linkedCard(p);
+        final author = Text(
+          _author(c, p.anonymous, p.anonymousLabel, p.author),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: c.secondary, fontSize: ShSharedTokens.textSm),
+        );
+        final tile = ShCard(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: !p.anonymous && p.author?.username.isNotEmpty == true
+                        ? TextButton(
+                            onPressed: () => c.visit('publicProfile', {
+                              'username': p.author!.username,
+                            }),
+                            child: author,
+                          )
+                        : author,
+                  ),
+                  if (p.locked)
+                    Icon(
+                      Icons.lock_outline,
+                      size: 16,
+                      semanticLabel: c.tr('community.locked'),
+                    ),
+                  if (p.pinned)
+                    Icon(Icons.push_pin_outlined, color: c.accent, size: 16),
+                  ?moderationMenu(c, p, refresh),
+                ],
+              ),
+              Text(
+                p.title,
+                style: const TextStyle(
+                  fontSize: ShSharedTokens.textTitle,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(p.body, maxLines: 5, overflow: TextOverflow.ellipsis),
+              if (p.mine) Text(c.tr('resources.${p.state.value}')),
+              if (p.unavailableReason != null)
+                Text(c.tr('community.unavailable')),
+              if (p.tags.isNotEmpty)
+                Text(p.tags.map((tag) => '#$tag').join(' ')),
+              if (p.mutualAid case final aid?)
+                Text(
+                  [
+                    if (aid.status != null)
+                      c.tr('community.${aid.status!.value}'),
+                    ?aid.location,
+                    ?aid.timeHint,
+                  ].join(' · '),
+                ),
+              if (live)
+                for (final image in p.images.take(3))
+                  if (image.mimeType.startsWith('image/') &&
+                      isPreviewableMime(image.mimeType) &&
+                      image.sizeBytes <= previewLimit)
+                    _PostImage(
+                      p.shortCode,
+                      image,
+                      school: p.school,
+                      revision: p.revision,
+                      key: ValueKey(image.mediaAssetId),
+                    ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (labels[p.channel] case final label?)
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: ShSharedTokens.textSm,
+                        color: c.accent,
+                      ),
+                    ),
+                  if (available) ...[
+                    Run(
+                      '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
+                      () => _like(c, p, refresh),
+                    ),
+                    if (c.allowed('favorites')) favorite(c, 'post', p.id),
+                  ],
+                  if (live)
+                    TextButton.icon(
+                      onPressed: () => open(comments: true),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                      label: Text(
+                        '${c.tr('community.comments')} ${p.commentCount}',
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          onTap: () => open(),
+        );
+        if (linked == null) return tile;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            tile,
+            _linkedCardWidget(c, linked, school: p.school),
+          ],
+        );
+      },
+      key: ValueKey((
+        mine,
+        school,
+        validZone,
+        selected,
+        campus,
+        query,
+        kind,
+        id,
+        reset,
+      )),
+    );
     return slivers([
-      if (snapshot.hasError)
-        box(
-          ShErrorCard(
-            snapshot.error!,
-            () => setState(() => metadata = loadMeta()),
-          ),
-        )
-      else if (!snapshot.hasData)
-        box(const LinearProgressIndicator())
-      else
-        box(
-          ShPillBar(
-            {'': c.tr('common.all'), ...labels},
-            channel,
-            (v) => setState(() => channel = v),
-          ),
+      box(
+        ShPillBar(
+          {'': c.tr('common.all'), ...labels},
+          selected,
+          (v) => setState(() => channel = v),
         ),
+      ),
       box(
         SwitchListTile(
           dense: true,
           title: Text(c.tr('community.mine')),
           value: mine,
-          onChanged: (v) => setState(() => mine = v),
+          onChanged: (v) {
+            clear();
+            setState(() => mine = v);
+          },
         ),
       ),
-      box(ShSearchField(onSubmit: (v) => setState(() => query = v))),
-      Pages<CommunityPost>(
-        (cursor) async {
-          final aid = channel == 'mutual_aid';
-          final filter = channel == '' || aid ? null : channel;
-          final page = mine
-              ? await api.listMyPosts(
-                  cursor: cursor,
-                  q: query.isEmpty ? null : query,
-                  zone: aid ? ListMyPostsZone.mutualAid : null,
-                  channel: filter,
-                )
-              : await api.listCommunityPosts(
-                  school: school,
-                  cursor: cursor,
-                  q: query.isEmpty ? null : query,
-                  zone: aid ? ListCommunityPostsZone.mutualAid : null,
-                  channel: filter,
-                );
-          return (items: page.items, next: page.nextCursor);
-        },
-        (p, refresh) {
-          if (p is! CommunityPostObject) {
-            return ShEmptyState(c.tr('community.unavailable'));
-          }
-          final image = p.images.firstOrNull;
-          final tile = ShCard(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _author(c, p.anonymous, p.anonymousLabel, p.author),
-                        style: TextStyle(
-                          color: c.secondary,
-                          fontSize: ShSharedTokens.textSm,
-                        ),
-                      ),
-                    ),
-                    if (p.pinned)
-                      Icon(Icons.push_pin_outlined, color: c.accent, size: 16),
-                    ?moderationMenu(c, p, refresh),
-                  ],
-                ),
-                Text(
-                  p.title,
-                  style: const TextStyle(
-                    fontSize: ShSharedTokens.textTitle,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(p.body, maxLines: 5, overflow: TextOverflow.ellipsis),
-                if (image != null &&
-                    image.mimeType.startsWith('image/') &&
-                    isPreviewableMime(image.mimeType) &&
-                    image.sizeBytes <= previewLimit)
-                  _PostImage(
-                    p.shortCode,
-                    image,
-                    school: p.school,
-                    revision: p.revision,
-                    key: ValueKey(image.mediaAssetId),
-                  ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (labels[p.channel] case final label?)
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: ShSharedTokens.textSm,
-                          color: c.accent,
-                        ),
-                      ),
-                    Icon(
-                      p.liked ? Icons.favorite : Icons.favorite_border,
-                      size: 16,
-                    ),
-                    Text('${p.likeCount}'),
-                    const Icon(Icons.chat_bubble_outline, size: 16),
-                    Text('${p.commentCount}'),
-                  ],
-                ),
-              ],
+      box(
+        Row(
+          children: [
+            Expanded(
+              child: ShSearchField(
+                key: ValueKey(reset),
+                initial: query,
+                onSubmit: (v) => setState(() => query = v),
+              ),
             ),
-            onTap: () => c.visit('post', {
-              'school': p.school,
-              'code': p.shortCode,
-              if (p.mine && p.state != CommunityPostObjectState.published)
-                'mine': '1',
-            }),
-          );
-          if (p.linkedCard == null || p.unavailableReason != null) return tile;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              tile,
-              _linkedCardWidget(c, p.linkedCard!, school: p.school),
-            ],
-          );
-        },
-        key: ValueKey((mine, channel, query)),
+            IconButton(
+              onPressed: () => setState(() => filters = !filters),
+              tooltip: c.tr('common.filters'),
+              icon: Icon(filters ? Icons.filter_list_off : Icons.filter_list),
+            ),
+            if (meta.postsEnabled && c.allowed('publish'))
+              IconButton(
+                tooltip: c.tr('community.new'),
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () async {
+                  await c.push<void>(
+                    c.route('publish', {
+                      'school': school,
+                      if (validZone.isNotEmpty) 'zone': validZone,
+                      if (selected.isNotEmpty) 'channel': selected,
+                      if (campus.isNotEmpty) 'campus': campus,
+                    }),
+                  );
+                  if (mounted) setState(() => reset++);
+                },
+              ),
+          ],
+        ),
       ),
+      if (filters)
+        box(
+          StackList([
+            Choice(
+              c.tr('community.zone'),
+              validZone,
+              {
+                '': c.tr('common.all'),
+                for (final z in _coreChannels.keys) z: c.tr('community.$z'),
+              },
+              (v) => setState(() {
+                zone = v;
+                channel = '';
+                if (!_kinds(c, meta, zone).contains(link.kind)) link = _none;
+              }),
+            ),
+            if (!mine && campuses.isNotEmpty)
+              Choice(c.tr('catalog.campus'), campus, {
+                '': c.tr('common.all'),
+                for (final item in campuses) item.slug: item.name,
+              }, (v) => setState(() => campus = v)),
+            if (!mine)
+              _LinkedTarget(
+                school,
+                meta,
+                validZone,
+                link,
+                (v) => setState(() => link = v),
+              ),
+          ]),
+        ),
+      if (filtered)
+        box(
+          TextButton(
+            onPressed: clear,
+            child: Text(c.tr('common.clearFilters')),
+          ),
+        ),
+      if (mine) ProtectedContentScope.sliver(child: listing) else listing,
     ]);
   }
 }
@@ -311,370 +462,374 @@ Future<CommunityPostObject?> _loadPost(BuildContext c) async {
 
 bool _editable(CommunityPostObject post) =>
     post.mine &&
+    !post.locked &&
     (post.state == CommunityPostObjectState.published ||
         post.state == CommunityPostObjectState.pending);
 
-Widget post(BuildContext c) {
-  final s = c.session, api = s.api, code = c.param('code');
-  return Load.sliver(protectedContent: false, () => _loadPost(c), (p, reload) {
-    if (p == null) return box(Text(c.tr('community.unavailable')));
-    final published = p.state == CommunityPostObjectState.published;
-    final editable = _editable(p) && !s.closing;
-    Widget comment(String? parent) => Run(
-      c.tr('academic.review.reply'),
-      p.locked
-          ? null
-          : () async {
-              var body = '', anonymous = false;
-              await panel(
-                c,
-                c.tr('academic.review.reply'),
-                StatefulBuilder(
-                  builder: (context, set) => StackList([
-                    Input(
-                      c.tr('community.body'),
-                      (v) => body = v,
-                      multiline: true,
-                    ),
-                    SwitchListTile(
-                      value: anonymous,
-                      onChanged: (v) => set(() => anonymous = v),
-                      title: Text(c.tr('community.anonymous')),
-                    ),
-                    Run(c.tr('common.submit'), () async {
-                      await api.createCommunityComment(
-                        shortCode: code,
-                        idempotencyKey: nonce(),
-                        body: NewComment(
-                          body: body,
-                          parentId: parent,
-                          anonymous: anonymous,
-                        ),
-                      );
-                      if (context.mounted) context.pop();
-                      reload();
-                    }, filled: true),
-                  ]),
-                ),
-              );
-            },
-    );
-    Widget flag(String? commentId) => report(c, (category, reason) async {
-      final body = CommunityRequest(
-        kind: CommunityRequestKind.report,
-        category: category,
-        reason: reason,
-      );
-      if (commentId == null) {
-        await api.requestCommunityPost(
-          shortCode: code,
-          idempotencyKey: nonce(),
-          body: body,
-        );
-      } else {
-        await api.requestCommunityComment(
-          id: commentId,
-          idempotencyKey: nonce(),
-          body: body,
-        );
-      }
-    });
-    return slivers([
-      box(
-        StackList([
-          Tile(
-            p.title,
-            caption: [
-              _author(c, p.anonymous, p.anonymousLabel, p.author),
-              p.body,
-              ...p.tags,
-              p.linkedTitle,
-              p.mutualAid?.location,
-              p.mutualAid?.timeHint,
-              p.mutualAid?.contactHint,
-            ].whereType<String>().join('\n'),
-            menu: moderationMenu(c, p, reload),
-            actions: [
-              if (published && !s.closing) ...[
-                Run(
-                  '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
-                  () async {
-                    if (p.liked) {
-                      await api.unlikeCommunityPost(
-                        shortCode: code,
-                        idempotencyKey: nonce(),
-                      );
-                    } else {
-                      await api.likeCommunityPost(
-                        shortCode: code,
-                        idempotencyKey: nonce(),
-                      );
-                    }
-                    reload();
-                  },
-                ),
-                if (c.allowed('favorites')) favorite(c, 'post', p.id),
-                comment(null),
-                if (!p.mine) flag(null),
-              ],
-              if (editable)
-                Run(c.tr('community.edit'), () async {
-                  await c.push<void>(
-                    c.route('publish', {
-                      'code': code,
-                      'school': p.school,
-                      if (!published) 'mine': '1',
-                    }),
-                  );
-                  reload();
-                }),
-              if (p.mine && p.state != CommunityPostObjectState.withdrawn)
-                Run(c.tr('academic.review.withdraw'), () async {
-                  if (!await confirm(c, 'community.withdraw') || !c.mounted) {
-                    return;
-                  }
-                  await api.withdrawCommunityPost(
-                    shortCode: code,
-                    idempotencyKey: nonce(),
-                    body: ExpectedRevision(expectedRevision: p.revision),
-                  );
-                  if (c.mounted) c.pop();
-                }),
-            ],
-          ),
-          if (p.linkedCard != null && p.unavailableReason == null)
-            _linkedCardWidget(c, p.linkedCard!, school: p.school),
-          if (editable && p.mutualAid != null)
-            Wrap(
-              children: [
-                for (final status in StatusChangeBodyStatus.values)
-                  Run(c.tr('community.${status.value}'), () async {
-                    await api.setMutualAidStatus(
-                      shortCode: code,
-                      idempotencyKey: nonce(),
-                      body: StatusChangeBody(
-                        expectedRevision: p.revision,
-                        status: status,
-                      ),
-                    );
-                    reload();
-                  }),
-              ],
-            ),
-          if (published) ...[
-            for (final image in p.images)
-              if (isPreviewableMime(image.mimeType) &&
-                  image.sizeBytes <= previewLimit)
-                _PostImage(
-                  code,
-                  image,
-                  school: p.school,
-                  revision: p.revision,
-                  key: ValueKey(image.mediaAssetId),
-                  compact: false,
-                ),
-            Text(c.tr('community.comments')),
-          ],
-        ]),
-      ),
-      if (published)
-        Pages<CommunityComment>(
-          (cursor) async {
-            final page = await api.listCommunityComments(
-              shortCode: code,
-              cursor: cursor,
-            );
-            return (items: page.items, next: page.nextCursor);
-          },
-          (item, refresh) => Tile(
-            _author(c, item.anonymous, item.anonymousLabel, item.author),
-            menu: moderationMenu(c, item, refresh),
-            caption: item.body,
-            actions: [
-              if (!s.closing) comment(item.id),
-              if (!item.mine)
-                flag(item.id)
-              else
-                Run(c.tr('academic.review.withdraw'), () async {
-                  if (!await confirm(c, 'community.withdraw') || !c.mounted) {
-                    return;
-                  }
-                  await api.withdrawCommunityComment(
-                    id: item.id,
-                    idempotencyKey: nonce(),
-                    body: ExpectedRevision(expectedRevision: item.revision),
-                  );
-                  refresh();
-                }),
-            ],
-          ),
-        ),
-    ]);
-  });
+CommunityLinkedCard? _linkedCard(CommunityPostObject p) {
+  if (p.unavailableReason != null) return null;
+  if (p.linkedCard != null) return p.linkedCard;
+  if (p.linkedShortCode?.isNotEmpty != true || p.linkedKind == null) {
+    return null;
+  }
+  return CommunityLinkedCard(
+    available: true,
+    kind: p.linkedKind!,
+    code: p.linkedShortCode,
+    id: p.linkedId ?? '',
+    title: p.linkedTitle ?? p.linkedShortCode!,
+  );
 }
 
-Widget publish(BuildContext c) {
-  final api = c.session.api,
-      school = c.school,
-      code = c.param('code'),
-      channelParam = c.param('channel'),
-      linkedKindParam = c.param('linked_kind'),
-      linkedIdParam = c.param('linked_id');
-  return Load(
-    () async {
-      final p = code.isEmpty ? null : await _loadPost(c);
-      final meta = await api.communityMeta(school: school);
-      return (p: p, meta: meta);
-    },
-    (data, reload) {
-      final p = data.p;
-      if (code.isNotEmpty && (p == null || !_editable(p))) {
-        return Text(c.tr('community.unavailable'));
-      }
-      final channelZones = <String, NewPostZone>{
-        'campus': NewPostZone.square,
-        'market': NewPostZone.mutualAid,
-        'team': NewPostZone.mutualAid,
-        'errand': NewPostZone.mutualAid,
-        'agency': NewPostZone.mutualAid,
-      };
-      final channelOptions = <String, String>{
-        for (final v in channelZones.keys) v: c.tr('community.$v'),
-      };
-      for (final spec in data.meta.extensionChannels) {
-        channelOptions.putIfAbsent(
-          spec.channel,
-          () => c.tr(
-            spec.labelKey.isNotEmpty
-                ? spec.labelKey
-                : 'community.${spec.channel}',
-          ),
+Future<void> _like(
+  BuildContext c,
+  CommunityPostObject p,
+  VoidCallback reload,
+) async {
+  final api = c.session.api;
+  if (p.liked) {
+    await api.unlikeCommunityPost(
+      shortCode: p.shortCode,
+      idempotencyKey: nonce(),
+    );
+  } else {
+    await api.likeCommunityPost(
+      shortCode: p.shortCode,
+      idempotencyKey: nonce(),
+    );
+  }
+  if (c.mounted) reload();
+}
+
+Widget post(BuildContext c) => const _PostDetail();
+
+class _PostDetail extends StatefulWidget {
+  const _PostDetail();
+  @override
+  State<_PostDetail> createState() => _PostDetailState();
+}
+
+class _PostDetailState extends State<_PostDetail> {
+  final write = CommunityWrite();
+  late final session = context.session;
+  late final code = context.param('code');
+  late bool focus = context.param('section') == 'comments';
+  @override
+  Widget build(BuildContext c) {
+    final api = session.api;
+    return Load.sliver(
+      protectedContent: false,
+      () async {
+        final p = await _loadPost(c);
+        CommunityMeta? meta;
+        Object? failure;
+        if (mounted &&
+            p?.state == CommunityPostObjectState.published &&
+            p?.unavailableReason == null) {
+          try {
+            meta = await api.communityMeta(school: p!.school);
+          } catch (e) {
+            if (statusOf(e) == 401 || statusOf(e) == 403) rethrow;
+            failure = e;
+          }
+        }
+        return (post: p, meta: meta, failure: failure);
+      },
+      (data, reload) {
+        final p = data.post, meta = data.meta;
+        if (p == null) return box(Text(c.tr('community.unavailable')));
+        final public =
+            p.state == CommunityPostObjectState.published &&
+            p.unavailableReason == null;
+        final editable =
+            _editable(p) &&
+            !session.closing &&
+            (!public || meta?.postsEnabled == true);
+        final reply =
+            public &&
+            !p.locked &&
+            !session.closing &&
+            meta?.postsEnabled == true;
+        final generation = session.sensitive.value;
+        bool current() =>
+            mounted &&
+            session.member &&
+            session.foreground.value &&
+            session.sensitive.value == generation;
+        Future<void> request(
+          CommunityRequestKind kind,
+          String? id,
+          String reason, [
+          String? category,
+        ]) async {
+          if (!current() || session.closing) return;
+          if (reason.isEmpty || reason.runes.length > 500) {
+            throw const FormatException();
+          }
+          final body = CommunityRequest(
+            kind: kind,
+            reason: reason,
+            category: category,
+          );
+          await write.run(['request', id, body.toJson()], (key) async {
+            final result = id == null
+                ? await api.requestCommunityPost(
+                    shortCode: code,
+                    idempotencyKey: key,
+                    body: body,
+                  )
+                : await api.requestCommunityComment(
+                    id: id,
+                    idempotencyKey: key,
+                    body: body,
+                  );
+            if (c.mounted && current()) await showTaskReceipt(c, result.taskId);
+          });
+        }
+
+        Widget flag(String? id) => report(
+          c,
+          (category, reason) =>
+              request(CommunityRequestKind.report, id, reason, category),
+          label: 'resources.report',
         );
-        channelZones.putIfAbsent(
-          spec.channel,
-          () => spec.zone == 'mutual_aid'
-              ? NewPostZone.mutualAid
-              : NewPostZone.square,
+        Widget appeal(String? id) => Run(c.tr('resources.appeal'), () async {
+          final reason = await prompt(c, c.tr('resources.reason'));
+          if (reason != null) {
+            await request(CommunityRequestKind.appeal, id, reason);
+          }
+        });
+        Widget withdraw(int revision, [String? id]) => Run(
+          c.tr('resources.withdraw'),
+          () async {
+            if (!await confirm(c, 'community.withdraw') || !current()) return;
+            final body = ExpectedRevision(expectedRevision: revision);
+            await write.run(['withdraw', id, revision], (key) async {
+              if (id == null) {
+                await api.withdrawCommunityPost(
+                  shortCode: code,
+                  idempotencyKey: key,
+                  body: body,
+                );
+                if (!c.mounted || !current()) return;
+                if (c.canPop()) {
+                  c.pop();
+                } else {
+                  c.go(c.route('community', {'school': p.school, 'mine': '1'}));
+                }
+              } else {
+                await api.withdrawCommunityComment(
+                  id: id,
+                  idempotencyKey: key,
+                  body: body,
+                );
+                if (current()) reload();
+              }
+            });
+          },
         );
-      }
-      var title = p?.title ?? '',
-          body = p?.body ?? '',
-          anonymous = p?.anonymous ?? false,
-          channel =
-              p?.channel ??
-              (channelOptions.containsKey(channelParam)
-                  ? channelParam
-                  : 'campus');
-      final linkedKind =
-          p?.linkedKind ??
-          (linkedKindParam.isNotEmpty ? linkedKindParam : null);
-      final linkedId =
-          p?.linkedId ?? (linkedIdParam.isNotEmpty ? linkedIdParam : null);
-      var location = p?.mutualAid?.location ?? '',
-          time = p?.mutualAid?.timeHint ?? '',
-          contact = p?.mutualAid?.contactHint ?? '';
-      final files = {
-        for (final f in p?.images ?? <CommunityImage>[])
-          f.mediaAssetId: f.mimeType,
-      };
-      return StatefulBuilder(
-        builder: (context, set) {
-          final zone =
-              channelZones[channel] ??
-              (channel == 'campus'
-                  ? NewPostZone.square
-                  : NewPostZone.mutualAid);
-          final aid = zone == NewPostZone.mutualAid;
-          return StackList([
-            if (p == null)
-              Choice(
-                c.tr('community.channel'),
-                channel,
-                channelOptions,
-                (v) => set(() => channel = v),
-              ),
-            Input(
-              c.tr('academic.editor.title'),
-              (v) => title = v,
-              initial: title,
+        Widget comment(
+          CommunityComment? parent,
+        ) => Run(c.tr('academic.review.reply'), () async {
+          var body = '', anonymous = false;
+          await panel(
+            c,
+            c.tr('academic.review.reply'),
+            StatefulBuilder(
+              builder: (context, set) => StackList([
+                if (parent != null)
+                  Text(
+                    c.tr('academic.replies.replyingTo', {
+                      'name': _author(
+                        c,
+                        parent.anonymous,
+                        parent.anonymousLabel,
+                        parent.author,
+                      ),
+                    }),
+                  ),
+                if (meta?.moderationMode == CommunityMetaModerationMode.pending)
+                  Text(c.tr('community.pendingHint')),
+                Input(c.tr('community.body'), (v) => body = v, multiline: true),
+                if (meta?.allowAnonymous == true)
+                  SwitchListTile(
+                    value: anonymous,
+                    onChanged: (v) => set(() => anonymous = v),
+                    title: Text(c.tr('community.anonymous')),
+                  ),
+                Run(c.tr('common.submit'), () async {
+                  if (!current() || !reply || session.closing) return;
+                  if (body.trim().isEmpty || body.runes.length > 4000) {
+                    throw const FormatException();
+                  }
+                  final input = NewComment(
+                    body: body.trim(),
+                    parentId: parent?.id,
+                    anonymous: anonymous,
+                  );
+                  await write.run(['comment', input.toJson()], (key) async {
+                    final result = await api.createCommunityComment(
+                      shortCode: code,
+                      idempotencyKey: key,
+                      body: input,
+                    );
+                    if (!context.mounted || !current()) return;
+                    context.pop();
+                    c.toast('resources.${result.state}');
+                    focus = true;
+                    reload();
+                  });
+                }, filled: true),
+                TextButton(
+                  onPressed: () => context.pop(),
+                  child: Text(c.tr('common.cancel')),
+                ),
+              ]),
             ),
-            Input(
-              c.tr('community.body'),
-              (v) => body = v,
-              initial: body,
-              multiline: true,
-            ),
-            if (aid) ...[
-              Input(
-                c.tr('community.location'),
-                (v) => location = v,
-                initial: location,
-              ),
-              Input(c.tr('community.time'), (v) => time = v, initial: time),
-              Input(
-                c.tr('community.contact'),
-                (v) => contact = v,
-                initial: contact,
-              ),
+          );
+        });
+        Widget row(CommunityComment item, VoidCallback refresh) {
+          final published = item.state == CommunityCommentState.published;
+          return Tile(
+            _author(c, item.anonymous, item.anonymousLabel, item.author),
+            menu: moderationMenu(c, item, refresh),
+            caption: [
+              if (item.isPostAuthor) c.tr('community.op'),
+              if (!published) c.tr('resources.${item.state.value}'),
+              item.body,
+              c.date(item.createdAt),
+            ].join('\n'),
+            actions: [
+              if (!item.anonymous && item.author?.username.isNotEmpty == true)
+                publicName(c, item.author!.username),
+              if (reply && published && item.parentId == null) comment(item),
+              if (published && !item.mine && !session.closing) flag(item.id),
+              if (item.mine &&
+                  (published || item.state == CommunityCommentState.pending))
+                withdraw(item.revision, item.id),
+              if (item.mine &&
+                  !session.closing &&
+                  (item.state == CommunityCommentState.hidden ||
+                      item.state == CommunityCommentState.removed))
+                appeal(item.id),
             ],
-            if (data.meta.allowAnonymous)
-              SwitchListTile(
-                value: anonymous,
-                onChanged: (v) => set(() => anonymous = v),
-                title: Text(c.tr('community.anonymous')),
+          );
+        }
+
+        final details = slivers([
+          box(
+            StackList([
+              Tile(
+                p.title,
+                caption: [
+                  _author(c, p.anonymous, p.anonymousLabel, p.author),
+                  [
+                    if (p.mine) c.tr('resources.${p.state.value}'),
+                    if (p.pinned) c.tr('community.pinned'),
+                    if (p.locked) c.tr('community.locked'),
+                    c.tr('community.${p.zone.value}'),
+                    ?_channels(c, meta, p.zone.value)[p.channel],
+                    c.date(p.createdAt),
+                  ].join(' · '),
+                  if (p.unavailableReason != null)
+                    c.tr('community.unavailable'),
+                  p.body,
+                  if (p.tags.isNotEmpty) p.tags.map((v) => '#$v').join(' '),
+                  if (p.mutualAid?.status case final status?)
+                    c.tr('community.${status.value}'),
+                  ?p.mutualAid?.location,
+                  ?p.mutualAid?.timeHint,
+                  ?p.mutualAid?.contactHint,
+                ].join('\n'),
+                menu: moderationMenu(c, p, reload),
+                actions: [
+                  if (!p.anonymous && p.author?.username.isNotEmpty == true)
+                    publicName(c, p.author!.username),
+                  if (public && !session.closing) ...[
+                    Run(
+                      '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
+                      () => _like(c, p, reload),
+                    ),
+                    if (c.allowed('favorites')) favorite(c, 'post', p.id),
+                    if (!p.mine) flag(null),
+                  ],
+                  if (editable)
+                    Run(c.tr('community.edit'), () async {
+                      await c.push<void>(
+                        c.route('publish', {
+                          'code': code,
+                          'school': p.school,
+                          if (!public) 'mine': '1',
+                        }),
+                      );
+                      if (current()) reload();
+                    }),
+                  if (p.mine &&
+                      (p.state == CommunityPostObjectState.published ||
+                          p.state == CommunityPostObjectState.pending))
+                    withdraw(p.revision),
+                  if (p.mine &&
+                      !session.closing &&
+                      (p.state == CommunityPostObjectState.hidden ||
+                          p.state == CommunityPostObjectState.removed))
+                    appeal(null),
+                ],
               ),
-            assetPicker(c, files, image: true),
-            Run(
-              c.tr('common.submit'),
-              !data.meta.postsEnabled
-                  ? null
-                  : () async {
-                      final mutual = aid
-                          ? MutualAid(
-                              location: location,
-                              timeHint: time,
-                              contactHint: contact,
-                            )
-                          : null;
-                      if (p == null) {
-                        await api.createCommunityPost(
-                          school: school,
-                          idempotencyKey: nonce(),
-                          body: NewPost(
-                            zone: zone,
-                            channel: channel,
-                            title: title,
-                            body: body,
-                            anonymous: anonymous,
-                            linkedKind: linkedKind,
-                            linkedId: linkedId,
-                            mediaAssetIds: files.keys.toList(),
-                            mutualAid: mutual,
-                          ),
-                        );
-                      } else {
-                        await api.editCommunityPost(
-                          shortCode: code,
-                          idempotencyKey: nonce(),
-                          body: EditPost(
-                            expectedRevision: p.revision,
-                            title: title,
-                            body: body,
-                            anonymous: anonymous,
-                            linkedKind: linkedKind,
-                            linkedId: linkedId,
-                            mediaAssetIds: files.keys.toList(),
-                            mutualAid: mutual,
-                          ),
-                        );
-                      }
-                      if (context.mounted) context.pop();
-                    },
-              filled: true,
-            ),
-          ]);
-        },
-      );
-    },
-  );
+              if (data.failure case final failure?)
+                ShErrorCard(failure, reload),
+              if (_linkedCard(p) case final card?)
+                _linkedCardWidget(c, card, school: p.school),
+              if (public && editable && p.mutualAid != null)
+                Wrap(
+                  children: [
+                    for (final status in StatusChangeBodyStatus.values)
+                      Run(
+                        c.tr('community.${status.value}'),
+                        p.mutualAid!.status?.value == status.value
+                            ? null
+                            : () async {
+                                final body = StatusChangeBody(
+                                  expectedRevision: p.revision,
+                                  status: status,
+                                );
+                                await write.run(['status', body.toJson()], (
+                                  key,
+                                ) async {
+                                  await api.setMutualAidStatus(
+                                    shortCode: code,
+                                    idempotencyKey: key,
+                                    body: body,
+                                  );
+                                  if (current()) reload();
+                                });
+                              },
+                      ),
+                  ],
+                ),
+              if (public) ...[
+                for (final image in p.images)
+                  if (isPreviewableMime(image.mimeType) &&
+                      image.sizeBytes <= previewLimit)
+                    _PostImage(
+                      code,
+                      image,
+                      school: p.school,
+                      revision: p.revision,
+                      key: ValueKey(image.mediaAssetId),
+                      compact: false,
+                    ),
+                _CommentHeading(p.commentCount, focus: focus),
+                if (reply) comment(null),
+              ],
+            ]),
+          ),
+          if (public) ...[
+            _Thread(code, row),
+            _Thread(code, row, moderated: true),
+          ],
+        ]);
+        return public ? details : ProtectedContentScope.sliver(child: details);
+      },
+    );
+  }
 }

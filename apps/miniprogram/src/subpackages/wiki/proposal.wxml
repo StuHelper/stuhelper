@@ -1,0 +1,18 @@
+<view class="card" wx:if="{{model.proposal}}">
+  <text class="title">{{msg['wiki.wiki_submit']}} · {{model.proposal.ticket_no}}</text>
+  <text class="muted">{{msg[model.proposal.label]}} · {{model.proposalDate}}</text>
+  <text class="strong">{{model.proposal.title}}</text>
+  <text>{{model.proposal.summary}}</text>
+  <scroll-view wx:if="{{model.proposal.markdown}}" scroll-y class="proposal-text">
+    <text user-select class="body">{{model.proposal.markdown}}</text>
+  </scroll-view>
+  <view wx:for="{{model.proposal.images}}" wx:key="*this">
+    <canvas type="2d" id="proposalImages-{{index}}" class="illustration" style="height: {{model.proposalImages[item].height || 1}}px;" aria-label="{{model.proposal.title}}"/>
+    <view wx:if="{{model.proposalImages[item].failed}}" class="row">
+      <text class="muted">{{msg['wiki.imageFailed']}}</text>
+      <t-button size="small" variant="outline" data-action="retryProposalImage" data-id="{{item}}" bind:tap="act">{{msg['common.retry']}}</t-button>
+    </view>
+    <t-loading wx:elif="{{!model.proposalImages[item].ready}}" text="{{msg['common.loading']}}"/>
+  </view>
+  <t-button wx:if="{{model.proposal.state === 'waiting'}}" disabled="{{busy}}" theme="danger" variant="outline" data-confirm="resources.withdraw" data-action="withdraw" bind:tap="act">{{msg['resources.withdraw']}}</t-button>
+</view>

@@ -191,3 +191,31 @@ it('rejects wrong ABI and releases memory on traps and failed allocation', async
   expect(exhausted.activeAllocations()).toBe(0)
   expect(discard).toHaveBeenCalledTimes(2)
 })
+
+it('hashes a file larger than the linear memory in bounded chunks, freeing the handle on cancellation and short reads', async () => {
+  const wasm = await core()
+  const release = vi.fn(wasm.sh_core_sha256_stream_free)
+  const client = createCoreWasmClient({ ...wasm, sh_core_sha256_stream_free: release })
+  const controller = new AbortController()
+  const size = 9 * 1024 * 1024 + 17
+  let next = 0
+  const expected = createHash('sha256')
+  const digest = await client.sha256Chunks(size, (offset, length) => {
+    expect(offset).toBe(next)
+    expect(length).toBeLessThanOrEqual(256 * 1024)
+    const chunk = new Uint8Array(length).fill(next % 251)
+    expected.update(chunk)
+    next += length
+    return chunk.buffer
+  }, controller.signal)
+  expect(next).toBe(size)
+  expect(Buffer.from(digest).toString('hex')).toBe(expected.digest('hex'))
+  await expect(client.sha256Chunks(13, () => new ArrayBuffer(2), controller.signal))
+    .rejects.toMatchObject({ code: SH_ERR_INVALID_ARG })
+  await expect(client.sha256Chunks(42, (_, n) => {
+    controller.abort()
+    return new ArrayBuffer(n)
+  }, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(release).toHaveBeenCalledTimes(3)
+  expect(client.activeAllocations()).toBe(0)
+})

@@ -78,6 +78,9 @@ func streamResponse(name, typ string, inline bool, start, n, total int64, partia
 		if partial && acceptRanges {
 			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, start+n-1, total))
 			w.WriteHeader(206)
+		} else if r := c.Operation().Responses["200"]; purpose == app.DeliveryExplicitExport && r != nil && r.Headers[app.StreamStatusHeader] != nil {
+			h.Set(app.StreamStatusHeader, "200")
+			w.WriteHeader(http.StatusOK)
 		}
 		if err := send(timedWriter{w, http.NewResponseController(w)}); err != nil {
 			disconnected := errors.Is(c.Context().Err(), context.Canceled) &&

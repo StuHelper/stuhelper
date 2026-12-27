@@ -1,1 +1,11 @@
-/* Shared layout in app.wxss. */
+.schools {
+  max-height: 32vh;
+}
+.handle {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.bio {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

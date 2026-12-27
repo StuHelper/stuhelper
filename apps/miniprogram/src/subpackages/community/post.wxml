@@ -5,46 +5,94 @@
     <include src="../../components/status.wxml"/>
     <text wx:if="{{ready && !model.post}}" class="muted">{{msg['notifications.unavailable']}}</text>
     <view class="card" wx:if="{{ready && model.post}}">
-      <view class="row"><t-icon name="user-circle" size="22px"/><text class="strong">{{model.post.author.display_name || model.post.anonymous_label}}</text><sh-mod-action module="community" target="{{model.post}}"/></view>
+      <view class="row">
+        <t-icon name="user-circle" size="22px"/>
+        <text wx:if="{{model.post.author.username}}" class="strong link" data-route="publicProfile" data-username="{{model.post.author.username}}" bindtap="link">{{model.displayName}}</text>
+        <text wx:else class="strong">{{model.displayName}}</text>
+        <text class="muted">{{model.date}}</text>
+        <sh-mod-action module="community" target="{{model.post}}"/>
+      </view>
+      <view class="row">
+        <text wx:if="{{model.post.mine}}" class="tag info">{{msg['resources.'+model.post.state]}}</text>
+        <text wx:if="{{model.post.pinned}}" class="tag info">{{msg['community.pinned']}}</text>
+        <text wx:if="{{model.post.locked}}" class="tag warn">{{msg['community.locked']}}</text>
+        <text class="tag">{{msg['community.'+model.post.zone]}}</text>
+        <text class="tag info">{{model.channelLabel}}</text>
+        <text class="tag" wx:for="{{model.post.tags}}" wx:key="*this">#{{item}}</text>
+      </view>
       <text class="headline">{{model.post.title}}</text>
       <text class="body">{{model.post.body}}</text>
-      <text class="notice" wx:if="{{model.post.mutual_aid}}">{{model.post.mutual_aid.location}} · {{model.post.mutual_aid.time_hint}} · {{model.post.mutual_aid.contact_hint}}</text>
-      <t-cell wx:if="{{model.post.linked_card && model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle || ''}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code}}" data-id="{{model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
-      <text class="muted" wx:elif="{{model.post.linked_card}}">{{model.post.linked_card.title}}</text>
-      <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
-      <text wx:if="{{model.post.zone==='mutual_aid'}}">{{msg['community.'+(model.post.mutual_aid.status||'open')]}}</text>
-      <view class="row" wx:if="{{model.post.mine}}">
-        <t-button data-route="publish" bind:tap="link" size="small" variant="outline" wx:if="{{model.manageable && !closing}}" data-mine="{{model.active?'0':'1'}}" data-code="{{model.post.short_code}}" data-school="{{model.post.school}}">{{msg['community.edit']}}</t-button>
-        <t-button wx:if="{{model.post.state!=='withdrawn'}}" size="small" theme="danger" data-action="withdraw" data-confirm="community.withdraw" bind:tap="act">{{msg['resources.withdraw']}}</t-button>
+      <view class="notice" wx:if="{{model.post.mutual_aid}}">
+        <text>{{msg['community.'+(model.post.mutual_aid.status||'open')]}}</text>
+        <text>{{model.post.mutual_aid.location}} {{model.post.mutual_aid.time_hint}} {{model.post.mutual_aid.contact_hint}}</text>
       </view>
-      <view wx:if="{{model.manageable && model.post.zone==='mutual_aid'}}" class="row">
+      <text wx:if="{{model.post.unavailable_reason}}" class="notice">{{msg['community.unavailable']}}</text>
+      <t-cell wx:elif="{{model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code}}" data-id="{{model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
+      <text class="muted" wx:elif="{{model.post.linked_card}}">{{msg['community.unavailable']}}</text>
+      <t-cell wx:elif="{{model.post.linked_short_code}}" title="{{model.post.linked_title || model.post.linked_short_code}}" arrow data-kind="{{model.post.linked_kind}}" data-code="{{model.post.linked_short_code}}" data-id="{{model.post.linked_id}}" data-school="{{model.post.school}}" bind:tap="link"/>
+      <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
+      <t-button wx:if="{{model.imagesError}}" data-action="retryImages" bind:tap="act" size="small">{{msg['common.retry']}} · {{msg['community.image']}}</t-button>
+      <t-button wx:if="{{model.metaError}}" data-action="retryMeta" bind:tap="act" size="small">{{msg['common.retry']}} · {{msg['community.title']}}</t-button>
+      <view class="row" wx:if="{{model.post.mine}}">
+        <t-button data-route="publish" bind:tap="link" size="small" variant="outline" wx:if="{{model.manageable}}" data-mine="{{model.active?'0':'1'}}" data-code="{{model.post.short_code}}" data-school="{{model.post.school}}">{{msg['community.edit']}}</t-button>
+        <t-button wx:if="{{model.post.state==='published'||model.post.state==='pending'}}" size="small" theme="danger" data-action="withdraw" data-confirm="community.withdraw" bind:tap="act">{{msg['resources.withdraw']}}</t-button>
+      </view>
+      <view wx:if="{{model.manageable && model.post.mutual_aid}}" class="row">
         <t-button wx:for="{{model.statuses}}" wx:key="value" size="small" disabled="{{(model.post.mutual_aid.status||'open')===item.value}}" data-action="setStatus" data-status="{{item.value}}" bind:tap="act">{{item.label}}</t-button>
       </view>
-      <view class="row" wx:if="{{model.active && !closing}}">
-        <view class="inline-meta"><t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button><text class="numbers">{{model.post.like_count}}</text></view>
-        <t-button wx:if="{{caps.favorites}}" icon="star" data-action="favorite" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
-        <t-button data-action="flag" bind:tap="act" size="small">{{msg['academic.review.report']}}</t-button>
+      <view class="row" wx:if="{{!closing}}">
+        <view wx:if="{{model.active}}" class="inline-meta"><t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button><text class="numbers">{{model.post.like_count}}</text></view>
+        <t-button wx:if="{{model.active && caps.favorites}}" icon="star" data-action="favorite" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button wx:if="{{model.requestKind}}" data-action="flag" bind:tap="act" size="small">{{msg['resources.'+model.requestKind]}}</t-button>
       </view>
     </view>
-    <view class="card" wx:for="{{model.items}}" wx:key="id">
-      <view class="row"><text>{{item.displayName}}</text><sh-mod-action module="community" target="{{item}}"/></view>
-      <text class="body">{{item.body}}</text>
-      <t-button wx:if="{{item.mine}}" size="small" theme="danger" data-action="removeComment" data-id="{{item.id}}" data-revision="{{item.revision}}" data-confirm="community.withdraw" bind:tap="act">{{msg['common.delete']}}</t-button>
-      <view class="row" wx:if="{{!closing}}"><t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button><t-button data-action="flag" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['academic.review.report']}}</t-button></view>
-    </view>
-    <view class="card" wx:if="{{model.flag}}">
+    <block wx:if="{{ready && model.active}}">
+      <text id="comments" class="title">{{msg['community.comments']}} · {{model.post.comment_count}}</text>
+      <view class="card" wx:if="{{model.canReply}}" id="reply">
+        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+          <text wx:if="{{model.pending}}" class="muted">{{msg['community.pendingHint']}}</text>
+          <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
+          <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" maxlength="4000" autosize/>
+          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allowAnonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+          <t-button data-action="reply" bind:tap="act" size="small" theme="primary" disabled="{{busy || !form.body}}">{{msg['academic.review.reply']}}</t-button>
+        </t-form>
+      </view>
+      <view class="card {{item.parent_id?'child':''}}" wx:for="{{model.items}}" wx:key="id">
+        <view class="row">
+          <text wx:if="{{item.author.username}}" class="link" data-route="publicProfile" data-username="{{item.author.username}}" bindtap="link">{{item.displayName}}</text>
+          <text wx:else>{{item.displayName}}</text>
+          <text wx:if="{{item.is_post_author}}" class="tag info">{{msg['community.op']}}</text>
+          <text class="muted">{{item.date}}</text>
+          <sh-mod-action module="community" target="{{item}}"/>
+        </view>
+        <text class="body">{{item.body}}</text>
+        <view class="row">
+          <t-button wx:if="{{item.mine && (item.state==='published'||item.state==='pending')}}" size="small" theme="danger" data-action="removeComment" data-id="{{item.id}}" data-confirm="community.withdraw" bind:tap="act">{{msg['resources.withdraw']}}</t-button>
+          <t-button wx:if="{{model.canReply && !item.parent_id && item.state==='published'}}" data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button>
+          <t-button wx:if="{{!closing && !item.mine && item.state==='published'}}" data-action="flag" bind:tap="act" size="small" data-id="{{item.id}}">{{msg['resources.report']}}</t-button>
+        </view>
+      </view>
+      <view class="card" wx:for="{{model.moderated}}" wx:key="id">
+        <view class="row">
+          <text class="tag warn">{{msg['resources.'+item.state]}}</text>
+          <text>{{item.displayName}}</text>
+          <text class="muted">{{item.date}}</text>
+          <sh-mod-action module="community" target="{{item}}"/>
+        </view>
+        <text class="body">{{item.body}}</text>
+        <t-button wx:if="{{!closing}}" data-action="flag" data-id="{{item.id}}" bind:tap="act" size="small">{{msg['resources.appeal']}}</t-button>
+      </view>
+      <t-button wx:if="{{model.historyError}}" data-action="retryModerated" bind:tap="act" size="small">{{msg['common.retry']}} · {{msg['community.comments']}}</t-button>
+      <t-button wx:elif="{{model.moderatedMore}}" data-action="moreModerated" bind:tap="act" size="small">{{msg['common.loadMore']}} · {{msg['resources.hidden']}} / {{msg['resources.removed']}}</t-button>
+    </block>
+    <view class="card" id="request" wx:if="{{ready && model.flag}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-        <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" autosize/>
-        <t-button data-action="report" bind:tap="act" size="small" theme="danger">{{msg['academic.review.report']}}</t-button>
-      </t-form>
-    </view>
-    <view class="card" wx:if="{{ready && !closing && model.active && !model.post.locked}}">
-      <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
-        <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-        <t-cell title="{{msg['community.anonymous']}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
-        <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>
+        <t-radio-group wx:if="{{!model.appealing}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+        <t-textarea placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" maxlength="500" autosize/>
+        <view class="row">
+          <t-button data-action="report" bind:tap="act" size="small" theme="danger">{{msg[model.appealing?'resources.appeal':'resources.report']}}</t-button>
+          <t-button data-action="cancel" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>
+        </view>
       </t-form>
     </view>
     <include src="../../components/feedback.wxml"/>

@@ -3,12 +3,19 @@ import 'dart:typed_data';
 
 import '../../core/ui.dart';
 import '../../platform/memory_preview.dart';
+import '../wiki/wiki.dart' show WikiChanges;
 import 'report.dart';
 import 'rules.dart';
 
 Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
+  if (!c.session.member || !c.session.capabilities.contains('moderation')) {
+    return null;
+  }
+  final board = model is WikiPage ? 'wiki.${model.section.id}' : '';
   final target = targetOf(model), user = c.session.user;
-  if (!target.direct(user) && !target.decide(user) && !target.canReveal(user)) {
+  if (!target.direct(user) &&
+      !target.decide(user, board: board) &&
+      !target.canReveal(user)) {
     return null;
   }
   return IconButton(
@@ -20,7 +27,7 @@ Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
         useRootNavigator: true,
         isScrollControlled: true,
         useSafeArea: true,
-        builder: (_) => QuickModerationSheet(target: target),
+        builder: (_) => QuickModerationSheet(target: target, board: board),
       );
       if (c.mounted) reload();
     },
@@ -28,17 +35,23 @@ Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
 }
 
 class QuickModerationSheet extends StatelessWidget {
-  const QuickModerationSheet({super.key, required this.target});
+  const QuickModerationSheet({
+    super.key,
+    required this.target,
+    this.board = '',
+  });
+  final String board;
   final CardTarget target;
   @override
   Widget build(BuildContext context) => FractionallySizedBox(
     heightFactor: .92,
-    child: ModerationTriageScreen(target: target),
+    child: ModerationTriageScreen(target: target, board: board),
   );
 }
 
 class ModerationTriageScreen extends StatefulWidget {
-  const ModerationTriageScreen({super.key, this.target});
+  const ModerationTriageScreen({super.key, this.target, this.board = ''});
+  final String board;
   final CardTarget? target;
   @override
   State<ModerationTriageScreen> createState() => _TriageState();
@@ -54,7 +67,10 @@ class _TriageState extends State<ModerationTriageScreen> {
   String? after, error, revealed;
   String reason = '', action = '', query = '';
   ViolationCategory? category;
-  bool direct = false, loading = false, locked = false;
+  bool direct = false, loading = false, locked = false, scopedQueue = false;
+  bool get canDecide => target?.decide(s.user, board: widget.board) == true;
+  bool get available =>
+      s.member && s.foreground.value && s.capabilities.contains('moderation');
   int index = 0, version = 0;
   ({Uint8List bytes, String mime, ReadScope scope})? attachment;
   int _preview = 0;
@@ -75,12 +91,11 @@ class _TriageState extends State<ModerationTriageScreen> {
             school: target!.scope.school,
             campus: target!.scope.campus,
             module: target!.scope.module,
-            groupId: '',
+            groupId: widget.board,
           );
     direct =
         target != null &&
-        (target!.direct(s.user) ||
-            target!.canReveal(s.user) && !target!.decide(s.user));
+        (target!.direct(s.user) || target!.canReveal(s.user) && !canDecide);
     unawaited(load());
   }
 
@@ -125,11 +140,11 @@ class _TriageState extends State<ModerationTriageScreen> {
     super.dispose();
   }
 
-  bool current(int v) => mounted && version == v;
+  bool current(int v) => mounted && version == v && available;
   String? filter(String value) => value.isEmpty ? null : value;
 
   Future<void> load({int? position}) async {
-    if (loading) return;
+    if (loading || !available) return;
     setState(() {
       reset();
       loading = true;
@@ -147,7 +162,7 @@ class _TriageState extends State<ModerationTriageScreen> {
         }
         return;
       }
-      if (target != null && !target!.decide(s.user) ||
+      if (target != null && !canDecide ||
           target == null &&
               !(s.user?.isSuperAdmin == true ||
                   s.user?.grants.any(queueGrant) == true)) {
@@ -172,7 +187,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           campus: filter(scope.campus),
           module: filter(scope.module),
           groupId: filter(scope.groupId),
-          targetId: target?.id,
+          targetId: scopedQueue ? null : target?.id,
           state: ListModerationTasksState.waiting,
           afterId: after,
           q: filter(query),
@@ -183,7 +198,8 @@ class _TriageState extends State<ModerationTriageScreen> {
       }
       if (rows.isEmpty) return;
       index = (position ?? 0).clamp(0, rows.length - 1);
-      final data = await s.api.getModerationTask(id: rows[index].id);
+      final row = rows[index];
+      final data = await s.api.getModerationTask(id: row.id);
       if (!mounted || !current(v)) return;
       final scopeOfTask = (
         school: data.school,
@@ -193,11 +209,15 @@ class _TriageState extends State<ModerationTriageScreen> {
       final kind = kinds
           .where((k) => k.module == data.module && k.kind == data.contentKind)
           .firstOrNull;
-      if (data.state != TaskDetailState.waiting) {
+      if (data.state != TaskDetailState.waiting ||
+          data.id != row.id ||
+          data.revision != row.revision ||
+          data.contentKind != row.contentKind) {
         error = 'error.conflict';
         return;
       }
       if (kind == null ||
+          (scope.groupId.isNotEmpty && scope.groupId != data.groupId) ||
           !allows(
             s.user,
             'moderation.decide',
@@ -205,7 +225,7 @@ class _TriageState extends State<ModerationTriageScreen> {
             groupId: data.groupId,
           ) ||
           (target != null &&
-              (target!.id != data.targetId ||
+              ((!scopedQueue && target!.id != data.targetId) ||
                   target!.scope.school != data.school ||
                   target!.scope.campus != data.campus ||
                   target!.scope.module != data.module))) {
@@ -248,6 +268,8 @@ class _TriageState extends State<ModerationTriageScreen> {
     final v = version;
     if (!await confirm(context, 'quick.audit') ||
         !current(v) ||
+        !validReason(s.user, reason) ||
+        revealed != null ||
         reveal == null) {
       return;
     }
@@ -284,15 +306,30 @@ class _TriageState extends State<ModerationTriageScreen> {
       ? (target!.direct(s.user) ? target!.actions : [])
       : spec?.actions ?? [];
   bool get destructive => needsCategory(action, spec, module);
-  bool get valid => validDecision(
-    user: s.user,
-    actions: actions,
-    action: action,
-    module: module,
-    reason: reason,
-    kind: spec,
-    category: category,
-  );
+  bool get authorized {
+    if (!available || locked || loading) return false;
+    if (direct) return target?.direct(s.user) == true;
+    final item = task;
+    return item != null &&
+        allows(s.user, 'moderation.decide', (
+          school: item.school,
+          campus: item.campus,
+          module: item.module,
+        ), groupId: item.groupId) &&
+        (target == null || canDecide);
+  }
+
+  bool get valid =>
+      authorized &&
+      validDecision(
+        user: s.user,
+        actions: actions,
+        action: action,
+        module: module,
+        reason: reason,
+        kind: spec,
+        category: category,
+      );
 
   Future<void> send() async {
     if (!valid || loading) return;
@@ -369,7 +406,7 @@ class _TriageState extends State<ModerationTriageScreen> {
       if (current(v)) setState(() => loading = false);
     }
     if (!mounted) return;
-    if (target != null) {
+    if (target != null && !scopedQueue) {
       Navigator.of(context).pop();
     } else {
       await load();
@@ -389,7 +426,11 @@ class _TriageState extends State<ModerationTriageScreen> {
             : (kind.quickReject.isEmpty ? kind.quickHide : kind.quickReject);
     final canNext = index + 1 < rows.length || after != null;
     final canAct =
-        !locked && !loading && error == null && (direct || data != null);
+        available &&
+        !locked &&
+        !loading &&
+        error == null &&
+        (direct || data != null);
     return Scaffold(
       appBar: AppBar(
         title: Text(c.tr(target == null ? 'me.workbench' : 'quick.title')),
@@ -413,19 +454,32 @@ class _TriageState extends State<ModerationTriageScreen> {
                         ? null
                         : () {
                             direct = true;
+                            scopedQueue = false;
                             load();
                           },
                     child: Text(c.tr('quick.direct')),
                   ),
-                if (target!.decide(s.user))
+                if (canDecide)
                   TextButton(
                     onPressed: loading
                         ? null
                         : () {
                             direct = false;
+                            scopedQueue = false;
                             load();
                           },
                     child: Text(c.tr('quick.task')),
+                  ),
+                if (canDecide)
+                  TextButton(
+                    onPressed: loading
+                        ? null
+                        : () {
+                            direct = false;
+                            scopedQueue = true;
+                            load();
+                          },
+                    child: Text(c.tr('quick.triage')),
                   ),
               ],
             )
@@ -467,6 +521,11 @@ class _TriageState extends State<ModerationTriageScreen> {
           if (canAct)
             StackList(key: ValueKey(version), [
               if (data != null) ...[
+                if (target != null && !scopedQueue && rows.length > 1)
+                  Choice<int>(c.tr('quick.task'), index, {
+                    for (final entry in rows.indexed)
+                      entry.$1: entry.$2.ticketNo,
+                  }, (value) => load(position: value)),
                 Dismissible(
                   key: ValueKey(data.id),
                   dismissThresholds: const {
@@ -482,6 +541,19 @@ class _TriageState extends State<ModerationTriageScreen> {
                   },
                   child: _caseCard(c, data),
                 ),
+                if (data.module == 'wiki' && data.contentKind == 'wiki_submit')
+                  SizedBox(
+                    height: MediaQuery.sizeOf(c).height * .46,
+                    child: CustomScrollView(
+                      primary: false,
+                      slivers: [
+                        WikiChanges(
+                          data.preview.originalBody ?? '',
+                          data.preview.proposedBody ?? '',
+                        ),
+                      ],
+                    ),
+                  ),
                 for (final a in data.preview.attachments ?? <Attachment>[])
                   Run(
                     a.filename,
@@ -525,18 +597,21 @@ class _TriageState extends State<ModerationTriageScreen> {
                     child: Text(c.tr('quick.clearCategory')),
                   ),
               ],
-              Input(
-                c.tr('quick.reason'),
-                (v) => setState(() => reason = v),
-                initial: reason,
-                multiline: true,
+              TextFormField(
+                initialValue: reason,
+                onChanged: (v) => setState(() => reason = v),
+                minLines: 3,
+                maxLines: 8,
+                maxLength: 500,
+                decoration: InputDecoration(
+                  labelText: c.tr('quick.reason'),
+                  border: const OutlineInputBorder(),
+                ),
               ),
-              if (reveal != null)
+              if (reveal != null && revealed == null)
                 Run(
                   c.tr('quick.reveal'),
-                  s.user?.isSuperAdmin == true || reason.trim().isNotEmpty
-                      ? showAuthor
-                      : null,
+                  validReason(s.user, reason) ? showAuthor : null,
                 ),
               if (revealed != null) Text(revealed!),
             ]),
@@ -586,6 +661,7 @@ class _TriageState extends State<ModerationTriageScreen> {
 
 String moderationModuleLabel(BuildContext c, String module) {
   final keys = {
+    'wiki': 'quick.modules.wiki',
     'reviews': 'quick.modules.reviews',
     'community': 'quick.modules.community',
     'resources': 'quick.modules.resources',
@@ -681,8 +757,10 @@ Widget _caseCard(BuildContext c, TaskDetail data) {
         preview.title,
         caption: [
           if (preview.body.isNotEmpty) preview.body,
-          if (preview.originalBody != null) '− ${preview.originalBody}',
-          if (preview.proposedBody != null) '+ ${preview.proposedBody}',
+          if (data.contentKind != 'wiki_submit' && preview.originalBody != null)
+            '− ${preview.originalBody}',
+          if (data.contentKind != 'wiki_submit' && preview.proposedBody != null)
+            '+ ${preview.proposedBody}',
           for (final field in preview.fields ?? <Field2>[])
             _fieldText(c, data.module, field),
         ].join('\n'),

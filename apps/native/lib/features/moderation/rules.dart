@@ -1,12 +1,11 @@
 import '../../api/generated/api.dart';
 
+final _board = RegExp(r'^wiki\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$');
+
 bool queueGrant(Grant g) =>
     g.permission == 'moderation.decide' &&
     (g.groupId == '*' ||
-        (g.school != '*' &&
-            g.module == 'wiki' &&
-            RegExp(r'^wiki\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$')
-                .hasMatch(g.groupId)));
+        (g.school != '*' && g.module == 'wiki' && _board.hasMatch(g.groupId)));
 
 typedef Scope = ({String school, String campus, String module});
 
@@ -67,6 +66,14 @@ typedef CardTarget = ({
 });
 
 CardTarget targetOf(Object model) => switch (model) {
+  WikiPage p => (
+    scope: (school: p.school, campus: p.campus, module: 'wiki'),
+    id: p.id,
+    revision: p.revision.versionNo,
+    state: 'published',
+    reveal: null,
+    extra: const <String>[],
+  ),
   Group g => (
     scope: (school: g.school, campus: g.campus ?? '', module: 'groups'),
     id: g.id,
@@ -113,26 +120,40 @@ CardTarget targetOf(Object model) => switch (model) {
 };
 
 extension Rights on CardTarget {
-  bool direct(Principal? p) => allows(
-    p,
-    '${scope.module}.moderate',
-    scope,
-    groupId: scope.module == 'groups' ? id : '*',
-  );
-  bool decide(Principal? p) => allows(p, 'moderation.decide', scope);
+  bool direct(Principal? p) =>
+      scope.module != 'wiki' &&
+      allows(
+        p,
+        '${scope.module}.moderate',
+        scope,
+        groupId: scope.module == 'groups' ? id : '*',
+      );
+  bool decide(Principal? p, {String board = ''}) {
+    if (scope.module == 'wiki' && !_board.hasMatch(board)) return false;
+    return allows(
+      p,
+      'moderation.decide',
+      scope,
+      groupId: scope.module == 'wiki' ? board : '*',
+    );
+  }
+
   bool canReveal(Principal? p) =>
       reveal != null && allows(p, '${scope.module}.author.read', scope);
-  List<String> get actions => switch (state) {
-    'withdrawn' || 'deleted' || 'archived' => [],
-    'removed' => ['restore'],
-    'hidden' => ['restore', 'remove'],
-    'published' => ['hide', 'remove', ...extra],
-    _ => [
-      if (scope.module == 'reviews' || scope.module == 'groups') 'approve',
-      if (scope.module == 'reviews') 'reject',
-      'remove',
-    ],
-  };
+  List<String> get actions => scope.module == 'wiki'
+      ? const []
+      : switch (state) {
+          'withdrawn' || 'deleted' || 'archived' => [],
+          'removed' => ['restore'],
+          'hidden' => ['restore', 'remove'],
+          'published' => ['hide', 'remove', ...extra],
+          _ => [
+            if (scope.module == 'reviews' || scope.module == 'groups')
+              'approve',
+            if (scope.module == 'reviews') 'reject',
+            'remove',
+          ],
+        };
 }
 
 bool needsCategory(String action, KindSpec? kind, String module) {
@@ -147,6 +168,13 @@ bool needsCategory(String action, KindSpec? kind, String module) {
       kind != null && action == 'approve';
 }
 
+bool validReason(Principal? user, String reason) {
+  final text = reason.trim();
+  return user != null &&
+      (user.isSuperAdmin || text.isNotEmpty) &&
+      text.runes.length <= 500;
+}
+
 bool validDecision({
   required Principal? user,
   required List<String> actions,
@@ -156,7 +184,6 @@ bool validDecision({
   KindSpec? kind,
   ViolationCategory? category,
 }) =>
-    user != null &&
-    (user.isSuperAdmin || reason.trim().isNotEmpty) &&
+    validReason(user, reason) &&
     actions.contains(action) &&
     (!needsCategory(action, kind, module) || category != null);

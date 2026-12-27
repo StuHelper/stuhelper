@@ -5,6 +5,19 @@
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready}}">
       <text class="notice" wx:if="{{model.context}}">{{model.context}}</text>
+      <text class="caption" wx:if="{{model.expiry}}">{{model.expiry}}</text>
+      <view wx:if="{{model.conflict}}" class="card">
+        <text class="strong">{{msg['academic.editor.conflict']}}</text>
+        <t-button size="small" variant="outline" data-action="latest" bind:tap="act">{{msg['academic.editor.loadLatest']}}</t-button>
+        <block wx:if="{{model.latest}}">
+          <text>{{model.latest.title || msg['academic.editor.untitled']}}</text>
+          <text class="body">{{model.latest.body}}</text>
+          <view class="row">
+            <t-button size="small" data-action="useLatest" bind:tap="act">{{msg['academic.editor.useLatest']}}</t-button>
+            <t-button size="small" data-action="keepMine" bind:tap="act">{{msg['academic.editor.keepMine']}}</t-button>
+          </view>
+        </block>
+      </view>
       <view wx:if="{{model.unavailable}}" class="card">
         <text class="title" wx:if="{{form.title}}">{{form.title}}</text>
         <text class="body">{{form.body}}</text>
@@ -19,6 +32,14 @@
           </t-tabs>
           <t-search shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" bind:submit="retry"/>
         </view>
+        <block wx:if="{{form.pickKind==='course' && !form.q}}">
+          <t-button wx:if="{{!model.showRecent}}" variant="text" size="small" data-action="recent" bind:tap="act">{{msg['academic.launcher.recent']}}</t-button>
+          <view class="group" wx:else>
+            <text class="strong">{{msg['academic.launcher.recent']}}</text>
+            <text wx:if="{{!model.recent.length}}" class="caption">{{msg['common.empty']}}</text>
+            <view class="list-row" aria-role="button" wx:for="{{model.recent}}" wx:key="id" data-route="editor" data-kind="course" data-id="{{item.id}}" bindtap="link">{{item.name}}</view>
+          </view>
+        </block>
         <view class="group">
           <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-route="editor" data-kind="{{form.pickKind}}" data-id="{{item.id}}" bindtap="link" hover-class="pressed">
             <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.course_code || item.title}}</text></view>
@@ -31,16 +52,20 @@
         <view class="card">
           <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <text class="title">{{msg['academic.kind.'+model.kind]}}</text>
-            <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
+            <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input maxlength="200" value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
             <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" maxlength="20000" data-field="body" bind:change="change" autosize/>
+            <text wx:if="{{!model.edit && model.kind!=='reply'}}" class="caption">{{model.isCourse?msg['academic.editor.courseWritingTip']:msg['academic.editor.templateHint']}}</text>
+            <text wx:if="{{flags.signed}}" class="caption">{{msg['academic.editor.signedHint']}}</text>
             <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" disabled="{{model.official}}" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
           </t-form>
         </view>
         <view class="card" wx:if="{{!model.edit && model.isCourse}}">
           <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
+            <text wx:if="{{model.prefilled}}" class="caption">{{msg['academic.enrollment.autoPrefilled']}}</text>
             <text class="title">{{msg['academic.editor.term']}}</text>
             <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="term" bind:change="change"/>
             <text wx:if="{{model.teachers.length}}" class="title">{{msg['academic.editor.teacher']}}</text>
+            <text class="caption">{{!model.terms.length?msg['academic.editor.noTerms']:!form.term?msg['academic.editor.teachersPending']:model.teachers.length?msg['academic.editor.teacherHint']:msg['academic.editor.noTeachers']}}</text>
             <t-checkbox wx:for="{{model.teachers}}" wx:key="id" label="{{item.name}}" checked="{{!!flags[item.id]}}" data-field="{{item.id}}" bind:change="change"/>
             <text class="title">{{msg['academic.enrollment.label']}}</text>
             <text wx:if="{{model.enrollmentLocked}}" class="muted">{{msg['academic.enrollment.status.' + (form.enrollment || 'unknown')]}} · {{msg['academic.enrollment.verifiedHint']}}</text>
@@ -67,10 +92,10 @@
             <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" bind:change="change"/>
           </t-form>
         </view>
-        <view class="row">
+        <view wx:if="{{!model.conflict}}" class="row">
           <t-button data-action="save" bind:tap="act" size="small" wx:if="{{!model.edit}}">{{msg['academic.editor.saveDraft']}}</t-button>
           <t-button wx:if="{{model.withdrawn}}" data-action="publish" data-mode="save" bind:tap="act" size="small">{{msg['academic.review.saveWithdrawn']}}</t-button>
-          <t-button data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
+          <t-button disabled="{{model.ineligible}}" data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
         </view>
       </block>
     </block>

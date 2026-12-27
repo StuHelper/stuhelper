@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "受領確認の備考（任意）",
   "openPlatform.authorizedApps.partial": "選択した権限を取り消す",
   "openPlatform.authorizedApps.partialConfirm": "次の権限だけを取り消しますか？",
-  "openPlatform.authorizedApps.fullConfirm": "このアプリの権限をすべて取り消しますか？"
+  "openPlatform.authorizedApps.fullConfirm": "このアプリの権限をすべて取り消しますか？",
+  "openPlatform.authorize.paste": "アプリが提供した認可リンクを省略せずに貼り付けてください",
+  "openPlatform.authorize.preview": "認可リクエストを確認",
+  "openPlatform.authorize.callbackUnavailable": "WeChat ではこのコールバックを開けません。認可済みアプリを確認するか、連携アプリからブラウザで認可をやり直してください。",
+  "openPlatform.webhooks.edit": "Webhook を編集",
+  "openPlatform.developers.showSecret": "シークレットを表示",
+  "openPlatform.scopes.public_reviews:read": "公開レビューの読み取り"
 }

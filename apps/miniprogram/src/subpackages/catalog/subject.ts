@@ -1,10 +1,12 @@
-import { HttpError, isTerminalDenial, ratingLevels, ratingState } from '@stuhelper/client-core'
-import { has } from '../../runtime/routes'
-import { t } from '../../runtime/i18n'
-import { session, type Schema } from '../../runtime/session'
+import { HttpError, isTerminalDenial, formatInstant } from '@stuhelper/client-core'
+import { recordCampusVisit } from '../../pages/discover-visits'
+import { allowed, has } from '../../runtime/routes'
+import { t, ui } from '../../runtime/i18n'
+import { onClear, session, type Schema } from '../../runtime/session'
 import { screen, pagination, favorite } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
-import { reviewExpansion } from './actions'
+import { projectStats, trends } from './ratings'
+import { reviewExpansion, reviewFacts } from './actions'
 
 function stripTags(html?: string) {
   return (html ?? '')
@@ -20,10 +22,18 @@ const initial = () => ({
     titleKey: '',
     homepage: null,
     homepagePhoto: '',
+    profileSections: [],
+    profileFacts: [],
+    trends: [],
+    distribution: [],
+    filters: [],
+    media: [],
+    termStats: '',
     section: '',
     links: [],
     offerings: [],
     bars: [],
+    radar: [],
     samples: '',
     insufficient: false,
     methods: [],
@@ -62,18 +72,109 @@ Page(
       school = '',
       shortCode = '',
       revealContacts = false
-    const list = pagination(
-      v,
-      async (cursor) =>
-        (
-          await api().GET('/api/v1/schools/{school}/reviews', {
-            signal: v.signal,
-            params: { path: { school }, query: { target_kind: kind, target_id: id, cursor } },
-          })
-        ).data!,
-    )
+    let section = 'overview'
+    let summary: Schema['ReviewSummary'] | undefined
+    let currentStats: Schema['ReviewSummary'] | undefined
+    let courses: Schema['Course'][] = []
+    let options: Schema['Composer'] | undefined
+    const sortKeys = {
+      votes: 'academic.feed.upvotes',
+      recent: 'academic.feed.newest',
+      rating: 'browse.mostRecommended',
+      replies: 'academic.replies.title',
+    }
+    type Sort = keyof typeof sortKeys
+    let sort: Sort = 'votes'
+    const selected: Record<string, string> = {}
+    const teaching = () => section === 'teaching'
+    const mentor = () => kind === 'teacher' && !teaching()
+    const feed = () => section === 'reviews' || teaching()
+    function filters() {
+      const group = (field: string, label: string, rows: { id: string; name: string }[]) => ({
+        field,
+        label,
+        active: selected[field] || '',
+        choices: [
+          { id: '', name: t('common.all') },
+          ...rows.map(({ id, name }) => ({ id, name })),
+        ],
+      })
+      // A teacher composer is for mentor comments. Teaching terms come from course contributions.
+      const terms = teaching()
+        ? (summary?.terms ?? []).map((row) => ({ id: row.term_id, name: row.term_name }))
+        : (options?.terms ?? [])
+      return [
+        ...(!mentor() && terms.length ? [group('term', 'academic.feed.term', terms)] : []),
+        ...(teaching() && courses.length ? [group('course', 'academic.course', courses)] : []),
+        ...(kind === 'course' && options?.teachers.length
+          ? [group('teacher', 'academic.feed.teacher', options.teachers)]
+          : []),
+        {
+          field: 'sort',
+          label: 'academic.feed.sort',
+          active: sort,
+          choices: Object.entries(sortKeys).map(([id, key]) => ({ id, name: t(key) })),
+        },
+      ]
+    }
+    const list = pagination(v, async (cursor) => {
+      const query = {
+        target_kind: mentor() ? ('teacher' as const) : ('course' as const),
+        kind: mentor() ? ('mentor' as const) : ('course' as const),
+        target_id: teaching() ? selected.course || undefined : id,
+        teacher_id: teaching() ? id : mentor() ? undefined : selected.teacher || undefined,
+        term_id: mentor() ? undefined : selected.term || undefined,
+        cursor,
+        sort,
+      }
+      const { data } = await api().GET('/api/v1/schools/{school}/reviews', {
+        params: { path: { school }, query },
+        signal: v.signal,
+      })
+      return { ...data!, items: data!.items.map((r) => ({ ...r, ...reviewFacts(r) })) }
+    })
+    async function loadFeed() {
+      v.set({ items: [], more: false })
+      if (kind === 'course' && !options) {
+        const { data } = await api().GET('/api/v1/schools/{school}/reviews/composer', {
+          params: { path: { school }, query: { target_kind: kind, target_id: id } },
+          signal: v.signal,
+        })
+        if (data?.target_id === id) options = data
+      }
+      v.set({ filters: filters() })
+      await list()
+    }
+    let media: Schema['HomepageBodyMediaItem'][] = []
+    let photoSrc = ''
+    let canReveal = false
+    let generation = 0
+    if (kind === 'teacher') {
+      // The general subject page stays mounted in the background. Invalidate
+      // the response even if it resolves after the app returns to foreground.
+      const off = onClear((reason) => {
+        if (reason !== 'background' || v.signal.aborted) return
+        generation++
+        canReveal = revealContacts = false
+        media = []
+        photoSrc = ''
+        v.files.clear()
+        v.set({
+          homepage: null,
+          homepagePhoto: '',
+          revealContacts: false,
+          profileFacts: [],
+          profileSections: [],
+          media: [],
+          synced: '',
+          reloadHomepage: true,
+        })
+      })
+      v.signal.addEventListener('abort', off, { once: true })
+    }
     async function loadHomepage() {
-      if (kind !== 'teacher' || !school || !shortCode) return
+      if (kind !== 'teacher' || !school || !shortCode || !session.foreground) return
+      const current = ++generation
       const res = await api().GET('/api/v1/schools/{school}/teachers/{short_code}/homepage', {
         signal: v.signal,
         params: {
@@ -81,20 +182,128 @@ Page(
           query: revealContacts ? { reveal_contacts: true } : {},
         },
       })
+      if (current !== generation || v.signal.aborted || !session.foreground) return
       const hp = res.data
-      let photoSrc = ''
-      if (hp?.profile?.photo?.url) {
-        const opened = await v.files.open(hp.profile.photo.url, 'image/png', 1024, {
-          inline: true,
-        })
-        photoSrc = opened.image ?? ''
+      const profile = hp?.page_visibility === 'visible' ? hp.profile : undefined
+      if (profile?.photo?.url && !photoSrc) {
+        const expected =
+          '/api/v1/schools/' +
+          encodeURIComponent(school) +
+          '/teachers/' +
+          encodeURIComponent(shortCode) +
+          '/homepage/photo'
+        if (profile.photo.url === expected) {
+          const opened = await v.files.open(expected, 'image/png', 1024, {
+            inline: true,
+            noStore: true,
+          })
+          if (current !== generation || v.signal.aborted || !session.foreground) return
+          photoSrc = opened.image ?? ''
+        }
       }
+      if (!profile?.photo && photoSrc) {
+        v.files.release(photoSrc)
+        photoSrc = ''
+      }
+      canReveal = !!(profile && hp?.contacts_available)
+      revealContacts = !!(canReveal && hp?.contacts_revealed)
+      const profileFacts = profile
+        ? [
+            ...(['unit', 'position', 'education', 'degree', 'discipline', 'hire_date'] as const)
+              .filter((field) => profile[field])
+              .map((field) => ({
+                label: t('teacherHomepage.fields.' + field),
+                value: profile[field],
+              })),
+            ...(profile.extra_fields ?? []),
+            ...(profile.supervisors?.length
+              ? [
+                  {
+                    label: t('teacherHomepage.fields.supervisors'),
+                    value: profile.supervisors
+                      .map((s) => t('teacherHomepage.supervisors.' + s))
+                      .join(' · '),
+                  },
+                ]
+              : []),
+          ]
+        : []
+      const profileSections = profile
+        ? [
+            { title: t('teacherHomepage.fields.biography'), html: profile.biography_html },
+            { title: t('teacherHomepage.fields.research'), html: profile.research_html },
+            ...(profile.sections ?? []),
+          ]
+            .map(({ title, html }) => ({ title, text: stripTags(html) }))
+            .filter((s) => s.text)
+        : []
+      media = profile?.body_media ?? []
       v.set({
-        homepage: hp ?? null,
+        reloadHomepage: false,
+        homepage: hp
+          ? {
+              contacts_revealed: revealContacts,
+              can_manage: hp.can_manage,
+              page_visibility: hp.page_visibility,
+              contacts_available: canReveal,
+              profile: profile
+                ? {
+                    name: profile.name,
+                    email: profile.email,
+                    phone: profile.phone,
+                    office_location: profile.office_location,
+                    source_url: profile.source_url,
+                  }
+                : null,
+            }
+          : null,
         homepagePhoto: photoSrc,
-        homepageBio: stripTags(hp?.profile?.biography_html),
-        homepageResearch: stripTags(hp?.profile?.research_html),
+        profileFacts,
+        profileSections,
+        media: media.map(({ id, title, link_url, asset_url }) => ({
+          id,
+          title,
+          link_url,
+          image: !!asset_url,
+        })),
+        synced: profile?.fetched_at
+          ? t('teacherHomepage.fetchedAt', {
+              time: formatInstant(profile.fetched_at, ui.loadedLocale),
+            })
+          : '',
         revealContacts,
+      })
+    }
+    let offerings: (Schema['TermOffering'] & { enrolled: boolean })[] = []
+    let taught: Schema['CourseItem'][] = []
+    let nextTaught: string | undefined
+    async function taughtCourses(more = false) {
+      if (
+        kind !== 'teacher' ||
+        section !== 'links' ||
+        !shortCode ||
+        !allowed('subject', school) ||
+        (more && !nextTaught)
+      )
+        return
+      const { data } = await api().GET('/api/v1/schools/{school}/courses', {
+        params: {
+          path: { school },
+          query: { teacher_code: shortCode, cursor: more ? nextTaught : undefined },
+        },
+        signal: v.signal,
+      })
+      taught = more ? [...taught, ...data!.items] : data!.items
+      nextTaught = data!.next_cursor
+      v.set({
+        taught: true,
+        links: taught.map(({ id, name, short_code, course_code }) => ({
+          id,
+          name,
+          short_code,
+          course_code,
+        })),
+        more: !!nextTaught,
       })
     }
     async function loadOfferings() {
@@ -109,7 +318,7 @@ Page(
       const enrolledTerms = new Set(
         (enrRes.data ?? []).filter((e) => e.course_id === id).map((e) => e.term_id),
       )
-      const offerings = (offRes.data ?? []).map((o: Schema['TermOffering']) => ({
+      offerings = (offRes.data ?? []).map((o: Schema['TermOffering']) => ({
         ...o,
         enrolled: enrolledTerms.has(o.term_id),
       }))
@@ -120,27 +329,11 @@ Page(
         params: { path: { school }, query: { target_kind: kind, ids: id } },
         signal: v.signal,
       })
-      const summary = data!.items.find((row) => row.target_id === id)
-      const levels = ratingLevels(summary)
-      const bars = levels
-        ? (['quality', 'difficulty', 'grading', 'workload', 'recommendation'] as const).map(
-            (key) => ({
-              label: t('academic.dimensions.' + key),
-              percent: levels[key] * 20,
-              level: t('academic.ratings.' + key + '.level' + levels[key]),
-            }),
-          )
-        : []
-      const methods = Object.entries(summary?.assessment_methods ?? {})
-        .filter(([, count]) => count > 0)
-        .map(([method, count]) => ({ label: t('academic.assessment.methods.' + method), count }))
-      const state = summary && ratingState(summary)
-      const samples = !summary
-        ? t('browse.notEnoughData')
-        : state === 'empty'
-          ? t('browse.noReviews')
-          : t('academic.stats.reviews', { count: summary.review_count })
-      v.set({ bars, methods, samples, insufficient: state === 'unrated' })
+      summary = data!.items.find(
+        (row) => row.target_id === id && (!row.target_kind || row.target_kind === kind),
+      )
+      currentStats = summary
+      v.set({ ...projectStats(summary), trends: trends(summary), termStats: '' })
     }
     async function resources() {
       const { data } = await api().GET('/api/v1/schools/{school}/resources', {
@@ -156,7 +349,11 @@ Page(
         '/api/v1/schools/{school}/courses/{short_code}/teacher-notes',
         { params: courseParams(), signal: v.signal },
       )
-      editable = !!data?.can_edit
+      editable = !!(
+        data?.can_edit &&
+        data.editable_teacher_id &&
+        !session.principal?.closure_effective_at
+      )
       const mine = data?.items.find((n) => n.mine && n.teacher_id === data.editable_teacher_id)
       v.set({ teacherNotes: data?.items ?? [], editable, hasNote: !!mine })
       v.fill({
@@ -166,15 +363,63 @@ Page(
       })
     }
     return {
+      project() {
+        if (summary) v.set({ ...projectStats(currentStats), trends: trends(summary) })
+        if (feed()) v.set({ filters: filters() })
+      },
       async section({ value }) {
-        v.set({ section: value, more: false })
+        if (!id || !['reviews', 'teaching', 'links', 'overview', 'resources'].includes(value))
+          return
+        if (value === 'resources' && (kind !== 'course' || !allowed('resources', school))) return
+        if (value === 'teaching' && kind !== 'teacher') return
+        if ((value === 'teaching' || value === 'reviews') && !allowed('review', school)) return
+        section = value
+        v.set({ section, more: value === 'links' && !!nextTaught })
         if (value === 'resources') await resources()
-        if (value === 'reviews') await list()
+        if (feed()) await loadFeed()
+      },
+      async filter({ field, value }) {
+        if (!feed() || !allowed('review', school)) return
+        const row = filters().find((row) => row.field === field)
+        if (!row?.choices.some((o) => o.id === value)) return
+        if (field === 'sort') sort = value as Sort
+        else selected[field] = value
+        await loadFeed()
+      },
+      async termStats({ value }) {
+        if (!summary || !allowed('review', school)) return
+        if (!value) {
+          currentStats = summary
+          return v.set({ ...projectStats(summary), termStats: '' })
+        }
+        if (!summary.terms.some((row) => row.term_id === value)) return
+        const { data } = await api().GET('/api/v1/schools/{school}/reviews/summary', {
+          params: {
+            path: { school },
+            query: { target_kind: kind, target_id: id, term_id: value },
+          },
+          signal: v.signal,
+        })
+        if (data?.target_id === id && data.target_kind === kind) {
+          currentStats = data
+          v.set({ ...projectStats(data), termStats: value })
+        }
+      },
+      async media({ id }) {
+        const item = media.find((m) => m.id === id)
+        const expected =
+          '/api/v1/schools/' +
+          encodeURIComponent(school) +
+          '/teachers/' +
+          encodeURIComponent(shortCode) +
+          '/homepage/images/'
+        if (item?.asset_url?.startsWith(expected) && item.kind === 'image') {
+          await v.files.open(item.asset_url, 'image/png', 1024, { noStore: true })
+        }
       },
       offerings() {
-        v.set({ section: 'overview', more: false }, () =>
-          v.scroll.revealAnchor('offerings', -110, 200),
-        )
+        section = 'overview'
+        v.set({ section, more: false }, () => v.scroll.revealAnchor('offerings', -110, 200))
       },
       async note() {
         if (!editable) return
@@ -202,6 +447,32 @@ Page(
         await loadNotes()
       },
       async load() {
+        if (v.query.kind && v.query.kind !== 'course' && v.query.kind !== 'teacher')
+          throw new HttpError(422, 'invalid')
+        section = 'overview'
+        offerings = []
+        taught = []
+        nextTaught = undefined
+        editable = false
+        options = undefined
+        summary = undefined
+        media = []
+        canReveal = false
+        if (photoSrc) v.files.release(photoSrc)
+        photoSrc = ''
+        for (const field of Object.keys(selected)) delete selected[field]
+        v.set({
+          homepage: null,
+          homepagePhoto: '',
+          profileSections: [],
+          profileFacts: [],
+          media: [],
+          items: [],
+          trends: [],
+          samples: '',
+          teacherNotes: [],
+          editable: false,
+        })
         const data =
           kind === 'course'
             ? (
@@ -224,6 +495,28 @@ Page(
         school = data.school.slug
         shortCode = subject.short_code
         revealContacts = false
+        courses = 'courses' in data ? data.courses : []
+        const facts = [
+          data.campus?.name,
+          'course' in data ? data.category?.name : undefined,
+          'course' in data ? data.nature?.name : undefined,
+          'course' in data && data.course.credits != null
+            ? t('academic.subject.credits', { credits: data.course.credits })
+            : undefined,
+          'course' in data && data.course.hours != null
+            ? t('academic.subject.hours') + ' · ' + data.course.hours
+            : undefined,
+          'course' in data ? data.course.english_name : data.teacher.homepage_url,
+          subject.aliases?.length
+            ? t('academic.subject.aliases') + ' · ' + subject.aliases.join(' · ')
+            : undefined,
+          'course' in data && data.course.former_names?.length
+            ? t('academic.subject.formerNames') + ' · ' + data.course.former_names.join(' · ')
+            : undefined,
+          'course' in data && data.course.former_codes?.length
+            ? t('academic.subject.formerCodes') + ' · ' + data.course.former_codes.join(' · ')
+            : undefined,
+        ].filter(Boolean)
         if (kind === 'course' && !session.principal?.closure_effective_at) {
           await api()
             .POST('/api/v1/schools/{school}/courses/{short_code}/visit', {
@@ -240,41 +533,67 @@ Page(
           section: 'overview',
           more: false,
           department: data.department?.name,
+          facts,
+          redirected: !!data.redirected_from,
           bars: [],
+          radar: [],
           methods: [],
           subject,
           school: data.school,
           offerings: [],
           homepage: null,
           homepagePhoto: '',
+          taught: false,
           links: 'course' in data ? data.teachers : data.courses,
         })
+        recordCampusVisit({ school, kind, code: shortCode, title: subject.name })
         await loadSections([
           loadOfferings(),
           loadHomepage(),
           has('reviews') ? loadStats() : undefined,
-          kind === 'course' ? loadNotes() : undefined,
+          kind === 'course' && has('reviews') ? loadNotes() : undefined,
         ])
       },
-      more: () => list(true),
+      more: () => (feed() && allowed('review', school) ? list(true) : taughtCourses(true)),
+      taughtCourses: () => taughtCourses(),
       toggleReview: reviewExpansion(v),
+      reloadHomepage: loadHomepage,
       async toggleContacts() {
+        if (!canReveal) return
+        if (revealContacts) v.set({ homepage: null, revealContacts: false })
         revealContacts = !revealContacts
         await loadHomepage()
       },
       async enroll({ term, cls }) {
-        if (!school || !term || !id) return
+        if (
+          kind !== 'course' ||
+          !school ||
+          !term ||
+          !id ||
+          session.principal?.closure_effective_at
+        )
+          return
+        const offering = offerings.find((row) => row.term_id === term && !row.enrolled)
+        const section = offering?.classes.find((item) => item.id === cls)
+        if (!offering || (!section && (cls || offering.classes.length))) return
         await api().POST('/api/v1/me/enrollments', {
           params: mutation(),
           signal: v.signal,
-          body: { school, term_id: term, course_id: id, class_id: cls || undefined },
+          body: {
+            school,
+            term_id: term,
+            course_id: id,
+            class_id: section?.id,
+            teacher_ids: section?.teachers.map((t) => t.id),
+          },
         })
+        offering.enrolled = true
         v.done('academic.offerings.added')
         await loadOfferings()
       },
       async save() {
-        await favorite(kind, id)
-        v.done('favorites.saved')
+        if (!id || !has('favorites') || session.principal?.closure_effective_at) return
+        await favorite(v, kind, id)
       },
     }
   }, { initial }),

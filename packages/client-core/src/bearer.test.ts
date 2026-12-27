@@ -270,3 +270,141 @@ it('blocks missing, ambiguous or memory-only export authorization', async () => 
     await expect(client.downloadBlob(path, new AbortController().signal)).rejects.toMatchObject({ status: 403 })
   }
 })
+
+const sseHeaders = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'private, no-store' }
+function eventsFixture() {
+  const start = deferred<WechatRequestOptions>()
+  let chunk!: (res: { data: ArrayBuffer }) => void
+  let headers!: (res: { header: Record<string, string>; statusCode?: number }) => void
+  const abort = vi.fn()
+  const transport = createWechatTransport({
+    request(options) {
+      start.resolve(options)
+      return {
+        abort,
+        onHeadersReceived(fn) { headers = fn },
+        onChunkReceived(fn) { chunk = fn },
+      }
+    },
+  })
+  const { client } = setup({ transport })
+  const bytes: number[] = []
+  const pending = client.api(undefined, {
+    requireNoStore: true,
+    onEventChunk: (part) => bytes.push(...part),
+  }).POST('/api/v1/auth/sessions/revoke-others', {
+    headers: { Accept: 'text/event-stream' }, parseAs: 'arrayBuffer',
+  })
+  return {
+    client, pending, abort, bytes, started: start.promise,
+    send: (...data: number[]) => chunk({ data: new Uint8Array(data).buffer }),
+    start: (statusCode?: number, header = sseHeaders) => headers({ header, statusCode }),
+  }
+}
+
+it('delivers only authorized event bytes incrementally and drops late chunks on session change', async () => {
+  const f = eventsFixture()
+  const task = await f.started
+  expect(task.enableChunked).toBe(true)
+  f.start(200)
+  f.send(226, 130)
+  f.send(172)
+  expect(f.bytes).toEqual([226, 130, 172])
+  f.client.clear()
+  f.send(65)
+  await expect(f.pending).rejects.toMatchObject({ name: 'AbortError' })
+  expect(f.abort).toHaveBeenCalledOnce()
+  expect(f.bytes).toHaveLength(3)
+})
+
+it('streams on hosts with headers alone once the origin confirms a full success', async () => {
+  const f = eventsFixture()
+  const task = await f.started
+  const header = { ...sseHeaders, 'X-StuHelper-Stream-Status': '200' }
+  f.start(undefined, header)
+  f.send(65)
+  expect(f.bytes).toEqual([65])
+  task.success({ statusCode: 200, header, data: new ArrayBuffer(0) })
+  await f.pending
+  expect(f.bytes).toEqual([65])
+})
+
+it.each([206, 307, 403])('ignores the stream marker on an actual %i response', async statusCode => {
+  const f = eventsFixture()
+  const task = await f.started
+  const header = { ...sseHeaders, 'X-StuHelper-Stream-Status': '200' }
+  f.start(statusCode, header)
+  f.send(65)
+  expect(f.bytes).toEqual([])
+  task.success({ statusCode, header, data: new ArrayBuffer(0) })
+  await expect(f.pending).rejects.toThrow()
+  expect(f.bytes).toEqual([])
+})
+
+it('defers chunks until final status in hosts with no early status code', async () => {
+  const f = eventsFixture()
+  const task = await f.started
+  f.start()
+  f.send(65)
+  expect(f.bytes).toEqual([])
+  task.success({ statusCode: 200, header: sseHeaders, data: new ArrayBuffer(0) })
+  await f.pending
+  expect(f.bytes).toEqual([65])
+  f.send(66)
+  expect(f.bytes).toEqual([65])
+})
+
+it.each(['private', 'private, x=",no-store,"', 'no-store-later'])(
+  'withholds chunks, evicts old validators and rejects a bad response policy %s',
+  async (policy) => {
+    const f = eventsFixture()
+    const task = await f.started
+    const header = { ...sseHeaders, 'Cache-Control': policy }
+    f.start(200, header)
+    f.send(42)
+    task.success({ statusCode: 200, header, data: new ArrayBuffer(0) })
+    await expect(f.pending).rejects.toThrow()
+    expect(f.bytes).toEqual([])
+    const requests: Request[] = []
+    const { client } = setup({ transport: async r => {
+      requests.push(r)
+      return Response.json({ id: 'one' }, { headers: { ETag: '"a"', 'Cache-Control': 'private' } })
+    } })
+    await client.api().GET(session)
+    expect(client.cache.size).toBe(1)
+    await expect(client.api(undefined, { requireNoStore: true }).GET(session)).rejects.toThrow()
+    expect(requests.at(-1)?.headers.has('If-None-Match')).toBe(false)
+    expect(client.cache.size).toBe(0)
+  },
+)
+
+it.each([['memory_only',false],['public_cacheable',false],['explicit_export',true]] as const)(
+  'only streams a user export with the explicit purpose (%s)',
+  async (purpose, permitted) => {
+    const header = { 'X-StuHelper-Delivery-Purpose': purpose, 'Cache-Control': 'no-store' }
+    const written: number[] = []
+    const transport = createWechatTransport({
+      request(options) {
+        expect(options.enableChunked).toBe(true)
+        expect(options.redirect).toBe('manual')
+        queueMicrotask(() => options.success({ statusCode:200, header, data:new ArrayBuffer(0) }))
+        return {
+          abort() {},
+          onHeadersReceived(send) { send({ statusCode:200, header }) },
+          onChunkReceived(send) { send({data: new Uint8Array([1,2]).buffer}) },
+        }
+      },
+    })
+    const { client } = setup({ transport })
+    const pending = client.api(undefined, {
+      requireNoStore: true,
+      onExportChunk: part => written.push(...part),
+    }).GET('/api/v1/resources/{short_code}/files/{file_id}/download', {
+      params: { path: { short_code:'1234567890',file_id:'file' }, query: {ticket:'example'} },
+      parseAs: 'arrayBuffer',
+    })
+    if (permitted) await pending
+    else await expect(pending).rejects.toThrow()
+    expect(written).toEqual(permitted ? [1,2] : [])
+  },
+)

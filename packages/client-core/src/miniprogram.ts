@@ -1,4 +1,4 @@
-import { bufferedResponse, HttpError } from './http'
+import { bufferedResponse, hasNoStore, HttpError, type ChunkDelivery } from './http'
 
 // Only wx.request's fail callback reports a transport failure. Setup, decoding
 // and other JavaScript errors keep their identity and use the internal message.
@@ -12,6 +12,8 @@ export interface WechatRequestOptions {
   header: Record<string, string>
   data?: ArrayBuffer
   responseType: 'arraybuffer'
+  enableChunked?: boolean
+  redirect?: 'manual'
   dataType: 'text'
   success: (response: {
     statusCode: number
@@ -22,13 +24,71 @@ export interface WechatRequestOptions {
 }
 
 type WechatNetwork = {
-  request(options: WechatRequestOptions): { abort(): void }
+  request(options: WechatRequestOptions): {
+    abort(): void
+    onHeadersReceived?(fn: (r: { header: Record<string, string>; statusCode?: number }) => void): void
+    onChunkReceived?(fn: (r: { data: ArrayBuffer }) => void): void
+  }
+}
+
+// Some hosts report the status only in success(). Keep those bytes private
+// until both status and cache policy are known. Never stream a challenge or
+// error response to a view; the shared client still owns rotation and denial.
+function receiveChunks({ kind, consume }: ChunkDelivery) {
+  const bufferLimit = (kind === 'event' ? 2 : 8) * 1024 * 1024
+  let accepted = false
+  let total = 0
+  const waiting: Uint8Array[] = []
+  function headers({ header, statusCode }: { header: Record<string, string>; statusCode?: number }) {
+    const h = new Headers(header)
+    // onHeadersReceived may only expose the headers. An actual HTTP
+    // status, when present, must always win over the origin's signal.
+    const marker = h.get('X-StuHelper-Stream-Status')
+    const full = statusCode === undefined ? marker === '200' : statusCode === 200
+    accepted = full && (marker === null || marker === '200') &&
+      !h.has('Location') && !h.has('Content-Range') && hasNoStore(h) &&
+      (kind === 'export'
+        ? h.get('X-StuHelper-Delivery-Purpose') === 'explicit_export'
+        : h.get('Content-Type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream')
+    if (accepted) {
+      for (const bytes of waiting) consume(bytes)
+      waiting.length = 0
+    }
+  }
+  return {
+    headers,
+    add(data: ArrayBuffer) {
+      const bytes = new Uint8Array(data)
+      total += bytes.byteLength
+      if ((!accepted || kind === 'event') && total > bufferLimit)
+        throw new HttpError(413, 'payload_too_large')
+      if (accepted) consume(bytes)
+      else waiting.push(bytes)
+    },
+    finish(init: { header: Record<string, string>; statusCode: number }, data: ArrayBuffer) {
+      headers(init)
+      if (init.statusCode >= 200 && init.statusCode < 300) {
+        if (!accepted) throw new HttpError(403, 'forbidden')
+        // No chunk support: let the caller parse the final, buffered response.
+        if (!total && data?.byteLength > bufferLimit) throw new HttpError(413, 'payload_too_large')
+        return total ? new ArrayBuffer(0) : data
+      }
+      if (!waiting.length) return data
+      const body = new Uint8Array(total)
+      let offset = 0
+      for (const bytes of waiting) {
+        body.set(bytes, offset)
+        offset += bytes.byteLength
+      }
+      return body.buffer
+    },
+  }
 }
 
 export function createWechatTransport(
   wx = (globalThis as typeof globalThis & { wx: WechatNetwork }).wx,
 ) {
-  return async (request: Request) => {
+  return async (request: Request, chunks?: ChunkDelivery) => {
     const { signal, method, url } = request
     signal.throwIfAborted()
     const wireMethod = method === 'PATCH' ? 'POST' : method
@@ -58,11 +118,19 @@ export function createWechatTransport(
     }
     signal.throwIfAborted()
     return new Promise<Response>((resolve, reject) => {
-      const abort = () => {
-        reject(signal.reason)
+      const delivery = chunks && receiveChunks(chunks)
+      let settled = false
+      const abort = () => stop(signal.reason)
+      function cleanup() {
+        settled = true
+        signal.removeEventListener('abort', abort)
+      }
+      function stop(reason: unknown) {
+        if (settled) return
+        cleanup()
+        reject(reason)
         task.abort()
       }
-      const cleanup = () => signal.removeEventListener('abort', abort)
       const task = wx.request({
         url,
         header,
@@ -70,9 +138,12 @@ export function createWechatTransport(
         method: wireMethod,
         responseType: 'arraybuffer',
         dataType: 'text',
+        ...(delivery && { enableChunked: true, redirect: 'manual' as const }),
         success({ statusCode, header, data }) {
+          if (settled) return
           cleanup()
           try {
+            if (delivery) data = delivery.finish({ statusCode, header }, data)
             const empty = method === 'HEAD' || [204, 205, 304].includes(statusCode)
             const init = { status: statusCode, headers: header }
             const json = new Headers(header).get('Content-Type')?.includes('json')
@@ -91,8 +162,19 @@ export function createWechatTransport(
           else reject(error instanceof Error ? error : new HttpError(0, 'network'))
         },
       })
+      if (settled) return
       signal.addEventListener('abort', abort, { once: true })
-      if (signal.aborted) abort()
+      if (signal.aborted) return abort()
+      if (delivery) {
+        task.onHeadersReceived?.((info) => {
+          if (settled) return
+          try { delivery.headers(info) } catch (error) { stop(error) }
+        })
+        task.onChunkReceived?.(({ data }) => {
+          if (settled) return
+          try { delivery.add(data) } catch (error) { stop(error) }
+        })
+      }
     })
   }
 }

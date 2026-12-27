@@ -4,37 +4,75 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready}}">
+      <view class="row" wx:if="{{model.focused}}">
+        <text class="grow">{{msg['favorites.saved']}}</text>
+        <t-button size="small" data-action="filter" data-field="kind" data-value="" bind:tap="act">{{msg['common.all']}}</t-button>
+      </view>
       <view class="row">
         <t-icon name="download"/><text class="strong grow">{{msg['favorites.export']}}</text>
         <t-button size="small" data-action="exportAll" data-mode="copy" bind:tap="act">{{msg['openPlatform.common.copy']}}</t-button>
         <t-button size="small" data-action="exportAll" data-mode="file" bind:tap="act">{{msg['mp.exportFile']}}</t-button>
       </view>
       <view class="card">
-        <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+        <view class="row">
+          <text class="strong grow">{{model.folderLabel}}</text>
+          <t-button size="small" data-action="choose" data-mode="{{model.choosing?'close':'open'}}" bind:tap="act">{{model.choosing?msg['common.cancel']:msg['common.choose']}}</t-button>
+        </view>
+        <scroll-view wx:if="{{model.choosing}}" scroll-y class="folder-list">
+          <t-button block variant="text" data-action="filter" data-field="folder" data-value="" bind:tap="act">{{msg['common.all']}}</t-button>
           <t-radio-group value="{{form.folder}}" options="{{model.folders}}" data-field="folder" bind:change="change" data-action="list"/>
-          <t-form-item name="name" label="{{msg['favorites.name']}}"><t-input value="{{form.name}}" data-field="name" bind:change="change"/></t-form-item>
+        </scroll-view>
+        <t-form wx:if="{{!closing}}" required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form-item name="name" label="{{msg['favorites.name']}}"><t-input value="{{form.name}}" maxlength="{{80}}" data-field="name" bind:change="change"/></t-form-item>
           <view class="row">
-            <t-button wx:if="{{!closing}}" data-action="create" bind:tap="act" size="small">{{msg['favorites.create']}}</t-button>
+            <t-button data-action="create" disabled="{{busy || !form.name}}" bind:tap="act" size="small">{{msg['favorites.create']}}</t-button>
             <block wx:if="{{model.editable}}">
-              <t-button data-action="rename" bind:tap="act" size="small">{{msg['favorites.rename']}}</t-button>
-              <t-button data-action="remove" bind:tap="act" size="small" data-confirm="favorites.delete">{{msg['favorites.delete']}}</t-button>
+              <t-button data-action="rename" disabled="{{busy || !form.name}}" bind:tap="act" size="small">{{msg['favorites.rename']}}</t-button>
+              <t-button data-action="remove" bind:tap="act" size="small" theme="danger" data-confirm="favorites.migrate">{{msg['favorites.delete']}}</t-button>
             </block>
           </view>
         </t-form>
       </view>
-      <view class="card" wx:for="{{model.items}}" wx:key="id">
-        <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-          <view class="row"><text class="tag info">{{msg['search.kinds.'+item.target_kind]}}</text><text wx:if="{{!item.available}}" class="tag warn">{{msg['favorites.unavailable']}}</text></view>
-          <t-checkbox data-field="{{item.id}}" checked="{{!!flags[item.id]}}" label="{{item.title_snapshot || msg['favorites.unavailable']}}" bind:change="change"/>
-          <t-button wx:if="{{item.available && item.target_code && (item.target_kind !== 'wiki' || item.school_slug)}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
-        </t-form>
-      </view>
-      <view wx:if="{{model.items.length}}" class="card">
-        <text>{{msg['favorites.move']}}</text>
-        <t-radio-group value="{{form.destination}}" options="{{model.folders}}" data-field="destination" bind:change="change"/>
+      <scroll-view scroll-x class="strip group" show-scrollbar="{{false}}">
+        <view class="strip-row">
+          <text wx:for="{{model.kinds}}" wx:key="*this" class="tab {{form.kind===item?'selected':''}}" aria-role="button" data-field="kind" data-value="{{item}}" data-action="filter" bindtap="act">{{!item?msg['common.all']:item==='review'?msg['browse.reviews']:msg['search.kinds.'+item]}}</text>
+        </view>
+      </scroll-view>
+      <view class="card">
+        <t-input layout="vertical" label="{{msg['common.search']}}" clearable maxlength="{{150}}" confirm-type="search" value="{{form.q}}" data-field="q" bind:change="change"/>
         <view class="row">
-          <t-button data-action="move" bind:tap="act" size="small">{{msg['favorites.move']}}</t-button>
-          <t-button data-action="discard" bind:tap="act" size="small" data-confirm="favorites.remove">{{msg['favorites.remove']}}</t-button>
+          <t-button size="small" data-action="filter" data-field="sort" data-value="newest" theme="{{form.sort==='newest'?'primary':'default'}}" bind:tap="act">{{msg['favorites.newest']}}</t-button>
+          <t-button size="small" data-action="filter" data-field="sort" data-value="name" theme="{{form.sort==='name'?'primary':'default'}}" bind:tap="act">{{msg['resources.name']}}</t-button>
+          <t-button size="small" data-action="list" bind:tap="act" icon="search">{{msg['common.search']}}</t-button>
+        </view>
+      </view>
+      <view class="card row selection" wx:if="{{model.selected && !model.moving}}">
+        <text>{{model.selected}} / 100</text>
+        <t-button size="small" data-action="pick" bind:tap="act">{{msg['favorites.move']}}</t-button>
+        <t-button size="small" data-action="discard" bind:tap="act" theme="danger" data-confirm="favorites.remove">{{msg['favorites.remove']}}</t-button>
+        <t-button size="small" data-action="clear" bind:tap="act" variant="text">{{msg['common.cancel']}}</t-button>
+      </view>
+      <view id="move-folder" class="card" wx:if="{{model.moving}}">
+        <text class="title">{{msg['favorites.move']}}</text>
+        <scroll-view class="folder-list" scroll-y>
+          <t-radio-group value="{{form.destination}}" options="{{model.folders}}" data-field="destination" bind:change="change"/>
+        </scroll-view>
+        <view class="row">
+          <t-button data-action="move" disabled="{{busy || !form.destination || form.destination===model.current}}" bind:tap="act" theme="primary">{{msg['common.confirm']}}</t-button>
+          <t-button data-action="cancelMove" bind:tap="act">{{msg['common.cancel']}}</t-button>
+        </view>
+      </view>
+      <text class="empty" wx:if="{{!busy && !error && !model.items.length}}">{{msg['common.empty']}}</text>
+      <view class="card" wx:for="{{model.items}}" wx:key="id">
+        <view class="row"><text class="tag info">{{item.target_kind==='review'?msg['browse.reviews']:msg['search.kinds.'+item.target_kind]}}</text><text wx:if="{{!item.available}}" class="tag warn">{{msg['favorites.unavailable']}}</text></view>
+        <t-checkbox data-field="{{item.id}}" data-action="check" checked="{{!!flags[item.id]}}" disabled="{{closing || busy || model.moving || (model.selected>=100 && !flags[item.id])}}" label="{{item.title_snapshot || msg['favorites.unavailable']}}" bind:change="change"/>
+        <view class="row">
+          <t-button wx:if="{{item.linked}}" size="small" variant="text" data-kind="{{item.target_kind}}" data-school="{{item.school_slug}}" data-code="{{item.target_code}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
+          <block wx:if="{{!closing && !model.moving}}">
+            <t-button size="small" data-action="refresh" data-id="{{item.id}}" bind:tap="act">{{msg['common.refresh']}}</t-button>
+            <t-button size="small" data-action="pick" data-id="{{item.id}}" bind:tap="act">{{msg['favorites.move']}}</t-button>
+            <t-button size="small" data-action="discard" data-id="{{item.id}}" data-confirm="favorites.remove" theme="danger" variant="text" bind:tap="act">{{msg['favorites.remove']}}</t-button>
+          </block>
         </view>
       </view>
     </block>

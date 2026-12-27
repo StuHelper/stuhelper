@@ -95,5 +95,11 @@
   "openPlatform.notices.note": "수신 확인 메모(선택 사항)",
   "openPlatform.authorizedApps.partial": "선택한 권한 철회",
   "openPlatform.authorizedApps.partialConfirm": "다음 권한만 철회하시겠습니까?",
-  "openPlatform.authorizedApps.fullConfirm": "이 앱의 모든 권한을 철회하시겠습니까?"
+  "openPlatform.authorizedApps.fullConfirm": "이 앱의 모든 권한을 철회하시겠습니까?",
+  "openPlatform.authorize.paste": "앱에서 제공한 전체 승인 링크를 붙여 넣으세요",
+  "openPlatform.authorize.preview": "승인 요청 확인",
+  "openPlatform.authorize.callbackUnavailable": "WeChat에서 이 콜백 주소를 열 수 없습니다. 승인된 앱을 확인하거나 외부 앱에서 브라우저로 승인을 다시 시작하세요.",
+  "openPlatform.webhooks.edit": "Webhook 수정",
+  "openPlatform.developers.showSecret": "비밀 키 표시",
+  "openPlatform.scopes.public_reviews:read": "공개 리뷰 읽기"
 }

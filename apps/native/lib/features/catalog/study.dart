@@ -2,6 +2,7 @@ import '../../core/ui.dart';
 import '../reviews/reviews.dart';
 import '../resources/resources.dart' show resourceRows;
 import 'catalog.dart';
+import 'discovery.dart';
 
 const categories = ['courses', 'teachers', 'resources', 'reviews'];
 bool studyEnabled(BuildContext c) => categories.any(c.enabled);
@@ -16,7 +17,7 @@ class _Study extends StatefulWidget {
 class _StudyState extends State<_Study> {
   String? selected;
   final seen = <String>{};
-  final queries = <String, String>{}, sorts = <String, String>{};
+  final queries = <String, String>{};
   final revisions = <String, int>{};
 
   @override
@@ -58,8 +59,6 @@ class _StudyState extends State<_Study> {
     bool active,
   ) {
     final q = queries[name] ?? '';
-    final sort = sorts[name] ?? 'name';
-    final directory = name == 'teachers' || name == 'courses';
     void search(String value) {
       if (RegExp(r'^[1-9]\d{9}$').hasMatch(value)) {
         openTarget(
@@ -74,7 +73,7 @@ class _StudyState extends State<_Study> {
           c.school,
         );
       } else if (name == 'reviews' && value.isNotEmpty && c.enabled('search')) {
-        c.visit('search', {'q': value});
+        c.visit('search', {'q': value, 'kind': 'review'});
       } else {
         setState(() => queries[name] = value);
       }
@@ -114,7 +113,7 @@ class _StudyState extends State<_Study> {
                     icon: const Icon(Icons.menu_book_outlined, size: 18),
                     label: Text(c.title('wiki')),
                   ),
-                if (c.enabled('compare'))
+                if (c.enabled('compare') && c.enabled('courses'))
                   TextButton.icon(
                     onPressed: () => c.visit('compare'),
                     icon: const Icon(Icons.compare_arrows, size: 18),
@@ -127,29 +126,16 @@ class _StudyState extends State<_Study> {
         if (!c.session.member || c.school.isEmpty)
           box(accessPrompt(c, name))
         else ...[
-          if (directory)
-            box(
-              ShPillBar(
-                {
-                  'name': c.tr('browse.byName'),
-                  'reviews': c.tr('browse.mostReviews'),
-                  'recommend': c.tr('browse.mostRecommended'),
-                },
-                sort,
-                (v) => setState(() => sorts[name] = v),
-              ),
-            ),
           KeyedSubtree(
-            key: ValueKey((name, q, sort, revisions[name])),
+            key: ValueKey((
+              name,
+              name == 'resources' ? q : '',
+              revisions[name],
+            )),
             child: switch (name) {
               'resources' => resourceRows(c, query: q),
               'reviews' => reviewList(c, school: c.school),
-              _ => directoryRows(
-                c,
-                teachers: name == 'teachers',
-                query: q,
-                sort: sort,
-              ),
+              _ => CatalogDirectory(teachers: name == 'teachers', query: q),
             },
           ),
         ],

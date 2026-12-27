@@ -1,0 +1,26 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <view wx:if="{{ready && model.displayName}}" class="card">
+      <view class="line">
+        <image wx:if="{{model.avatar}}" class="avatar" mode="aspectFill" src="{{model.avatar}}" data-action="avatarFailed" binderror="act"/>
+        <view wx:else class="avatar">{{model.initial}}</view>
+        <view class="column grow">
+          <text class="headline">{{model.displayName}}</text>
+          <text class="muted handle" user-select>@{{model.username}}</text>
+          <text wx:if="{{model.school}}">{{model.school}}</text>
+        </view>
+      </view>
+      <view class="row" wx:if="{{model.badge || model.department || model.grade}}">
+        <text wx:if="{{model.badge}}" class="tag good">{{model.badge}}</text>
+        <text wx:if="{{model.department}}" class="tag">{{model.department}}</text>
+        <text wx:if="{{model.grade}}" class="tag">{{model.grade}}</text>
+      </view>
+      <text wx:if="{{model.bio}}" user-select class="bio">{{model.bio}}</text>
+      <t-button wx:for="{{model.identity}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bind:tap="link" variant="outline" size="small">{{item.name}}</t-button>
+    </view>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

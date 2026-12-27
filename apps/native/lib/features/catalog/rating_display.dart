@@ -8,10 +8,31 @@ const ratingDimensions = [
   'grading',
 ];
 
-// Eligibility is determined by the server, including when reviews have no scores.
+// The server verdict gates both the overall and per-term comparisons.
+// The client never derives a verdict or an average from review samples.
+Map<String, num>? ratingScores(ReviewSummary? summary, {ReviewTrend? term}) {
+  if (summary == null ||
+      summary.recommendation == ReviewSummaryRecommendation.unrated ||
+      summary.ratedCount <= 0 ||
+      summary.reviewCount <= 0 ||
+      (term != null && term.reviewCount <= 0)) {
+    return null;
+  }
+  final scores = term?.averages ?? summary.averages;
+  final values = {
+    'recommendation': scores.recommendation,
+    'quality': scores.quality,
+    'difficulty': scores.difficulty,
+    'workload': scores.workload,
+    'grading': scores.grading,
+  };
+  return values.values.every((v) => v >= 1 && v <= 5) ? values : null;
+}
+
 Map<String, int>? ratingLevels(ReviewSummary? summary) {
-  if (summary == null) return null;
-  final recommendation = switch (summary.recommendation) {
+  final scores = ratingScores(summary);
+  if (scores == null) return null;
+  final recommendation = switch (summary!.recommendation) {
     ReviewSummaryRecommendation.unrated => null,
     ReviewSummaryRecommendation.notRecommended => 2,
     ReviewSummaryRecommendation.average => 3,
@@ -19,12 +40,14 @@ Map<String, int>? ratingLevels(ReviewSummary? summary) {
     ReviewSummaryRecommendation.stronglyRecommended => 5,
   };
   if (recommendation == null) return null;
-  final scores = summary.averages;
   return {
     'recommendation': recommendation,
-    'quality': scores.quality.round(),
-    'difficulty': scores.difficulty.round(),
-    'workload': scores.workload.round(),
-    'grading': scores.grading.round(),
+    for (final key in ratingDimensions.skip(1)) key: scores[key]!.round(),
   };
+}
+
+Map<String, int>? termLevels(ReviewSummary? summary, ReviewTrend? term) {
+  if (term == null) return null;
+  final scores = ratingScores(summary, term: term);
+  return scores?.map((key, value) => MapEntry(key, value.round()));
 }

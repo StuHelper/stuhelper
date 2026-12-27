@@ -1,1 +1,9 @@
-/* Shared layout in app.wxss. */
+.folder-list {
+  height: 34vh;
+}
+.selection {
+  position: sticky;
+  top: var(--subnav-height);
+  z-index: 2;
+  box-shadow: var(--shadow-float);
+}

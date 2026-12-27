@@ -14,18 +14,22 @@ export interface PendingIntent {
 const fields: Record<string, string[]> = {
   subject: ['kind'],
   wikiPage: ['anchor'],
+  wikiEditor: ['proposal'],
+  wikiHistory: ['revision'],
+  publicProfile: ['username'],
   review: ['id', 'mine'],
   post: ['mine'],
   resource: ['mine'],
   resources: ['id', 'mine'],
   editor: ['id', 'kind', 'draft', 'review', 'mode'],
-  publish: ['mine', 'channel', 'linked_kind', 'linked_id'],
-  upload: ['id'],
-  compare: ['id'],
+  publish: ['mine', 'campus', 'zone', 'channel', 'linked_kind', 'linked_id'],
+  upload: ['id', 'directory'],
+  compare: ['id', 'kind'],
   homepage: ['id'],
-  feedback: ['id'],
+  favorites: ['kind', 'target_id'],
+  feedback: ['id', 'category', 'wikiSchool', 'wikiCode', 'wikiVersion'],
   schedule: ['term_id'],
-  legalReading: ['slug'],
+  legalReading: ['slug', 'version'],
   feed: ['mine', 'channel'],
 }
 const identifier = (s: string) =>
@@ -48,6 +52,8 @@ export function rememberIntent(route: string, query: Record<string, string>, sch
   }
   if (
     (Object.values(targets) as string[]).includes(route) ||
+    route === 'wikiEditor' ||
+    route === 'wikiHistory' ||
     route === 'upload' ||
     route === 'publish' ||
     route === 'homepage'

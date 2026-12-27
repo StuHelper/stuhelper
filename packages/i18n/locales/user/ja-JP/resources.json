@@ -63,5 +63,8 @@
   "resources.restricted": "制限付き",
   "resources.selectBatches": "一度にまとめてダウンロードできるのは最大50ファイル、合計2 GiBまでです。何回かに分けて選択し、ダウンロードしてください。",
   "resources.receipt": "送信しました。審査結果はメッセージでお知らせします。受付番号",
-  "resources.batchDownload": "一括ダウンロード"
+  "resources.batchDownload": "一括ダウンロード",
+  "resources.preview": "プレビュー",
+  "resources.previousPage": "前のページ",
+  "resources.pageNumber": "ページ番号"
 }

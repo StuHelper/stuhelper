@@ -1,9 +1,13 @@
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/class_day.dart';
 import '../../core/ui.dart';
+import '../campus/directory.dart';
 import '../catalog/catalog.dart';
+
+part 'enroll.dart';
+part 'week.dart';
 
 String _dayCaption(BuildContext c, NextClassDay day) {
   if (day.state == NextClassDayState.empty) return c.tr('schedule.noUpcoming');
@@ -31,203 +35,309 @@ String _dayCaption(BuildContext c, NextClassDay day) {
   ].join('\n');
 }
 
-Widget schedule(BuildContext c) => Load(
-  () => loadClassDay(c.session.api, c.school),
-  (day, refresh) => StackList([
-    Tile(
-      c.tr('schedule.nextClassDay'),
-      caption: _dayCaption(c, day),
-      menu: IconButton(
-        icon: const Icon(Icons.refresh),
-        onPressed: refresh,
-        tooltip: c.tr('common.refresh'),
-      ),
-    ),
-    for (final e in c.entries(MobileSlot.scheduleActions))
-      ShCard(c.slotRow(e), inset: 0),
-    _terms(c),
-  ]),
+Widget schedule(BuildContext c) => ValueListenableBuilder(
+  valueListenable: c.session.foreground,
+  builder: (c, active, _) =>
+      active && c.session.member && TickerMode.valuesOf(c).enabled
+      ? _Schedule(c.school)
+      : const SizedBox.shrink(),
 );
 
-Widget _terms(BuildContext c) {
-  final api = c.session.api;
-  final school = c.school;
-  return Load(() => api.listTerms(school: school), (terms, _) {
-    if (terms == null || terms.isEmpty) {
-      return Text(c.tr('common.empty'));
-    }
-    return _Week(school, terms);
-  });
-}
-
-class _Week extends StatefulWidget {
-  const _Week(this.school, this.terms);
+class _Schedule extends StatefulWidget {
+  const _Schedule(this.school);
   final String school;
-  final List<Term> terms;
-
   @override
-  State<_Week> createState() => _WeekState();
+  State<_Schedule> createState() => _ScheduleState();
 }
 
-class _WeekState extends State<_Week> {
-  late String selectedTerm = widget.terms.first.id;
-  int dayFilter = 0;
+class _ScheduleState extends State<_Schedule> {
+  String? term;
+  int? week;
+  int filter = 0;
+  bool grid = true;
+  bool choosingWeek = false;
+  bool writing = false;
 
   @override
   Widget build(BuildContext c) {
     final school = widget.school;
-    final api = c.session.api;
-    return Load(
-      key: ValueKey('$school:$selectedTerm'),
-      () => api.getMySchedule(school: school, termId: selectedTerm),
-      (resp, reloadSchedule) {
-        final weekday = DateFormat.E(Localizations.localeOf(c).toString());
-        final filtered = dayFilter == 0
-            ? resp.items
-            : resp.items
-                  .where(
-                    (item) => item.meetings.any((m) => m.weekday == dayFilter),
-                  )
-                  .toList();
-        return StackList([
-          Semantics(
-            label: c.tr('schedule.term'),
-            child: ShPillBar(
-              {for (final term in widget.terms) term.id: term.name},
-              selectedTerm,
-              (v) => setState(() => selectedTerm = v),
-            ),
-          ),
-          Semantics(
-            label: c.tr('schedule.weekdayFilter'),
-            child: ShPillBar(
-              {
-                '0': c.tr('schedule.allDays'),
-                // 1 January 2024 was Monday. Keep ISO keys in every locale.
-                for (var d = 1; d <= 7; d++)
-                  '$d': weekday.format(DateTime.utc(2024, 1, d)),
-              },
-              '$dayFilter',
-              (v) => setState(() => dayFilter = int.parse(v)),
-            ),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              if (resp.timetable != null)
-                Run.export(c.tr('schedule.exportIcs'), (intent) async {
-                  await c.session.http.download(
-                    '/api/v1/me/schedule/terms/$selectedTerm/calendar.ics',
-                    'text/calendar',
-                    c.session.files,
-                    userAction: intent,
-                  );
-                  if (c.mounted) c.toast('schedule.exported');
-                }, filled: true),
-              if (!c.session.closing)
-                Run(
-                  c.tr('schedule.addCourse'),
-                  () => _addCourse(c, school, selectedTerm, reloadSchedule),
+    final s = c.session;
+    return StackList([
+      campusSchoolChoice(c, 'schedule'),
+      for (final e in c.entries(MobileSlot.scheduleActions))
+        ShCard(c.slotRow(e), inset: 0),
+      Load(() => s.api.listTerms(school: school), (rows, _) {
+        final terms = rows ?? const <Term>[];
+        final requested = term ?? c.param('term_id');
+        final selected =
+            terms.where((t) => t.id == requested).firstOrNull ??
+            terms.firstOrNull;
+        return Load(
+          () async {
+            try {
+              return (
+                day: await loadClassDay(s.api, school),
+                error: null as Object?,
+              );
+            } catch (e) {
+              if (statusOf(e) == 401 || statusOf(e) == 403 || e is StateError) {
+                rethrow;
+              }
+              return (day: null as NextClassDay?, error: e);
+            }
+          },
+          (result, refresh) => StackList([
+            if (result.day case final day?)
+              Tile(
+                c.tr('schedule.nextClassDay'),
+                caption: _dayCaption(c, day),
+                menu: IconButton(
+                  icon: const Icon(Icons.refresh),
+                  onPressed: refresh,
+                  tooltip: c.tr('common.refresh'),
                 ),
+              )
+            else
+              ShErrorCard(result.error!, refresh),
+            if (selected == null)
+              Text(c.tr('common.empty'))
+            else ...[
+              Semantics(
+                label: c.tr('schedule.term'),
+                child: ShPillBar(
+                  {for (final t in terms) t.id: t.name},
+                  selected.id,
+                  (value) {
+                    if (writing || value == selected.id) return;
+                    setState(() {
+                      term = value;
+                      week = null;
+                      choosingWeek = false;
+                    });
+                  },
+                ),
+              ),
+              Load(
+                key: ValueKey((school, selected.id)),
+                () => s.api.getMySchedule(school: school, termId: selected.id),
+                (response, _) =>
+                    _body(c, selected.id, response, result.day, refresh),
+              ),
+            ],
+          ]),
+        );
+      }),
+    ]);
+  }
+
+  Widget _body(
+    BuildContext c,
+    String selectedTerm,
+    ScheduleResponse response,
+    NextClassDay? next,
+    VoidCallback reload,
+  ) {
+    final s = c.session;
+    final school = widget.school;
+    final locale = Localizations.localeOf(c).toString();
+    final weekday = DateFormat.E(locale);
+    final number = NumberFormat.decimalPattern(locale);
+    final data = _WeekData(response, next);
+    final selectedWeek = (week ?? data.current).clamp(1, data.maxWeek);
+    final visible = (grid ? data.pending : response.items)
+        .where(
+          (item) =>
+              filter == 0 || item.meetings.any((m) => m.weekday == filter),
+        )
+        .toList();
+    void changed(String key) {
+      if (!mounted) return;
+      c.toast(key);
+      reload();
+      s.homeRefresh.value++;
+    }
+
+    final generation = s.sensitive.value;
+    bool current() =>
+        mounted &&
+        s.foreground.value &&
+        s.member &&
+        generation == s.sensitive.value &&
+        school == s.http.school;
+    return StackList([
+      Semantics(
+        label: c.tr('schedule.weekdayFilter'),
+        child: ShPillBar(
+          {
+            '0': c.tr('schedule.allDays'),
+            for (var day = 1; day <= 7; day++)
+              '$day': weekday.format(DateTime.utc(2024, 1, day)),
+          },
+          '$filter',
+          (v) => setState(() => filter = int.parse(v)),
+        ),
+      ),
+      Wrap(
+        spacing: 8,
+        children: [
+          if (!s.closing)
+            Run(
+              c.tr('schedule.addCourse'),
+              () => _addCourse(
+                c,
+                school,
+                selectedTerm,
+                () => changed('academic.offerings.added'),
+              ),
+              filled: true,
+            ),
+          if (response.timetable != null)
+            Run.export(c.tr('schedule.exportIcs'), (intent) async {
+              await s.http.download(
+                '/api/v1/me/schedule/terms/${Uri.encodeComponent(selectedTerm)}/calendar.ics',
+                'text/calendar',
+                s.files,
+                userAction: intent,
+              );
+              if (c.mounted && current()) c.toast('schedule.exported');
+            }, key: ValueKey(selectedTerm)),
+        ],
+      ),
+      if (response.timetable == null) Text(c.tr('schedule.noTimetable')),
+      ShPillBar(
+        {'grid': c.tr('schedule.viewGrid'), 'list': c.tr('schedule.viewList')},
+        grid ? 'grid' : 'list',
+        (value) => setState(() => grid = value == 'grid'),
+      ),
+      if (response.items.isEmpty)
+        Text(c.tr('schedule.empty'))
+      else ...[
+        if (grid) ...[
+          Row(
+            children: [
+              IconButton(
+                tooltip: c.tr('schedule.prevWeek'),
+                onPressed: selectedWeek <= 1
+                    ? null
+                    : () => setState(() => week = selectedWeek - 1),
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: () => setState(() => choosingWeek = !choosingWeek),
+                  iconAlignment: IconAlignment.end,
+                  icon: Icon(
+                    choosingWeek ? Icons.expand_less : Icons.expand_more,
+                  ),
+                  label: Text(
+                    c.tr('schedule.week', {
+                      'week': number.format(selectedWeek),
+                    }),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: c.tr('schedule.nextWeek'),
+                onPressed: selectedWeek >= data.maxWeek
+                    ? null
+                    : () => setState(() => week = selectedWeek + 1),
+                icon: const Icon(Icons.chevron_right),
+              ),
             ],
           ),
-          if (resp.timetable == null) Text(c.tr('schedule.noTimetable')),
-          if (filtered.isEmpty)
-            Text(c.tr(dayFilter == 0 ? 'schedule.empty' : 'common.empty'))
-          else
-            for (final item in filtered)
-              Tile(
-                item.courseName,
-                key: ValueKey(item.enrollment.id),
-                caption: [
+          if (choosingWeek)
+            ShPillBar(
+              {
+                for (var i = 1; i <= data.maxWeek; i++)
+                  '$i': c.tr('schedule.week', {'week': number.format(i)}),
+              },
+              '$selectedWeek',
+              (value) => setState(() {
+                week = int.parse(value);
+                choosingWeek = false;
+              }),
+            ),
+          if (selectedWeek != data.current)
+            TextButton(
+              onPressed: () => setState(() => week = null),
+              child: Text(c.tr('schedule.currentWeek')),
+            ),
+          _WeekGrid(data, selectedWeek, filter, school),
+          if (visible.isNotEmpty) ShSectionHeader(c.tr('schedule.unscheduled')),
+        ] else if (visible.isEmpty)
+          Text(c.tr('common.empty')),
+        for (final item in visible)
+          Tile(
+            item.courseName,
+            key: ValueKey(item.enrollment.id),
+            caption: [
+              [
+                item.courseCode,
+                item.className,
+                c.tr('schedule.source.${item.enrollment.source.value}'),
+              ].where((s) => s.isNotEmpty).join(' · '),
+              item.enrollment.teachers.map((t) => t.name).join(' · '),
+              for (final m in item.meetings)
+                if (filter == 0 || m.weekday == filter)
                   [
-                    item.className,
-                    c.tr('schedule.source.${item.enrollment.source.value}'),
+                    _meetingTime(c, m),
+                    m.location,
                   ].where((s) => s.isNotEmpty).join(' · '),
-                  for (final m in item.meetings)
-                    if (dayFilter == 0 || m.weekday == dayFilter)
-                      [
-                        m.timeText,
-                        m.location,
-                      ].where((s) => s.isNotEmpty).join(' · '),
-                ].where((s) => s.isNotEmpty).join('\n'),
-                onTap: () =>
-                    openTarget(c, 'course', item.courseShortCode, school),
-                actions: [
-                  if (item.enrollment.source == UserEnrollmentSource.manual)
-                    Run(c.tr('schedule.drop'), () async {
-                      await api.deleteMyEnrollment(id: item.enrollment.id);
-                      reloadSchedule();
-                    }),
-                ],
-              ),
-        ]);
-      },
-    );
+            ].where((s) => s.isNotEmpty).join('\n'),
+            onTap: () => openTarget(c, 'course', item.courseShortCode, school),
+            actions: [
+              if (item.enrollment.source == UserEnrollmentSource.manual)
+                Run(c.tr('schedule.drop'), () async {
+                  if (writing || !current()) return;
+                  writing = true;
+                  try {
+                    final ok = await _confirmDrop(
+                      c,
+                      item.courseName,
+                      generation,
+                    );
+                    if (!ok || !current()) return;
+                    await s.api.deleteMyEnrollment(id: item.enrollment.id);
+                    if (current()) changed('academic.offerings.removed');
+                  } finally {
+                    writing = false;
+                  }
+                }),
+            ],
+          ),
+      ],
+    ]);
   }
 }
 
-Future<void> _addCourse(
-  BuildContext c,
-  String school,
-  String term,
-  VoidCallback reload,
-) {
-  final session = c.session, api = session.api;
-  final opened = session.sensitive.value;
-  // A modal is outside the page's route body. Keep the opening school and
-  // invalidate the entire picker together with the underlying schedule.
-  return panel(
-    c,
-    c.tr('schedule.addTitle'),
-    ValueListenableBuilder(
-      valueListenable: session.sensitive,
-      builder: (sheet, generation, child) => generation == opened
-          ? child!
-          : TextButton(
-              onPressed: () => sheet.pop(),
-              child: Text(sheet.tr('common.close')),
+Future<bool> _confirmDrop(BuildContext c, String name, int generation) async {
+  final s = c.session;
+  return await showDialog<bool>(
+        context: c,
+        builder: (d) => ValueListenableBuilder(
+          valueListenable: s.sensitive,
+          builder: (d, value, _) => AlertDialog(
+            scrollable: true,
+            content: Text(
+              value == generation
+                  ? d.tr('schedule.dropConfirm', {'name': name})
+                  : d.tr('error.forbidden'),
             ),
-      child: NativeRouteBody(
-        schoolScoped: true,
-        sensitive: true,
-        protectedContent: false,
-        sliver: false,
-        builder: (sheet) => Filtered.form(
-          hint: sheet.tr('schedule.searchCourse'),
-          (query) => Load(
-            () => api.listSchoolCourses(
-              school: school,
-              q: query.isEmpty ? null : query,
-              limit: 10,
-            ),
-            (page, _) => StackList([
-              for (final course in page.items)
-                Tile(
-                  course.name,
-                  caption: course.courseCode,
-                  actions: [
-                    Run(sheet.tr('schedule.enroll'), () async {
-                      await api.createMyEnrollment(
-                        idempotencyKey: nonce(),
-                        body: CreateManualEnrollmentBody(
-                          school: school,
-                          termId: term,
-                          courseId: course.id,
-                        ),
-                      );
-                      if (!sheet.mounted || opened != session.sensitive.value) {
-                        return;
-                      }
-                      sheet.pop();
-                      reload();
-                    }, filled: true),
-                  ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(d, false),
+                child: Text(d.tr('common.cancel')),
+              ),
+              if (value == generation)
+                FilledButton(
+                  onPressed: () => Navigator.pop(d, true),
+                  child: Text(d.tr('common.confirm')),
                 ),
-            ]),
+            ],
           ),
         ),
-      ),
-    ),
-  );
+      ) ??
+      false;
 }

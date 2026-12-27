@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { createShell } from './index'
 import TextDiffView from './TextDiffView.vue'
-import { compareText, type DiffBlock } from './textDiff'
+import { compareText, type DiffBlock } from '@stuhelper/client-core/text-diff'
 
 function side(blocks: DiffBlock[], name: 'left' | 'right') {
   return blocks

@@ -1,0 +1,43 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <block wx:if="{{ready && !error}}">
+      <view class="hero">
+        <text class="title">{{model.name}}</text>
+        <text wx:if="{{model.description}}" class="muted">{{model.description}}</text>
+        <scroll-view wx:if="{{model.schools.length>1}}" class="strip" scroll-x aria-label="{{msg['home.chooseSchool']}}">
+          <view class="strip-row">
+            <view wx:for="{{model.schools}}" wx:key="slug" class="chip {{item.selected?'selected':''}}" aria-role="button" aria-pressed="{{item.selected}}" data-action="pickSchool" data-value="{{item.slug}}" bindtap="act">{{item.name}}</view>
+          </view>
+        </scroll-view>
+        <view class="tools">
+          <view wx:if="{{model.activeSchool}}" class="chip" data-route="catalog" data-tab="course" bindtap="link">{{msg['browse.allCourses']}}</view>
+          <view wx:if="{{model.activeSchool}}" class="chip" data-route="catalog" data-tab="teacher" bindtap="link">{{msg['nav.teachers']}}</view>
+          <view class="chip" data-route="schedule" bindtap="link">{{msg['schedule.title']}}</view>
+          <view class="chip" data-route="recent" bindtap="link">{{msg['browse.recentlyViewed']}}</view>
+        </view>
+      </view>
+      <view class="card">
+        <t-input maxlength="128" value="{{form.q}}" placeholder="{{msg['browse.searchCourseHint']}}" data-field="q" bind:change="change"/>
+        <t-button size="small" data-action="search" theme="primary" bind:tap="act" disabled="{{busy}}">{{msg['browse.searchCourses']}}</t-button>
+        <scroll-view wx:if="{{model.departments.length}}" class="strip" scroll-x aria-label="{{msg['academic.directory.college']}}">
+          <view class="strip-row">
+            <view class="chip {{!model.department?'selected':''}}" data-action="pickDepartment" data-value="" aria-role="button" aria-pressed="{{!model.department}}" bindtap="act">{{msg['browse.allDepartments']}}</view>
+            <view wx:for="{{model.departments}}" wx:key="id" class="chip {{model.department===item.id?'selected':''}}" data-action="pickDepartment" data-value="{{item.id}}" aria-role="button" aria-pressed="{{model.department===item.id}}" bindtap="act">{{item.name}}</view>
+          </view>
+        </scroll-view>
+      </view>
+      <text class="title">{{model.recent?msg['catalog.recent']:msg['nav.courses']}}</text>
+      <view class="group" wx:if="{{model.items.length}}">
+        <view wx:for="{{model.items}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" aria-role="button">
+          <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.caption}}</text></view>
+          <t-icon class="arrow" name="chevron-right"/>
+        </view>
+      </view>
+      <text wx:else class="empty">{{msg['academic.directory.empty']}}</text>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

@@ -3,38 +3,75 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card">
-      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="title" label="{{msg['resources.name']}}"><t-input value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-        <t-textarea placeholder="{{msg['resources.description']}}" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
+    <view wx:if="{{model.uncertain}}" class="card">
+      <text>{{msg['common.uncertain']}}</text>
+      <t-button data-action="retryWrite" bind:tap="act" disabled="{{busy}}" theme="primary">{{msg['common.retryOriginal']}}</t-button>
+    </view>
+    <text wx:elif="{{ready && !model.uploadEnabled}}" class="notice">{{msg['notFound.disabled']}}</text>
+    <block wx:elif="{{ready && model.uploadEnabled}}">
+      <view class="card">
+        <t-input layout="vertical" label="{{msg['resources.name']}}" maxlength="200" value="{{form.title}}" data-field="title" bind:change="change"/>
+        <text class="strong">{{msg['academic.course']}} · {{model.courseName}}</text>
+        <block wx:if="{{!model.locked}}">
+          <t-input placeholder="{{msg['browse.searchCourses']}}" value="{{form.courseQuery}}" data-field="courseQuery" bind:change="change"/>
+          <t-button data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
+          <t-radio-group value="{{form.course}}" options="{{model.courses}}" data-field="course" data-action="course" bind:change="change"/>
+        </block>
+        <block wx:if="{{form.course}}">
+          <text class="strong">{{msg['resources.directory']}}</text>
+          <t-radio-group disabled="{{model.locked}}" options="{{model.directories}}" value="{{form.directory}}" data-field="directory" bind:change="change"/>
+          <text class="strong">{{msg['academic.feed.teacher']}}</text>
+          <t-radio-group disabled="{{model.locked}}" options="{{model.teachers}}" value="{{form.teacher}}" data-field="teacher" bind:change="change"/>
+        </block>
+        <text class="strong">{{msg['academic.feed.term']}}</text>
+        <t-radio-group disabled="{{model.locked}}" options="{{model.terms}}" value="{{form.term}}" data-field="term" bind:change="change"/>
+        <text class="strong">{{msg['resources.category']}}</text>
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" data-action="category" bind:change="change"/>
+        <block wx:for="{{model.fields}}" wx:key="field">
+          <text class="strong">{{item.label}}</text>
+          <t-radio-group wx:if="{{item.type==='choice'}}" options="{{item.choices}}" value="{{form[item.field]}}" data-field="{{item.field}}" bind:change="change"/>
+          <t-input wx:else value="{{form[item.field]}}" data-field="{{item.field}}" maxlength="500" bind:change="change"/>
+        </block>
+        <text class="strong">{{msg['resources.description']}}</text>
+        <t-textarea value="{{form.description}}" data-field="description" bind:change="change" maxlength="5000" autosize/>
+        <text class="strong">{{msg['resources.access']}}</text>
         <t-radio-group value="{{form.access}}" options="{{model.levels}}" data-field="access" bind:change="change"/>
-        <t-form-item wx:if="{{!model.locked}}" name="q" label="{{msg['browse.searchCourses']}}"><t-input value="{{form.q}}" data-field="q" bind:change="change"/></t-form-item>
-        <t-button wx:if="{{!model.locked}}" data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
-        <t-radio-group disabled="{{model.locked}}" value="{{form.course}}" options="{{model.courses}}" data-field="course" bind:change="change"/>
-        <text class="title">{{msg['resources.category']}}</text>
-        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-        <text class="title">{{msg['resources.origin']}}</text>
+        <text class="strong">{{msg['resources.tags']}}</text>
+        <t-textarea value="{{form.tags}}" data-field="tags" placeholder="{{model.tagHint}}" maxlength="1320" bind:change="change" autosize/>
+        <text class="strong">{{msg['resources.origin']}}</text>
         <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" data-action="changeOrigin" bind:change="change"/>
+        <t-input layout="vertical" wx:if="{{form.origin==='known'}}" label="{{msg['resources.source']}}" maxlength="500" value="{{form.source}}" data-field="source" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['resources.author']}}" maxlength="200" value="{{form.author}}" data-field="author" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['resources.license']}}" maxlength="100" value="{{form.license}}" data-field="license" bind:change="change"/>
+      </view>
+      <view class="card">
+        <text class="strong">{{msg['resources.files']}} · {{model.files.length}} / {{model.maxFiles}} · {{model.maxBytes}} B</text>
+        <view wx:for="{{model.files}}" wx:key="index" class="stack">
+          <text>{{item}}</text>
+          <view class="row">
+            <t-button wx:if="{{model.duplicates[index]}}" data-route="resource" data-code="{{model.duplicates[index]}}" bind:tap="link" size="small">{{msg['resources.duplicate']}}</t-button>
+            <t-button data-action="remove" data-index="{{index}}" bind:tap="act" disabled="{{busy}}" size="small" theme="danger" variant="text">{{msg['common.remove']}}</t-button>
+          </view>
+        </view>
+        <block wx:if="{{model.uploading}}">
+          <t-progress percentage="{{model.progress}}"/>
+          <t-button size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
+        </block>
+        <t-button wx:else icon="upload" data-action="choose" bind:tap="act" disabled="{{busy || !form.course || model.files.length>=model.maxFiles}}" size="small">{{msg['resources.files']}}</t-button>
+        <t-button wx:if="{{model.missingChecks && !model.uploading}}" data-action="check" size="small" bind:tap="act">{{msg['common.retry']}} · {{msg['resources.duplicate']}}</t-button>
         <block wx:if="{{form.origin==='original'}}">
           <block wx:if="{{model.license}}">
-            <t-button size="small" data-route="legalReading" data-slug="{{model.license.slug}}" bind:tap="link">{{msg['legal.readFull']}} · {{model.version}}</t-button>
+            <t-button size="small" data-route="legalReading" data-slug="{{model.license.slug}}" data-version="{{model.license.version}}" data-digest="{{model.license.digest}}" bind:tap="link">{{msg['legal.readFull']}} · {{model.version}}</t-button>
             <t-checkbox label="{{model.agreement}}" checked="{{flags.accepted}}" data-field="accepted" bind:change="change"/>
           </block>
           <text wx:else class="tag warn">{{msg['resources.uploadLicenseUnavailable']}}</text>
         </block>
-        <block wx:if="{{form.origin==='known'}}">
-          <t-form-item name="author" label="{{msg['resources.author']}}"><t-input value="{{form.author}}" data-field="author" bind:change="change"/></t-form-item>
-          <t-form-item name="source" label="{{msg['resources.source']}}"><t-input value="{{form.source}}" data-field="source" bind:change="change"/></t-form-item>
-          <t-form-item name="license" label="{{msg['resources.license']}}"><t-input value="{{form.license}}" data-field="license" bind:change="change"/></t-form-item>
-        </block>
-      </t-form>
-    </view>
-    <view class="card">
-      <t-button icon="upload" data-action="choose" bind:tap="act" size="small">{{msg['resources.files']}}</t-button>
-      <t-cell wx:for="{{model.files}}" wx:key="*this" title="{{item}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
-      <t-progress wx:if="{{model.progress}}" percentage="{{model.progress || 0}}"/>
-      <t-button data-action="submit" bind:tap="act" block theme="primary" disabled="{{!model.files.length || (form.origin==='original' && (!model.license || !flags.accepted))}}">{{msg['common.submit']}}</t-button>
-    </view>
+        <view class="row">
+          <t-button data-action="draft" bind:tap="act" disabled="{{busy || !model.files.length || !form.course || !form.category || !form.title || (form.origin==='original' && (!model.license || !flags.accepted))}}">{{msg['resources.draft']}}</t-button>
+          <t-button data-action="submit" bind:tap="act" theme="primary" disabled="{{busy || !model.files.length || !form.course || !form.category || !form.title || (form.origin==='original' && (!model.license || !flags.accepted))}}">{{msg['common.submit']}}</t-button>
+        </view>
+      </view>
+    </block>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

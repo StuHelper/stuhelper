@@ -55,7 +55,7 @@
 | --- | --- |
 | [gates.json](../../spec/mobile/gates.json) | 全部移动端约束编号、实施状态、权威文档、自动校验文件与源码锚点以及负例定义 |
 | [performance.json](../../spec/mobile/performance.json) | 冷启动、帧率、图片内存、小程序包体、WASM 体积与持续集成耗时预算（区分实施状态 `status` 与指标类别 `metricKind`） |
-| [renderers.json](../../spec/mobile/renderers.json) | 公开核心全部 36 个小程序页面的当前渲染模式、演进阶段与 TDesign 组件允许列表及试点前置要求 |
+| [renderers.json](../../spec/mobile/renderers.json) | 公开核心全部 43 个小程序页面的当前渲染模式、演进阶段与 TDesign 组件允许列表及试点前置要求 |
 | [platforms.json](../../spec/mobile/platforms.json) | Android、iOS、OpenHarmony NEXT、微信小程序与 Web 的运行基线、版本要求（含 Skyline 实际启用基线）与必测维度 |
 | [kernel.json](../../spec/mobile/kernel.json) | 公开核心 Rust 纯计算内核模块清单、阶段划分、特性开关与禁止迁入列表 |
 | [abi.json](../../spec/mobile/abi.json) | C ABI 与 WASM 线性内存 ABI 版本、操作参数与上限布局、不透明取消句柄、错误码、内存限制与并发调用约束 |
@@ -74,7 +74,7 @@
 
 | 阶段 | 核心目标（公开核心范围） | 关键退出条件 |
 | --- | --- | --- |
-| **Phase 0A（规范与门禁，当前已交付）** | 建立 `docs/mobile/`、`spec/mobile/`、`scripts/check-mobile-spec.mjs` 及其单元测试、`Makefile` 目标与轻量 CI 工作流；冻结现有 36 个小程序页面基线与真实 `current` 验证锚点 | `make check-mobile-spec` 与单元测试全部通过；全部 `current` 规则映射到仓内真实普通文件及源码锚点；`AGENTS.md` 严格控制在 4 KiB 内；不新增移动原生 SDK 或 Rust 工具链强制要求 |
+| **Phase 0A（规范与门禁，当前已交付）** | 建立 `docs/mobile/`、`spec/mobile/`、`scripts/check-mobile-spec.mjs` 及其单元测试、`Makefile` 目标与轻量 CI 工作流；冻结当时 36 个小程序页面基线与真实 `current` 验证锚点 | `make check-mobile-spec` 与单元测试全部通过；全部 `current` 规则映射到仓内真实普通文件及源码锚点；`AGENTS.md` 严格控制在 4 KiB 内；不新增移动原生 SDK 或 Rust 工具链强制要求 |
 | **Phase 0B（性能基线采集，尚待执行，`required`）** | 在 Android、iOS、OpenHarmony NEXT 与微信真机按 [acceptance.md](acceptance.md) 采集冷启动、帧率与内存基线并写入 `baseline` 验收记录；配合发行侧落地小程序生产 JS 压缩配置与未压缩来源归属报告 | 产出与提交哈希及制品摘要绑定的脱敏基线验收记录；真机性能对比具备可复现基线，不以目标值充当基线 |
 | **Phase 1A（安全修复与计算内核基础实现，`required`）** | 修复 Flutter `304 + no-store` 缺陷，落地 Tier 0 直接解码与统一降采样组件 `ShScopedImage`、`ImageCache` 上限与交付用途契约；落地公开核心 Rust Workspace（Wiki Flat-AST 结构校验/索引/切块 + SHA-256 原语）、薄 C ABI、小程序普通异步分包 `subpackages/core-wasm`、Web 静态 `.wasm` 与 Node VM 执行真实 `.wasm.br` 门禁；为三端原生目标完成至少真实目标链接与最小宿主装配；修复小程序 3 处循环内 `<include>`、`app.wxss` 全局属性选择器与 `ScrollHost` 抽象 | 跨端黄金向量 100% 一致；小程序主包 WASM 二进制增量 `0 B`；冷启动计算内核加载 `0 次`；Node VM 执行真实 `.wasm.br` 与完整故障矩阵负例全部通过；**任一目标平台仅在完成对应原生库或 WASM 制品的真实链接、宿主装配、加载与设备验收后，方可删除该平台原有的 TS/Dart 生产算法副本**；`401/403` 与 `no-store` 敏感内容重显次数为 `0` |
 | **Phase 1B（冷启动、虚拟化与正式原生制品流水线，`required`）** | Flutter 冷启动五阶段并行化与单一刷新协调器、`timezone/data/latest_10y.dart` 惰性初始化、词典合并缓存与延迟加载、Android 暗色启动页与 Baseline Profiles、基于 Rust `WikiStructureIndex` 的 `SliverList.builder` 虚拟化与两步锚点定位；上线正式按需 `rust-mobile-artifacts.yml`（Android 16 KiB ELF / iOS XCFramework / OHOS `aarch64-unknown-linux-ohos`）并完成三端性能验收 | 冷启动、帧率与长文档内存满足 `performance.json` 目标口径；正式三端移动原生制品流水线与真机性能验收全部通过；日常 Linux CI 增量耗时满足预算 |

@@ -1,4 +1,4 @@
-.choices { display: flex; flex-wrap: wrap; }
+.choices { display: flex; flex-direction: row; flex-wrap: wrap; }
 .branch {
   display: flex;
   flex-direction: column;
@@ -7,3 +7,4 @@
   border-inline-start: 4rpx solid var(--accent-soft);
   color: var(--accent);
 }
+.school-list { max-height: 40vh; }

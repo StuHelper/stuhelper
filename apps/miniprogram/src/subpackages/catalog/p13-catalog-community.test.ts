@@ -335,10 +335,14 @@ it('compares only semantic levels and keeps search ahead of the results', async 
 it('restores the generic comment placeholder on cancellation, removal and reply', async () => {
   const { model, state, t, page, requests } = await mount(
     'post',
-    ({ url, method }) =>
-      url.pathname.endsWith('/comments') || method !== 'GET'
-        ? [200, { items: [] }]
-        : [200, { state: 'published', body: 'test', images: [] }],
+    ({ url, method }) => {
+      if (method !== 'GET') return [200, { state: 'pending' }]
+      if (url.pathname.endsWith('/meta')) return [200, { posts_enabled: true }]
+      if (url.pathname.endsWith('/moderated-comments')) return [200, { items: [] }]
+      if (url.pathname.endsWith('/comments'))
+        return [200, { items: [{ id: 'c', mine: true, state: 'published', revision: 1, anonymous: true, anonymous_label: 'Anon 2' }] }]
+      return [200, { state: 'published', school: 'east', body: 'test', images: [] }]
+    },
     { code: '1000000001' },
   )
   expect(page.data.flags).toMatchObject({ anonymous: false })
@@ -350,6 +354,10 @@ it('restores the generic comment placeholder on cancellation, removal and reply'
     await page.perform('target', { id: 'c', name: 'Anon 2' })
     expect(model().replyPlaceholder).toBe(t('academic.replies.placeholder', { name: 'Anon 2' }))
     expect(state.form).toMatchObject({ parent: 'c' })
+    if (action === 'reply') {
+      const field = { id: 'body', dataset: { field: 'body' }, offsetTop: 0, offsetLeft: 0 }
+      page.change({ type: 'change', timeStamp: 0, target: field, currentTarget: field, detail: { value: 'Reply' } })
+    }
     await page.perform(action, action === 'removeComment' ? { id: 'c', revision: '1' } : {})
     expect(model().replyPlaceholder).toBe('Comment')
     expect(state.form).toMatchObject({ parent: '' })

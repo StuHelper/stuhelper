@@ -36,10 +36,10 @@ export function openTarget(kind: string, code: string, school = session.school, 
 }
 
 export const has = (capability: string) => session.capabilities.includes(capability)
-export function enabled(route: string): boolean {
+export function enabled(route: string, school = session.school): boolean {
   const info = meta(route)
   if (!info || (info.capability && !has(info.capability))) return false
-  if (route === 'publish' && session.postsEnabled === false) return false
+  if (route === 'publish' && school === session.school && session.postsEnabled === false) return false
   if (route === 'compare' && !has('catalog')) return false
   if (info.creates && session.principal?.closure_effective_at) return false
   if (route === 'catalog') return has('catalog') || has('reviews') || has('resources')
@@ -63,7 +63,7 @@ export function allowed(route: string, school = session.school) {
   const p = session.principal
   return (
     !!info &&
-    enabled(route) &&
+    enabled(route, school) &&
     (!info.member || !!p) &&
     (!info.permission ||
       !!p?.is_super_admin ||
@@ -151,9 +151,9 @@ export function go(route: AnyRoute, params: Record<string, string> = {}, reset =
   const info = meta(route)
   if (!info) return
   const school = params.school || session.school
-  if (!enabled(route)) return unavailable(reset)
+  if (!enabled(route, school)) return unavailable(reset)
   if (info.member && !session.principal) return signIn(route, params, reset)
-  if (route !== 'consent' && route !== 'legalReading' && session.principal?.consent_required) {
+  if (!info.consentExempt && session.principal?.consent_required) {
     rememberIntent(route, params, school)
     return navigate('consent', {}, true)
   }
@@ -176,7 +176,8 @@ function unavailable(reset: boolean) {
 export function restoreIntent(attempt = pendingIntent()?.attempt) {
   const target = pendingIntent()
   if (target?.attempt !== attempt) return
-  if (session.principal?.consent_required) return navigate('consent', {}, true)
+  if (session.principal?.consent_required && !(target && meta(target.route)?.consentExempt))
+    return navigate('consent', {}, true)
   if (!target) return navigate('discover', {})
   const { route, school, tab, section, params } = target
   if (meta(route)?.requireSchool && !school && !session.school) return requestSchool()

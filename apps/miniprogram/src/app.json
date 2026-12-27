@@ -20,7 +20,9 @@
         "review",
         "editor",
         "drafts",
-        "schedule"
+        "schedule",
+        "portal",
+        "campusDirectory"
       ]
     },
     {
@@ -33,7 +35,7 @@
     },
     {
       "root": "subpackages/wiki",
-      "pages": ["wiki", "page"]
+      "pages": ["wiki", "page", "wikiEditor", "wikiWorkspace", "wikiHistory"]
     },
     {
       "root": "subpackages/community",
@@ -55,7 +57,9 @@
         "profile",
         "devices",
         "legalReading",
-        "settings"
+        "settings",
+        "publicProfile",
+        "oauthAuthorize"
       ]
     },
     {

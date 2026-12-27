@@ -312,6 +312,7 @@ void main() {
           );
         }),
       );
+      session.capabilities = ['moderation'];
       session.http.access = 'demo';
       await tester.runAsync(session.recheck);
       await tester.pumpWidget(

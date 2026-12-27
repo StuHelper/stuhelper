@@ -1,5 +1,10 @@
+.compare-scroll {
+  width: 100%;
+  min-width: 0;
+}
 .comparison {
   display: flex;
+  flex-direction: row;
   gap: var(--space-item);
   padding: var(--space-item) 0;
   font-variant-numeric: tabular-nums;
@@ -7,13 +12,27 @@
 .comparison + .comparison {
   border-top: 0.5px solid var(--separator);
 }
-.comparison text {
+.comparison > text,
+.comparison > .meter {
   flex: 1;
-  min-width: 84px;
+  min-width: 0;
+  white-space: normal;
   overflow-wrap: anywhere;
   text-align: center;
 }
-.comparison text:first-child {
+.meter-track,
+.meter-fill {
+  height: 5px;
+  border-radius: var(--pill);
+}
+.meter-track {
+  margin-top: 4px;
+  background: var(--fill);
+}
+.meter-fill {
+  background: var(--c-blue);
+}
+.comparison > text:first-child {
   text-align: start;
   color: var(--label-2);
   font-size: var(--text-sm);

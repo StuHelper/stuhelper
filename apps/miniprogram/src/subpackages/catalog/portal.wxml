@@ -1,0 +1,30 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <view class="stack" wx:if="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <block wx:if="{{ready}}">
+      <scroll-view scroll-x class="strip" aria-label="{{heading}}" show-scrollbar="{{false}}">
+        <view class="strip-row">
+          <view wx:for="{{model.tabs}}" wx:key="value" class="tab {{model.product===item.value?'selected':''}}" aria-role="button" aria-pressed="{{model.product===item.value}}" bindtap="act" data-action="selectProduct" data-value="{{item.value}}">{{item.label}}</view>
+        </view>
+      </scroll-view>
+      <view class="hero">
+        <text class="product-name">{{model.name}}</text>
+        <text class="link strong">{{model.tag}}</text>
+        <text>{{model.lead}}</text>
+        <block wx:if="{{model.site}}">
+          <text style="direction: ltr;" class="numbers" user-select>{{model.site}}</text>
+          <t-button theme="primary" data-action="copySite" bind:tap="act" disabled="{{busy}}">{{msg['openPlatform.common.copy']}}</t-button>
+        </block>
+        <t-button wx:elif="{{model.product==='campus'}}" theme="primary" data-route="discover" bind:tap="link">{{msg['portal.campus.action']}}</t-button>
+        <t-button wx:elif="{{model.developer}}" theme="primary" data-route="developerApps" bind:tap="link">{{msg['portal.platform.action']}}</t-button>
+      </view>
+      <view wx:for="{{model.points}}" wx:key="key" class="card">
+        <text class="title">{{item.title}}</text>
+        <text class="muted">{{item.text}}</text>
+      </view>
+    </block>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

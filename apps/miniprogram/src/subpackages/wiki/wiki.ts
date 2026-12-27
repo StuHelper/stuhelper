@@ -1,7 +1,9 @@
 import { api } from '../../runtime/http'
-import { t, ui } from '../../runtime/i18n'
-import { screen, pagination } from '../../runtime/page'
-import type { Schema } from '../../runtime/session'
+import { t } from '../../runtime/i18n'
+import { screen, pagination, type Binding } from '../../runtime/page'
+import { requirePath } from './identifiers'
+import { sectionLabel, workspace } from './common'
+import { session, type Schema } from '../../runtime/session'
 
 type Entry = Schema['WikiEntry']
 function directory(pages: Entry[]) {
@@ -26,13 +28,30 @@ function directory(pages: Entry[]) {
   return rows
 }
 
-Page(
-  screen(
+Page({
+  ...screen(
     'wiki',
     (v) => {
       const path = { school: v.school }
       const signal = v.signal
-      const all = { label: t('common.all'), value: '' }
+      let sections: Schema['WikiSectionCount'][] = []
+      let campuses: Schema['Campus'][] = []
+      let rows: ReturnType<typeof directory> = []
+      let count = 80
+      function project() {
+        const all = { label: t('common.all'), value: '' }
+        v.set({
+          campuses: [all, ...campuses.map((c) => ({ label: c.name, value: c.slug }))],
+          sections: [all, ...sections.map((s) => ({
+            label: [s.nav_group, sectionLabel(s)].filter(Boolean).join(' · ') + ' (' + s.page_count + ')',
+            value: s.id,
+          }))],
+          labels: Object.fromEntries(sections.map((s) => [s.id, sectionLabel(s)])),
+        })
+      }
+      function directoryPage() {
+        v.set({ rows: rows.slice(0, count), treeMore: rows.length > count })
+      }
       v.fill({ campus: '', section: '', q: '' })
       let filters: { campus?: string; section_id?: string } = {}
       let q = ''
@@ -55,40 +74,55 @@ Page(
       async function browse() {
         filters = { campus: v.form.campus || undefined, section_id: v.form.section || undefined }
         q = v.form.q.trim()
-        v.set({ rows: [], items: [], more: false, searching: !!q })
+        if (q.length > 150) return v.done('error.invalid')
+        count = 80
+        rows = []
+        v.set({ rows: [], items: [], treeMore: false, more: false, searching: !!q })
         if (!q) {
           const { data } = await api().GET('/api/v1/schools/{school}/wiki/tree', {
-            params: { path, query: filters },
+            params: { path, query: { campus: filters.campus } },
             signal,
           })
-          v.set({ rows: directory(data!.pages) })
+          if (data!.sections) {
+            sections = data!.sections
+            project()
+          }
+          rows = directory(data!.pages.filter((p) => !filters.section_id || filters.section_id === p.section_id))
+          directoryPage()
         }
         await list()
       }
       return {
         async load() {
           if (!v.school) return v.set({ missingSchool: true })
-          const [schools, sections] = await Promise.all([
+          requirePath(v.school)
+          const [schools, group, work] = await Promise.all([
             api().GET('/api/v1/schools', { signal }),
             api().GET('/api/v1/schools/{school}/wiki/sections', { params: { path }, signal }),
+            workspace(v).catch(() => {
+              signal.throwIfAborted()
+              // Reading an article does not depend on the personal workspace.
+              return undefined
+            }),
           ])
+          signal.throwIfAborted()
           const school = schools.data?.find((s) => s.slug === path.school)
-          const choices = sections.data!.items.map((s) => ({
-            label: s.names[ui.loadedLocale] || s.names['zh-CN'] || s.slug,
-            value: s.id,
-          }))
+          sections = group.data!.items
+          campuses = school?.campuses ?? []
+          project()
           v.set({
             school: school?.name ?? path.school,
-            campuses: [
-              all,
-              ...(school?.campuses ?? []).map((c) => ({ label: c.name, value: c.slug })),
-            ],
-            sections: [all, ...choices],
-            labels: Object.fromEntries(choices.map((s) => [s.value, s.label])),
+            schools: schools.data?.filter((s) => s.status === 'active' && s.slug !== path.school)
+              .map(({ slug, name }) => ({ slug, name })) ?? [],
+            create: sections.length > 0 && !session.principal?.closure_effective_at &&
+              (work?.edit_mode === 'review_required' || work?.edit_mode === 'trusted_publish'),
           })
           await browse()
         },
+        project,
         browse,
+        treeMore() { count += 80; directoryPage() },
+        choose({ open }) { v.set({ choosing: !!open && open !== 'false' }) },
         resetSearch() {
           v.fill({ q: '' })
           return browse()
@@ -98,4 +132,7 @@ Page(
     },
     { incremental: true },
   ),
-)
+  submitSearch(this: Binding) {
+    void this.perform('browse')
+  },
+})

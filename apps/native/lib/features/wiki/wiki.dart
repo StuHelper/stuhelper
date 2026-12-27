@@ -1,15 +1,26 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import '../../core/ui.dart';
 import '../../core/wiki_index.dart';
+import '../moderation/rules.dart' show allows;
 import 'ast_renderer.dart';
+import 'comparison.dart';
 import 'reader.dart';
+import 'revision_image.dart';
+
+part 'editor.dart';
+part 'markdown.dart';
+part 'history.dart';
+part 'workspace.dart';
 
 typedef DirectoryRow = ({WikiEntry page, int depth});
 
 List<DirectoryRow> directory(List<WikiEntry> pages) {
   final groups = <String?, List<WikiEntry>>{};
   final ids = pages.map((p) => p.id).toSet();
+  final visited = <String>{};
   for (final p in pages) {
     (groups[ids.contains(p.parentId) ? p.parentId : null] ??= []).add(p);
   }
@@ -22,6 +33,7 @@ List<DirectoryRow> directory(List<WikiEntry> pages) {
       return order == 0 ? a.id.compareTo(b.id) : order;
     });
     for (final p in group) {
+      if (!visited.add(p.id)) continue;
       result.add((page: p, depth: depth));
       walk(p.id, depth + 1);
     }
@@ -33,32 +45,36 @@ List<DirectoryRow> directory(List<WikiEntry> pages) {
 
 Widget wiki(BuildContext c) {
   final school = c.school, api = c.session.api;
-  return _WikiScope((request) async {
-    try {
-      final (schools, sections) = await (
-        api.listSchools(),
-        api.listSchoolWikiSections(
-          school: school,
-          cancelToken: request.cancelToken,
-        ),
-      ).wait;
-      return (schools?.where((s) => s.slug == school).firstOrNull, sections);
-    } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
-      // A 403 can invalidate its sibling request before recheck finishes.
-      // Prefer the original denial with its eligibility headers.
-      final (schools, sections) = e.errors;
-      final failure = statusOf(schools?.error) == 403
-          ? schools!
-          : sections ?? schools!;
-      Error.throwWithStackTrace(failure.error, failure.stackTrace);
-    }
-  }, (data) => _Directory(school, data.$1, data.$2));
+  if (!wikiSchool.hasMatch(school)) return box(Text(c.tr('wiki.unavailable')));
+  return _WikiScope(
+    (request) async {
+      try {
+        final (schools, sections) = await (
+          api.listSchools(),
+          api.listSchoolWikiSections(
+            school: school,
+            cancelToken: request.cancelToken,
+          ),
+        ).wait;
+        return (schools ?? const <SchoolSummary>[], sections);
+      } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
+        // A 403 can invalidate its sibling request before recheck finishes.
+        // Prefer the original denial with its eligibility headers.
+        final (schools, sections) = e.errors;
+        final failure = statusOf(schools?.error) == 403
+            ? schools!
+            : sections ?? schools!;
+        Error.throwWithStackTrace(failure.error, failure.stackTrace);
+      }
+    },
+    (data, _) => _Directory(school, data.$1, data.$2),
+    key: ValueKey(school),
+  );
 }
 
 Widget wikiPage(BuildContext c) {
   final school = c.school, code = c.param('code'), anchor = c.param('anchor');
-  if (!RegExp(r'^[a-z0-9-]+$').hasMatch(school) ||
-      !RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
+  if (!wikiSchool.hasMatch(school) || !wikiCode.hasMatch(code)) {
     return box(Text(c.tr('wiki.unavailable')));
   }
   final session = c.session;
@@ -84,7 +100,12 @@ Widget wikiPage(BuildContext c) {
       );
       return WikiDocument(page, index);
     },
-    (doc) => WikiReader(doc, anchor, key: ValueKey(doc.page.revision.id)),
+    (doc, reload) => WikiReader(
+      doc,
+      anchor,
+      reload: reload,
+      key: ValueKey(doc.page.revision.id),
+    ),
     key: ValueKey((school, code)),
   );
 }
@@ -94,7 +115,7 @@ Widget wikiPage(BuildContext c) {
 class _WikiScope<T> extends StatefulWidget {
   const _WikiScope(this.load, this.display, {super.key});
   final Future<T> Function(PreviewCancellation operation) load;
-  final Widget Function(T) display;
+  final Widget Function(T, VoidCallback) display;
   @override
   State<_WikiScope<T>> createState() => _WikiScopeState<T>();
 }
@@ -115,7 +136,17 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
     session.mediaChanges.addListener(clear);
   }
 
-  void clear() => setState(() => denial = null);
+  void clear() {
+    if (!session.foreground.value ||
+        cacheEpoch != session.cacheEpoch ||
+        locale != session.http.locale) {
+      pending?.cancel();
+    }
+    setState(() {
+      denial = null;
+      locale = session.http.locale;
+    });
+  }
 
   Future<T> load() async {
     final attempt = generation;
@@ -140,7 +171,7 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
   }
 
   void retry() {
-    if (!mounted) return;
+    if (!mounted || !session.foreground.value || !session.member) return;
     setState(() {
       denial = null;
       generation = session.sensitive.value;
@@ -177,24 +208,39 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
         ]),
       );
     }
-    return Load.sliver(load, (value, _) => widget.display(value));
+    return Load.sliver(load, widget.display, key: ValueKey(locale));
   }
 }
 
 class _Directory extends StatefulWidget {
-  const _Directory(this.school, this.current, this.sections);
+  const _Directory(this.school, this.schools, this.sections);
   final String school;
-  final SchoolSummary? current;
+  final List<SchoolSummary> schools;
+  SchoolSummary? get current =>
+      schools.where((s) => s.slug == school).firstOrNull;
   final WikiSections sections;
   @override
   State<_Directory> createState() => _DirectoryState();
 }
 
 class _DirectoryState extends State<_Directory> {
-  String section = '', campus = '', query = '', pending = '';
+  String section = '', campus = '', query = '';
+  final field = TextEditingController();
+  Timer? debounce;
   String get school => widget.school;
   late final api = context.session.api;
-  void search(String input) => setState(() => query = input.trim());
+  void search(String input) {
+    debounce?.cancel();
+    if (mounted && query != input.trim()) setState(() => query = input.trim());
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    field.dispose();
+    super.dispose();
+  }
+
   void visit(String code) =>
       context.visit('wikiPage', {'school': school, 'code': code});
   @override
@@ -202,7 +248,10 @@ class _DirectoryState extends State<_Directory> {
     final c = context, current = widget.current;
     final labels = {
       for (final s in widget.sections.items)
-        s.id: s.names[c.session.http.locale] ?? s.names['zh-CN'] ?? s.slug,
+        s.id: [
+          if (s.navGroup.isNotEmpty) s.navGroup,
+          s.names[c.session.http.locale] ?? s.names['zh-CN'] ?? s.slug,
+        ].join(' · '),
     };
     final sectionId = section.isEmpty ? null : section;
     final campusSlug = campus.isEmpty ? null : campus;
@@ -210,63 +259,119 @@ class _DirectoryState extends State<_Directory> {
     return slivers([
       box(
         StackList([
-          Text(
-            current?.name ?? school,
-            style: Theme.of(c).textTheme.headlineSmall,
+          if (current != null && widget.schools.length > 1)
+            Choice(
+              c.tr('catalog.school'),
+              school,
+              {for (final s in widget.schools) s.slug: s.name},
+              (next) {
+                if (next != school) c.visit('wiki', {'school': next});
+              },
+            )
+          else
+            Text(
+              current?.name ?? school,
+              style: Theme.of(c).textTheme.headlineSmall,
+            ),
+          Wrap(
+            children: [
+              TextButton.icon(
+                onPressed: () => c.visit('wikiWorkspace', {'school': school}),
+                icon: const Icon(Icons.edit_note),
+                label: Text(c.tr('wiki.mine')),
+              ),
+              TextButton(
+                onPressed: () => c.visit('wikiWorkspace', {
+                  'school': school,
+                  'tab': 'reports',
+                }),
+                child: Text(c.tr('wiki.reports')),
+              ),
+              if (!c.session.closing && labels.isNotEmpty)
+                Load(
+                  () => api.getMyWikiWorkspace(
+                    extra: NoStoreReceipt().extra,
+                    school: school,
+                  ),
+                  (work, _) => _newButton(c, school, work),
+                ),
+            ],
           ),
-          Input(c.tr('wiki.search'), (v) => pending = v, submit: search),
+          TextFormField(
+            controller: field,
+            decoration: InputDecoration(
+              labelText: c.tr('wiki.search'),
+              counterText: '',
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      tooltip: c.tr('common.clearSearch'),
+                      onPressed: () {
+                        field.clear();
+                        search('');
+                      },
+                    ),
+            ),
+            maxLength: 150,
+            textInputAction: TextInputAction.search,
+            onChanged: (v) {
+              debounce?.cancel();
+              debounce = Timer(
+                const Duration(milliseconds: 300),
+                () => search(v),
+              );
+            },
+            onFieldSubmitted: search,
+          ),
           FilledButton(
-            onPressed: () => search(pending),
+            onPressed: () => search(field.text),
             child: Text(c.tr('common.search')),
           ),
-          Choice(c.tr('wiki.section'), section, {
-            '': c.tr('common.all'),
-            ...labels,
-          }, (v) => setState(() => section = v)),
+          if (labels.isNotEmpty)
+            Choice(c.tr('wiki.section'), section, {
+              '': c.tr('common.all'),
+              for (final s in widget.sections.items)
+                s.id: '${labels[s.id]} (${s.pageCount})',
+            }, (v) => setState(() => section = v)),
           if (current != null && current.campuses.isNotEmpty)
             Choice(c.tr('catalog.campus'), campus, {
-              '': c.tr('common.all'),
+              '': c.tr('catalog.allCampuses'),
               for (final campus in current.campuses) campus.slug: campus.name,
             }, (v) => setState(() => campus = v)),
         ]),
       ),
       if (q.isEmpty) ...[
-        box(
-          StackList([
-            Text(
-              c.tr('wiki.directory'),
-              style: Theme.of(c).textTheme.titleLarge,
-            ),
-            Load(
-              () => api.getSchoolWikiTree(
-                school: school,
-                sectionId: sectionId,
-                campus: campusSlug,
-              ),
-              (tree, _) => Column(
-                children: [
-                  for (final row in directory(tree.pages))
-                    Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        start: row.depth * 16.0,
-                      ),
-                      child: ListTile(
-                        leading: const Icon(Icons.article_outlined),
-                        title: Text(row.page.title),
-                        subtitle: Text(labels[row.page.sectionId] ?? ''),
-                        onTap: () => visit(row.page.shortCode),
-                      ),
-                    ),
-                ],
-              ),
-              key: ValueKey((section, campus)),
-            ),
-            Text(
-              c.tr('catalog.byRecent'),
-              style: Theme.of(c).textTheme.titleLarge,
-            ),
-          ]),
+        box(ShSectionHeader(c.tr('wiki.directory'))),
+        Load.sliver(
+          () => api.getSchoolWikiTree(
+            school: school,
+            sectionId: sectionId,
+            campus: campusSlug,
+          ),
+          (tree, _) {
+            final rows = directory(tree.pages);
+            if (rows.isEmpty) return box(ShEmptyState(c.tr('common.empty')));
+            return SliverList.builder(
+              itemCount: rows.length,
+              itemBuilder: (c, index) {
+                final row = rows[index];
+                final label = labels[row.page.sectionId];
+                return Padding(
+                  padding: EdgeInsetsDirectional.only(start: row.depth * 16.0),
+                  child: ListTile(
+                    leading: const Icon(Icons.article_outlined),
+                    title: Text(row.page.title),
+                    subtitle: label == null ? null : Text(label),
+                    onTap: () => visit(row.page.shortCode),
+                  ),
+                );
+              },
+            );
+          },
+          key: ValueKey((section, campus)),
         ),
+        box(ShSectionHeader(c.tr('catalog.byRecent'))),
         Pages<WikiEntry>(
           (cursor) async {
             final result = await api.listSchoolWikiRecent(

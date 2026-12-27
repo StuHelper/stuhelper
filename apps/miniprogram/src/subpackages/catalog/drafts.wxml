@@ -12,6 +12,8 @@
       <view wx:for="{{model.items}}" wx:key="id" class="card">
         <text class="title">{{item.payload ? (item.payload.title || msg['academic.editor.untitled']) : (item.title || item.target_name)}}</text>
         <text wx:if="{{item.payload}}" class="muted">{{item.context}}</text>
+        <text wx:if="{{item.expiry}}" class="caption">{{item.expiry}}</text>
+        <text wx:if="{{!item.payload && item.state}}" class="caption">{{msg['academic.state.'+item.state]}}</text>
         <view class="row"><text class="tag info">{{msg['academic.kind.'+item.kind]}}</text><text class="caption">{{item.updated}}</text></view>
         <text style="direction: {{dir}};" wx:if="{{item.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
         <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>

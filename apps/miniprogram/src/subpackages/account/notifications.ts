@@ -1,5 +1,5 @@
-import { formatInstant } from '@stuhelper/client-core'
-import { screen, pagination } from '../../runtime/page'
+import { formatInstant, HttpError } from '@stuhelper/client-core'
+import { screen } from '../../runtime/page'
 import { api, mutation, refreshUnread } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import { notificationTarget } from './targets'
@@ -60,102 +60,246 @@ const initial = () => ({
 })
 
 Page(
-  screen('notifications', (v) => {
-    let revision = 0
-    let box: Box = ''
-    let preferences = v.query.section === 'preferences'
-    const items = new Map<string, Schema['Notification']>()
-    const list = pagination(v, async (cursor) => {
-      const page = (
-        await api().GET('/api/v1/notifications', {
-          signal: v.signal,
-          params: {
-            query: {
-              cursor,
-              unread_only: v.flags.unread,
-              box: box || undefined,
-            },
-          },
-        })
-      ).data!
-      if (!cursor) items.clear()
-      for (const row of page.items) items.set(row.id, row)
-      return { ...page, items: page.items.map(projectNotification) }
-    })
-    async function load() {
-      const [{ data }, unread] = await Promise.all([
-        api().GET('/api/v1/notifications/preferences', { signal: v.signal }),
-        refreshUnread(v.signal),
-      ])
-      revision = data!.revision
-      v.fill({}, { like_enabled: data!.like_enabled, reply_enabled: data!.reply_enabled })
-      v.set({ box, boxes, preferences, byBox: unread?.by_box ?? {} })
-      await list()
-    }
-    async function update() {
-      const [summary] = await Promise.all([refreshUnread(v.signal), list()])
-      v.set({ byBox: summary?.by_box ?? {} })
-    }
-    async function read(id: string) {
-      await api().POST('/api/v1/notifications/{id}/read', {
-        params: { path: { id }, ...mutation() },
-        signal: v.signal,
-      })
-      v.signal.throwIfAborted()
-    }
-    return {
-      load,
-      preferences() {
-        preferences = !preferences
-        v.set({ preferences })
-      },
-      filter: () => list(),
-      conflict: load,
-      more: () => list(true),
-      async selectBox({ box: next }) {
-        box = (boxes.includes(next as Box) ? next : '') as Box
-        v.set({ box })
-        await list()
-      },
-      async save() {
-        const { like_enabled, reply_enabled } = v.flags
-        await api().PUT('/api/v1/notifications/preferences', {
-          params: mutation(),
-          body: { expected_revision: revision, like_enabled, reply_enabled },
-        })
-        v.done('profile.saved')
-        await load()
-      },
-      async all() {
-        await api().POST('/api/v1/notifications/read-all', {
-          params: mutation(),
-          body: box ? { box } : {},
-        })
-        await update()
-      },
-      async open({ id }) {
-        const item = items.get(id)
-        if (!item) return
-        if (!item.read_at) {
-          await read(id)
-          const summary = await refreshUnread(v.signal)
-          v.set({ byBox: summary?.by_box ?? {} })
+  screen(
+    'notifications',
+    (v) => {
+      let prefs: Schema['NotificationPreferences'] | undefined
+      let preferences = v.query.section === 'preferences' || v.query.tab === 'preferences'
+      let box: Box = boxes.find((b) => b === v.query.box) ?? ''
+      const items = new Map<string, Schema['Notification']>()
+      let revision = 0
+      let reading = false,
+        writing = false,
+        polling = false
+      let summary: Schema['UnreadSummary'] | undefined
+      let cursor: string | undefined
+      function project() {
+        const rows = Array.from(items.values(), projectNotification)
+        v.set({ items: rows, more: !!cursor, hasUnread: rows.some((n) => !n.read_at) })
+      }
+      async function list(more = false, silent = false) {
+        if (more && !cursor) return
+        const request = ++revision
+        reading = true
+        v.query.box = box
+        v.query.unread_only = String(v.flags.unread)
+        if (!more && !silent) {
+          items.clear()
+          cursor = undefined
+          project()
         }
-        const target = destination(item)
-        if (target) return go(target.route, target.params)
-        await list()
-        if (item.target_status === 'unavailable') v.done('notifications.unavailable')
-      },
-      async read({ id }) {
-        await read(id)
-        await update()
-      },
-      async remove({ id }) {
-        await api().DELETE('/api/v1/notifications/{id}', {
-          params: { path: { id }, ...mutation() },
-        })
-        await update()
-      },
-    }
-  }, { initial }),
+        try {
+          const { data } = await api().GET('/api/v1/notifications', {
+            signal: v.signal,
+            params: {
+              query: {
+                cursor: more ? cursor : undefined,
+                unread_only: v.flags.unread,
+                box: box || undefined,
+                limit: 20,
+              },
+            },
+          })
+          v.signal.throwIfAborted()
+          if (request !== revision) return
+          if (!more) items.clear()
+          for (const row of data!.items) items.set(row.id, row)
+          cursor = more && data!.next_cursor === cursor ? undefined : data!.next_cursor
+          v.set({ refreshFailed: false })
+          project()
+        } finally {
+          if (revision === request) reading = false
+        }
+      }
+      function restorePreferences() {
+        if (!prefs) return
+        v.fill({}, { like_enabled: prefs.like_enabled, reply_enabled: prefs.reply_enabled })
+        v.set({ dirty: false })
+      }
+      async function loadPreferences() {
+        prefs = undefined
+        v.set({ preferencesError: false, conflict: false, dirty: false })
+        try {
+          const { data } = await api().GET('/api/v1/notifications/preferences', {
+            signal: v.signal,
+          })
+          v.signal.throwIfAborted()
+          prefs = data!
+          restorePreferences()
+        } catch {
+          v.signal.throwIfAborted()
+          v.set({ preferencesError: true })
+        }
+      }
+      async function counts() {
+        // The session coordinator discards stale responses and exposes a separate retry.
+        const next = await refreshUnread(v.signal).catch(() => undefined)
+        v.signal.throwIfAborted()
+        if (next) {
+          summary = next
+          v.set({ byBox: { ...next.by_box, '': next.count } })
+        }
+        return next
+      }
+      async function update() {
+        await Promise.all([counts(), list()])
+      }
+      async function receipt(write: Promise<unknown>) {
+        ++revision
+        reading = false
+        writing = true
+        try {
+          await write
+          v.signal.throwIfAborted()
+        } catch (error) {
+          if (!v.signal.aborted && error instanceof HttpError && error.status === 404)
+            await update()
+          throw error
+        } finally {
+          writing = false
+        }
+      }
+      async function read(id: string) {
+        await receipt(
+          api().POST('/api/v1/notifications/{id}/read', {
+            params: { path: { id }, ...mutation() },
+            signal: v.signal,
+          }),
+        )
+      }
+      async function poll() {
+        if (reading || writing || polling || v.signal.aborted) return
+        const before = summary,
+          snapshot = revision
+        polling = true
+        try {
+          const after = await counts()
+          if (!after || revision !== snapshot) return
+          const changed =
+            !before ||
+            boxes.some(
+              (name) =>
+                name && (!box || box === name) && before.by_box[name] !== after.by_box[name],
+            )
+          const unread = box ? after.by_box[box] : after.count
+          if (changed || (unread > 0 && before?.latest_updated_at !== after.latest_updated_at))
+            await list(false, true)
+        } catch {
+          if (!v.signal.aborted) v.set({ refreshFailed: true })
+        } finally {
+          polling = false
+        }
+      }
+      const timer = setInterval(() => void poll(), 60_000)
+      v.signal.addEventListener(
+        'abort',
+        () => {
+          clearInterval(timer)
+          items.clear()
+          prefs = summary = undefined
+        },
+        { once: true },
+      )
+      v.fill({}, { unread: v.query.unread_only === 'true' })
+      return {
+        async load() {
+          v.set({ box, boxes, preferences })
+          await Promise.all([loadPreferences(), update()])
+        },
+        project,
+        loadPreferences,
+        preferences() {
+          preferences = !preferences
+          restorePreferences()
+          v.set({ preferences, conflict: false })
+        },
+        edit() {
+          v.set({
+            conflict: false,
+            dirty:
+              !!prefs &&
+              (prefs.like_enabled !== v.flags.like_enabled ||
+                prefs.reply_enabled !== v.flags.reply_enabled),
+          })
+        },
+        filter: () => list(),
+        more: () => list(true),
+        refresh: update,
+        counts,
+        async selectBox({ box: next }) {
+          box = boxes.find((b) => b === next) ?? ''
+          v.set({ box })
+          await list()
+        },
+        async save() {
+          const { like_enabled, reply_enabled } = v.flags
+          if (
+            !prefs ||
+            !preferences ||
+            (like_enabled === prefs.like_enabled && reply_enabled === prefs.reply_enabled)
+          )
+            return
+          try {
+            const { data } = await api().PUT('/api/v1/notifications/preferences', {
+              signal: v.signal,
+              params: mutation(),
+              body: { expected_revision: prefs.revision, like_enabled, reply_enabled },
+            })
+            v.signal.throwIfAborted()
+            prefs = data!
+            preferences = false
+            restorePreferences()
+            v.set({ preferences, conflict: false })
+            v.done('profile.saved')
+          } catch (error) {
+            if (!(error instanceof HttpError) || error.status !== 409) throw error
+            await loadPreferences()
+            v.set({ conflict: !!prefs })
+          }
+        },
+        async all() {
+          await receipt(
+            api().POST('/api/v1/notifications/read-all', {
+              signal: v.signal,
+              params: mutation(),
+              body: box ? { box } : {},
+            }),
+          )
+          v.done('notifications.allRead')
+          await update()
+        },
+        async open({ id }) {
+          const item = items.get(id)
+          if (!item) return
+          if (!item.read_at) {
+            await read(id)
+            await counts()
+          }
+          v.signal.throwIfAborted()
+          const target = items.get(id) === item && destination(item)
+          if (target) return go(target.route, target.params)
+          if (item.target_status === 'unavailable') v.done('notifications.unavailable')
+          await list()
+        },
+        async read({ id }) {
+          const item = items.get(id)
+          if (!item || item.read_at) return
+          await read(id)
+          await update()
+        },
+        async remove({ id }) {
+          if (!items.has(id)) return
+          await receipt(
+            api().DELETE('/api/v1/notifications/{id}', {
+              signal: v.signal,
+              params: { path: { id }, ...mutation() },
+            }),
+          )
+          v.done('notifications.deleted')
+          await update()
+        },
+      }
+    },
+    { initial, incremental: true },
+  ),
 )

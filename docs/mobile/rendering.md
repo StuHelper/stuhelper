@@ -38,7 +38,7 @@
 
 ## 3. `glass-easel` 迁移前置条件
 
-公开核心微信小程序使用 `weapp-vite@7.16.0`、`tdesign-miniprogram@1.18.1`、`miniprogram-api-typings@5.3.2`。36 页均保持 `webview`。`scripts/check-miniprogram.mjs` 同时检查源码与构建产物。静态检查通过后，仍须按第 4 节逐页进行组件框架与渲染器真机验收。
+公开核心微信小程序使用 `weapp-vite@7.16.0`、`tdesign-miniprogram@1.18.1`、`miniprogram-api-typings@5.3.2`。43 页均保持 `webview`。`scripts/check-miniprogram.mjs` 同时检查源码与构建产物。静态检查通过后，仍须按第 4 节逐页进行组件框架与渲染器真机验收。
 
 1. WXML 解析器检查全部源模板，禁止在 `wx:for` 作用域内使用 `<include>`。跨模板传入循环变量时应使用具名 `<template>` 和显式 `data`。
 2. PostCSS 和选择器解析器检查全局 `app.wxss` 及 Skyline 页面样式。全局导航栏使用固定定位和等高占位，卡片网格使用换行 Flex，选中标签通过边框标记。
@@ -56,7 +56,7 @@ Skyline 迁移采用**分两步验证**方式：先在目标页开启 `component
 ### 强制限制
 
 - **禁止全局切换**：`app.json` 根节点禁止设置全局 `"renderer": "skyline"`，禁止全局设置 `disableABTest: true`，`style` 字段变更前须完成兼容性检查（继续维持 `!app.style` 断言），保留微信官方低版本基础库 WebView 自动回退与灰度能力。
-- **准入清单管理**：全部 36 个公开核心页面的当前模式与允许演进阶段统一登记于 [spec/mobile/renderers.json](../../spec/mobile/renderers.json)，未声明页面开启 Skyline 须由静态门禁拒绝。
+- **准入清单管理**：全部 43 个公开核心页面的当前模式与允许演进阶段统一登记于 [spec/mobile/renderers.json](../../spec/mobile/renderers.json)，未声明页面开启 Skyline 须由静态门禁拒绝。
 
 ### 逐页试点顺序与组件依赖前置条件
 
@@ -64,7 +64,7 @@ Skyline 迁移采用**分两步验证**方式：先在目标页开启 `component
 
 | 批次 | 目标页面 | 当前已声明的待处置 TDesign 组件与传递依赖 | 试点前置与验收条件 |
 | --- | --- | --- | --- |
-| **M0（基线）** | 全部 36 页保持 `webview` | — | 完成 3 处循环 `<include>` 修复、清理 `app.wxss:242` 属性选择器、`ScrollHost` 抽象、PostCSS/WXML 静态检查与 Phase 0B WebView 性能基线采集 |
+| **M0（基线）** | 最初 36 页保持 `webview` | — | 完成 3 处循环 `<include>` 修复、清理 `app.wxss:242` 属性选择器、`ScrollHost` 抽象、PostCSS/WXML 静态检查与 Phase 0B WebView 性能基线采集 |
 | **M1** | `subpackages/catalog/votes` | 声明 `t-dialog`（待替换或真机批准）；`t-cell` 传递依赖 `t-image` | 单一分页列表、无自定义 TabBar 与双 Sheet；处置 `t-dialog` 并验证 `t-cell`/`t-image` 后验证列表回收、触底加载与撤销交互 |
 | **M2** | `subpackages/catalog/recent` | 声明 `t-dialog`；`t-cell` 传递依赖 `t-image` | 处置 `t-dialog` 并验证列表时间展示、清空确认、选校切换与页面跳转 |
 | **M3** | `subpackages/wiki/wiki` | 声明 `t-dialog`、`t-radio-group`；`t-cell` 传递依赖 `t-image` | 处置 `t-dialog` 与 `t-radio-group` 后验证搜索筛选、嵌套目录、校区切换与阿拉伯语 RTL |

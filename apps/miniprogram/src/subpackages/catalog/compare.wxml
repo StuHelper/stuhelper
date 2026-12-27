@@ -4,38 +4,70 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready && !error}}">
-      <text class="muted">{{msg['compare.mobileDescription']}}</text>
+      <view class="row">
+        <text wx:for="{{['course','teacher']}}" wx:key="*this" data-action="kind" data-value="{{item}}" bindtap="act" aria-role="button" aria-pressed="{{model.kind===item}}" class="chip {{model.kind===item?'selected':''}}">{{msg['search.kinds.'+item]}}</text>
+      </view>
+      <text class="muted">{{model.kind==='course'?msg['compare.mobileDescription']:msg['compare.description']}}</text>
       <view class="line">
-        <t-search class="grow" shape="round" value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{msg['schedule.searchCourse']}}" bind:submit="retry"/>
+        <t-search class="grow" shape="round" value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{model.kind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" bind:submit="retry"/>
         <t-button size="small" data-action="search" bind:tap="act">{{msg['common.search']}}</t-button>
       </view>
       <view wx:if="{{model.items.length}}" class="card">
         <view class="between">
-          <text class="strong">{{msg['academic.editor.sections.ratings']}}</text>
+          <text class="strong">{{model.terms.length ? msg['compare.range'] : msg['compare.rangeAll']}}</text>
           <t-button size="small" variant="text" data-action="clear" bind:tap="act">{{msg['compare.clear']}}</t-button>
         </view>
-        <scroll-view scroll-x show-scrollbar="{{false}}">
-          <view class="comparison">
-            <text class="strong">{{msg['compare.dimension']}}</text>
-            <text wx:for="{{model.items}}" wx:key="id" class="link" data-kind="course" data-code="{{item.short_code}}" bind:tap="link">{{item.name}}</text>
+        <scroll-view wx:if="{{model.terms.length}}" scroll-x class="strip" show-scrollbar="{{false}}">
+          <view class="strip-row">
+            <text class="chip {{!model.term?'selected':''}}" data-action="range" data-value="" bindtap="act" aria-role="button" aria-pressed="{{!model.term}}">{{msg['compare.rangeAll']}}</text>
+            <text wx:for="{{model.terms}}" wx:key="id" data-action="range" data-value="{{item.id}}" bindtap="act" aria-role="button" aria-pressed="{{model.term===item.id}}" class="chip {{model.term===item.id?'selected':''}}">{{item.name}}</text>
           </view>
-          <view class="comparison" wx:for="{{model.rows}}" wx:key="label">
-            <text>{{item.label}}</text>
-            <text wx:for="{{item.values}}" wx:key="id">{{item.level || '—'}}</text>
+        </scroll-view>
+        <block wx:if="{{model.radar.length}}">
+          <view class="row">
+            <text class="chip {{!model.exact?'selected':''}}" data-action="mode" data-value="levels" bindtap="act" aria-role="button" aria-pressed="{{!model.exact}}">{{msg['academic.editor.sections.ratings']}}</text>
+            <text class="chip {{model.exact?'selected':''}}" data-action="mode" data-value="scores" bindtap="act" aria-role="button" aria-pressed="{{model.exact}}">{{msg['compare.tableTitle']}}</text>
           </view>
-          <view class="comparison">
-            <text>{{msg['compare.sampleCount']}}</text>
-            <text wx:for="{{model.items}}" wx:key="id">{{item.samples}}</text>
-          </view>
-          <view class="comparison">
-            <text></text>
-            <text wx:for="{{model.items}}" wx:key="id" class="link" data-action="remove" data-id="{{item.id}}" bind:tap="act">{{msg['common.remove']}}</text>
+          <text class="strong">{{msg['compare.radarTitle']}}</text>
+          <rating-radar axes="{{model.rows}}" series="{{model.radar}}" dir="{{dir}}" theme="{{theme}}"/>
+        </block>
+        <scroll-view scroll-x class="compare-scroll" aria-label="{{model.exact ? msg['compare.tableTitle'] : msg['academic.editor.sections.ratings']}}">
+          <view style="min-width: {{(model.items.length+1)*100}}px;">
+            <view class="comparison">
+              <text class="strong">{{msg['compare.dimension']}}</text>
+              <text wx:for="{{model.items}}" wx:key="id" aria-role="link" class="link" data-kind="{{model.kind}}" data-code="{{item.short_code}}" bind:tap="link">{{item.name}}</text>
+            </view>
+            <view class="comparison">
+              <text>{{msg['compare.sampleCount']}}</text>
+              <text wx:for="{{model.items}}" wx:key="id" aria-label="{{item.name}} · {{msg['compare.sampleCount']}} · {{item.samples}}">{{item.samples}}</text>
+            </view>
+            <view class="comparison" wx:for="{{model.rows}}" wx:for-item="row" wx:key="label">
+              <text>{{row.label}}</text>
+              <view wx:for="{{row.values}}" wx:key="id" class="meter" aria-label="{{model.items[index].name}} · {{row.label}} · {{item.level || msg['browse.notEnoughData']}}">
+                <text>{{item.level || '—'}}</text>
+                <view wx:if="{{item.level && !model.exact}}" class="meter-track"><view class="meter-fill" style="width:{{row.percent[index]}}%;"/></view>
+              </view>
+            </view>
+            <view class="comparison">
+              <text></text>
+              <text wx:for="{{model.items}}" wx:key="id" class="link" aria-role="button" aria-label="{{msg['common.remove']}} · {{item.name}}" data-action="remove" data-id="{{item.id}}" bind:tap="act">{{msg['common.remove']}}</text>
+            </view>
           </view>
         </scroll-view>
       </view>
-      <text wx:else class="muted">{{msg['compare.mobileEmpty']}}</text>
-      <view class="group" wx:if="{{model.courses.length}}">
-        <t-cell wx:for="{{model.courses}}" wx:key="id" title="{{item.name}}" description="{{item.course_code}}">
+      <text wx:else class="muted">{{model.kind==='course'?msg['compare.mobileEmpty']:msg['compare.empty']}}</text>
+      <block wx:if="{{model.kind==='course'}}">
+        <t-button wx:if="{{!model.showRecent}}" size="small" variant="text" data-action="recent" bind:tap="act">{{msg['compare.recentCourses']}}</t-button>
+        <view wx:else class="group">
+          <view class="between"><text class="strong">{{msg['compare.recentCourses']}}</text><text wx:if="{{model.recent.length}}" class="link" data-action="clearRecent" data-confirm="compare.clearRecentConfirm" bindtap="act">{{msg['compare.clearRecent']}}</text></view>
+          <text wx:if="{{!model.recent.length}}" class="caption">{{msg['common.empty']}}</text>
+          <t-cell wx:for="{{model.recent}}" wx:key="id" title="{{item.name}}" description="{{item.detail}}">
+            <t-button slot="note" size="small" disabled="{{!!model.selected[item.id] || model.items.length>=4}}" data-id="{{item.id}}" data-action="add" bind:tap="act">{{model.selected[item.id]?msg['compare.added']:msg['compare.add']}}</t-button>
+          </t-cell>
+        </view>
+      </block>
+      <view class="group" wx:if="{{model.choices.length}}">
+        <t-cell wx:for="{{model.choices}}" wx:key="id" title="{{item.name}}" description="{{item.detail}}">
           <t-button slot="note" size="small" disabled="{{!!model.selected[item.id] || model.items.length>=4}}" data-id="{{item.id}}" data-action="add" bind:tap="act">{{model.selected[item.id]?msg['compare.added']:msg['compare.add']}}</t-button>
         </t-cell>
       </view>

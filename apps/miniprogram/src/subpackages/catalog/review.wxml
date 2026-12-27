@@ -9,6 +9,9 @@
         <sh-mod-action module="reviews" target="{{model.review}}"/>
       </view>
       <text class="muted">{{model.displayName}} · {{model.review.term_name}}</text>
+      <text class="caption">{{model.facts.published}} {{model.facts.teachers}}</text>
+      <text class="tag" wx:if="{{model.review.featured}}">{{msg['academic.review.featured']}}</text>
+      <text wx:if="{{caps.catalog && model.review.target_short_code}}" class="link" data-school="{{model.review.school}}" data-kind="{{model.review.target_kind}}" data-code="{{model.review.target_short_code}}" bindtap="link">{{model.review.target_name}}</text>
       <text wx:if="{{model.review.kind === 'course' && model.review.enrollment_status}}" class="muted">{{model.review.enrollment_status === 'enrolled' ? (model.review.enrollment_verified ? msg['academic.enrollment.badge.verified'] : msg['academic.enrollment.badge.selfReported']) : (model.review.enrollment_status === 'not_enrolled' ? msg['academic.enrollment.badge.notEnrolled'] : msg['academic.enrollment.badge.unknown'])}}</text>
       <text class="tag info">{{msg['academic.kind.'+model.review.kind]}} · {{msg['academic.state.'+model.review.state]}}</text>
       <text class="tag" wx:if="{{model.review.assessment_method}}">{{msg['academic.assessment.methods.'+model.review.assessment_method]}}</text>
@@ -18,16 +21,18 @@
       <text wx:if="{{model.review.teacher_gender}}">{{model.review.teacher_gender}}</text>
       <text wx:if="{{model.review.folded}}" class="muted">{{msg['academic.review.lowScoreWarning']}}</text>
       <block wx:if="{{!model.review.folded || model.expanded[model.review.id]}}">
+        <text wx:if="{{model.facts.score}}">{{model.facts.score}}</text>
         <text class="body">{{model.review.body}}</text>
+        <view class="row"><text wx:for="{{model.facts.bands}}" wx:key="label" class="tag">{{item.label}} · {{item.level}}</text></view>
         <text wx:for="{{model.review.appends}}" wx:key="id">{{item.body}}</text>
       </block>
       <t-button wx:if="{{model.review.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{model.review.id}}" bind:tap="act">{{model.expanded[model.review.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
       <view class="row" wx:if="{{!closing && model.review.state==='published'}}">
-        <t-button data-action="vote" bind:tap="act" size="small" data-vote="1">{{msg['mp.upvote']}}</t-button>
+        <t-button theme="{{model.review.my_vote===1?'primary':'default'}}" data-action="vote" bind:tap="act" size="small" data-vote="1">{{msg['mp.upvote']}}</t-button>
         <text>{{model.review.upvotes}}</text>
-        <t-button data-action="vote" bind:tap="act" size="small" data-vote="-1">{{msg['mp.downvote']}}</t-button>
+        <t-button theme="{{model.review.my_vote===-1?'primary':'default'}}" data-action="vote" bind:tap="act" size="small" data-vote="-1">{{msg['mp.downvote']}}</t-button>
         <text>{{model.review.downvotes}}</text>
-        <t-button wx:if="{{caps.favorites}}" icon="star" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button wx:if="{{model.discussion && caps.favorites}}" icon="star" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
       </view>
       <view class="row">
         <t-button wx:if="{{model.review.root_short_code}}" data-route="review" data-code="{{model.review.root_short_code}}" bind:tap="link" size="small">{{msg['browse.viewDetails']}}</t-button>
@@ -52,14 +57,15 @@
       <text wx:if="{{!item.folded || model.expanded[item.id]}}">{{item.payload ? item.payload.body : item.body}}</text>
       <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
       <t-button size="small" data-route="review" data-code="{{item.short_code}}" data-id="{{item.id}}" data-mine="{{item.mine?'1':'0'}}" data-school="{{item.school}}" bind:tap="link">{{msg['browse.viewDetails']}}</t-button>
-      <t-button data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button>
+      <t-button wx:if="{{!closing}}" data-action="target" bind:tap="act" size="small" data-id="{{item.id}}" data-name="{{item.displayName}}">{{msg['academic.review.reply']}}</t-button>
     </view>
     <view class="card" wx:if="{{ready && model.discussion && !closing}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
-        <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-        <text wx:if="{{model.review.can_teacher_reply}}">{{msg['academic.editor.officialTeacherReply']}}</text>
+        <t-textarea maxlength="20000" placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
+        <text wx:if="{{model.official}}">{{msg['academic.editor.officialTeacherReply']}}</text>
         <t-cell wx:else title="{{msg['academic.editor.signed']}}"><t-switch slot="note" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+        <t-button wx:if="{{!model.official}}" data-action="saveReply" bind:tap="act" size="small">{{msg['academic.editor.saveDraft']}}</t-button>
         <t-button data-action="reply" bind:tap="act" size="small" theme="primary">{{msg['academic.review.reply']}}</t-button>
       </t-form>
     </view>

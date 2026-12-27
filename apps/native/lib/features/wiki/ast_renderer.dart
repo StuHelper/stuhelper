@@ -25,14 +25,19 @@ Uri? checkedExternal(String? raw) {
   return null;
 }
 
-Future<void> _copyLink(BuildContext c, Uri link) async {
-  final sensitive = c.session.sensitive;
+Future<void> _linkDialog(
+  BuildContext c,
+  Uri link, [
+  String? leaveMessage,
+]) async {
+  final session = c.session, sensitive = c.session.mediaChanges;
+  final internal = link.scheme == 'wiki';
   final navigator = Navigator.of(c, rootNavigator: true);
   final dialog = DialogRoute<void>(
     context: c,
     builder: (context) => AlertDialog(
       scrollable: true,
-      title: Text(context.tr('wiki.link')),
+      title: Text(context.tr(internal ? 'wiki.anchor' : 'wiki.link')),
       content: SelectableText(
         link.toString(),
         textDirection: TextDirection.ltr,
@@ -42,6 +47,17 @@ Future<void> _copyLink(BuildContext c, Uri link) async {
           onPressed: () => navigator.pop(),
           child: Text(context.tr('common.cancel')),
         ),
+        if (!internal)
+          Run(context.tr('community.open'), () async {
+            final route = ModalRoute.of(context);
+            if (route == null || !route.isCurrent || !c.mounted) return;
+            if (leaveMessage != null && !await confirm(context, leaveMessage)) {
+              return;
+            }
+            if (!route.isCurrent || !c.mounted) return;
+            await session.browser.open(link);
+            if (route.isCurrent) navigator.pop();
+          }),
         Run(context.tr('openPlatform.common.copy'), () async {
           final route = ModalRoute.of(context);
           if (route == null || !route.isCurrent) return;
@@ -63,25 +79,47 @@ Future<void> _copyLink(BuildContext c, Uri link) async {
   }
 }
 
-class WikiDocument {
+class WikiDocument extends WikiContent {
   WikiDocument(this.page, [WikiStructureIndex? structure])
-    : index = structure ?? indexWikiDart(wikiMetadata(page.nodes)) {
-    for (final node in page.nodes) {
+    : super(
+        index: structure ?? indexWikiDart(wikiMetadata(page.nodes)),
+        nodes: page.nodes,
+        toc: page.toc,
+        resolvedLinks: page.resolvedLinks,
+        images: WikiImages.published(
+          page.school,
+          page.shortCode,
+          page.revision.id,
+          page.images,
+        ),
+      );
+  final WikiPage page;
+}
+
+class WikiContent {
+  WikiContent({
+    required this.index,
+    required this.nodes,
+    required this.toc,
+    required this.images,
+    required List<WikiResolvedLink> resolvedLinks,
+  }) : links = {for (final link in resolvedLinks) link.shortCode: link} {
+    for (final node in nodes) {
       (children[node.parentIndex] ??= []).add(node);
     }
     for (final entry in index.headings) {
-      headings[entry.anchor] = page.nodes[entry.nodeIndex];
+      headings[entry.anchor] = nodes[entry.nodeIndex];
       headingBlocks[entry.nodeIndex] = entry.blockIndex;
     }
   }
   final WikiStructureIndex index;
+  final List<WikiNode> nodes;
+  final List<WikiHeading> toc;
+  final WikiImages images;
   final headingBlocks = <int, int>{};
-  final WikiPage page;
   final children = <int, List<WikiNode>>{};
   final headings = <String, WikiNode>{};
-  late final links = {
-    for (final link in page.resolvedLinks) link.shortCode: link,
-  };
+  final Map<String, WikiResolvedLink> links;
   List<WikiNode> nested(WikiNode node) => children[node.index] ?? const [];
   WikiResolvedLink? resolve(WikiNode node) {
     final link = links[node.shortCode];
@@ -115,9 +153,13 @@ class WikiAstRenderer extends StatelessWidget {
     required this.document,
     required this.anchors,
     required this.follow,
+    this.onAnchor,
+    this.leaveMessage,
     this.initialBlock,
   });
-  final WikiDocument document;
+  final WikiContent document;
+  final ValueChanged<String>? onAnchor;
+  final String? leaveMessage;
   final int? initialBlock;
   final Map<String, GlobalKey> anchors;
   final void Function(String, String) follow;
@@ -151,23 +193,18 @@ class WikiAstRenderer extends StatelessWidget {
       );
       switch (n.type) {
         case WikiNodeType.image:
-          final image = revisionImage(document.page, n.assetId);
+          final image = document.images.render(n);
           if (image == null) return TextSpan(text: n.alt ?? '');
-          return WidgetSpan(
-            child: RevisionImage(
-              image,
-              n.alt ?? '',
-              school: document.page.school,
-              revision: document.page.revision.id,
-              key: ValueKey((image.url, n.index)),
-            ),
-          );
+          return WidgetSpan(child: image);
         case WikiNodeType.link:
           final url = checkedExternal(n.href);
           if (url == null) {
             return const TextSpan();
           }
-          return link(n.text ?? url.toString(), () => _copyLink(c, url));
+          return link(
+            n.text ?? url.toString(),
+            () => _linkDialog(c, url, leaveMessage),
+          );
         case WikiNodeType.wikiLink:
           final target = document.resolve(n);
           if (target == null) return TextSpan(text: c.tr('wiki.unavailable'));
@@ -279,12 +316,40 @@ class WikiAstRenderer extends StatelessWidget {
             styles.titleSmall,
             styles.labelLarge,
           ][level - 1];
-          return rich(
+          final heading = rich(
             n,
             style: style?.copyWith(fontWeight: FontWeight.bold),
             key: document.headings[n.anchor] == n
                 ? anchors.putIfAbsent(n.anchor!, GlobalKey.new)
                 : null,
+          );
+          final anchor = n.anchor;
+          if (anchor == null ||
+              document.headings[anchor] != n ||
+              onAnchor == null) {
+            return heading;
+          }
+          return Row(
+            children: [
+              Expanded(child: heading),
+              IconButton(
+                tooltip: c.tr('wiki.anchor'),
+                icon: const Icon(Icons.link),
+                onPressed: () {
+                  onAnchor!(anchor);
+                  if (wikiCode.hasMatch(document.images.code)) {
+                    _linkDialog(
+                      c,
+                      Uri(
+                        scheme: 'wiki',
+                        host: document.images.code,
+                        fragment: anchor,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
           );
         case WikiNodeType.paragraph:
           return rich(n);
@@ -352,7 +417,7 @@ class WikiAstRenderer extends StatelessWidget {
       addAutomaticKeepAlives: false,
       itemBuilder: (_, index) => Padding(
         padding: const EdgeInsets.only(bottom: ShSharedTokens.spaceItem),
-        child: block(document.page.nodes[blocks[index].rootNodeIndex]),
+        child: block(document.nodes[blocks[index].rootNodeIndex]),
       ),
     );
     final start = initialBlock;

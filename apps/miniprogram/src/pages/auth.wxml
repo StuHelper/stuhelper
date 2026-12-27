@@ -9,16 +9,16 @@
     </view>
     <view class="card" wx:if="{{ready && model.wechat}}">
       <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="bind" label="{{msg['mp.bind']}}"><t-input value="{{form.bind}}" data-field="bind" bind:change="change"/></t-form-item>
+        <t-form-item name="bind" label="{{msg['mp.bind']}}"><t-input value="{{form.bind}}" maxlength="{{256}}" data-field="bind" bind:change="change"/></t-form-item>
         <text class="muted">{{msg['devices.hint']}}</text>
-        <t-button data-action="wechat" bind:tap="act" block theme="primary">{{msg['capability.auth.wechat_mp']}}</t-button>
+        <t-button data-action="wechat" bind:tap="act" disabled="{{busy}}" block theme="primary">{{msg['capability.auth.wechat_mp']}}</t-button>
       </t-form>
     </view>
     <view wx:if="{{ready && model.local}}" class="card">
       <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
         <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
         <t-form-item name="password" label="{{msg['auth.password']}}"><t-input value="{{form.password}}" data-field="password" bind:change="change" type="password"/></t-form-item>
-        <t-button data-action="local" bind:tap="act" block theme="primary">{{msg['capability.auth.local']}}</t-button>
+        <t-button data-action="local" bind:tap="act" disabled="{{busy}}" block theme="primary">{{msg['capability.auth.local']}}</t-button>
       </t-form>
     </view>
     <block wx:if="{{ready}}">

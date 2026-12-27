@@ -1,0 +1,13 @@
+.comparison {
+  font-family: monospace;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  word-break: break-word;
+  border: 1rpx solid var(--separator);
+  padding: var(--space-item);
+}
+.before, .after { padding: 8rpx; }
+.before { background-color: var(--fill); }
+.after { background-color: var(--accent-soft); }
+.removed { color: var(--danger); text-decoration: line-through; }
+.added { color: var(--accent); text-decoration: underline; }

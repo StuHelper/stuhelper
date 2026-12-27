@@ -1,0 +1,37 @@
+<page-meta page-style="background-color: var(--bg)"/>
+<view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <web-view wx:if="{{active && model.callback}}" src="{{model.callback}}" data-action="callbackError" bind:error="act"/>
+  <view class="stack" wx:elif="{{active}}">
+    <include src="../../components/status.wxml"/>
+    <text class="card error" wx:if="{{model.notice}}">{{msg[model.notice]}}</text>
+    <block wx:if="{{model.preview}}">
+      <view class="card">
+        <text class="title">{{model.preview.name}}</text>
+        <text class="caption" style="direction: ltr;">{{model.preview.client_id}}</text>
+        <text wx:if="{{model.preview.description}}">{{model.preview.description}}</text>
+        <text class="muted">{{model.redirect}}</text>
+      </view>
+      <view class="card">
+        <text class="strong">{{msg['openPlatform.authorize.requestedScopes']}}</text>
+        <t-checkbox wx:for="{{model.preview.requested_scopes}}" wx:key="*this" label="{{msg['openPlatform.scopes.'+item] || item}}" data-field="{{item}}" data-action="project" checked="{{!!flags[item]}}" disabled="{{busy}}" bind:change="change"/>
+        <t-button theme="primary" data-action="approve" disabled="{{busy || !model.canApprove}}" bind:tap="act">{{msg['openPlatform.authorize.approve']}}</t-button>
+        <t-button theme="danger" variant="outline" data-action="deny" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.authorize.deny']}}</t-button>
+        <t-button variant="text" data-action="cancel" disabled="{{busy}}" bind:tap="act">{{msg['common.cancel']}}</t-button>
+      </view>
+    </block>
+    <view class="card" wx:elif="{{!model.finished && !closing && !busy && !guest && caps.open_platform}}">
+      <text class="strong">{{msg['openPlatform.authorize.paste']}}</text>
+      <t-textarea autosize maxlength="4096" value="{{form.request}}" data-field="request" bind:change="change" placeholder="https://…/oauth/authorize?…"/>
+      <t-button theme="primary" data-action="preview" disabled="{{!form.request}}" bind:tap="act">{{msg['openPlatform.authorize.preview']}}</t-button>
+    </view>
+    <view class="card" wx:if="{{model.preview.already_granted_scopes.length}}">
+      <text class="strong">{{msg['openPlatform.authorizedApps.title']}} · {{model.preview.name}}</text>
+      <view class="row">
+        <text class="tag info" wx:for="{{model.preview.already_granted_scopes}}" wx:key="*this">{{msg['openPlatform.scopes.'+item] || item}}</text>
+      </view>
+    </view>
+    <t-button wx:if="{{!busy && !guest && caps.open_platform}}" variant="outline" data-route="grants" bind:tap="link">{{msg['openPlatform.authorizedApps.title']}}</t-button>
+    <include src="../../components/feedback.wxml"/>
+  </view>
+</view>

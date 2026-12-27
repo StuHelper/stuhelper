@@ -1,0 +1,17 @@
+<view class="stack">
+  <view class="row">
+    <text class="muted">{{msg['community.link']}}</text>
+    <text wx:for="{{model.linkedKinds}}" wx:key="value" data-action="linkKind" data-value="{{item.value}}" class="chip {{form.linkedKind===item.value?'selected':''}}" bindtap="act">{{item.label}}</text>
+  </view>
+  <view class="row" wx:if="{{form.linkedId}}">
+    <t-button wx:if="{{model.lookupError}}" data-action="retryLookup" size="small" bind:tap="act">{{msg['common.retry']}}</t-button>
+    <text class="strong grow">{{form.targetName || msg['common.unknown']}}</text>
+    <t-button data-action="linkKind" data-value="" size="small" bind:tap="act">{{msg['common.remove']}}</t-button>
+  </view>
+  <view class="row" wx:if="{{model.canSearch}}">
+    <view class="grow"><t-search shape="round" value="{{form.targetQuery}}" placeholder="{{msg['common.searchOptions']}}" data-field="targetQuery" bind:change="change"/></view>
+    <t-button data-action="searchTargets" size="small" bind:tap="act">{{msg['common.search']}}</t-button>
+  </view>
+  <view wx:for="{{model.targets}}" wx:key="id" class="list-row" data-action="chooseTarget" data-id="{{item.id}}" bindtap="act" hover-class="pressed">{{item.name}}</view>
+  <text wx:if="{{model.searched && !model.targets.length}}" class="muted">{{msg['common.noOptionMatch']}}</text>
+</view>

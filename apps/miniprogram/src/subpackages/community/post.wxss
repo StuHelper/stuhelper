@@ -1,1 +1,1 @@
-/* Shared layout in app.wxss. */
+.child { margin-inline-start: 36rpx; }

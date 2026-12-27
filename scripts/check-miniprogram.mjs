@@ -173,7 +173,8 @@ const entries = [...paths, ...shell].map((path) => path + '.js')
 const { asyncEdges } = checkWeappGlobals(dist, ['common.js', ...entries])
 assert.deepEqual(asyncEdges.sort(), [
   ...tiers.user.slice(1).map((locale) => ['common.js', './subpackages/locales/' + locale + '.js']),
-  ['subpackages/wiki/page.js', '../core-wasm/loader.js'],
+  ['subpackages/wiki/common.js', '../core-wasm/loader.js'],
+ ['subpackages/resources/upload.js', '../core-wasm/loader.js'],
 ].sort())
 const failedLoads = new Set()
 const options = {
@@ -230,8 +231,10 @@ async function checkWikiWasm(vm, runtime) {
     { type: 'text', index: 2, parent_index: 1, text: 'Title' },
   ]
   const article = {
-    school: 'east', short_code: '1234567890', id: 'entry', revision: { id: 'r', title: 'Article' },
-    section: { names: {} }, nodes, toc: [{ anchor: 'intro' }], images: [], resolved_links: [],
+    school: 'east', short_code: '1234567890', id: 'entry',
+    revision: { id: 'r', title: 'Article', version_no: 1, published_at: '2026-01-01T00:00:00Z', summary: '' },
+    section: { id: 'section', slug: 'guide', names: {} },
+    breadcrumbs: [], protection: 'open', nodes, toc: [{ anchor: 'intro' }], images: [], resolved_links: [],
   }
   vm.serve((_, url) => [200, url.pathname.endsWith('/1234567890') ? article : { items: [] }])
   function open() {
