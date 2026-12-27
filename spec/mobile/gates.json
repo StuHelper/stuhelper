@@ -39,8 +39,7 @@
       "singleRefreshCoordinatorRequired": true,
       "tzdbAsset": "package:timezone/data/latest_10y.dart",
       "tzdbCurrentCallSites": [
-        "apps/native/lib/features/campus/home.dart:396",
-        "apps/native/lib/features/schedule/schedule.dart:14"
+        "apps/native/lib/core/class_day.dart:12"
       ],
       "localeMergedMapCacheRequired": true,
       "androidDarkLaunchResources": [
@@ -189,11 +188,22 @@
     },
     {
       "id": "MOB-CACHE-03",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "verifier": [
+        "apps/native/test/client_test.dart",
+        "apps/native/test/p05_runtime_scope_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/client_test.dart": [
+          "rotatable 401 headers expire cache before body and fence late ETags",
+          "concurrent 401s rotate once"
+        ],
+        "apps/native/test/p05_runtime_scope_test.dart": [
+          "challengeable 403 expires cache at headers and fences pending media and kernel results"
+        ]
+      },
       "summary": "First rotatable 401 and challengeable 403 headers increment cacheEpoch and clear affected caches immediately so older in-flight requests cannot repopulate cache while preserving sessionEpoch and single refresh coordination.",
       "negativeCase": "Interleave rotatable 401, challengeable 403, stale-cacheEpoch response bodies, and derived no-store results and verify zero cache repopulation or cross-session pollution."
     },
@@ -232,11 +242,23 @@
     },
     {
       "id": "MOB-MEDIA-03",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "verifier": [
+        "apps/native/test/p05_runtime_scope_test.dart",
+        "apps/native/test/wiki_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/p05_runtime_scope_test.dart": [
+          "late preview bytes cannot mount or refill image cache after",
+          "cache epoch change drops pending direct and reusable decodes at headers"
+        ],
+        "apps/native/test/wiki_test.dart": [
+          "cancels late image callbacks on account change and disposal",
+          "leaving before a Wiki response cancels its read and prevents a late ETag"
+        ]
+      },
       "summary": "Async media consumers capture immutable context including cacheEpoch; late network or image decode completions after page exit, school switch, account switch, backgrounding, or revocation never display or repopulate caches.",
       "negativeCase": "Resolve an in-flight image load after incrementing sessionEpoch, cacheEpoch, schoolEpoch, or sensitiveGeneration and verify zero pixels remain cached or shown."
     },
@@ -285,32 +307,84 @@
     },
     {
       "id": "WIKI-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/kernel.md",
-      "verifier": null,
-      "plannedVerifier": "crates/stuhelper-core-rs",
+      "verifier": [
+        "backend/internal/domains/wiki/kernel_vectors_test.go",
+        "crates/stuhelper-core-rs/tests/golden.rs",
+        "apps/native/test/rust_core_ffi_test.dart",
+        "packages/client-core/src/core-wasm.test.ts",
+        "crates/stuhelper-core-rs/tests/wiki_vectors.json"
+      ],
+      "verifierAnchors": {
+        "backend/internal/domains/wiki/kernel_vectors_test.go": [
+          "TestSharedWikiAndSHA256Vectors",
+          "projectionIndex(nodes, vectors.Kinds)"
+        ],
+        "crates/stuhelper-core-rs/tests/golden.rs": [
+          "shared_wiki_and_sha256_vectors",
+          "validate_and_index_wiki(&buf, None)"
+        ],
+        "apps/native/test/rust_core_ffi_test.dart": [
+          "Linux FFI matches every shared Wiki and SHA-256 vector",
+          "indexWikiDart(nodes)"
+        ],
+        "packages/client-core/src/core-wasm.test.ts": [
+          "real wiki.wasm matches every shared Wiki and SHA-256 vector",
+          "sh_core_sha256_stream_finalize"
+        ],
+        "crates/stuhelper-core-rs/tests/wiki_vectors.json": [
+          "Go root 1 at parser depth 64 projects to client depth 63",
+          "client depth 65",
+          "20001 nodes",
+          "closed subtree",
+          "sparse 200 x 101"
+        ]
+      },
       "summary": "Unified Rust wiki_index_v1 golden vectors enforce 20,000 nodes, 64-depth bounds (aligning Go root depth 1 vs client root depth 0), sparse table expansion limit (columns * rows.length > 20000), semantic blocks, and anchor indices across Go, Rust, Dart, and TypeScript while keeping host image binding validation and three-client unavailable link display rules intact.",
       "negativeCase": "Supply out-of-order preorder subtrees, depth-65 trees, or sparse tables with columns * rows.length > 20000 and verify rejection on all three clients."
     },
     {
       "id": "WIKI-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1B",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/wiki_test.dart",
+      "verifier": [
+        "apps/native/test/wiki_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/wiki_test.dart": [
+          "virtualizes semantic blocks and refines an off-screen anchor after rotation",
+          "reader.document.headingBlocks[node.index]",
+          "jumps by TOC"
+        ]
+      },
       "summary": "Flutter Wiki renderer consumes WikiStructureIndex via SliverList.builder semantic-block virtualization and two-step anchor positioning (anchor -> node -> blockIndex scroll followed by post-layout offset refinement).",
       "negativeCase": "Jump to an off-screen heading anchor or rotate viewport on a long Wiki document and verify two-step positioning lands on the target block without eagerly building the entire document tree."
     },
     {
       "id": "MOB-START-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1B",
       "doc": "docs/mobile/runtime.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/architecture_test.dart",
-      "summary": "Startup stages S0-S4 parallelize GET /api/v1/system/capabilities and SecureVault.read(), unify SessionController._refresh() and Dio _refreshing onto one refresh coordinator, replace latest.dart with isolate-consistent latest_10y.dart at home.dart:396 and schedule.dart:14, cache merged locale maps, add Android dark launch resources, and avoid eager kernel init before first frame.",
+      "verifier": [
+        "apps/native/test/client_test.dart",
+        "apps/native/test/architecture_test.dart"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/client_test.dart": [
+          "first schedule response can contain past lessons without a next day",
+          "startup and Dio share one rotation and wait for persistence",
+          "login supersedes a pending startup refresh"
+        ],
+        "apps/native/test/architecture_test.dart": [
+          "cold start keeps the kernel lazy and uses one small timezone database",
+          "merged locale maps are immutable and scoped to the extension set",
+          "android:windowSplashScreenBackground"
+        ]
+      },
+      "summary": "Startup stages S0-S4 parallelize GET /api/v1/system/capabilities and SecureVault.read(), unify SessionController._refresh() and Dio _refreshing onto one refresh coordinator, replace latest.dart with isolate-consistent latest_10y.dart in the shared lazy class-day loader, cache merged locale maps, add Android dark launch resources, and avoid eager kernel init before first frame.",
       "negativeCase": "Import package:timezone/data/latest.dart inside lib/features, issue concurrent startup and Dio refreshes, or instantiate the Rust kernel in main() and verify tests fail."
     },
     {
@@ -371,11 +445,33 @@
     },
     {
       "id": "KERNEL-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/kernel.md",
-      "verifier": null,
-      "plannedVerifier": "Makefile",
+      "verifier": [
+        "backend/internal/domains/wiki/kernel_vectors_test.go",
+        "crates/stuhelper-core-rs/tests/golden.rs",
+        "apps/native/test/rust_core_ffi_test.dart",
+        "packages/client-core/src/core-wasm.test.ts"
+      ],
+      "verifierAnchors": {
+        "backend/internal/domains/wiki/kernel_vectors_test.go": [
+          "TestSharedWikiAndSHA256Vectors",
+          "projectionIndex(nodes, vectors.Kinds)"
+        ],
+        "crates/stuhelper-core-rs/tests/golden.rs": [
+          "shared_wiki_and_sha256_vectors",
+          "validate_and_index_wiki(&buf, None)"
+        ],
+        "apps/native/test/rust_core_ffi_test.dart": [
+          "Linux FFI matches every shared Wiki and SHA-256 vector",
+          "indexWikiDart(nodes)"
+        ],
+        "packages/client-core/src/core-wasm.test.ts": [
+          "real wiki.wasm matches every shared Wiki and SHA-256 vector",
+          "sh_core_sha256_stream_finalize"
+        ]
+      },
       "summary": "Rust unit tests, Linux host dart:ffi tests, and real WASM execution produce 100% identical outputs on shared golden vectors.",
       "negativeCase": "Perturb one boundary vector output across Rust, Dart FFI, or WASM and verify cross-target comparison fails."
     },
@@ -401,11 +497,31 @@
     },
     {
       "id": "ABI-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/abi.md",
-      "verifier": null,
-      "plannedVerifier": "crates/stuhelper-core-ffi",
+      "verifier": [
+        "crates/stuhelper-core-ffi/src/lib.rs",
+        "apps/native/test/architecture_test.dart",
+        "apps/native/test/rust_core_ffi_test.dart",
+        "packages/client-core/src/core-wasm.test.ts"
+      ],
+      "verifierAnchors": {
+        "crates/stuhelper-core-ffi/src/lib.rs": [
+          "c_abi_rejects_invalid_buffers_and_malformed_metadata"
+        ],
+        "apps/native/test/architecture_test.dart": [
+          "FFI compute bindings retain Dart safepoints"
+        ],
+        "apps/native/test/rust_core_ffi_test.dart": [
+          "release panic=abort ABI rejects invalid pointers, lengths and malformed UTF-8",
+          "shErrBufferTooSmall"
+        ],
+        "packages/client-core/src/core-wasm.test.ts": [
+          "returns ABI errors for invalid memory ranges",
+          "reports exhausted linear memory without aborting or poisoning the instance"
+        ]
+      },
       "summary": "FFI and WASM linear-memory boundaries return structured Result error codes for invalid lengths, null pointers, memory overflows, and malformed structures under panic=abort (never unwinding across extern C), verify null-safe handle free, and forbid isLeaf on compute entrypoints.",
       "negativeCase": "Pass null pointers, oversized buffers, or invalid UTF-8 across FFI/WASM and verify structured error codes without crashes or unwinding."
     },
@@ -545,11 +661,29 @@
     },
     {
       "id": "LIFE-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/kernel.md",
-      "verifier": null,
-      "plannedVerifier": "apps/native/test/p05_runtime_scope_test.dart",
+      "verifier": [
+        "apps/native/test/p05_runtime_scope_test.dart",
+        "packages/client-core/src/core-wasm.test.ts",
+        "scripts/check-miniprogram.mjs"
+      ],
+      "verifierAnchors": {
+        "apps/native/test/p05_runtime_scope_test.dart": [
+          "discards late kernel and media completions after",
+          "challengeable 403 expires cache at headers",
+          "indexWiki(const ["
+        ],
+        "packages/client-core/src/core-wasm.test.ts": [
+          "wiping every allocation before free",
+          "activeAllocations()"
+        ],
+        "scripts/check-miniprogram.mjs": [
+          "late.page.onUnload()",
+          "real.activeAllocations()"
+        ]
+      },
       "summary": "Sensitive buffers, linear memory regions, and in-flight kernel results are cleared or discarded on 401/403, logout, school switch, or backgrounding.",
       "negativeCase": "Trigger logout or school switch while a kernel task is in flight and verify zero stale output is applied."
     },
@@ -575,41 +709,110 @@
     },
     {
       "id": "MP-RENDER-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/rendering.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "scripts/miniprogram-rendering.mjs",
+        "scripts/miniprogram-rendering.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "assertAppJsonRendererConstraints(manifest, file)",
+          "validateMiniProgramRenderers(renderers, collectMiniProgramPagePackages(manifest)"
+        ],
+        "scripts/miniprogram-rendering.mjs": [
+          "Skyline not approved",
+          "missing glass-easel"
+        ],
+        "scripts/miniprogram-rendering.test.mjs": [
+          "rejects unapproved Skyline, global AB opt-out"
+        ]
+      },
       "summary": "Mini Program never switches globally to Skyline or disables AB fallback globally; only pages approved in spec/mobile/renderers.json may enable Skyline after satisfying component prerequisites.",
       "negativeCase": "Set renderer: skyline globally in app.json or on an unapproved page and verify checks fail."
     },
     {
       "id": "MP-RENDER-02",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/rendering.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "scripts/miniprogram-rendering.mjs",
+        "scripts/miniprogram-rendering.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "if (name.endsWith('.wxml')) checkWxml(read(path), name)"
+        ],
+        "scripts/miniprogram-rendering.mjs": [
+          "parseDocument(source, { xmlMode: true })",
+          "include in wx:for"
+        ],
+        "scripts/miniprogram-rendering.test.mjs": [
+          "rejects loop-scoped includes across nested WXML elements and aliases"
+        ]
+      },
       "summary": "WXML AST validation rejects loop-scoped <include> referencing wx:for item/index variables before enabling glass-easel.",
       "negativeCase": "Place <include> reading item inside a wx:for block and verify the WXML scope check fails."
     },
     {
       "id": "MP-RENDER-03",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/rendering.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "scripts/miniprogram-rendering.mjs",
+        "scripts/miniprogram-rendering.test.mjs"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "checkWxss(read(join(base, 'app.wxss'))",
+          "checkWxss(read(path + '.wxss')"
+        ],
+        "scripts/miniprogram-rendering.mjs": [
+          "postcss.parse(source",
+          "walkAttributes",
+          "walkPseudos",
+          "implicit flex direction"
+        ],
+        "scripts/miniprogram-rendering.test.mjs": [
+          "rejects unsupported WXSS declarations and nested attribute selectors"
+        ]
+      },
       "summary": "Global app.wxss (including app.wxss:242 attribute selector) and Skyline-enabled pages disallow display: grid, position: sticky, attribute selectors, decorative pseudo-elements, and implicit flex directions.",
       "negativeCase": "Retain app.wxss:242 attribute selector or introduce display: grid in a Skyline page stylesheet and verify the PostCSS check fails."
     },
     {
       "id": "MP-SCROLL-01",
-      "status": "required",
+      "status": "current",
       "phase": "Phase 1A",
       "doc": "docs/mobile/rendering.md",
-      "verifier": null,
-      "plannedVerifier": "scripts/check-miniprogram.mjs",
+      "verifier": [
+        "scripts/check-miniprogram.mjs",
+        "scripts/miniprogram-rendering.mjs",
+        "scripts/miniprogram-rendering.test.mjs",
+        "apps/miniprogram/src/runtime/scroll-host.test.ts"
+      ],
+      "verifierAnchors": {
+        "scripts/check-miniprogram.mjs": [
+          "new ScrollHost",
+          "bypasses ScrollHost"
+        ],
+        "scripts/miniprogram-rendering.mjs": [
+          "expected direct recyclable children",
+          "onHostLower"
+        ],
+        "scripts/miniprogram-rendering.test.mjs": [
+          "requires direct recyclable list children and local ScrollHost bindings"
+        ],
+        "apps/miniprogram/src/runtime/scroll-host.test.ts": [
+          "scroll and refresh owner and discards stale commands"
+        ]
+      },
       "summary": "Pages share ScrollHost runtime abstraction; Skyline pages declare scroll-view type list or custom with direct recyclable list children.",
       "negativeCase": "Wrap all list items in a single non-recyclable view inside scroll-view type=list and verify checks fail."
     },

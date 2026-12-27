@@ -1,9 +1,11 @@
+import vectors from '../../../crates/stuhelper-core-rs/tests/wiki_vectors.json'
 import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { instantiateWiki } from '../test/wiki-wasm'
 import {
   createCoreWasmClient, decodeWikiIndex, encodeWikiStructure,
   SH_ERR_ABI_MISMATCH, SH_ERR_INVALID_STRUCTURE, SH_ERR_LIMIT_EXCEEDED,
+  SH_ERR_BUFFER_TOO_SMALL, SH_ERR_INVALID_ARG,
   type CoreWasmExports, type WikiStructureNodeInput,
 } from './core-wasm'
 
@@ -64,29 +66,96 @@ it('executes real SHA-256 and SHWK -> SHWI, wiping every allocation before free'
   expect(Buffer.from(wasm.memory.buffer).includes(anchor)).toBe(false)
 })
 
-it('accepts exactly 20,000 nodes, depth 64 and 20,000 expanded cells, rejects the next', async () => {
-  const client = createCoreWasmClient(await core())
-  const wide = [root]
-  while (wide.length < 20000) wide.push({ type: 'rule', parent_index: 0, index: wide.length })
-  const deep = [root]
-  while (deep.length <= 64) deep.push({ type: 'blockquote', parent_index: deep.length - 1, index: deep.length })
-  const table = [root, { index: 1, parent_index: 0, type: 'table' }]
-  for (let row = 0; row < 100; row++) {
-    const index = table.length
-    table.push({ index, type: 'table_row', parent_index: 1 })
-    for (let i = 0; i < (row ? 1 : 200); i++)
-      table.push({ index: table.length, type: 'table_cell', parent_index: index })
-  }
-  expect(client.indexWiki(wide).blocks).toHaveLength(19999)
-  expect(client.indexWiki(deep).maxDepth).toBe(64)
-  expect(client.indexWiki(table).blocks).toHaveLength(1)
-  for (const [nodes, type, parent_index] of [
-    [wide, 'rule', 0], [deep, 'blockquote', 64], [table, 'table_row', 1],
-  ] as const) {
-    const extra = { type, parent_index, index: nodes.length }
-    expect(() => client.indexWiki([...nodes, extra])).toThrow(expect.objectContaining({ code: SH_ERR_LIMIT_EXCEEDED }))
+it('real wiki.wasm matches every shared Wiki and SHA-256 vector', async () => {
+  const wasm = await core()
+  const client = createCoreWasmClient(wasm)
+  for (const vector of vectors.wiki) {
+    const nodes: WikiStructureNodeInput[] = [root]
+    const runs: {
+      kind: number; parent: number; count?: number; step?: number; level?: number; anchor?: string
+    }[] = vector.runs
+    for (const run of runs) {
+      for (let i = 0; i < (run.count ?? 1); i++) {
+        nodes.push({
+          index: nodes.length, type: vectors.kinds[run.kind],
+          parent_index: run.parent + i * (run.step ?? 0),
+          level: run.level, anchor: run.anchor,
+        })
+      }
+    }
+    if (vector.error) {
+      expect(() => client.indexWiki(nodes), vector.name).toThrow(expect.objectContaining({ code: vector.error }))
+    } else {
+      const { maxDepth, blocks, headings } = client.indexWiki(nodes)
+      expect({
+        depth: maxDepth,
+        blocks: blocks.map(b => [b.rootNodeIndex, b.endNodeIndex, b.kind, b.level, b.flags]),
+        headings: headings.map(h => [h.nodeIndex, h.blockIndex, h.level, h.anchor]),
+      }, vector.name).toEqual(vector.expected)
+    }
     expect(client.activeAllocations()).toBe(0)
   }
+  for (const { chunks, hex } of vectors.sha256) {
+    expect(Buffer.from(client.sha256(Buffer.from(chunks.join('')))).toString('hex')).toBe(hex)
+    const ctx = wasm.sh_core_sha256_stream_init()
+    const ptr = wasm.sh_core_alloc(64)
+    try {
+      for (const chunk of chunks) {
+        const bytes = Buffer.from(chunk)
+        new Uint8Array(wasm.memory.buffer, ptr, 64).set(bytes)
+        expect(wasm.sh_core_sha256_stream_update(ctx, ptr, bytes.length)).toBe(0)
+      }
+      expect(wasm.sh_core_sha256_stream_finalize(ctx, ptr, 32)).toBe(0)
+      expect(Buffer.from(wasm.memory.buffer, ptr, 32).toString('hex')).toBe(hex)
+      expect(wasm.sh_core_sha256_stream_finalize(ctx, ptr, 32)).toBe(SH_ERR_INVALID_ARG)
+    } finally {
+      wasm.sh_core_sha256_stream_free(ctx)
+      wasm.sh_core_free(ptr, 64)
+    }
+  }
+})
+
+it('returns ABI errors for invalid memory ranges, lengths and malformed UTF-8 without trapping', async () => {
+  const wasm = await core()
+  const ptr = wasm.sh_core_alloc(256)
+  const output = ptr + 128, size = ptr + 252
+  const wiki = wasm.sh_core_wiki_index_v1
+  const input = encodeWikiStructure([root, { ...article[1], anchor: 'x' }])
+  try {
+    new Uint8Array(wasm.memory.buffer, ptr, input.length).set(input)
+    expect(wiki(0, 1, output, 64, size, 0)).toBe(SH_ERR_INVALID_ARG)
+    expect(wiki(ptr, 0, output, 64, size, 0)).toBe(SH_ERR_INVALID_ARG)
+    expect(wiki(ptr, -1, output, 64, size, 0)).toBe(SH_ERR_LIMIT_EXCEEDED)
+    expect(wiki(-4, 32, output, 64, size, 0)).toBe(SH_ERR_INVALID_ARG)
+    for (const bad of [0, size + 1, -4])
+      expect(wiki(ptr, input.length, output, 64, bad, 0)).toBe(SH_ERR_INVALID_ARG)
+    expect(wiki(ptr, input.length, -1, 64, size, 0)).toBe(SH_ERR_INVALID_ARG)
+    expect(wiki(ptr, input.length, output, 1, size, 0)).toBe(SH_ERR_BUFFER_TOO_SMALL)
+    expect(new DataView(wasm.memory.buffer).getUint32(size, true)).toBe(41)
+    new Uint8Array(wasm.memory.buffer)[ptr + input.length - 1] = 255
+    expect(wiki(ptr, input.length, output, 64, size, 0)).toBe(SH_ERR_INVALID_STRUCTURE)
+    expect(wasm.sh_core_alloc(-1)).toBe(0)
+    expect(wasm.sh_core_sha256_oneshot(-1, 16, output, 32)).toBe(SH_ERR_INVALID_ARG)
+    expect(wasm.sh_core_sha256_oneshot(0, 0, output, 31)).toBe(SH_ERR_BUFFER_TOO_SMALL)
+    expect(wasm.sh_core_sha256_stream_update(0, 0, 0)).toBe(SH_ERR_INVALID_ARG)
+    expect(wasm.sh_core_sha256_stream_finalize(0, output, 32)).toBe(SH_ERR_INVALID_ARG)
+    wasm.sh_core_free(0, 7)
+    wasm.sh_core_sha256_stream_free(0)
+  } finally {
+    wasm.sh_core_free(ptr, 256)
+  }
+})
+
+it('reports exhausted linear memory without aborting or poisoning the instance', async () => {
+  const wasm = await core()
+  const client = createCoreWasmClient(wasm)
+  const huge = 'a'.repeat(65535)
+  const nodes = [root, ...Array.from({ length: 63 }, (_, i) => ({
+    index: i + 1, parent_index: 0, type: 'heading', level: 1, anchor: huge,
+  }))]
+  expect(() => client.indexWiki(nodes)).toThrow(expect.objectContaining({ code: SH_ERR_LIMIT_EXCEEDED }))
+  expect(client.activeAllocations()).toBe(0)
+  expect(client.indexWiki(article).blocks).toHaveLength(2)
 })
 
 it('rejects malformed roots, out-of-order children and lossy wire fields', async () => {

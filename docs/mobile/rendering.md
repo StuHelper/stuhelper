@@ -38,23 +38,12 @@
 
 ## 3. `glass-easel` 迁移前置条件
 
-当前公开核心微信小程序使用 `weapp-vite@7.16.0`、`tdesign-miniprogram@1.18.1`、`miniprogram-api-typings@5.3.2`，共 36 个页面（6 个主包页、7 个分包），默认全部运行在 `webview` 渲染模式（状态：`current`）。在为任意页面启用 `componentFramework: "glass-easel"` 或 Skyline 前，必须完成以下前置改造（状态：`required`，Phase 1A）：
+公开核心微信小程序使用 `weapp-vite@7.16.0`、`tdesign-miniprogram@1.18.1`、`miniprogram-api-typings@5.3.2`。36 页均保持 `webview`。`scripts/check-miniprogram.mjs` 同时检查源码与构建产物。静态检查通过后，仍须按第 4 节逐页进行组件框架与渲染器真机验收。
 
-1. **修复 3 处 `wx:for` 循环内的 `<include>` 作用域阻塞点**：
-   - `glass-easel` 不保证循环体内通过 `<include>` 引入的片段能可靠读取循环局部变量（`item`、`index`）。
-   - 公开核心已定位 3 处引用 `review-body.wxml` 的循环内 `<include>`：
-     - `apps/miniprogram/src/subpackages/catalog/drafts.wxml:16`
-     - `apps/miniprogram/src/subpackages/catalog/review.wxml:51`
-     - `apps/miniprogram/src/subpackages/catalog/subject.wxml:124`
-   - 必须全部改造为具名 `<template>` 并显式通过 `data` 传递所需字段，同时新增基于 WXML 作用域解析的静态负例测试阻止回退。
-2. **初期清理全局 `app.wxss` 中的属性选择器**：
-   - `apps/miniprogram/src/app.wxss:242` 当前包含 `.sh-page t-button[size="small"]:not([block])` 属性选择器。由于 `app.wxss` 作用于包括所有 Skyline 试点页在内的全局页面，必须在 Phase 1A 即将其替换为显式语义 class，不得推迟到仅检查单个已启用 Skyline 页面样式时才发现。
-3. **迁移自定义组件 `styleIsolation` 声明**：
-   - 将现有自定义组件在 `.ts` 中声明的 `options: { styleIsolation: ... }` 统一迁入各组件 `.json` 配置文件，避免 `glass-easel` 组件编译期配置分歧。
-4. **抽象统一滚动接口 `ScrollHost`**：
-   - 当前 `apps/miniprogram/src/runtime/page.ts` 直接依赖 `onPageScroll`、`onPullDownRefresh`、`onReachBottom` 与 `wx.pageScrollTo`；Skyline 模式下页面根节点不可原生滚动，上述 Page 级滚动事件不适用。
-   - 在运行时抽取 `ScrollHost` 抽象（`readPosition`、`restorePosition`、`scrollToTop`、`revealAnchor`、`startRefresh`、`finishRefresh`、`requestNextPage`）：WebView 实现沿用现有页面滚动，Skyline 实现对接局部 `<scroll-view type="list"|"custom">` 事件与位置管理；业务页面继续仅维护单一 `screen()` 与数据加载逻辑。
-   - 同步演进 `scripts/check-miniprogram.mjs` 中对四个根页面 `enablePullDownRefresh: true` 的检查，改为验证每个根页面具备唯一有效的刷新入口（按渲染模式分别核对）。
+1. WXML 解析器检查全部源模板，禁止在 `wx:for` 作用域内使用 `<include>`。跨模板传入循环变量时应使用具名 `<template>` 和显式 `data`。
+2. PostCSS 和选择器解析器检查全局 `app.wxss` 及 Skyline 页面样式。全局导航栏使用固定定位和等高占位，卡片网格使用换行 Flex，选中标签通过边框标记。
+3. 自定义组件的 `styleIsolation` 写在组件 JSON 中，检查拒绝在 TypeScript 中重新声明。
+4. `apps/miniprogram/src/runtime/scroll-host.ts` 提供 `ScrollHost`。每个 `screen()` 视图依实际渲染器管理滚动位置、回顶、锚点、刷新和触底翻页。根页仅允许一个刷新入口。WebView 使用页面滚动，Skyline 使用局部 `scroll-view`。Wiki 按可见语义块分窗，每窗最多 64 块，以 128 KiB UTF-8 数据为分窗目标，单块超限时由 `patchModel` 拆分结构字段。切窗先释放旧窗图片，跳转前先挂载目标标题所在窗口。
 5. **保持自定义 TabBar 与双 Sheet 既有不变量**：
    - `app.json` 全局配置 `tabBar.custom = true`（4 个根标签页）；`sh-compose-sheet` 与 `sh-school-sheet` 必须继续在四个根页面按页注册，严禁提升为 `app.json` 全局组件。
    - `custom-tab-bar` 迁入 Skyline 阶段时，根节点遵循微信文档改用 `position: absolute` 与 `pointer-events: auto` 并适配异步 TabBar 实例获取；保持 `runtime/tab-host.ts` 的拥有者管理与 `panelId` 迟到 `leaved` 回调保护。
@@ -95,7 +84,7 @@ Skyline 迁移采用**分两步验证**方式：先在目标页开启 `component
 | 类别 | 强制规则 | 说明与替代写法 |
 | --- | --- | --- |
 | **布局与定位** | 禁止 `display: grid` 与 `position: sticky` | 网格布局改用显式 Flex 行列或已验证的 Skyline `<grid-view>`；导航栏置于局部 `<scroll-view>` 之外，避免页面级吸顶 |
-| **选择器** | 禁止属性选择器（如 `app.wxss:242` 的 `t-button[size="small"]:not([block])`）与装饰性 `::after` / `::before` 伪元素 | 改为显式语义 class 与独立 `<view>` 指示元素；`:nth-child`、`:not()`、`:empty` 与兄弟组合器按目标版本核验，优先改用显式状态 class |
+| **选择器** | 禁止属性选择器（如 `t-button[size="small"]:not([block])`）与装饰性 `::after` / `::before` 伪元素 | 改为显式语义 class 与独立 `<view>` 指示元素；`:nth-child`、`:not()`、`:empty` 与兄弟组合器按目标版本核验，优先改用显式状态 class |
 | **Flex 方向与盒模型** | 显式声明 `flex-direction` 与关键盒尺寸 | 消除 WebView 与 Skyline 默认 `flex-direction` 差异；试点页可启用经过验证的 `defaultDisplayBlock` 与 `defaultContentBox` |
 | **滚动容器** | Skyline 页面 `<scroll-view>` 必须显式指定 `type="list"` 或 `type="custom"` 且具备确定可用高度 | `type="list"` 下列表项必须作为直接可回收子节点，禁止用一个包裹全部条目的巨大 `<view>` 抵消按需渲染 |
 | **模板作用域** | 禁止在 `wx:for` 循环体内使用依赖循环局部变量的 `<include>` | 统一改用具名 `<template is="..." data="..."/>` |

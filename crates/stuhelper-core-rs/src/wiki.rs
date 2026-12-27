@@ -92,6 +92,22 @@ fn push_u32_le(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+// A bounded WASM instance can still be short of workspace when the host owns
+// a large input/output pair. Never call the aborting allocator on that path.
+fn reserved<T>(count: usize) -> Result<Vec<T>, ShErrorCode> {
+    let mut values = Vec::new();
+    values
+        .try_reserve_exact(count)
+        .map_err(|_| ShErrorCode::LimitExceeded)?;
+    Ok(values)
+}
+
+fn filled(count: usize, value: u32) -> Result<Vec<u32>, ShErrorCode> {
+    let mut values = reserved(count)?;
+    values.resize(count, value);
+    Ok(values)
+}
+
 /// Validates a `SHWK` v1 structural metadata payload and returns block slices and heading indices.
 pub fn validate_and_index_wiki<'a>(
     input: &'a [u8],
@@ -118,11 +134,12 @@ pub fn validate_and_index_wiki<'a>(
         return Err(ShErrorCode::LimitExceeded);
     }
 
-    let mut nodes: Vec<ParsedNode<'a>> = Vec::with_capacity(node_count);
+    let mut nodes: Vec<ParsedNode<'a>> = reserved(node_count)?;
     let mut ancestors = [0i32; WIKI_MAX_DEPTH as usize + 1];
     let mut depth = 0usize;
-    let mut subtree_end: Vec<u32> = Vec::with_capacity(node_count);
+    let mut subtree_end: Vec<u32> = reserved(node_count)?;
     let mut max_depth: u16 = 0;
+    let (mut block_count, mut heading_count) = (0, 0);
 
     let mut cursor: usize = 12;
     for i in 0..node_count {
@@ -146,7 +163,7 @@ pub fn validate_and_index_wiki<'a>(
         let anchor = &input[cursor..cursor + anchor_len];
         cursor += anchor_len;
 
-        if index as usize != i {
+        if index as usize != i || core::str::from_utf8(anchor).is_err() {
             return Err(ShErrorCode::InvalidStructure);
         }
         if kind > 21 || (kind == NODE_DOCUMENT) != (i == 0) {
@@ -172,6 +189,12 @@ pub fn validate_and_index_wiki<'a>(
             max_depth = max_depth.max(depth as u16);
         }
 
+        if parent_index == 0 {
+            block_count += 1;
+        }
+        if kind == NODE_HEADING && !anchor.is_empty() {
+            heading_count += 1;
+        }
         subtree_end.push(index + 1);
         nodes.push(ParsedNode {
             parent_index,
@@ -186,9 +209,9 @@ pub fn validate_and_index_wiki<'a>(
     }
 
     // Compute contiguous preorder subtree bounds in reverse order and validate parent-child nesting.
-    let mut child_cell_counts: Vec<u32> = alloc::vec![0u32; node_count];
-    let mut row_counts: Vec<u32> = alloc::vec![0u32; node_count];
-    let mut max_cols: Vec<u32> = alloc::vec![0u32; node_count];
+    let mut child_cell_counts: Vec<u32> = filled(node_count, 0)?;
+    let mut row_counts: Vec<u32> = filled(node_count, 0)?;
+    let mut max_cols: Vec<u32> = filled(node_count, 0)?;
 
     for i in (1..node_count).rev() {
         if (i & 0xff) == 0 && cancel.is_some_and(ShCancelToken::is_cancelled) {
@@ -229,8 +252,8 @@ pub fn validate_and_index_wiki<'a>(
     }
 
     // Build top-level semantic block slices (direct children of document root 0) and heading map.
-    let mut blocks: Vec<WikiBlockSlice> = Vec::new();
-    let mut node_to_block: Vec<u32> = alloc::vec![u32::MAX; node_count];
+    let mut blocks: Vec<WikiBlockSlice> = reserved(block_count)?;
+    let mut node_to_block: Vec<u32> = filled(node_count, u32::MAX)?;
 
     for i in 1..node_count {
         if nodes[i].parent_index == 0 {
@@ -256,7 +279,7 @@ pub fn validate_and_index_wiki<'a>(
         }
     }
 
-    let mut headings: Vec<WikiHeadingEntry<'a>> = Vec::new();
+    let mut headings: Vec<WikiHeadingEntry<'a>> = reserved(heading_count)?;
     for i in 1..node_count {
         if nodes[i].kind == NODE_HEADING && !nodes[i].anchor.is_empty() {
             headings.push(WikiHeadingEntry {
@@ -295,7 +318,7 @@ pub fn encode_wiki_index(result: &WikiIndexResult<'_>) -> Result<Vec<u8>, ShErro
         return Err(ShErrorCode::LimitExceeded);
     }
 
-    let mut out = Vec::with_capacity(total);
+    let mut out = reserved(total)?;
     out.extend_from_slice(&SHWI_MAGIC);
     push_u16_le(&mut out, SHWK_VERSION);
     push_u16_le(&mut out, result.max_depth);

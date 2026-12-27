@@ -56,7 +56,8 @@ class _TriageState extends State<ModerationTriageScreen> {
   ViolationCategory? category;
   bool direct = false, loading = false, locked = false;
   int index = 0, version = 0;
-  ({Uint8List bytes, String mime})? attachment;
+  ({Uint8List bytes, String mime, ReadScope scope})? attachment;
+  int _preview = 0;
   late QueueScope scope;
 
   Set<QueueScope> get scopes => moderationScopes(s.user, s.http.school);
@@ -65,6 +66,8 @@ class _TriageState extends State<ModerationTriageScreen> {
   void initState() {
     super.initState();
     s.sensitive.addListener(clear);
+    s.cacheChanges.addListener(clearAttachment);
+    s.locale.addListener(clearAttachment);
     scope = target == null
         ? scopes.firstOrNull ??
               (school: '', campus: '', module: '', groupId: '')
@@ -79,6 +82,11 @@ class _TriageState extends State<ModerationTriageScreen> {
         (target!.direct(s.user) ||
             target!.canReveal(s.user) && !target!.decide(s.user));
     unawaited(load());
+  }
+
+  void clearAttachment() {
+    _preview++;
+    if (mounted) setState(() => attachment = null);
   }
 
   void reset() {
@@ -109,6 +117,8 @@ class _TriageState extends State<ModerationTriageScreen> {
   @override
   void dispose() {
     s.sensitive.removeListener(clear);
+    s.cacheChanges.removeListener(clearAttachment);
+    s.locale.removeListener(clearAttachment);
     reset();
     rows.clear();
     unawaited(s.files.clear());
@@ -259,9 +269,13 @@ class _TriageState extends State<ModerationTriageScreen> {
 
   Future<void> preview(Attachment file) async {
     final v = version;
+    final attempt = ++_preview;
+    final captured = s.captureRead(scope.school, file.previewUrl!, v);
     final bytes = await s.http.preview(file.previewUrl!, file.mimeType);
-    if (current(v)) {
-      setState(() => attachment = (bytes: bytes, mime: file.mimeType));
+    if (current(v) && attempt == _preview && s.accepts(captured)) {
+      setState(
+        () => attachment = (bytes: bytes, mime: file.mimeType, scope: captured),
+      );
     }
   }
 
@@ -481,6 +495,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                   MemoryPreview(
                     file.bytes,
                     file.mime,
+                    scope: file.scope,
                     key: ObjectKey(file.bytes),
                   ),
               ],

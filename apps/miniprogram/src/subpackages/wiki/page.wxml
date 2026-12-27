@@ -41,7 +41,11 @@
         <t-cell wx:for="{{model.history}}" wx:key="label" title="{{item.label}} · {{item.summary}}" description="{{item.detail}}"/>
         <t-button wx:if="{{model.historyMore}}" data-action="older" bind:tap="act">{{msg['common.loadMore']}}</t-button>
       </view>
-      <view class="card body">
+      <view class="card body" id="wiki-body">
+        <view wx:if="{{model.windowCount > 1}}" class="between">
+          <t-button size="small" disabled="{{!model.windowIndex}}" data-action="readWindow" data-index="{{model.windowIndex - 1}}" bind:tap="act">{{msg['common.back']}}</t-button>
+          <text class="numbers">{{model.windowIndex + 1}} / {{model.windowCount}}</text>
+        </view>
         <view wx:for="{{model.blocks}}" wx:key="index" class="block {{item.quote ? 'quote' : ''}}" id="{{item.id}}" style="margin-inline-start: {{item.indent * 24}}rpx;">
           <text wx:if="{{item.marker}}" class="marker">{{item.marker}}</text>
           <view wx:if="{{item.type === 'rule'}}" class="rule"/>
@@ -60,6 +64,7 @@
             <template is="inline" data="{{runs: item.runs, images: model.images, msg: msg}}"/>
           </view>
         </view>
+        <t-button wx:if="{{model.windowIndex + 1 < model.windowCount}}" data-action="readWindow" data-index="{{model.windowIndex + 1}}" bind:tap="act">{{msg['common.next']}}</t-button>
       </view>
       <text class="title">{{msg['wiki.backlinks']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" arrow data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link"/>

@@ -9,13 +9,198 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/api/generated/api.dart';
 import 'package:stuhelper_native/core/api_client.dart';
+import 'package:stuhelper_native/core/class_day.dart';
 import 'package:stuhelper_native/core/session_controller.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'fixture.dart';
+import 'mobile_fixture.dart' show MobileFixture;
 import 'transport.dart';
+
+class _StartupVault extends MemoryVault {
+  final entered = Completer<void>();
+  final resume = Completer<void>();
+  final writing = Completer<void>();
+  final persist = Completer<void>();
+  @override
+  Future<String?> read() async {
+    if (!entered.isCompleted) entered.complete();
+    await resume.future;
+    return value;
+  }
+
+  @override
+  Future<void> write(String refresh) async {
+    writing.complete();
+    await persist.future;
+    await super.write(refresh);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'first schedule response can contain past lessons without a next day',
+    () async {
+      final fixture = MobileFixture()..dayState = 'empty';
+      final s = controller(Transport(fixture.handle));
+      final day = await loadClassDay(s.api, 'east');
+      expect(day.items, isEmpty);
+      expect(day.todayItems, isNotEmpty);
+      expect(tz.getLocation(day.timeZone).name, 'Asia/Shanghai');
+    },
+  );
+  for (final first in ['startup', 'Dio', 'unconfirmed']) {
+    test(
+      'startup and Dio share one rotation and wait for persistence ($first first)',
+      () async {
+        final vault = _StartupVault()..value = 'refresh-old';
+        final caps = Completer<ResponseBody>(), asked = Completer<void>();
+        final rotated = Completer<void>(), release = Completer<void>();
+        final refusal = Completer<void>(), verified = Completer<void>();
+        var calls = 0;
+        final s = controller(
+          Transport((o) async {
+            if (o.path.endsWith('/capabilities')) {
+              asked.complete();
+              return caps.future;
+            }
+            if (o.path.endsWith('/refresh')) {
+              expect(++calls, 1);
+              expect((o.data as Map)['refresh_token'], 'refresh-old');
+              rotated.complete();
+              await release.future;
+              return response(tokens('new'));
+            }
+            if (o.path.endsWith('/session')) return response(principal());
+            if (o.headers['Authorization'] == 'Bearer old') {
+              return response({}, status: 401);
+            }
+            expect(o.headers['Authorization'], 'Bearer new');
+            expect(vault.value, 'refresh-new');
+            if (first == 'unconfirmed') await verified.future;
+            return response([]);
+          }),
+          vault: vault,
+        );
+        s.http
+          ..access = 'old'
+          ..principal = first == 'unconfirmed' ? '' : 'one';
+        s.cacheChanges.addListener(refusal.complete);
+        final startup = s.start();
+        await Future.wait([asked.future, vault.entered.future]);
+        vault.resume.complete();
+        void ready() =>
+            caps.complete(response({'enabled': <String>[], 'version': '1'}));
+        if (first != 'Dio') {
+          ready();
+          await rotated.future;
+        }
+        final pending = s.api.listSchools();
+        // A read launched before the first identity check cannot carry its
+        // result into the newly identified principal's cache.
+        final accepted = first == 'unconfirmed'
+            ? expectLater(pending, throwsStateError)
+            : expectLater(pending, completion(isEmpty));
+        await refusal.future;
+        await rotated.future;
+        release.complete();
+        await vault.writing.future;
+        expect(s.http.access, 'old');
+        vault.persist.complete();
+        if (first == 'unconfirmed') {
+          await startup;
+          verified.complete();
+        }
+        await accepted;
+        if (first == 'Dio') ready();
+        await startup;
+        expect((calls, s.user?.id, s.http.access), (1, 'one', 'new'));
+      },
+    );
+  }
+
+  test(
+    'rotatable 401 headers expire cache before body and fence late ETags',
+    () async {
+      final header = Completer<void>(), started = Completer<void>();
+      final late = Completer<ResponseBody>();
+      final body = StreamController<Uint8List>(onListen: header.complete);
+      var count = 0;
+      final s = controller(
+        Transport((o) {
+          if (o.path.endsWith('/refresh')) return response(tokens('new'));
+          if (o.path.endsWith('/schools')) {
+            if (++count == 1) return response([], tag: '"before"');
+            started.complete();
+            return late.future;
+          }
+          if (o.headers['Authorization'] == 'Bearer old') {
+            return ResponseBody(
+              body.stream,
+              401,
+              headers: {
+                'content-type': ['application/json'],
+              },
+            );
+          }
+          return response({'items': <Object>[], 'next_cursor': ''});
+        }),
+        vault: MemoryVault()..value = 'refresh-old',
+      );
+      s.http.access = 'old';
+      final epoch = s.sessionEpoch;
+      await s.api.listSchools();
+      final old = s.api.listSchools();
+      await started.future;
+      final retry = s.api.searchCatalog(q: 'query');
+      await header.future;
+      expect(
+        (s.cacheEpoch, s.http.cacheSize, s.sessionEpoch, s.denialEpoch),
+        (1, 0, epoch, 0),
+      );
+      late.complete(response([], tag: '"late"'));
+      await old;
+      expect(s.http.cacheSize, 0);
+      body.add(utf8.encode('{}'));
+      await body.close();
+      await retry;
+      expect(s.http.access, 'new');
+    },
+  );
+
+  test(
+    'late anonymous refusal cannot expire an identified principal',
+    () async {
+      for (final status in [401, 403]) {
+        final started = Completer<void>(), late = Completer<ResponseBody>();
+        final s = controller(
+          Transport((o) {
+            if (o.path.endsWith('/session')) return response(principal());
+            started.complete();
+            return late.future;
+          }),
+        );
+        final pending = expectLater(s.api.listSchools(), throwsStateError);
+        await started.future;
+        s.http.access = 'current';
+        await s.recheck();
+        late.complete(response({}, status: status));
+        await pending;
+        expect(
+          (
+            s.user?.id,
+            s.http.access,
+            s.sessionEpoch,
+            s.cacheEpoch,
+            s.denialEpoch,
+          ),
+          ('one', 'current', 0, 0, 0),
+        );
+      }
+    },
+  );
+
   test(
     'late school responses cannot refill ETags or expire a new school',
     () async {

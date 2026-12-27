@@ -6,6 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/router.dart';
+import 'package:stuhelper_native/core/rust_core_ffi.dart';
+import 'package:stuhelper_native/core/wiki_index.dart';
 import 'package:stuhelper_native/core/ui.dart';
 
 import 'fixture.dart';
@@ -42,6 +44,263 @@ Future<void> _forbidden(Future<Object?> request) => expectLater(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('challengeable 403 expires cache at headers and fences pending media and kernel results', () async {
+    final headers = Completer<void>(), pending = Completer<void>();
+    final body = StreamController<Uint8List>(onListen: headers.complete);
+    final media = Completer<ResponseBody>(), kernel = Completer<int>();
+    var attempts = 0;
+    final s = _session(
+      Transport((o) {
+        if (o.path.endsWith('/schools')) return response([], tag: '"old"');
+        if (o.path.endsWith('/preview')) {
+          pending.complete();
+          return media.future;
+        }
+        if (++attempts > 1) {
+          return response({'items': <Object>[], 'next_cursor': ''});
+        }
+        return ResponseBody(
+          body.stream,
+          403,
+          headers: {
+            'content-type': ['application/json'],
+            'x-guard-challenge': ['required; mode=member'],
+          },
+        );
+      }),
+      extension: StuHelperNativeExtension(
+        id: 'sample',
+        onChallenge: (_, _) async => true,
+      ),
+    );
+    s.http
+      ..access = 'a'
+      ..changeSchool('east');
+    final scope = s.captureRead('west', 'page', 'r1');
+    final result = expectLater(
+      s.scopedRead(scope, () => kernel.future, () => true),
+      throwsStateError,
+    );
+    final photo = expectLater(
+      s.http.preview(
+        '/api/v1/admin/resources/versions/v/files/f/preview',
+        'image/png',
+      ),
+      throwsA(anything),
+    );
+    await pending.future;
+    await s.api.listSchools();
+    final retry = s.api.searchCatalog(q: 'query');
+    await headers.future;
+    expect(
+      (s.http.cacheSize, s.cacheEpoch, s.denialEpoch, s.sessionEpoch),
+      (0, 1, 0, 0),
+    );
+    expect(scope.effectiveSchool, 'west');
+    kernel.complete(1);
+    media.complete(ResponseBody.fromBytes([1, 2], 200));
+    await Future.wait([photo, result]);
+    body.add(utf8.encode('{}'));
+    await body.close();
+    await retry;
+    expect((attempts, s.http.access), (2, 'a'));
+  });
+
+  for (final event in [
+    'exit',
+    'switch',
+    'account',
+    'pause',
+    'revoke',
+    'locale',
+    'revision',
+  ]) {
+    test('discards late kernel and media completions after $event', () async {
+      final s = controller(Transport((_) => throw StateError('unexpected')));
+      s.http
+        ..principal = 'one'
+        ..changeSchool('east');
+      final scope = s.captureRead('east', 'page', 'r1');
+      final work = Completer<void>();
+      var active = true;
+      var revision = 'r1';
+      final result = expectLater(
+        s.scopedRead(scope, () async {
+          final index = await indexWiki(const [
+            WikiStructureNodeMeta(index: 0, parentIndex: -1, type: 'document'),
+            WikiStructureNodeMeta(
+              index: 1,
+              parentIndex: 0,
+              type: 'heading',
+              anchor: 'sample',
+            ),
+          ]);
+          await work.future;
+          return index.headings.single;
+        }, () => active && revision == scope.resourceRevision),
+        throwsStateError,
+      );
+      switch (event) {
+        case 'exit':
+          active = false;
+        case 'switch':
+          s.http.changeSchool('west');
+          s.http.changeSchool('east');
+        case 'account':
+          s.http.clear();
+          s.http.principal = 'one';
+        case 'pause':
+          s.didChangeAppLifecycleState(AppLifecycleState.paused);
+        case 'revoke':
+          s.http.invalidateAuthorization();
+        case 'locale':
+          s.language(const Locale('en', 'US'));
+        case 'revision':
+          revision = 'r2';
+      }
+      work.complete();
+      await result;
+    });
+  }
+
+  for (final event in [
+    'exit',
+    'switch',
+    'account',
+    'pause',
+    'revoke',
+    'cache',
+    'revision',
+  ]) {
+    testWidgets(
+      'late preview bytes cannot mount or refill image cache after $event',
+      (tester) async {
+        final late = Completer<ResponseBody>();
+        final sent = Completer<RequestOptions>();
+        final s = controller(
+          Transport((o) {
+            if (sent.isCompleted) return response({}, status: 404);
+            sent.complete(o);
+            return late.future;
+          }),
+        );
+        s.http.changeSchool('east');
+        var displayed = false;
+        Widget view(int revision) => MaterialApp(
+          localizationsDelegates: const [
+            StuHelperLocalizationsDelegate(),
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: dictionaries.keys,
+          home: AppScope(
+            session: s,
+            child: ScopedPreview(
+              path: '/api/v1/admin/resources/versions/v/files/f/preview',
+              mime: 'image/png',
+              school: 'west',
+              revision: revision,
+              display: (bytes, scope) {
+                displayed = true;
+                return ShScopedImage(bytes: bytes, scope: scope);
+              },
+            ),
+          ),
+        );
+        await tester.pumpWidget(view(1));
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(sent.isCompleted, isTrue);
+        final request = await sent.future;
+        switch (event) {
+          case 'exit':
+            await tester.pumpWidget(const SizedBox());
+          case 'switch':
+            s.http.changeSchool('west');
+          case 'account':
+            s.http.clear();
+          case 'pause':
+            s.didChangeAppLifecycleState(AppLifecycleState.paused);
+          case 'revoke':
+            s.http.invalidateAuthorization();
+          case 'cache':
+            s.didHaveMemoryPressure();
+          case 'revision':
+            await tester.pumpWidget(view(2));
+        }
+        expect(request.cancelToken!.isCancelled, isTrue);
+        late.complete(ResponseBody.fromBytes([1, 2], 200));
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pumpAndSettle();
+        expect(displayed, isFalse);
+        expect(find.byType(RawImage), findsNothing);
+        expect(PaintingBinding.instance.imageCache.currentSize, 0);
+      },
+    );
+  }
+
+  testWidgets(
+    'cache epoch change drops pending direct and reusable decodes at headers',
+    (tester) async {
+      final headers = Completer<void>();
+      final body = StreamController<Uint8List>(onListen: headers.complete);
+      var attempts = 0;
+      final s = _session(
+        Transport((_) {
+          if (++attempts > 1) return response([]);
+          return ResponseBody(
+            body.stream,
+            403,
+            headers: {
+              'content-type': ['application/json'],
+              'x-guard-challenge': ['required; mode=member'],
+            },
+          );
+        }),
+        extension: StuHelperNativeExtension(
+          id: 'sample',
+          onChallenge: (_, _) async => true,
+        ),
+      );
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+      );
+      final scope = s.captureRead('west', 'asset', 'r1');
+      final cache = PaintingBinding.instance.imageCache;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppScope(
+            session: s,
+            child: Column(
+              children: [
+                ShScopedImage(bytes: bytes, scope: scope),
+                ShScopedImage(
+                  bytes: bytes,
+                  scope: scope,
+                  purpose: DeliveryPurpose.publicCacheable,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final provider = tester.widget<Image>(find.byType(Image)).image;
+      final key = await provider.obtainKey(ImageConfiguration.empty);
+      expect(cache.containsKey(key), isTrue);
+      final replay = s.api.listSchools();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(headers.isCompleted, isTrue);
+      await headers.future;
+      expect(s.cacheEpoch, scope.cacheEpoch + 1);
+      expect(cache.containsKey(key), isFalse);
+      body.add(utf8.encode('{}'));
+      unawaited(body.close());
+      await tester.pumpAndSettle();
+      await replay;
+      expect(find.byType(RawImage), findsNothing);
+      expect(cache.containsKey(key), isFalse);
+      expect(cache.currentSize, 0);
+    },
+  );
+
   test(
     '403 clears before any JSON bytes with an installed challenge handler',
     () async {

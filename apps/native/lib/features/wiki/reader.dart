@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderSliver;
+
 import '../../core/ui.dart';
 import '../moderation/report.dart';
 import 'ast_renderer.dart';
@@ -16,36 +18,74 @@ class _WikiReaderState extends State<WikiReader> {
   WikiPage get page => widget.document.page;
   late final session = context.session;
   late final api = session.api;
-  late final anchors = {
-    for (final name in widget.document.headings.keys) name: GlobalKey(),
-  };
+  final anchors = <String, GlobalKey>{};
+  final body = GlobalKey();
+  int? initialBlock;
+  int seek = 0, seed = 0;
+  String? target;
+  Size? viewport;
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.anchor.isNotEmpty) jump(widget.anchor);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = MediaQuery.sizeOf(context);
+    if (viewport == null) {
+      jump(widget.anchor);
+    } else if (viewport != next && target != null) {
+      jump(target!);
+    }
+    viewport = next;
+  }
+
+  @override
+  void didUpdateWidget(WikiReader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.anchor != oldWidget.anchor) jump(widget.anchor);
   }
 
   void jump(String name) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    final node = widget.document.headings[name];
+    final blockIndex = widget.document.headingBlocks[node?.index];
+    if (blockIndex == null) return;
+    target = name;
+    final attempt = ++seek;
+    final scope = session.captureRead(
+      page.school,
+      page.shortCode,
+      page.revision.id,
+    );
+    bool active() => mounted && attempt == seek && session.accepts(scope);
+    void refine(Duration _) {
+      if (!active()) return;
       final current = anchors[name]?.currentContext;
       if (current != null) {
-        unawaited(
-          Scrollable.ensureVisible(
-            current,
-            duration: const Duration(milliseconds: 240),
-          ),
-        );
+        unawaited(Scrollable.ensureVisible(current));
       }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((time) {
+      if (!active()) return;
+      if (anchors[name]?.currentContext != null) return refine(time);
+      final list = body.currentContext?.findRenderObject() as RenderSliver?;
+      if (list == null || !list.attached) return;
+      final position = Scrollable.of(context).position;
+      final extent =
+          list.geometry!.scrollExtent / widget.document.index.blocks.length;
+      final estimate =
+          list.constraints.precedingScrollExtent + extent * blockIndex;
+      setState(() {
+        initialBlock = blockIndex;
+        seed = attempt;
+      });
+      position.jumpTo(estimate.clamp(0.0, position.maxScrollExtent));
+      WidgetsBinding.instance.addPostFrameCallback(refine);
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void follow(String code, [String anchor = '']) {
     if (code == page.shortCode && anchor.isNotEmpty) {
       jump(anchor);
-      // A text link may not itself schedule a frame.
-      WidgetsBinding.instance.scheduleFrame();
     } else {
       context.visit('wikiPage', {
         'school': page.school,
@@ -238,13 +278,18 @@ class _WikiReaderState extends State<WikiReader> {
         ]),
       ),
       if (showHistory) history(c),
+      KeyedSubtree(
+        key: body,
+        child: WikiAstRenderer(
+          key: ValueKey(seed),
+          initialBlock: initialBlock,
+          document: widget.document,
+          anchors: anchors,
+          follow: follow,
+        ),
+      ),
       box(
         StackList([
-          WikiAstRenderer(
-            document: widget.document,
-            anchors: anchors,
-            follow: follow,
-          ),
           const Divider(),
           Text(c.tr('wiki.backlinks'), style: theme.textTheme.titleLarge),
         ]),

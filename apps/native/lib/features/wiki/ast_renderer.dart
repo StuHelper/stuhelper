@@ -1,6 +1,9 @@
+import 'package:flutter/rendering.dart' show RenderSliverList;
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../../core/rust_core_ffi.dart';
 import '../../core/ui.dart';
+import '../../core/wiki_index.dart';
 import 'revision_image.dart';
 
 Uri? checkedExternal(String? raw) {
@@ -60,32 +63,19 @@ Future<void> _copyLink(BuildContext c, Uri link) async {
   }
 }
 
-// The API uses pre-order indices. Never follow a back-edge or an unbounded
-// parent chain, including in inline labels and table cells.
 class WikiDocument {
-  WikiDocument(this.page) {
-    final depth = <int>[];
+  WikiDocument(this.page, [WikiStructureIndex? structure])
+    : index = structure ?? indexWikiDart(wikiMetadata(page.nodes)) {
     for (final node in page.nodes) {
-      final parent = node.parentIndex;
-      if (node.index != depth.length ||
-          node.index >= 20000 ||
-          parent < -1 ||
-          parent >= node.index ||
-          (parent == -1) != (node.index == 0)) {
-        throw const FormatException();
-      }
-      final level = parent == -1 ? 0 : depth[parent] + 1;
-      if (level > 64) throw const FormatException();
-      depth.add(level);
-      (children[parent] ??= []).add(node);
-      if (node.type == WikiNodeType.heading && node.anchor != null) {
-        headings[node.anchor!] = node;
-      }
+      (children[node.parentIndex] ??= []).add(node);
     }
-    if (page.nodes.firstOrNull?.type != WikiNodeType.document) {
-      throw const FormatException();
+    for (final entry in index.headings) {
+      headings[entry.anchor] = page.nodes[entry.nodeIndex];
+      headingBlocks[entry.nodeIndex] = entry.blockIndex;
     }
   }
+  final WikiStructureIndex index;
+  final headingBlocks = <int, int>{};
   final WikiPage page;
   final children = <int, List<WikiNode>>{};
   final headings = <String, WikiNode>{};
@@ -125,8 +115,10 @@ class WikiAstRenderer extends StatelessWidget {
     required this.document,
     required this.anchors,
     required this.follow,
+    this.initialBlock,
   });
   final WikiDocument document;
+  final int? initialBlock;
   final Map<String, GlobalKey> anchors;
   final void Function(String, String) follow;
 
@@ -165,6 +157,8 @@ class WikiAstRenderer extends StatelessWidget {
             child: RevisionImage(
               image,
               n.alt ?? '',
+              school: document.page.school,
+              revision: document.page.revision.id,
               key: ValueKey((image.url, n.index)),
             ),
           );
@@ -288,7 +282,9 @@ class WikiAstRenderer extends StatelessWidget {
           return rich(
             n,
             style: style?.copyWith(fontWeight: FontWeight.bold),
-            key: document.headings[n.anchor] == n ? anchors[n.anchor] : null,
+            key: document.headings[n.anchor] == n
+                ? anchors.putIfAbsent(n.anchor!, GlobalKey.new)
+                : null,
           );
         case WikiNodeType.paragraph:
           return rich(n);
@@ -350,6 +346,49 @@ class WikiAstRenderer extends StatelessWidget {
       }
     }
 
-    return block(document.page.nodes.first);
+    final blocks = document.index.blocks;
+    final list = SliverList.builder(
+      itemCount: blocks.length,
+      addAutomaticKeepAlives: false,
+      itemBuilder: (_, index) => Padding(
+        padding: const EdgeInsets.only(bottom: ShSharedTokens.spaceItem),
+        child: block(document.page.nodes[blocks[index].rootNodeIndex]),
+      ),
+    );
+    final start = initialBlock;
+    return start == null ? list : _AnchoredList(start, delegate: list.delegate);
+  }
+}
+
+// Seed the normal variable-height sliver at the requested block. A large
+// jumpTo on a plain SliverList would build every intervening block (including
+// its images) just to discover its height. Flutter lays out both ways from
+// this seed, correcting the estimated prefix as earlier blocks are measured.
+class _AnchoredList extends SliverList {
+  const _AnchoredList(this.start, {required super.delegate});
+  final int start;
+  @override
+  RenderSliverList createRenderObject(BuildContext context) =>
+      _AnchoredRenderList(
+        start,
+        childManager: context as SliverMultiBoxAdaptorElement,
+      );
+}
+
+class _AnchoredRenderList extends RenderSliverList {
+  _AnchoredRenderList(this.start, {required super.childManager});
+  int? start;
+
+  @override
+  bool addInitialChild({int index = 0, double layoutOffset = 0}) {
+    final target = start;
+    start = null;
+    if (target == null) {
+      return super.addInitialChild(index: index, layoutOffset: layoutOffset);
+    }
+    return super.addInitialChild(
+      index: target,
+      layoutOffset: constraints.scrollOffset,
+    );
   }
 }

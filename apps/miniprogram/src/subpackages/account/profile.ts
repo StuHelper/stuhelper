@@ -34,7 +34,7 @@ Page(
     async function load() {
       revision = undefined
       apply((await api().GET('/api/v1/profile/me', { signal: v.signal })).data!)
-      if (v.query.section === 'closure') wx.pageScrollTo({ selector: '#closure', duration: 0 })
+      if (v.query.section === 'closure') v.scroll.revealAnchor('closure', 0, 0)
     }
     function apply(p: Schema['Profile']) {
       revision = p.profile_revision

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:dio/dio.dart' show HttpClientAdapter;
+import 'package:dio/dio.dart' show CancelToken, HttpClientAdapter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +20,19 @@ const defaultCallback = 'org.stuhelper.app://auth/callback';
 final sessionProvider = NotifierProvider<SessionController, Principal?>(
   SessionController.new,
 );
+
+typedef ReadScope = ({
+  String principal,
+  int sessionEpoch,
+  int cacheEpoch,
+  String effectiveSchool,
+  int schoolEpoch,
+  String locale,
+  int denialEpoch,
+  int sensitiveGeneration,
+  Object resourceIdentity,
+  Object resourceRevision,
+});
 
 class PendingIntent {
   const PendingIntent(this.route, this.params, this.school, this.attempt);
@@ -128,6 +141,9 @@ class SessionController extends Notifier<Principal?>
   }
 
   int _beginLogin() {
+    // A login from the anonymous shell can supersede restore without changing
+    // sessionEpoch. A late refusal from that exchange must not clear the login.
+    _rotationRequest?.cancel();
     final intent = pendingIntent;
     _authSeq++;
     if (intent != null) {
@@ -303,6 +319,52 @@ class SessionController extends Notifier<Principal?>
   final files = TemporaryFiles();
   Future<void> cleanup = Future.value();
   final sensitive = ValueNotifier(0);
+  final cacheChanges = ValueNotifier(0);
+  late final mediaChanges = Listenable.merge([sensitive, cacheChanges, locale]);
+  int get cacheEpoch => http.cacheEpoch;
+
+  ReadScope captureRead(
+    String effectiveSchool,
+    Object identity,
+    Object revision,
+  ) => (
+    principal: http.principal,
+    sessionEpoch: sessionEpoch,
+    cacheEpoch: cacheEpoch,
+    effectiveSchool: effectiveSchool,
+    schoolEpoch: schoolEpoch,
+    locale: http.locale,
+    denialEpoch: denialEpoch,
+    sensitiveGeneration: sensitive.value,
+    resourceIdentity: identity,
+    resourceRevision: revision,
+  );
+
+  bool accepts(ReadScope scope) =>
+      ref.mounted &&
+      foreground.value &&
+      scope ==
+          captureRead(
+            scope.effectiveSchool,
+            scope.resourceIdentity,
+            scope.resourceRevision,
+          );
+
+  Future<T> scopedRead<T>(
+    ReadScope scope,
+    Future<T> Function() work,
+    bool Function() active,
+  ) async {
+    void check() {
+      if (!active() || !accepts(scope)) throw StateError('Expired read');
+    }
+
+    check();
+    final result = await work();
+    check();
+    return result;
+  }
+
   final navigation = ValueNotifier(0);
   final readingRequired = ValueNotifier<String?>(null);
   final locale = ValueNotifier(const Locale('zh', 'CN'));
@@ -381,6 +443,10 @@ class SessionController extends Notifier<Principal?>
         }
       },
       onSensitiveClear: clearSensitive,
+      onCacheClear: () {
+        cacheChanges.value++;
+        _clearImages();
+      },
       onAuthorizationLost: _clearUnread,
       onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
       extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
@@ -402,6 +468,7 @@ class SessionController extends Notifier<Principal?>
         scrollTop,
         homeRefresh,
         sensitive,
+        cacheChanges,
         navigation,
         readingRequired,
         locale,
@@ -430,38 +497,78 @@ class SessionController extends Notifier<Principal?>
       (uri) => unawaited(_handleLink(uri)),
       onError: (Object error) => loginError.value = problemKey(error),
     );
-    final seq = _authSeq;
+    final seq = _authSeq,
+        epoch = sessionEpoch,
+        revision = http.credentialRevision;
+    final rotation = http.refreshRevision;
+    bool current() =>
+        ref.mounted &&
+        seq == _authSeq &&
+        epoch == sessionEpoch &&
+        revision == http.credentialRevision;
     try {
-      capabilities = (await api.capabilities()).enabled ?? [];
+      final (info, saved) = await (
+        api.capabilities(),
+        _serial(vault.read),
+      ).wait;
+      if (!current()) return;
+      capabilities = info.enabled ?? [];
       navigation.value++;
-      if (seq != _authSeq) return;
-      final token = await _refresh(sessionEpoch);
-      if (seq != _authSeq) return;
+      // Dio may already have consumed the token while capabilities was pending.
+      final token = rotation != http.refreshRevision
+          ? http.access
+          : saved == null
+          ? null
+          : await http.refreshSession(epoch, saved: saved);
+      if (!current()) return;
       if (token == null) {
         if (capabilities.contains('catalog')) await loadSchools();
         return;
       }
-      http.access = token;
       await recheck();
-    } catch (e) {
-      if (seq != _authSeq) return;
+    } catch (error) {
+      if (!current()) return;
+      final e =
+          error
+              is ParallelWaitError<
+                Object,
+                (AsyncError<Object?>?, AsyncError<Object?>?)
+              >
+          ? (error.errors.$1 ?? error.errors.$2)!.error
+          : error;
       if (const {401, 403}.contains(statusOf(e))) await _reset(denied: true);
       loginError.value = problemKey(e);
     }
   }
 
-  Future<String?> _refresh(int epoch) async {
-    final seq = _authSeq;
-    final refresh = await _serial(vault.read);
-    if (refresh == null || sessionEpoch != epoch || seq != _authSeq) {
+  CancelToken? _rotationRequest;
+
+  Future<String?> _refresh(int epoch, String? saved) async {
+    final seq = _authSeq, revision = http.credentialRevision;
+    bool current() =>
+        ref.mounted &&
+        sessionEpoch == epoch &&
+        seq == _authSeq &&
+        revision == http.credentialRevision;
+    final refresh = saved ?? await _serial(vault.read);
+    if (refresh == null || !current()) {
       return null;
     }
-    final pair = await api.refreshTokenSession(
-      body: RefreshInputBody(refreshToken: refresh),
-    );
-    if (sessionEpoch != epoch || seq != _authSeq) return null;
-    await _serial(() => vault.write(pair.refreshToken));
-    return sessionEpoch == epoch ? pair.accessToken : null;
+    final request = _rotationRequest = CancelToken();
+    final TokenPair pair;
+    try {
+      pair = await api.refreshTokenSession(
+        cancelToken: request,
+        body: RefreshInputBody(refreshToken: refresh),
+      );
+    } finally {
+      if (identical(_rotationRequest, request)) _rotationRequest = null;
+    }
+    if (!current()) return null;
+    await _serial(() async {
+      if (current()) await vault.write(pair.refreshToken);
+    });
+    return current() ? pair.accessToken : null;
   }
 
   @override
@@ -470,6 +577,10 @@ class SessionController extends Notifier<Principal?>
   void clearSensitive() {
     sensitive.value++;
     cleanup = files.clear();
+    _clearImages();
+  }
+
+  void _clearImages() {
     final images = PaintingBinding.instance.imageCache;
     images.clear();
     images.clearLiveImages();

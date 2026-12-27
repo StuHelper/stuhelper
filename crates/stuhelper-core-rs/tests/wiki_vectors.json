@@ -1,0 +1,70 @@
+{
+  "format": "Root document is implicit. Repeat each run count times, advancing parent by step. Blocks are [start,endExclusive,kind,level,flags]. Headings are [node,block,level,anchor].",
+  "kinds": ["document","heading","paragraph","blockquote","list","list_item","code_block","rule","table","table_header","table_row","table_cell","text"],
+  "wiki": [
+    {
+      "name": "Go projection and repeated anchors",
+      "markdown": "# Intro\n\n> ## Intro\n\nBody\n",
+      "runs": [
+        {"kind":1,"parent":0,"level":1,"anchor":"intro"}, {"kind":12,"parent":1},
+        {"kind":3,"parent":0}, {"kind":1,"parent":3,"level":2,"anchor":"intro-2"},
+        {"kind":12,"parent":4}, {"kind":2,"parent":0}, {"kind":12,"parent":6}
+      ],
+      "expected": {"depth":3,"blocks":[[1,3,1,1,0],[3,6,3,0,0],[6,8,2,0,0]],"headings":[[1,0,1,"intro"],[4,1,2,"intro-2"]]}
+    },
+    {
+      "name": "Unicode anchor",
+      "runs": [{"kind":1,"parent":0,"level":6,"anchor":"Δ-العربية-🌍"}],
+      "expected": {"depth":1,"blocks":[[1,2,1,6,0]],"headings":[[1,0,6,"Δ-العربية-🌍"]]}
+    },
+    {
+      "name": "20000 nodes",
+      "runs": [{"kind":2,"parent":0},{"kind":12,"parent":1,"count":19998}],
+      "expected": {"depth":2,"blocks":[[1,20000,2,0,0]],"headings":[]}
+    },
+    {
+      "name": "20001 nodes",
+      "runs": [{"kind":2,"parent":0},{"kind":12,"parent":1,"count":19999}],
+      "error":3
+    },
+    {
+      "name": "Go root 1 at parser depth 64 projects to client depth 63",
+      "goQuotes":61,
+      "runs": [{"kind":3,"parent":0,"count":61,"step":1},{"kind":2,"parent":61},{"kind":12,"parent":62}],
+      "expected": {"depth":63,"blocks":[[1,64,3,0,0]],"headings":[]}
+    },
+    {
+      "name": "Go rejects parser depth 65 but flat client depth 64 is valid",
+      "goQuotes":62,"goReject":true,
+      "runs": [{"kind":3,"parent":0,"count":62,"step":1},{"kind":2,"parent":62},{"kind":12,"parent":63}],
+      "expected": {"depth":64,"blocks":[[1,65,3,0,0]],"headings":[]}
+    },
+    {
+      "name": "client depth 65",
+      "runs": [{"kind":3,"parent":0,"count":65,"step":1}],
+      "error":3
+    },
+    {
+      "name": "sparse 200 x 100",
+      "runs": [{"kind":8,"parent":0},{"kind":9,"parent":1},{"kind":11,"parent":2,"count":200},{"kind":10,"parent":1,"count":99}],
+      "expected": {"depth":3,"blocks":[[1,302,8,0,0]],"headings":[]}
+    },
+    {
+      "name": "sparse 200 x 101",
+      "runs": [{"kind":8,"parent":0},{"kind":9,"parent":1},{"kind":11,"parent":2,"count":200},{"kind":10,"parent":1,"count":100}],
+      "error":3
+    },
+    {
+      "name": "closed subtree",
+      "runs": [{"kind":3,"parent":0},{"kind":3,"parent":0},{"kind":2,"parent":1}],
+      "error":5
+    },
+    {"name":"second document","runs":[{"kind":0,"parent":0}],"error":5},
+    {"name":"invalid row child","runs":[{"kind":8,"parent":0},{"kind":10,"parent":1},{"kind":12,"parent":2}],"error":5}
+  ],
+  "sha256": [
+    {"chunks":[""],"hex":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+    {"chunks":["a","","bc"],"hex":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"},
+    {"chunks":["abcdbcdecdefdefgefgh","fghighijhijkijkljklmklmnlmnomnopnopq"],"hex":"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"}
+  ]
+}

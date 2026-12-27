@@ -173,7 +173,7 @@ Page(
       },
       offerings() {
         v.set({ section: 'overview', more: false }, () =>
-          wx.pageScrollTo({ selector: '#offerings', offsetTop: -110, duration: 200 }),
+          v.scroll.revealAnchor('offerings', -110, 200),
         )
       },
       async note() {

@@ -81,7 +81,7 @@ class WikiStructureIndex {
   final List<WikiHeadingIndexEntry> headings;
 }
 
-const Map<String, int> _nodeKindMap = {
+const Map<String, int> wikiNodeKinds = {
   'document': 0,
   'heading': 1,
   'paragraph': 2,
@@ -146,7 +146,7 @@ Uint8List encodeWikiStructureBytes(List<WikiStructureNodeMeta> nodes) {
     final anchorBytes = encodedAnchors[i];
     view.setUint32(off, n.index, Endian.little);
     view.setInt32(off + 4, n.parentIndex, Endian.little);
-    out[off + 8] = _nodeKindMap[n.type] ?? 255;
+    out[off + 8] = wikiNodeKinds[n.type] ?? 255;
     out[off + 9] = n.level.clamp(0, 255);
     view.setUint16(off + 10, anchorBytes.length, Endian.little);
     off += 12;
@@ -279,7 +279,7 @@ typedef _Sha256FreeNative = ffi.Void Function(ffi.Pointer<ShSha256Ctx>);
 typedef _Sha256FreeDart = void Function(ffi.Pointer<ShSha256Ctx>);
 
 /// Thin versioned `dart:ffi` binding to `stuhelper-core-ffi` (`sh_core_*`).
-/// Never marks compute/blocking symbols as `isLeaf: true`.
+/// Compute and blocking calls must retain Dart safepoints.
 class RustCoreFfi {
   RustCoreFfi._(ffi.DynamicLibrary lib)
     : _abiVersion = lib.lookupFunction<_AbiVersionNative, _AbiVersionDart>(

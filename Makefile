@@ -52,7 +52,7 @@ test-web: build-core-wasm
 	pnpm run typecheck
 	pnpm run lint
 	node --test eslint.config.test.mjs
-	node --test scripts/p01-weapp-globals.test.mjs
+	node --test scripts/p01-weapp-globals.test.mjs scripts/miniprogram-rendering.test.mjs
 	pnpm run test
 	pnpm --filter @stuhelper/miniprogram build
 	pnpm --filter @stuhelper/web build
@@ -64,7 +64,7 @@ test-native: test-rust-core
 	cd apps/native && flutter analyze --fatal-infos && flutter test
 
 test-mobile: check-mobile-spec build-core-wasm
-	node --test scripts/p01-weapp-globals.test.mjs
+	node --test scripts/p01-weapp-globals.test.mjs scripts/miniprogram-rendering.test.mjs
 	pnpm --filter @stuhelper/miniprogram typecheck
 	pnpm exec vitest run apps/miniprogram
 	pnpm --filter @stuhelper/miniprogram build

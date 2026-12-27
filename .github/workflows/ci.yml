@@ -85,7 +85,7 @@ jobs:
         run: pnpm run test
       - name: Build native Mini Program and verify package budgets
         run: |
-          node --test scripts/p01-weapp-globals.test.mjs
+          node --test scripts/p01-weapp-globals.test.mjs scripts/miniprogram-rendering.test.mjs
           pnpm --filter @stuhelper/miniprogram build
       - name: Verify Web production build
         run: pnpm --filter @stuhelper/web build

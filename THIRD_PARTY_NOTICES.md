@@ -7,6 +7,8 @@
 | Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
 | Wiki 变更行数统计 | `github.com/aymanbagabas/go-udiff` v0.4.2 | MIT、BSD-3-Clause |
 | 共享内核 SHA-256 与 WASM 分配器 | RustCrypto `sha2`、`zeroize`、`dlmalloc` | MIT OR Apache-2.0 |
+| 跨端测试向量读取 | `serde_json` | MIT OR Apache-2.0 |
+| 小程序 WXML 与 WXSS 静态检查 | `htmlparser2`、`postcss`、`postcss-selector-parser` | MIT |
 | 构建期 WebAssembly MVP 校验 | `wasmparser` | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | 文本差异与行内标记 | `diff` (jsdiff) 10.0.1 | BSD-3-Clause |
 | Wiki Markdown 编辑器 | CodeMirror 6（`@codemirror/view`、`state`、`lang-markdown`、`language`、`autocomplete`、`commands`） | MIT |

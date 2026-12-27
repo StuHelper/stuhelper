@@ -302,9 +302,13 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
             Text(c.tr('teacherHomepage.stoppedNotice'))
           else if (profile != null) ...[
             if (profile.photo case final photo?)
-              Load(
-                () => c.session.http.preview(photo.url, 'image/png'),
-                (bytes, _) => ShScopedImage(
+              ScopedPreview(
+                path: photo.url,
+                mime: 'image/png',
+                school: school,
+                revision: (profile.fetchedAt, photo.width, photo.height),
+                display: (bytes, scope) => ShScopedImage(
+                  scope: scope,
                   bytes: bytes,
                   purpose: DeliveryPurpose.memoryOnly,
                   maxLongEdge: shMainstreamThumbnailLongEdgePx,

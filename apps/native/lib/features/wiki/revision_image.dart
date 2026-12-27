@@ -31,9 +31,16 @@ WikiImage? revisionImage(WikiPage page, String? assetId) {
 }
 
 class RevisionImage extends StatefulWidget {
-  const RevisionImage(this.image, this.alt, {super.key});
+  const RevisionImage(
+    this.image,
+    this.alt, {
+    super.key,
+    this.school,
+    this.revision,
+  });
   final WikiImage image;
   final String alt;
+  final String? school, revision;
   @override
   State<RevisionImage> createState() => _RevisionImageState();
 }
@@ -42,12 +49,13 @@ class _RevisionImageState extends State<RevisionImage> {
   late final session = context.session;
   PreviewCancellation? pending;
   Uint8List? bytes;
+  ReadScope? scope;
   bool failed = false;
 
   @override
   void initState() {
     super.initState();
-    session.sensitive.addListener(clear);
+    session.mediaChanges.addListener(clear);
     unawaited(load());
   }
 
@@ -70,7 +78,7 @@ class _RevisionImageState extends State<RevisionImage> {
 
   @override
   void dispose() {
-    session.sensitive.removeListener(clear);
+    session.mediaChanges.removeListener(clear);
     release();
     super.dispose();
   }
@@ -79,6 +87,11 @@ class _RevisionImageState extends State<RevisionImage> {
     release();
     final request = pending = PreviewCancellation();
     final image = widget.image;
+    final captured = scope = session.captureRead(
+      widget.school ?? session.http.school,
+      image.url,
+      widget.revision ?? image.url,
+    );
     setState(() => failed = false);
     try {
       final data = await session.http.preview(
@@ -86,7 +99,7 @@ class _RevisionImageState extends State<RevisionImage> {
         image.mimeType,
         cancellation: request,
       );
-      if (!mounted || pending != request) return;
+      if (!mounted || pending != request || !session.accepts(captured)) return;
       if (data.length != image.sizeBytes) throw const FormatException();
       setState(() => bytes = data);
     } catch (_) {
@@ -115,6 +128,7 @@ class _RevisionImageState extends State<RevisionImage> {
     if (value == null) return const Center(child: CircularProgressIndicator());
     return ShScopedImage(
       bytes: value,
+      scope: scope,
       purpose: DeliveryPurpose.memoryOnly,
       maxLongEdge: shMainstreamInlineLongEdgePx,
       semanticLabel: widget.alt,

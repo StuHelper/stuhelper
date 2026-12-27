@@ -16,7 +16,6 @@ function menu() {
 
 type TabBar = { sync(): void; setData(data: object): void; detach?: () => void }
 Component({
-  options: { styleIsolation: 'apply-shared' },
   data: {
     current: 'discover',
     hidden: true,

@@ -486,7 +486,7 @@ void main() {
       final s = container.read(sessionProvider.notifier);
       await s.start();
       await s.local('demo', 'secret');
-      // Populate L1 ETag cache to verify challenge-internal 403 does not wipe it.
+      // The outer challenge and the nested rotation each expire one cache generation.
       await s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/cached'));
       expect(s.http.cacheSize, 1);
 
@@ -504,7 +504,8 @@ void main() {
       expect(refreshes, 1);
       expect(clearedCount, clearedBefore);
       expect(s.denialEpoch, denialBefore);
-      expect(s.http.cacheSize, 2);
+      expect(s.cacheEpoch, 2);
+      expect(s.http.cacheSize, 1); // Only the successful replay is cacheable.
 
       // skipChallengeExtraKey also bypasses challenge re-entry and non-session 403 clear.
       await expectLater(
@@ -519,6 +520,9 @@ void main() {
       expect(challengeCalls, 1);
       expect(clearedCount, clearedBefore);
       expect(s.denialEpoch, denialBefore);
+
+      expect(s.cacheEpoch, 2);
+      expect(s.http.cacheSize, 1);
 
       // Terminal 401 inside challenge zone still expires the session.
       activePass = '';

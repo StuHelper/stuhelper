@@ -38,6 +38,11 @@ class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, S
 
   final List<Map<String, Map<String, String>>> extraBundles;
 
+  // Retain at most one immutable locale map per language for the active
+  // extension set. Delegates are recreated on shell rebuilds.
+  static List<Map<String, Map<String, String>>> _bundles = const [];
+  static final _messages = <Locale, Map<String, String>>{};
+
   @override
   bool isSupported(Locale locale) => dictionaries.containsKey(locale);
 
@@ -45,6 +50,14 @@ class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, S
   Future<Map<String, String>> load(Locale locale) {
     final base = dictionaries[locale]!;
     if (extraBundles.isEmpty) return SynchronousFuture(base);
+    if (!listEquals(_bundles, extraBundles)) {
+      _messages.clear();
+      _bundles = List.unmodifiable(extraBundles);
+    }
+    return SynchronousFuture(_messages.putIfAbsent(locale, () => _merge(locale, base)));
+  }
+
+  Map<String, String> _merge(Locale locale, Map<String, String> base) {
     final tag = locale.toLanguageTag();
     final merged = <String, String>{...base};
     for (final bundle in extraBundles) {
@@ -63,7 +76,7 @@ class StuHelperLocalizationsDelegate extends LocalizationsDelegate<Map<String, S
         }
       }
     }
-    return SynchronousFuture(merged);
+    return Map.unmodifiable(merged);
   }
 
   @override

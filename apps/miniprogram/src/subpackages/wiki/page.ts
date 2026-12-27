@@ -13,6 +13,7 @@ Page({
       const signal = v.signal
       let body: Awaited<ReturnType<typeof article>> | undefined
       let images: Record<string, { path?: string; failed?: boolean }> = {}
+      let windowIndex = -1
       let target = ''
       let revision = ''
       let favorite = false
@@ -40,12 +41,34 @@ Page({
 
       function scroll(anchor: string) {
         const id = body?.headings.get(anchor)?.id
-        if (id && !signal.aborted) wx.pageScrollTo({ selector: '#' + id, offsetTop: -96 })
+        if (!id || signal.aborted) return
+        const index = body?.windowByHeading.get(id)
+        if (index !== undefined && index !== windowIndex) showWindow(index, id)
+        else v.scroll.revealAnchor(id, -96)
+      }
+      function showWindow(index: number, anchor?: string) {
+        const current = body
+        const part = current?.windows[index]
+        if (!current || !part || signal.aborted) return
+        windowIndex = index
+        v.files.clear()
+        const visible = (images = {})
+        const active = () => !signal.aborted && current === body && visible === images
+        v.set({
+          blocks: current.blocks.slice(part.start, part.end),
+          images,
+          windowIndex,
+          windowCount: current.windows.length,
+        }, () => {
+          if (active() && anchor) v.scroll.revealAnchor(anchor, -96)
+        })
+        void loadImages(part.assets, active)
       }
       async function image(id: string) {
         const current = body
         const asset = current?.images.get(id)
-        if (!asset || signal.aborted) return
+        if (!asset || signal.aborted || !current?.windows[windowIndex]?.assets.has(id)) return
+        const visible = images
         images[id] = {}
         v.set({ images })
         try {
@@ -53,17 +76,17 @@ Page({
             inline: true,
             noStore: true,
           })
-          if (signal.aborted || body !== current) return
+          if (signal.aborted || body !== current || visible !== images) return
           images[id] = file.image ? { path: file.image } : { failed: true }
         } catch {
-          if (signal.aborted || body !== current) return
+          if (signal.aborted || body !== current || visible !== images) return
           images[id] = { failed: true }
         }
         v.set({ images })
       }
-      async function loadImages(current: NonNullable<typeof body>) {
-        for (const id of current.images.keys()) {
-          if (signal.aborted || body !== current) return
+      async function loadImages(assets: Set<string>, active: () => boolean) {
+        for (const id of assets) {
+          if (!active()) return
           await image(id)
         }
       }
@@ -104,6 +127,7 @@ Page({
             externalLink,
             images,
             blocks: [],
+            windowCount: 0,
             items: [],
             more: false,
             history: null,
@@ -145,14 +169,11 @@ Page({
               date: page.revision.published_at,
               breadcrumbs: page.breadcrumbs,
               toc,
-              blocks: body.blocks,
               categories: violations(),
             },
-            () => {
-              if (!signal.aborted && current === body) scroll(v.query.anchor)
-            },
           )
-          void loadImages(body)
+          const id = current.headings.get(v.query.anchor)?.id
+          showWindow(id ? current.windowByHeading.get(id) ?? 0 : 0, id)
           await Promise.all([
             backlinks(),
             api()
@@ -170,6 +191,9 @@ Page({
           ])
         },
         more: () => backlinks(true),
+        readWindow({ index }) {
+          showWindow(Number(index), 'wiki-body')
+        },
         toggleToc({ open }) {
           v.set({ showToc: !!open })
         },

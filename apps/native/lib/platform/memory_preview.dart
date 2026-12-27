@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/scoped_image.dart';
+import '../core/session_controller.dart' show ReadScope;
 
 class MemoryPreview extends StatefulWidget {
-  const MemoryPreview(this.bytes, this.mime, {super.key});
+  const MemoryPreview(this.bytes, this.mime, {super.key, this.scope});
   final Uint8List bytes;
+  final ReadScope? scope;
   final String mime;
   @override
   State<MemoryPreview> createState() => _MemoryPreviewState();
@@ -28,6 +30,7 @@ class _MemoryPreviewState extends State<MemoryPreview> {
     if (widget.mime.startsWith('image/')) {
       return ShScopedImage(
         bytes: widget.bytes,
+        scope: widget.scope,
         purpose: DeliveryPurpose.memoryOnly,
         maxLongEdge: shMainstreamInlineLongEdgePx,
         errorBuilder: (_, _) => const Icon(Icons.broken_image),

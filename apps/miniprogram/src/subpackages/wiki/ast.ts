@@ -238,5 +238,28 @@ export async function article(page: Article, unavailable: string, signal?: Abort
     }
   }
   for (const block of index.blocks) visit(page.nodes[block.rootNodeIndex])
-  return { blocks, headings, images, actions }
+  const windows: { start: number; end: number; assets: Set<string> }[] = []
+  const windowByHeading = new Map<string, number>()
+  const encoder = new TextEncoder()
+  let bytes = 0
+  for (const [i, block] of blocks.entries()) {
+    const size = encoder.encode(JSON.stringify(block)).byteLength + 1
+    let part = windows[windows.length - 1]
+    // Do not split a table or inline run. patchModel handles an oversized
+    // individual structure without re-sending the rest of the document.
+    if (!part || i - part.start >= 64 || bytes + size > 128 * 1024) {
+      part = { start: i, end: i, assets: new Set() }
+      windows.push(part)
+      bytes = 0
+    }
+    bytes += size
+    part.end = i + 1
+    if (block.id) windowByHeading.set(block.id, windows.length - 1)
+    const collect = (runs?: Run[]) => {
+      for (const run of runs ?? []) if (run.image) part.assets.add(run.image)
+    }
+    collect(block.runs)
+    for (const row of block.rows ?? []) for (const cell of row.cells) collect(cell.runs)
+  }
+  return { blocks, headings, images, actions, windows, windowByHeading }
 }

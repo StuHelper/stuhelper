@@ -35,7 +35,9 @@ stuhelper/
 
 ### 3.1 Wiki Flat-AST 结构校验、索引与语义块切分（`wiki_index_v1`）
 
-**引入依据（已核查源码）**：当前 Go 后端（`backend/internal/domains/wiki/markdown.go`）负责 Markdown 解析与安全树输出，但三个前端存在重复实现且校验强度已发生漂移——Flutter（`apps/native/lib/features/wiki/ast_renderer.dart`）与小程序（`apps/miniprogram/src/subpackages/wiki/ast.ts`）校验了连续节点索引、唯一 `document` 根、`20,000` 节点上限与 `64` 层深度上限，而 Web（`apps/web/src/features/wiki/WikiAstRenderer.vue`）缺失了 `20,000` 节点上限、完整根节点校验与 `64` 层深度硬校验。此外，Wiki 正文总在异步请求返回修订后解析一次，适合按需异步加载的计算内核。
+Go 后端 `backend/internal/domains/wiki/markdown.go` 解析 Markdown 并投影安全树。Web Worker 和小程序异步分包使用真实 `wiki.wasm`。Flutter 已装配原生库的宿主可通过 `--dart-define=STUHELPER_CORE_FFI=true` 启用 Worker Isolate 中的 FFI 索引，Linux 测试也可指定 `STUHELPER_CORE_FFI_LIB`。启用 FFI 后加载或校验失败即中止读取。尚未完成目标平台装配和设备验收的宿主保留 Dart 校验路径。
+
+`crates/stuhelper-core-rs/tests/wiki_vectors.json` 存放跨端结构索引和单次、分块 SHA-256 向量。Go 测试同时检查真实 Markdown 投影与测试专用的结构参考结果。Rust、Linux Dart FFI、Dart 校验路径和真实 WASM 比较完整语义块、标题索引和深度。Go 解析根深度为 1，解析深度 64 的引用样例投影为客户端深度 63。客户端根深度为 0，额外用合成结构验证 64 层通过、65 层拒绝。
 
 **核心职责与输出模型**：
 

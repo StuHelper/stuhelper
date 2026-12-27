@@ -135,6 +135,37 @@ function read(u: URL) {
   return { items: [] }
 }
 
+it('windows by UTF-8 bytes and mounts images only in the selected heading window', async () => {
+  const long = {
+    ...document,
+    nodes: [
+      ...document.nodes.slice(0, 3),
+      { index: 3, parent_index: 0, type: 'code_block', text: '🌍'.repeat(18000) },
+      { index: 4, parent_index: 0, type: 'code_block', text: '🌍'.repeat(18000) },
+      { index: 5, parent_index: 0, type: 'heading', anchor: 'later', level: 2 },
+      { index: 6, parent_index: 5, type: 'text', text: 'Later' },
+      { index: 7, parent_index: 0, type: 'image', asset_id: asset },
+    ],
+  }
+  const { page, downloads, pageScrollTo, state, abort, finish, unlink } = await mount(
+    () => import('./page'), u => u.pathname === base ? long : read(u),
+  )
+  expect(state['model.windowCount']).toBe(2)
+  expect(state['model.blocks']).toHaveLength(2)
+  expect(downloads).toHaveLength(0)
+  await page.perform('jump', { anchor: 'later' })
+  expect(state['model.windowIndex']).toBe(1)
+  expect(downloads).toHaveLength(1)
+  expect(pageScrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ selector: '#heading-5' }))
+  await page.perform('readWindow', { index: '0' })
+  expect(abort).toHaveBeenCalled()
+  finish(200)
+  await vi.waitFor(() => expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-0' }))
+  expect(state['model.images']).toEqual({})
+  expect(state['model.windowIndex']).toBe(0)
+  page.onUnload()
+})
+
 it('loads scoped images, retries failure, scrolls by safe id and unlinks on unload', async () => {
   const { page, downloads, finish, state, unlink, pageScrollTo } = await mount(
     () => import('./page'),

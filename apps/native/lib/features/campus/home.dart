@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:intl/intl.dart';
-import 'package:timezone/data/latest.dart' as data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../core/class_day.dart';
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
@@ -49,7 +49,7 @@ class _HomeState extends State<_Home> {
   late final sessionEpoch = s.sessionEpoch;
   late final schedule = _Section(
     'schedule',
-    (slug) => s.api.getMyNextClassDay(school: slug),
+    (slug) => loadClassDay(s.api, slug),
   );
   late final courses = _Section(
     'courses',
@@ -393,11 +393,6 @@ class _HomeState extends State<_Home> {
         );
 }
 
-final _location = () {
-  data.initializeTimeZones();
-  return tz.getLocation;
-}();
-
 class _DayCard extends StatefulWidget {
   const _DayCard(this.day, this.reload);
   final NextClassDay day;
@@ -488,7 +483,7 @@ class _DayCardState extends State<_DayCard> {
     final now = DateTime.now();
     final local = tz.TZDateTime.from(
       item.startsAt,
-      _location(widget.day.timeZone),
+      tz.getLocation(widget.day.timeZone),
     );
     final clock = DateFormat.Hm(Localizations.localeOf(c).toString())
         .format(local);

@@ -82,7 +82,7 @@ Page(
           compare: enabled('compare'),
         },
         () => {
-          if (restore && !v.signal.aborted) wx.pageScrollTo({ scrollTop: state.top, duration: 0 })
+          if (restore && !v.signal.aborted) v.scroll.restorePosition(state.top)
         },
       )
     }
@@ -188,7 +188,7 @@ Page(
       },
       async category({ value }) {
         if (kind === value) return
-        list().top = v.scrollTop
+        list().top = v.scroll.readPosition()
         kind = value
         v.query.tab = kind
         show(true)

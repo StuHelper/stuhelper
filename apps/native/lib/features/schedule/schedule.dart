@@ -1,7 +1,7 @@
 import 'package:intl/intl.dart';
-import 'package:timezone/data/latest.dart' as data;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../../core/class_day.dart';
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
@@ -11,7 +11,6 @@ String _dayCaption(BuildContext c, NextClassDay day) {
     return c.tr('schedule.nextUnavailable');
   }
   final locale = Localizations.localeOf(c).toString();
-  if (!tz.timeZoneDatabase.isInitialized) data.initializeTimeZones();
   final zone = tz.getLocation(day.timeZone);
   final clock = DateFormat.Hm(locale);
   String time(DateTime instant) =>
@@ -33,7 +32,7 @@ String _dayCaption(BuildContext c, NextClassDay day) {
 }
 
 Widget schedule(BuildContext c) => Load(
-  () => c.session.api.getMyNextClassDay(school: c.school),
+  () => loadClassDay(c.session.api, c.school),
   (day, refresh) => StackList([
     Tile(
       c.tr('schedule.nextClassDay'),

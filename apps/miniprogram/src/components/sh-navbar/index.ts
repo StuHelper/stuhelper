@@ -1,7 +1,6 @@
 import { t } from '../../runtime/i18n'
 import { go } from '../../runtime/routes'
 Component({
-  options: { styleIsolation: 'apply-shared' },
   properties: {
     heading: { type: String, value: '' },
     dir: { type: String, value: 'ltr' },

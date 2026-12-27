@@ -11,7 +11,9 @@ use stuhelper_core_rs::sha256::{
     SHA256_DIGEST_LEN, SHA256_MAX_CHUNK_BYTES, SHA256_MAX_ONESHOT_BYTES, Sha256State,
     sha256_oneshot,
 };
-use stuhelper_core_rs::wiki::{WIKI_MAX_INPUT_BYTES, encode_wiki_index, validate_and_index_wiki};
+use stuhelper_core_rs::wiki::{
+    WIKI_MAX_INPUT_BYTES, WIKI_MAX_OUTPUT_BYTES, encode_wiki_index, validate_and_index_wiki,
+};
 use stuhelper_core_rs::{SH_CORE_ABI_VERSION, SH_CORE_CAPABILITIES, SH_CORE_MAX_ALLOC_BYTES};
 
 #[repr(C)]
@@ -89,14 +91,14 @@ pub unsafe extern "C" fn sh_core_wiki_index_v1(
     out_len: *mut u32,
     cancel_token: *const ShCancelToken,
 ) -> i32 {
-    if out_len.is_null() {
+    if out_len.is_null() || !out_len.is_aligned() {
         return ShErrorCode::InvalidArg.as_i32();
     }
     let len = in_len as usize;
     if len == 0 || in_ptr.is_null() {
         return ShErrorCode::InvalidArg.as_i32();
     }
-    if len > WIKI_MAX_INPUT_BYTES {
+    if len > WIKI_MAX_INPUT_BYTES || out_cap as usize > WIKI_MAX_OUTPUT_BYTES {
         return ShErrorCode::LimitExceeded.as_i32();
     }
     // SAFETY: caller guarantees valid buffer [in_ptr, in_ptr + len).
@@ -246,6 +248,50 @@ pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx: *mut ShSha256Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c_abi_rejects_invalid_buffers_and_malformed_metadata() {
+        let mut input = *b"SHWK\x01\0\0\0\x01\0\0\0\0\0\0\0\xff\xff\xff\xff\0\0\0\0";
+        let mut out = [0u8; 32];
+        let mut len = 0;
+        let null = ptr::null_mut();
+        let wiki = |p, n, dest, cap, size| unsafe {
+            sh_core_wiki_index_v1(p, n, dest, cap, size, ptr::null())
+        };
+        let src = input.as_ptr();
+        let dst = out.as_mut_ptr();
+        assert_eq!(wiki(null, 24, dst, 32, &mut len), 2);
+        assert_eq!(wiki(src, 0, dst, 32, &mut len), 2);
+        assert_eq!(wiki(src, u32::MAX, dst, 32, &mut len), 3);
+        assert_eq!(wiki(src, 24, null, 32, &mut len), 2);
+        assert_eq!(wiki(src, 24, dst, 32, ptr::null_mut()), 2);
+        assert_eq!(wiki(src, 24, dst, 15, &mut len), 4);
+        assert_eq!(len, 16);
+        assert_eq!(wiki(src, 23, dst, 32, &mut len), 5);
+        input[22] = 1;
+        let mut invalid = input.to_vec();
+        invalid.push(0xff);
+        assert_eq!(wiki(invalid.as_ptr(), 25, dst, 32, &mut len), 5);
+        assert!(sh_core_alloc(u32::MAX).is_null());
+        unsafe {
+            sh_core_free(null, 32);
+            sh_core_cancel_token_cancel(ptr::null_mut());
+            sh_core_cancel_token_free(ptr::null_mut());
+            sh_core_sha256_stream_free(ptr::null_mut());
+            assert_eq!(sh_core_sha256_oneshot(null, 1, dst, 32), 2);
+            assert_eq!(sh_core_sha256_oneshot(null, 0, null, 32), 2);
+            assert_eq!(sh_core_sha256_oneshot(src, u32::MAX, dst, 32), 3);
+            assert_eq!(sh_core_sha256_oneshot(src, 1, dst, 31), 4);
+            let ctx = sh_core_sha256_stream_init();
+            assert_eq!(sh_core_sha256_stream_update(ctx, null, 1), 2);
+            assert_eq!(sh_core_sha256_stream_update(ctx, src, u32::MAX), 3);
+            assert_eq!(sh_core_sha256_stream_finalize(ctx, dst, 31), 4);
+            assert_eq!(sh_core_sha256_stream_finalize(ctx, dst, 32), 0);
+            assert_eq!(sh_core_sha256_stream_update(ctx, src, 1), 2);
+            assert_eq!(sh_core_sha256_stream_finalize(ctx, dst, 32), 2);
+            sh_core_sha256_stream_free(ctx);
+        }
+    }
 
     #[test]
     fn c_abi_roundtrip_sha256_and_cancel() {

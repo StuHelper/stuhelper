@@ -37,10 +37,107 @@ int resolveBoundedDecodeDimension({
   return scaled.clamp(1, cap);
 }
 
+// Replacing a resource or dropping its view also drops the completed Future
+// that owns its bytes. A retry always starts with a new scope and token.
+class ScopedPreview extends StatefulWidget {
+  const ScopedPreview({
+    required this.path,
+    required this.mime,
+    required this.school,
+    required this.revision,
+    required this.display,
+    this.protectedContent,
+    super.key,
+  });
+  final String path, mime, school;
+  final Object revision;
+  final bool? protectedContent;
+  final Widget Function(Uint8List bytes, ReadScope scope) display;
+  @override
+  State<ScopedPreview> createState() => _ScopedPreviewState();
+}
+
+class _ScopedPreviewState extends State<ScopedPreview> {
+  late final session = context.session;
+  PreviewCancellation? request;
+  ReadScope? scope;
+
+  @override
+  void initState() {
+    super.initState();
+    session.mediaChanges.addListener(clear);
+    reset();
+  }
+
+  void clear() {
+    request?.cancel();
+    if (mounted) setState(() => scope = null);
+  }
+
+  void reset() {
+    request?.cancel();
+    scope = session.captureRead(widget.school, widget.path, widget.revision);
+  }
+
+  @override
+  void didUpdateWidget(ScopedPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path ||
+        oldWidget.revision != widget.revision ||
+        oldWidget.mime != widget.mime ||
+        oldWidget.school != widget.school) {
+      reset();
+    }
+  }
+
+  @override
+  void dispose() {
+    session.mediaChanges.removeListener(clear);
+    request?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!TickerMode.valuesOf(context).enabled) {
+      request?.cancel();
+      scope = null;
+      return const SizedBox.shrink();
+    }
+    final captured = scope;
+    if (captured == null || !session.accepts(captured)) {
+      return TextButton(
+        onPressed: () => setState(reset),
+        child: Text(context.tr('common.retry')),
+      );
+    }
+    return Load(
+      key: ValueKey((captured, widget.mime)),
+      protectedContent: widget.protectedContent,
+      () {
+        final token = request = PreviewCancellation();
+        return session.scopedRead(
+          captured,
+          () => session.http.preview(
+            widget.path,
+            widget.mime,
+            cancellation: token,
+          ),
+          () => mounted && request == token && scope == captured,
+        );
+      },
+      (bytes, _) => session.accepts(captured) && scope == captured
+          ? widget.display(bytes, captured)
+          : const SizedBox.shrink(),
+    );
+  }
+}
+
 class ShScopedImage extends StatefulWidget {
   const ShScopedImage({
     super.key,
     required this.bytes,
+    this.scope,
     this.purpose = DeliveryPurpose.memoryOnly,
     this.maxLongEdge = shMainstreamInlineLongEdgePx,
     this.width,
@@ -52,6 +149,7 @@ class ShScopedImage extends StatefulWidget {
   });
 
   final Uint8List bytes;
+  final ReadScope? scope;
   final DeliveryPurpose purpose;
   final int maxLongEdge;
   final double? width;
@@ -67,6 +165,7 @@ class ShScopedImage extends StatefulWidget {
 
 class _ShScopedImageState extends State<ShScopedImage> {
   SessionController? _session;
+  ReadScope? _scope;
   ui.Image? _directImage;
   ImageProvider<Object>? _cachedProvider;
   Object? _error;
@@ -80,14 +179,17 @@ class _ShScopedImageState extends State<ShScopedImage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextSession = context
-        .getInheritedWidgetOfExactType<AppScope>()
+        .dependOnInheritedWidgetOfExactType<AppScope>()
         ?.session;
     if (!identical(_session, nextSession)) {
-      _session?.sensitive.removeListener(_onSensitiveInvalidated);
+      if (_session != null) _onSensitiveInvalidated();
+      _session?.mediaChanges.removeListener(_onSensitiveInvalidated);
       _session = nextSession;
-      if (_isDirectTier0) {
-        _session?.sensitive.addListener(_onSensitiveInvalidated);
-      }
+      _session?.mediaChanges.addListener(_onSensitiveInvalidated);
+    }
+    if (!TickerMode.valuesOf(context).enabled) {
+      _onSensitiveInvalidated();
+      return;
     }
     final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
     if (_lastDpr == null || (_lastDpr! - dpr).abs() > 0.01) {
@@ -99,14 +201,11 @@ class _ShScopedImageState extends State<ShScopedImage> {
   @override
   void didUpdateWidget(covariant ShScopedImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.purpose != widget.purpose) {
-      _session?.sensitive.removeListener(_onSensitiveInvalidated);
-      if (_isDirectTier0) {
-        _session?.sensitive.addListener(_onSensitiveInvalidated);
-      }
-    }
-    if (!identical(oldWidget.bytes, widget.bytes)) _invalidated = false;
-    if (!identical(oldWidget.bytes, widget.bytes) ||
+    final replaced =
+        !identical(oldWidget.bytes, widget.bytes) ||
+        oldWidget.scope != widget.scope;
+    if (replaced) _invalidated = false;
+    if (replaced ||
         oldWidget.purpose != widget.purpose ||
         oldWidget.maxLongEdge != widget.maxLongEdge ||
         oldWidget.width != widget.width ||
@@ -131,8 +230,8 @@ class _ShScopedImageState extends State<ShScopedImage> {
   }
 
   void _onSensitiveInvalidated() {
-    if (!_isDirectTier0) return;
     _invalidated = true;
+    _releaseCachedProvider();
     _releaseDirect();
     if (mounted) {
       setState(() => _error = StateError('Sensitive image scope invalidated'));
@@ -142,7 +241,10 @@ class _ShScopedImageState extends State<ShScopedImage> {
   void _reload(double dpr) {
     _releaseDirect();
     _releaseCachedProvider();
-    if (_invalidated) return;
+    _scope =
+        widget.scope ??
+        _session?.captureRead(_session!.http.school, widget.bytes, _generation);
+    if (_invalidated || !_current(_generation)) return;
     _error = null;
     final lowMemory =
         PaintingBinding.instance.imageCache.maximumSizeBytes <=
@@ -175,6 +277,11 @@ class _ShScopedImageState extends State<ShScopedImage> {
     unawaited(_decodeDirect(gen, widget.bytes, targetWidth, targetHeight));
   }
 
+  bool _current(int gen) =>
+      mounted &&
+      gen == _generation &&
+      (_scope == null || _session?.accepts(_scope!) == true);
+
   Future<void> _decodeDirect(
     int gen,
     Uint8List bytes,
@@ -185,7 +292,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
     ui.FrameInfo? frame;
     try {
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      if (!mounted || gen != _generation) {
+      if (!_current(gen)) {
         buffer.dispose();
         return;
       }
@@ -201,7 +308,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
               : ui.TargetImageSize(height: targetHeight);
         },
       );
-      if (!mounted || gen != _generation) {
+      if (!_current(gen)) {
         codec.dispose();
         return;
       }
@@ -209,7 +316,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
       // Single-frame image: release Codec immediately after extracting FrameInfo.image.
       codec.dispose();
       codec = null;
-      if (!mounted || gen != _generation) {
+      if (!_current(gen)) {
         frame.image.dispose();
         return;
       }
@@ -222,7 +329,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
     } catch (err) {
       codec?.dispose();
       frame?.image.dispose();
-      if (mounted && gen == _generation) {
+      if (_current(gen)) {
         setState(() => _error = err);
       }
     }
@@ -230,7 +337,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
 
   @override
   void dispose() {
-    _session?.sensitive.removeListener(_onSensitiveInvalidated);
+    _session?.mediaChanges.removeListener(_onSensitiveInvalidated);
     _releaseDirect();
     _releaseCachedProvider();
     super.dispose();

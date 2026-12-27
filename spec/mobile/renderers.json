@@ -7,12 +7,10 @@
   "globalSkylineAllowed": false,
   "globalDisableABTestAllowed": false,
   "globalWxssPrerequisites": {
-    "status": "required",
+    "status": "current",
     "phase": "Phase 1A",
     "forbidAttributeSelectorsInGlobalAppWxss": true,
-    "knownViolationsToRemediateEarly": [
-      "apps/miniprogram/src/app.wxss:242"
-    ]
+    "knownViolationsToRemediateEarly": []
   },
   "tdesignVersion": "1.18.1",
   "tdesignUsedTags": [

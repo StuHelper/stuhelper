@@ -5,6 +5,7 @@ import {
   VIOLATION_CATEGORIES,
   wechatErrorCode,
 } from '@stuhelper/client-core'
+import { ScrollHost } from './scroll-host'
 import { ready, retryBoot } from './boot'
 import { observeSession, selectSchool, onClear, session, type Schema } from './session'
 import { observeUI, t, ui } from './i18n'
@@ -66,6 +67,7 @@ interface Retained {
   memory: Map<string, unknown>
 }
 function view(
+  page: Binding,
   query: Params,
   render: (data: Data, ready?: () => void) => void,
   select: () => WechatMiniprogram.SelectorQuery,
@@ -87,7 +89,7 @@ function view(
   }
   return {
     query,
-    scrollTop: saved?.scrollTop ?? 0,
+    scroll: new ScrollHost(page, signal, saved?.scrollTop),
     memory: saved?.memory ?? new Map<string, unknown>(),
     form,
     flags,
@@ -160,6 +162,7 @@ interface Handlers {
   [name: string]: Handler
 }
 export interface Binding {
+  renderer?: 'webview' | 'skyline'
   query: Params
   visible?: boolean
   offSession?: () => void
@@ -212,6 +215,9 @@ function unreadProjection() {
 }
 const blank = () => ({
   ...phase('loading'),
+  scrollTop: 0,
+  scrollAnchor: '',
+  refreshing: false,
   school: '',
   schoolName: '',
   placeholder: '',
@@ -241,10 +247,11 @@ const blank = () => ({
 // Long articles can exceed the JSCore bridge's per-call limit. Split only large
 // arrays/objects, and keep subsequent controls independent of the article body.
 function patchModel(page: Binding, patch: Data, ready?: () => void) {
+  const encoder = new TextEncoder()
   let batch: Data = {}
   let size = 0
   function add(path: string, value: unknown) {
-    const length = (JSON.stringify(value)?.length ?? 0) + path.length + 5
+    const length = encoder.encode(JSON.stringify(value) ?? '').byteLength + path.length + 5
     if (size + length > 192000 && size) {
       page.setData(batch)
       batch = {}
@@ -307,19 +314,19 @@ function updateUI(page: Binding, name: string, patch: Data) {
   const apply = (sections: Section[]) => {
     if (!current()) return
     const index = sections.findIndex((section) => section.bottom > 0)
-    const top = v?.scrollTop
+    const top = v?.scroll.readPosition()
     // Page-specific labels are a synchronous projection, never a new load.
     page.handlers?.project?.({})
     page.setData(patch, () => {
       if (!current() || index < 0 || !v || !top) return
       measure((next) => {
-        if (!current() || !next[index] || v.scrollTop !== top) return
+        if (!current() || !next[index] || v.scroll.readPosition() !== top) return
         const offset = next[index].top - sections[index].top
-        if (offset) wx.pageScrollTo({ scrollTop: Math.max(0, top + offset), duration: 0 })
+        if (offset) v.scroll.restorePosition(top + offset)
       })
     })
   }
-  if (name === 'settings' && v?.scrollTop) measure(apply)
+  if (name === 'settings' && v?.scroll.readPosition()) measure(apply)
   else apply([])
 }
 
@@ -487,7 +494,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         form: { ...form },
         flags: { ...flags },
         memory,
-        scrollTop: this.context.scrollTop,
+        scrollTop: this.context.scroll.readPosition(),
         locale: ui.loadedLocale,
       }
       this.context.clear()
@@ -553,6 +560,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
       const model = this.model ?? frame.model
       this.model = model
       const v = view(
+        this,
         this.query,
         (patch, ready) => {
           const { form, flags, ...data } = patch
@@ -634,20 +642,25 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         })
     },
     onPageScroll(this: Binding, { scrollTop }: { scrollTop: number }) {
-      if (this.context) this.context.scrollTop = scrollTop
+      if (this.renderer !== 'skyline') this.context?.scroll.record(scrollTop)
     },
-    async onPullDownRefresh(this: Binding) {
-      try {
-        await this.perform('load')
-      } finally {
-        wx.stopPullDownRefresh()
-      }
+    onPullDownRefresh(this: Binding) {
+      if (this.renderer !== 'skyline') return this.context?.scroll.startRefresh()
     },
     onReachBottom(this: Binding) {
-      if (root && this.model?.more) void this.perform('more')
+      if (this.renderer !== 'skyline') void this.context?.scroll.requestNextPage()
+    },
+    onHostScroll(this: Binding, event: WechatMiniprogram.CustomEvent<{ scrollTop: number }>) {
+      if (this.renderer === 'skyline') this.context?.scroll.record(event.detail.scrollTop)
+    },
+    onHostRefresh(this: Binding) {
+      if (this.renderer === 'skyline') return this.context?.scroll.startRefresh()
+    },
+    onHostLower(this: Binding) {
+      if (this.renderer === 'skyline') void this.context?.scroll.requestNextPage()
     },
     retap(this: Binding) {
-      wx.pageScrollTo({ scrollTop: 0, duration: 180 })
+      this.context?.scroll.scrollToTop()
     },
     login(this: Binding) {
       signIn(name, {

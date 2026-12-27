@@ -245,13 +245,15 @@ class _ResourceState extends State<ResourceScreen> {
                     key: ValueKey((file.id, generation)),
                     title: Text(c.tr('resources.files')),
                     children: [
-                      Load(
+                      ScopedPreview(
                         protectedContent: true,
-                        () => session.http.preview(
-                          '/api/v1/resources/$code/files/${file.id}/preview',
-                          file.mimeType,
-                        ),
-                        (bytes, _) => MemoryPreview(bytes, file.mimeType),
+                        path:
+                            '/api/v1/resources/$code/files/${file.id}/preview',
+                        mime: file.mimeType,
+                        school: r.school,
+                        revision: r.revision,
+                        display: (bytes, scope) =>
+                            MemoryPreview(bytes, file.mimeType, scope: scope),
                       ),
                     ],
                   ),

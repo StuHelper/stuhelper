@@ -179,6 +179,8 @@ class _FeedState extends State<_Feed> {
                   _PostImage(
                     p.shortCode,
                     image,
+                    school: p.school,
+                    revision: p.revision,
                     key: ValueKey(image.mediaAssetId),
                   ),
                 const SizedBox(height: 6),
@@ -228,7 +230,16 @@ class _FeedState extends State<_Feed> {
 }
 
 class _PostImage extends StatefulWidget {
-  const _PostImage(this.code, this.image, {super.key, this.compact = true});
+  const _PostImage(
+    this.code,
+    this.image, {
+    super.key,
+    required this.school,
+    required this.revision,
+    this.compact = true,
+  });
+  final String school;
+  final int revision;
   final String code;
   final CommunityImage image;
   final bool compact;
@@ -250,16 +261,18 @@ class _PostImageState extends State<_PostImage> {
           onPressed: () => setState(() => authorized = generation),
         );
       }
-      return Load(
+      return ScopedPreview(
         protectedContent: false,
-        () => s.http.preview(
-          '/api/v1/community/posts/${widget.code}/images/${widget.image.mediaAssetId}',
-          widget.image.mimeType,
-        ),
-        (bytes, _) => widget.compact
+        path:
+            '/api/v1/community/posts/${widget.code}/images/${widget.image.mediaAssetId}',
+        mime: widget.image.mimeType,
+        school: widget.school,
+        revision: widget.revision,
+        display: (bytes, scope) => widget.compact
             ? ClipRRect(
                 borderRadius: BorderRadius.circular(ShSharedTokens.radiusXs),
                 child: ShScopedImage(
+                  scope: scope,
                   bytes: bytes,
                   purpose: DeliveryPurpose.memoryOnly,
                   fit: BoxFit.cover,
@@ -267,7 +280,7 @@ class _PostImageState extends State<_PostImage> {
                   maxLongEdge: shMainstreamThumbnailLongEdgePx,
                 ),
               )
-            : MemoryPreview(bytes, widget.image.mimeType),
+            : MemoryPreview(bytes, widget.image.mimeType, scope: scope),
       );
     },
   );
@@ -455,6 +468,8 @@ Widget post(BuildContext c) {
                 _PostImage(
                   code,
                   image,
+                  school: p.school,
+                  revision: p.revision,
                   key: ValueKey(image.mediaAssetId),
                   compact: false,
                 ),

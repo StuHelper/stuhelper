@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkWeappGlobals, checkWeappRuntime, createWXWebAssembly, runWeappModes } from './check-weapp-globals.mjs'
+import { assertAppJsonRendererConstraints, collectMiniProgramPagePackages, validateMiniProgramRenderers } from './check-mobile-spec.mjs'
+import { checkPageRenderer, checkWxml, checkWxss } from './miniprogram-rendering.mjs'
 import { tiers } from './i18n-diff.mjs'
 
 const root = fileURLToPath(new URL('../apps/miniprogram/', import.meta.url))
@@ -75,11 +77,46 @@ assert.deepEqual(
   tabs,
 )
 const sheets = ['sh-compose-sheet', 'sh-school-sheet']
+const renderers = JSON.parse(read(join(root, '../../spec/mobile/renderers.json')))
+const srcRoot = join(root, 'src')
+for (const name of readdirSync(srcRoot, { recursive: true })) {
+  const path = join(srcRoot, name)
+  if (name.endsWith('.wxml')) checkWxml(read(path), name)
+  if (name.endsWith('.ts') && !name.endsWith('.test.ts')) {
+    if (name !== 'runtime/scroll-host.ts') assert.doesNotMatch(read(path), /wx\.(pageScrollTo|stopPullDownRefresh)\b/, name + ' bypasses ScrollHost')
+    assert.doesNotMatch(read(path), /\bstyleIsolation\s*:/, name + ' must declare styleIsolation in JSON')
+  }
+}
+const runtimeSource = read(join(srcRoot, 'runtime/page.ts'))
+assert.match(runtimeSource, /new ScrollHost\(/)
+for (const method of ['readPosition', 'restorePosition', 'scrollToTop', 'startRefresh', 'requestNextPage'])
+  assert(runtimeSource.includes('.scroll.' + method + '('), 'missing ScrollHost.' + method)
+assert.match(read(join(srcRoot, 'subpackages/wiki/page.ts')), /v\.scroll\.revealAnchor\(/)
+assert.match(read(join(srcRoot, 'pages/catalog.ts')), /v\.scroll\.restorePosition\(/)
+for (const entry of renderers.pages)
+  assert.match(read(join(srcRoot, entry.path + '.ts')), /\bscreen\s*\(/, entry.path + ' must use screen()')
+
 const componentPath = (name) => '/components/' + name + '/index'
 for (const [file, manifest] of [
   ['src/app.json', JSON.parse(read(join(root, 'src/app.json')))],
   ['dist/app.json', app],
 ]) {
+  assertAppJsonRendererConstraints(manifest, file)
+  assert(!Object.hasOwn(manifest, 'disableABTest'), file + ' must not set global disableABTest')
+  const base = dirname(join(root, file))
+  const config = (path) => JSON.parse(read(join(base, path + '.json')))
+  validateMiniProgramRenderers(renderers, collectMiniProgramPagePackages(manifest),
+    manifest.renderer, config, file, 'page manifest drift')
+  checkWxss(read(join(base, 'app.wxss')), file + ' global stylesheet')
+  for (const entry of renderers.pages) {
+    const path = join(base, entry.path)
+    const settings = config(entry.path)
+    checkPageRenderer(settings, entry, checkWxml(read(path + '.wxml'), path),
+      tabs.includes(entry.path), renderers.skylineTdesignAllowlist)
+    if (settings.renderer === 'skyline' && existsSync(path + '.wxss')) {
+      checkWxss(read(path + '.wxss'), path + '.wxss')
+    }
+  }
   const core = manifest.subPackages.find((pkg) => pkg.root === spec.subpackageRoot)
   assert.deepEqual(core?.pages, [])
   assert(!core.independent)
@@ -111,7 +148,6 @@ for (const path of [...paths, ...shell]) {
   const markup = markupWithIncludes(file)
   const source = JSON.parse(read(join(root, 'src', path + '.json')))
   if (tabs.includes(path)) {
-    assert.equal(config.enablePullDownRefresh, true)
     for (const name of sheets) {
       const expected = componentPath(name)
       assert.equal(source.usingComponents?.[name], expected, 'src/' + path + ' must register ' + name)

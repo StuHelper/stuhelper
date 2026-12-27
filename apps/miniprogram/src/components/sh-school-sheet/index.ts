@@ -10,7 +10,6 @@ type Sheet = {
   request?: AbortController
 }
 Component({
-  options: { styleIsolation: 'apply-shared' },
   properties: {
     dir: { type: String, value: 'ltr' },
     visible: { type: Boolean, value: false },

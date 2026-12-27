@@ -95,7 +95,13 @@ typedef _Entry = ({String tag, Object? data});
 // another route or a modal.
 class PreviewCancellation {
   final _token = CancelToken();
-  void cancel() => _token.cancel();
+  bool _cancelled = false;
+  bool get active => !_cancelled;
+  CancelToken get cancelToken => _token;
+  void cancel() {
+    _cancelled = true;
+    _token.cancel();
+  }
 }
 
 class StuHelperApiClient {
@@ -106,6 +112,7 @@ class StuHelperApiClient {
     required this.onForbidden,
     required this.onSensitiveClear,
     this.onAuthorizationLost,
+    this.onCacheClear,
     this.onReadingRequired,
     this.onChallenge,
     this.extraHeaders,
@@ -125,7 +132,8 @@ class StuHelperApiClient {
   }
 
   final String origin;
-  final Future<String?> Function(int epoch) refresh;
+  final Future<String?> Function(int epoch, String? saved) refresh;
+  final void Function()? onCacheClear;
   final Future<void> Function() onDenied;
   final Future<void> Function(String path, bool recovery) onForbidden;
   final void Function(String slug)? onReadingRequired;
@@ -152,6 +160,19 @@ class StuHelperApiClient {
   }
 
   int sessionEpoch = 0, schoolEpoch = 0, denialEpoch = 0;
+  int _cacheEpoch = 0;
+  int get cacheEpoch => _cacheEpoch;
+
+  // Only the first refusal for an in-flight generation owns its invalidation.
+  // Retried requests capture the new generation and share the same rotation.
+  void _expireCache(int expected, CancelToken pending) {
+    if (_cacheEpoch != expected) return;
+    _cacheEpoch++;
+    _cache.clear();
+    _previews.remove(pending);
+    closePreviews();
+    onCacheClear?.call();
+  }
 
   void changeSchool(String next) {
     if (school == next) return;
@@ -200,6 +221,7 @@ class StuHelperApiClient {
   int get cacheSize => _cache.length;
 
   void releaseMemory() {
+    _cacheEpoch++;
     closePreviews();
     _cache.clear();
     onSensitiveClear();
@@ -279,10 +301,21 @@ class StuHelperApiClient {
     }
   }
 
-  Future<String?> _rotate(int epoch) async {
+  int _refreshRevision = 0;
+  int get refreshRevision => _refreshRevision;
+
+  Future<String?> refreshSession(int epoch, {String? saved}) {
+    _check(epoch);
+    return _refreshing ??= _rotate(epoch, saved);
+  }
+
+  Future<String?> _rotate(int epoch, String? saved) async {
+    final revision = credentialRevision;
     try {
-      final token = await refresh(epoch);
+      final token = await refresh(epoch, saved);
       _check(epoch);
+      if (revision != credentialRevision || token == null) return null;
+      _refreshRevision++;
       return _access = token;
     } finally {
       if (epoch == sessionEpoch) _refreshing = null;
@@ -512,12 +545,23 @@ class StuHelperApiClient {
     return read();
   }
 
+  (String, int, int, int, String, int, int) get _previewScope => (
+    principal,
+    sessionEpoch,
+    cacheEpoch,
+    schoolEpoch,
+    locale,
+    denialEpoch,
+    _previewGeneration,
+  );
+
   Future<Uint8List> preview(
     String path,
     String mime, {
     PreviewCancellation? cancellation,
   }) async {
     if (!isPreviewableMime(mime)) throw const FormatException();
+    final scope = _previewScope;
     final bytes = BytesBuilder(copy: false);
     await for (final chunk in await _binary(
       path,
@@ -525,6 +569,9 @@ class StuHelperApiClient {
       cancellation: cancellation,
     )) {
       bytes.add(chunk);
+    }
+    if (scope != _previewScope || cancellation?.active == false) {
+      throw StateError('Expired preview');
     }
     return bytes.takeBytes();
   }
@@ -668,13 +715,15 @@ class _SessionDio extends DioForNative {
     if (scoped) c._schoolRequests.add(request.cancelToken!);
     bool current() =>
         epoch == c.sessionEpoch && (!scoped || schoolEpoch == c.schoolEpoch);
+    bool sameIdentity() =>
+        principal == c.principal && credentialRevision == c.credentialRevision;
     void check() {
       c._check(epoch);
       if (!current()) throw StateError('Expired school');
-      if (!auth &&
-          (principal != c.principal ||
-              credentialRevision != c.credentialRevision)) {
-        if (principal.isNotEmpty) unawaited(c.onDenied());
+      if (!auth && !sameIdentity()) {
+        if (session && principal.isNotEmpty && principal == c.principal) {
+          unawaited(c.onDenied());
+        }
         throw StateError('Expired credentials');
       }
     }
@@ -707,10 +756,24 @@ class _SessionDio extends DioForNative {
       final token = c.access;
       final canRotate = !auth && !rotatedOnce && token != null;
       final generation = c.denialEpoch;
+      final cacheEpoch = c.cacheEpoch;
+      bool cacheCurrent() =>
+          cacheEpoch == c.cacheEpoch &&
+          key.$3 == c.locale &&
+          request.cancelToken?.isCancelled != true;
+      void expireCache() {
+        if (current() &&
+            sameIdentity() &&
+            token == c.access &&
+            generation == c.denialEpoch) {
+          c._expireCache(cacheEpoch, request.cancelToken!);
+        }
+      }
+
       Future<void>? denial;
       Response<Object?>? refusal;
       void deny(int status) {
-        if (!current() || denial != null) return;
+        if (!current() || !sameIdentity() || denial != null) return;
         // Keep the rejected response readable while invalidating siblings.
         final pending = request.cancelToken!;
         c._previews.remove(pending);
@@ -741,7 +804,10 @@ class _SessionDio extends DioForNative {
         if (request.responseType == ResponseType.stream) {
           request.receiveDataWhenStatusError = false;
         }
-        if (status == 401 && canRotate) return;
+        if (status == 401 && canRotate) {
+          expireCache();
+          return;
+        }
         if (status == 403) {
           if (inChallenge && !session) return;
           final challenge = headers['x-guard-challenge'];
@@ -750,6 +816,7 @@ class _SessionDio extends DioForNative {
               c.onChallenge != null &&
               challenge?.length == 1 &&
               challenge!.single.trim().isNotEmpty) {
+            expireCache();
             return;
           }
         }
@@ -776,7 +843,7 @@ class _SessionDio extends DioForNative {
       } else {
         request.headers.remove('Authorization');
       }
-      final entry = cacheable ? c._cache[key] : null;
+      final entry = cacheable && cacheCurrent() ? c._cache[key] : null;
       request.headers.remove('If-None-Match');
       if (entry != null) request.headers['If-None-Match'] = entry.tag;
       try {
@@ -786,7 +853,7 @@ class _SessionDio extends DioForNative {
           throw StateError('Access changed');
         }
         final tag = response.headers.value('etag');
-        if (cacheable) {
+        if (cacheable && cacheCurrent()) {
           c._cache.remove(key);
           final policy =
               response.headers['cache-control']?.join(',').toLowerCase() ?? '';
@@ -813,6 +880,7 @@ class _SessionDio extends DioForNative {
         check();
         final status = statusOf(e);
         if (status == 304 &&
+            cacheCurrent() &&
             entry != null &&
             c._cache[key] == entry &&
             generation == c.denialEpoch) {
@@ -839,6 +907,7 @@ class _SessionDio extends DioForNative {
           );
         }
         if (status != 401 && status != 403) rethrow;
+        if (!sameIdentity()) reject();
         if (status == 403) {
           if (inChallenge && !session) reject();
           if (denial == null &&
@@ -878,7 +947,7 @@ class _SessionDio extends DioForNative {
           rotatedOnce = true;
           if (token != c.access && c.access != null) continue;
           try {
-            final rotated = await (c._refreshing ??= c._rotate(epoch));
+            final rotated = await c.refreshSession(epoch);
             check();
             if (rotated != null) continue;
           } catch (_) {

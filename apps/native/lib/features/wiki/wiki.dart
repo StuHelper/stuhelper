@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../../core/ui.dart';
+import '../../core/wiki_index.dart';
 import 'ast_renderer.dart';
 import 'reader.dart';
 
@@ -32,11 +33,14 @@ List<DirectoryRow> directory(List<WikiEntry> pages) {
 
 Widget wiki(BuildContext c) {
   final school = c.school, api = c.session.api;
-  return _WikiScope(() async {
+  return _WikiScope((request) async {
     try {
       final (schools, sections) = await (
         api.listSchools(),
-        api.listSchoolWikiSections(school: school),
+        api.listSchoolWikiSections(
+          school: school,
+          cancelToken: request.cancelToken,
+        ),
       ).wait;
       return (schools?.where((s) => s.slug == school).firstOrNull, sections);
     } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
@@ -57,23 +61,39 @@ Widget wikiPage(BuildContext c) {
       !RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
     return box(Text(c.tr('wiki.unavailable')));
   }
-  return _WikiScope(() async {
-    final page = await c.session.api.getSchoolWikiPage(
-      school: school,
-      shortCode: code,
-    );
-    if (page.school != school || page.shortCode != code) {
-      throw const FormatException();
-    }
-    return WikiDocument(page);
-  }, (doc) => WikiReader(doc, anchor, key: ValueKey(doc.page.revision.id)));
+  final session = c.session;
+  return _WikiScope(
+    (operation) async {
+      final request = session.captureRead(school, code, 'current');
+      final page = await session.api.getSchoolWikiPage(
+        school: school,
+        shortCode: code,
+        cancelToken: operation.cancelToken,
+      );
+      if (page.school != school || page.shortCode != code) {
+        throw const FormatException();
+      }
+      if (!operation.active || !session.accepts(request)) {
+        throw StateError('Expired Wiki page');
+      }
+      final scope = session.captureRead(school, code, page.revision.id);
+      final index = await session.scopedRead(
+        scope,
+        () => indexWiki(wikiMetadata(page.nodes)),
+        () => operation.active,
+      );
+      return WikiDocument(page, index);
+    },
+    (doc) => WikiReader(doc, anchor, key: ValueKey(doc.page.revision.id)),
+    key: ValueKey((school, code)),
+  );
 }
 
 // Drop the entire Load (including its completed future) on denial/background.
 // A rejected initial request can still supply its own error after the clear.
 class _WikiScope<T> extends StatefulWidget {
-  const _WikiScope(this.load, this.display);
-  final Future<T> Function() load;
+  const _WikiScope(this.load, this.display, {super.key});
+  final Future<T> Function(PreviewCancellation operation) load;
   final Widget Function(T) display;
   @override
   State<_WikiScope<T>> createState() => _WikiScopeState<T>();
@@ -81,25 +101,35 @@ class _WikiScope<T> extends StatefulWidget {
 
 class _WikiScopeState<T> extends State<_WikiScope<T>> {
   late final session = context.session;
+  PreviewCancellation? pending;
   late int generation;
+  late int cacheEpoch;
+  late String locale;
   Object? denial;
   @override
   void initState() {
     super.initState();
     generation = session.sensitive.value;
-    session.sensitive.addListener(clear);
+    cacheEpoch = session.cacheEpoch;
+    locale = session.http.locale;
+    session.mediaChanges.addListener(clear);
   }
 
   void clear() => setState(() => denial = null);
 
   Future<T> load() async {
     final attempt = generation;
+    pending?.cancel();
+    final operation = pending = PreviewCancellation();
+    bool active() => mounted && operation.active;
     try {
-      return await widget.load();
+      final value = await widget.load(operation);
+      if (!active()) throw StateError('Expired Wiki operation');
+      return value;
     } catch (error) {
       // The client clears sensitive widgets at response headers, before the
       // decoded 403 reaches this future. Ignore late failures after a retry.
-      if (mounted &&
+      if (active() &&
           statusOf(error) == 403 &&
           generation == attempt &&
           session.sensitive.value == attempt + 1) {
@@ -114,27 +144,34 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
     setState(() {
       denial = null;
       generation = session.sensitive.value;
+      cacheEpoch = session.cacheEpoch;
+      locale = session.http.locale;
     });
   }
 
   @override
   void dispose() {
-    session.sensitive.removeListener(clear);
+    pending?.cancel();
+    session.mediaChanges.removeListener(clear);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (!TickerMode.valuesOf(context).enabled) {
+      pending?.cancel();
       return box(const SizedBox.shrink());
     }
-    if (generation != session.sensitive.value) {
+    if (generation != session.sensitive.value ||
+        cacheEpoch != session.cacheEpoch ||
+        locale != session.http.locale) {
       final error = denial;
       return box(
         StackList([
-          Text(
-            context.tr(error == null ? 'error.forbidden' : problemKey(error)),
-          ),
+          if (generation != session.sensitive.value)
+            Text(
+              context.tr(error == null ? 'error.forbidden' : problemKey(error)),
+            ),
           if (error != null) ...extensionErrorActions(context, error, retry),
           TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
         ]),

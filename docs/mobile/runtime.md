@@ -4,9 +4,9 @@
 
 ## 1. 冷启动五阶段并行化与认证原子性
 
-当前 Flutter 入口（`apps/native/lib/main.dart`）直接执行 `runApp(createStuHelperApp())`，在 `initState` 中异步触发 `SessionController.start()`（状态：`current`）。当前启动路径中，已登录用户恢复依次等待 `GET /api/v1/system/capabilities`、安全存储读取、刷新轮换、`/api/v1/auth/session`、学校列表与本地选校偏好，且课表路径会同步初始化全量时区数据。
+Flutter 入口 `apps/native/lib/main.dart` 直接执行 `runApp(createStuHelperApp())`，在 `initState` 中异步触发 `SessionController.start()`。首帧无需等待接口或安全存储。恢复时并行请求能力集和读取安全存储，轮换凭据并复核主体后再按能力集加载学校与未读数。启动行为由 `MOB-START-01` 验证，发行参数和设备基准另行验收。
 
-### 五阶段启动划分（状态：`required`，Phase 1B）
+### 五阶段启动划分（状态：`current`，Phase 1B）
 
 | 阶段 | 允许执行的工作 | 禁止进入该阶段的工作 |
 | --- | --- | --- |
@@ -18,23 +18,19 @@
 
 ### 并发刷新与会话轮换约束
 
-- **当前实现基线（状态：`current`）**：后端 `backend/internal/appcore/sessions.go` 在检测到旧刷新令牌重放时会吊销整个令牌族（`TokenFamilyID`）；客户端在 `SecureVault` 写入中已保留 `_serial` 串行存储约束。当前客户端存在两处独立刷新入口：启动恢复路径中的 `SessionController._refresh()`（`apps/native/lib/core/session_controller.dart:438,453`）与 Dio 拦截器中的 `StuHelperApiClient._refreshing`（`apps/native/lib/core/api_client.dart:196,867`）。
-- **Phase 1B 统一改造（状态：`required`）**：启动并行化实施前，必须将启动恢复刷新与 Dio `401` 刷新由同一个刷新协调器处理，确保全应用同一时刻至多发起一次刷新轮换，并发请求共享一次刷新结果，防止并行 `S2/S3` 阶段出现双路并发刷新触发令牌族吊销。
+- 后端 `backend/internal/appcore/sessions.go` 在检测到旧刷新令牌重放时会吊销整个令牌族（`TokenFamilyID`）。启动恢复与 Dio 的 `401` 重试统一调用 `StuHelperApiClient.refreshSession()`，共享正在执行的轮换。若安全存储读取结束后，能力集返回前已完成轮换，启动任务根据 `refreshRevision` 丢弃先前读出的令牌。
 - 刷新响应必须在新刷新令牌可靠写入 `SecureVault`（保留 `_serial` 串行存储约束）之后，才能对外提交新的访问令牌。
 - 恢复流程与显式登录流程共享 `_authSeq`、`sessionEpoch`、`credentialRevision` 与 `_checkSeq` 有效性检查，确保迟到的旧启动任务无法覆盖新登录会话。
 - OIDC 系统浏览器回调与推送点击监听在 `S1` 建立，并统一经当前会话与路由状态机仲裁。
 
-### 惰性时区、词典缓存与原生启动层（状态：`required`，Phase 1B）
+### 惰性时区、词典缓存与原生启动层
 
-- **时区初始化与 Dart Isolate 执行单元边界**：
-  - 当前课表相关路径存在两处时区入口：`apps/native/lib/features/campus/home.dart:396-399` 与 `apps/native/lib/features/schedule/schedule.dart:14-15`。
-  - 将 `package:timezone/data/latest.dart` 替换为体积更小的 `package:timezone/data/latest_10y.dart`，集中至唯一惰性初始化入口，禁止在 `main()` 或 `Widget.build()` 同步路径全量解压时区库。
-  - **执行单元约束**：Dart Isolate 各自拥有独立的全局状态；在后台 Isolate 中调用 `tz.initializeTimeZones()` 不会自动初始化主 UI Isolate 的时区数据库。实现必须明确初始化与使用位于同一 Isolate——要么将时区换算与课表计算整体放入持有已初始化时区库的 Worker Isolate 并仅返回纯值结果，要么在首帧绘制后、实际进入课表功能时于主 UI Isolate 执行一次惰性初始化。
+- 首页与课表共用 `apps/native/lib/core/class_day.dart` 的 `loadClassDay`。在首个可用课表请求返回后，格式化课程时间的 UI Isolate 惰性初始化 `package:timezone/data/latest_10y.dart`。禁止在 `main()` 或 `Widget.build()` 同步路径初始化时区库。每个 Isolate 独立持有时区数据库。
 - **词典合并缓存与延迟加载边界**：
   - 默认语言 `zh-CN` 随首帧加载；其余 7 种语言在本地化委托中按 `(locale, extensionSet)` 缓存不可变合并映射，避免每次查询或重建时重复遍历拷贝词典。
   - 须明确区分**内存词典按需合并缓存**与平台级代码分包（Dart `deferred as`）：Web 可按语言拆分 JS 块，Android 依赖 Play Feature Delivery 延迟组件，而标准 iOS 与 OpenHarmony NEXT 发行包仍将编译后代码随主包分发，因此原生端收益主要来自消除启动期非默认语种的急切初始化与重复合并拷贝。
 - **原生启动与发行构建**：
-  - Android 补齐暗色启动页（`drawable-night/launch_background.xml` 与 Android 12+ `values-v31/styles.xml`，颜色取自设计令牌生成结果），配置 AndroidX Macrobenchmark 与 Baseline Profiles 覆盖真实业务旅程；
+  - Android 已提供 `drawable-night/launch_background.xml` 与 Android 12+ 的 `values-v31/styles.xml`。自动化检查核对启动背景与明暗设计令牌。AndroidX Macrobenchmark、Baseline Profiles 及真实业务旅程的性能验收仍为 `required`。
   - 正式发行构建使用 Release AOT 与 `--split-debug-info`；APK 发行构建启用 `--split-per-abi`（具体启动与体积收益以真机对照基准为准，不预设固定加速比例）。
 
 ## 2. 四级媒体与缓存信任域及 `no-store` 最高优先级
@@ -56,7 +52,7 @@
 
 禁止接入默认将全部 URL 落盘持久化的第三方全局图片缓存插件。
 
-### 作用域代际与不可变读取上下文（状态：`required`，Phase 1A）
+### 作用域代际与不可变读取上下文（状态：`current`，Phase 1A）
 
 保留并明确五类独立失效信号，避免单字段承载多重语义：`sessionEpoch`（会话重建/换号/登出）、`cacheEpoch`（仅使 L1 与可复用缓存失效，不破坏正在进行的合法刷新或挑战）、`schoolEpoch`（切校）、`denialEpoch`（权限变更与业务拒绝）以及 `sensitiveGeneration`（受保护视图清理）。
 
@@ -74,7 +70,7 @@ locale, denialEpoch, sensitiveGeneration, resourceIdentity, resourceRevision
 
 ## 3. `401/403` 与 `304 + Cache-Control: no-store` 统一响应矩阵
 
-公开核心已验证存在一项待修复缺陷：当前 `apps/native/lib/core/api_client.dart:808-825` 在收到 `304` 且响应头带 `Cache-Control: no-store` 时虽会删除缓存条目，但仍存在返回旧 `entry.data` 的路径；而 `packages/client-core/src/http.ts:828-839` 要求 `!sensitive` 才允许使用缓存实体。Phase 1A 必须统一两客户端语义并补齐并发矩阵测试（状态：`required`）：
+Flutter 在响应头到达时处理 `401/403`。可轮换或可挑战的拒绝只使对应缓存代际和媒体读取失效，保留重试所需会话。业务拒绝另行触发主体复核。Flutter 和 TypeScript 均禁止使用 `304 + no-store` 的旧缓存实体。
 
 | 响应或事件 | L1 缓存与敏感视图 | 会话凭据 | 后续动作 |
 | --- | --- | --- | --- |
@@ -139,10 +135,10 @@ Phase 1A 规划在公开核心 OpenAPI 契约中引入由服务端授权与交�
 
 - **分页列表禁止 `shrinkWrap`（状态：`current`）**：当前 `apps/native/test/architecture_test.dart:7-19` 已静态检查 Flutter `lib/` 源码禁止出现 `shrinkWrap: true`。
 - **分页列表窗口化与后台分支清理（状态：`required`，Phase 1B）**：为 `Pages<T>` 增加有界分页内存窗口（初始建议 3–5 页可恢复窗口，关闭非必要 `addAutomaticKeepAlives`），在隐藏的 `StatefulShellRoute.indexedStack` 分支中主动释放重型媒体与敏感内容。
-- **Wiki 正文虚拟化与两步锚点定位（状态：`required`，Phase 1B）**：
-  - 将 `apps/native/lib/features/wiki/ast_renderer.dart` 从一次性递归构建整棵文档子树改为消费共享计算内核产出的顶层语义块（`WikiStructureIndex`），通过 `SliverList.builder` 按视口惰性构建标题、段落、列表、表格与修订图片；超长列表或表格支持进一步细分。
-  - 由于虚拟化后离屏标题不存在已挂载的 `GlobalKey.currentContext`，目录跳转、深链与旋转恢复改为**两步锚点定位**：先通过 `anchor -> node -> blockIndex` 索引滚动至目标语义块，待布局稳定后再执行精确偏移校正。
-  - 全程保持 `20,000` 节点上限、最大深度 `64` 层、稀疏表格 `columns * rows.length <= 20000` 上限以及宿主侧同校同页同修订的图片校验。
+- **Wiki 正文虚拟化与两步锚点定位（状态 `current`，Phase 1B）**
+  - `WikiDocument` 每份修订只建立一次 `WikiStructureIndex`。`SliverList.builder` 按视口构建顶层语义块。块内的列表和表格保持完整，超大单块的进一步细分仍需单独评估。
+  - 目录、深链和旋转恢复共用 `anchor → node → blockIndex`。离屏跳转先估算滚动距离并从目标块开始布局，再对已挂载标题调用 `Scrollable.ensureVisible` 校正偏移。新跳转或作用域失效会取消旧回调。
+  - 节点、深度、表格展开及同校同页同修订的图片清单校验仍适用。
 
 ## 7. 原生系统能力接口与 Linux 替身测试策略
 

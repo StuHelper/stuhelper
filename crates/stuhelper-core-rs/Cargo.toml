@@ -13,3 +13,6 @@ ffi-exports = []
 
 [dependencies]
 sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"

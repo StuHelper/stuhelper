@@ -1,3 +1,4 @@
+<view style="height: {{top + height}}px;" aria-hidden="true"/>
 <view class="navbar" style="direction: {{dir}}; padding-top: {{top}}px; padding-right: {{rightReserve}}px;">
   <view class="line navbar-inner" style="height: {{height}}px;">
     <block wx:if="{{back}}">
