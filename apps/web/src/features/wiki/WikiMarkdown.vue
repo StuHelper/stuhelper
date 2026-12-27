@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defineAsyncComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { defineAsyncComponent, h, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Bold, Italic, Code, SquareCode, Heading, Table, Link, ImagePlus } from 'lucide-vue-next'
 import { useDebouncedValue, useErrorText, useRuntime } from '@stuhelper/vue-core'
@@ -20,7 +20,17 @@ const { t } = useI18n()
 const errorText = useErrorText()
 const { http, sessionEpoch, denialEpoch } = useRuntime()
 const uploader = useUploadSession()
-const WikiCodeMirror = defineAsyncComponent(() => import('./WikiCodeMirror.vue'))
+const failed = ref(false)
+const WikiCodeMirror = defineAsyncComponent({
+  loader: () => import('./WikiCodeMirror.vue'),
+  delay: 150,
+  loadingComponent: () => h('div', { role: 'status', class: 'subtle' }, t('common.loading')),
+  errorComponent: () => null,
+  onError(_, _retry, fail) {
+    failed.value = true
+    fail()
+  },
+})
 const mirror = ref<{ insert: (before: string, after: string) => void }>()
 const plain = ref<HTMLTextAreaElement>()
 const media = window.matchMedia('(min-width: 760px)')
@@ -32,6 +42,7 @@ media.addEventListener('change', resize)
 const file = ref<HTMLInputElement>()
 const uploads = ref(new Map<string, string>())
 const uploadError = ref('')
+const percent = ref(0)
 const preview = shallowRef<Schema['WikiPreview']>()
 const failure = ref('')
 const text = useDebouncedValue(() => model.value, 450)
@@ -64,6 +75,7 @@ async function addImage() {
     return
   }
   uploadError.value = ''
+  percent.value = 0
   uploading.value = true
   const signal = uploader.start()
   try {
@@ -71,7 +83,7 @@ async function addImage() {
       props.school,
       image,
       { purpose: 'wiki_image', filename: image.name, declared_size: image.size },
-      () => {},
+      (bytes) => { percent.value = Math.min(100, Math.round(100 * bytes / image.size)) },
     )
     signal.throwIfAborted()
     // Staging has no read endpoint. The local file is used only until a draft binds it.
@@ -96,9 +108,11 @@ let controller: AbortController | undefined
 watch(
   [text, () => props.code],
   async ([markdown, short_code], _, cleanup) => {
-    preview.value = undefined
     failure.value = ''
-    if (!markdown.trim()) return
+    if (!markdown.trim()) {
+      preview.value = undefined
+      return
+    }
     controller = new AbortController()
     const current = controller
     cleanup(() => current.abort())
@@ -137,6 +151,7 @@ onBeforeUnmount(() => {
           :key="tool.key"
           class="btn btn-sm"
           type="button"
+          :disabled="!mirror && !plain"
           :title="t('wiki.' + tool.key)"
           :aria-label="t('wiki.' + tool.key)"
           @click="insert(tool.start, tool.end)"
@@ -148,7 +163,7 @@ onBeforeUnmount(() => {
           type="button"
           :aria-label="t('wiki.image')"
           :title="t('wiki.imageLimit')"
-          :disabled="busy || uploading"
+          :disabled="busy || uploading || (!mirror && !plain)"
           @click="file?.click()"
         >
           <ImagePlus />
@@ -156,16 +171,23 @@ onBeforeUnmount(() => {
         <input ref="file" hidden type="file" accept="image/png,image/jpeg" @change="addImage" />
       </div>
       <p v-if="uploadError" role="alert">{{ uploadError }}</p>
-      <p v-if="uploading" role="status">{{ t('common.loading') }}</p>
-      <WikiCodeMirror v-if="desktop" ref="mirror" v-model="model" :school="school" />
-      <textarea v-else ref="plain" v-model="model" class="input" aria-label="Markdown" rows="16" />
-      <small v-if="desktop" class="subtle">{{ t('wiki.complete') }}</small>
+      <p v-if="uploading" role="status">{{ t('wiki.image') }} · <bdi>{{ percent }}%</bdi></p>
+      <div v-if="desktop && !failed" style="min-height: 22rem">
+        <WikiCodeMirror ref="mirror" v-model="model" :school="school" />
+      </div>
+      <template v-else>
+        <textarea ref="plain" v-model="model" class="input" aria-label="Markdown" rows="16" />
+        <button v-if="desktop" type="button" class="btn" :disabled="uploading" @click="failed = false">
+          {{ t('common.retry') }} <bdi dir="ltr">CodeMirror</bdi>
+        </button>
+      </template>
+      <small v-if="desktop && !failed" class="subtle">{{ t('wiki.complete') }}</small>
     </div>
     <section class="card stack-sm" data-testid="wiki-preview">
       <h2>{{ t('wiki.preview') }}</h2>
       <p v-if="failure" role="alert">{{ failure }}</p>
       <WikiAstRenderer
-        v-else-if="preview"
+        v-if="preview"
         :page="{ ...preview, school, short_code: code, revision: { id: base || '' } }"
         :draft="draft?.id"
         :uploads="uploads"

@@ -5,6 +5,7 @@ import { useSwipe } from '@vueuse/core'
 import { Alert, Button, Drawer, Select, Spin } from 'ant-design-vue'
 import { HttpError, VIOLATION_CATEGORIES } from '@stuhelper/client-core'
 import { useErrorText, useRuntime, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
+import { useInvalidateModeration } from '../../shared/moderationCache'
 import { covers } from '../../shared/scope'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import AuthorReveal from '../../shared/ui/AuthorReveal.vue'
@@ -16,7 +17,8 @@ const props = defineProps<{ id: string; spec: Schema['KindSpec']; first: boolean
 const emit = defineEmits<{ move: [step: number]; reload: [conflict: boolean] }>()
 const { t } = useI18n()
 const errorText = useErrorText()
-const { principal, denialEpoch } = useRuntime()
+const { principal, denialEpoch, sessionEpoch } = useRuntime()
+const invalidate = useInvalidateModeration()
 const {
   data: task,
   error,
@@ -32,6 +34,7 @@ const {
 const showDiff = ref(true)
 const attachment = ref<{ url: string; name: string }>()
 const reveal = ref(false)
+watch(sessionEpoch, clear, { flush: 'sync' })
 watch(denialEpoch, () => {
   reveal.value = false
   attachment.value = undefined
@@ -71,6 +74,8 @@ const decision = useScopedMutation<Decision>(async (http, body, key) => {
     params: { path: { id: props.id }, header: { 'Idempotency-Key': key } },
     body,
   })
+  emit('reload', false)
+  await invalidate()
 })
 const busy = computed(() => decision.isPending.value)
 const canSubmit = computed(
@@ -83,6 +88,10 @@ const canSubmit = computed(
     (!destructive.value || VIOLATION_CATEGORIES.some((code) => code === category.value)),
 )
 function close() {
+  if (busy.value) return
+  clear()
+}
+function clear() {
   action.value = undefined
   reason.value = ''
   category.value = undefined
@@ -102,13 +111,10 @@ function submit() {
       category: category.value,
     },
     {
-      onSuccess() {
-        close()
-        emit('reload', false)
-      },
+      onSuccess: clear,
       onError(err) {
         if (err instanceof HttpError && err.status === 409) {
-          close()
+          clear()
           void refetch()
           emit('reload', true)
         }
@@ -132,7 +138,8 @@ const { lengthX, lengthY } = useSwipe(card, {
     )
       return
     if (direction === 'left' && !props.only) emit('move', 1)
-    if (direction === 'right') choose(props.spec.quick_approve || 'approve')
+    const positive = props.spec.quick_approve || (props.spec.actions.includes('approve') ? 'approve' : '')
+    if (direction === 'right' && positive) choose(positive)
   },
 })
 </script>
@@ -182,6 +189,9 @@ const { lengthX, lengthY } = useSwipe(card, {
   </template>
   <Drawer
     :open="!!action && !error && (!task || task.state === 'waiting')"
+    :closable="!busy"
+    :mask-closable="!busy"
+    :keyboard="!busy"
     placement="bottom"
     height="auto"
     :title="task?.ticket_no"

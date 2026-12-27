@@ -7,7 +7,7 @@
     <block wx:if="{{model.school}}">
       <view class="card">
         <text class="title">{{model.school}}</text>
-        <t-search placeholder="{{msg['wiki.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+        <t-search placeholder="{{msg['wiki.search']}}" data-field="q" bind:change="change" bind:submit="browse" value="{{form.q}}"/>
         <view class="row">
           <t-button size="small" theme="primary" data-action="browse" bind:tap="act">{{msg['common.search']}}</t-button>
           <t-button wx:if="{{model.searching}}" size="small" data-action="resetSearch" bind:tap="act">{{msg['wiki.directory']}}</t-button>

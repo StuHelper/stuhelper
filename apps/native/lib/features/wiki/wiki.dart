@@ -35,21 +35,18 @@ Widget wiki(BuildContext c) {
   final school = c.school, api = c.session.api;
   return _WikiScope((request) async {
     try {
-      final (schools, sections) = await (
+      final (schools, tree) = await (
         api.listSchools(),
-        api.listSchoolWikiSections(
-          school: school,
-          cancelToken: request.cancelToken,
-        ),
+        api.getSchoolWikiTree(school: school, cancelToken: request.cancelToken),
       ).wait;
-      return (schools?.where((s) => s.slug == school).firstOrNull, sections);
+      return (schools?.where((s) => s.slug == school).firstOrNull, tree);
     } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
       // A 403 can invalidate its sibling request before recheck finishes.
       // Prefer the original denial with its eligibility headers.
-      final (schools, sections) = e.errors;
+      final (schools, tree) = e.errors;
       final failure = statusOf(schools?.error) == 403
           ? schools!
-          : sections ?? schools!;
+          : tree ?? schools!;
       Error.throwWithStackTrace(failure.error, failure.stackTrace);
     }
   }, (data) => _Directory(school, data.$1, data.$2));
@@ -104,29 +101,65 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
   PreviewCancellation? pending;
   bool readerReady = false;
   late int generation;
-  late int cacheEpoch;
-  late String locale;
+  int reloadKey = 0;
+  late int syncedCacheEpoch;
+  late int denialEpoch;
+  bool paused = false;
+  bool loading = false;
   Object? denial;
   @override
   void initState() {
     super.initState();
     generation = session.sensitive.value;
-    cacheEpoch = session.cacheEpoch;
-    locale = session.http.locale;
+    syncedCacheEpoch = session.cacheEpoch;
+    denialEpoch = session.denialEpoch;
     session.mediaChanges.addListener(clear);
   }
 
-  void clear() => setState(() => denial = null);
+  void clear() => setState(() {
+    if (generation != session.sensitive.value) {
+      // Memory pressure clears both media and cache without denying access.
+      if (!session.foreground.value ||
+          (syncedCacheEpoch != session.cacheEpoch &&
+              denialEpoch == session.denialEpoch)) {
+        paused = true;
+        denial = null;
+      }
+    } else if (!loading && syncedCacheEpoch != session.cacheEpoch) {
+      syncedCacheEpoch = session.cacheEpoch;
+      reloadKey++;
+    }
+  });
 
   Future<T> load() async {
     final attempt = generation;
+    loading = true;
     pending?.cancel();
     readerReady = false;
     final operation = pending = PreviewCancellation();
     bool active() => mounted && operation.active;
+    Future<T> read() {
+      syncedCacheEpoch = session.cacheEpoch;
+      return widget.load(operation);
+    }
+
     try {
-      final value = await widget.load(operation);
+      // Let an in-flight token refresh or challenge finish before re-reading.
+      final scope = (session.cacheEpoch, session.http.locale);
+      late T value;
+      try {
+        value = await read();
+      } on StateError {
+        if (!active() ||
+            generation != session.sensitive.value ||
+            scope == (session.cacheEpoch, session.http.locale)) {
+          rethrow;
+        }
+        value = await read();
+      }
       if (!active()) throw StateError('Expired Wiki operation');
+      // Directory requests can finish on the rotated token without a second read.
+      syncedCacheEpoch = session.cacheEpoch;
       readerReady = value is WikiDocument;
       return value;
     } catch (error) {
@@ -134,11 +167,14 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
       // decoded 403 reaches this future. Ignore late failures after a retry.
       if (active() &&
           statusOf(error) == 403 &&
+          !paused &&
           generation == attempt &&
           session.sensitive.value == attempt + 1) {
         setState(() => denial = error);
       }
       rethrow;
+    } finally {
+      if (pending == operation) loading = false;
     }
   }
 
@@ -147,8 +183,9 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
     setState(() {
       denial = null;
       generation = session.sensitive.value;
-      cacheEpoch = session.cacheEpoch;
-      locale = session.http.locale;
+      syncedCacheEpoch = session.cacheEpoch;
+      denialEpoch = session.denialEpoch;
+      paused = false;
     });
   }
 
@@ -177,30 +214,37 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
       readerReady = false;
       return box(const SizedBox.shrink());
     }
-    if (generation != session.sensitive.value ||
-        cacheEpoch != session.cacheEpoch ||
-        locale != session.http.locale) {
+    if (generation != session.sensitive.value) {
       final error = denial;
       return box(
         StackList([
-          if (generation != session.sensitive.value)
-            Text(
-              context.tr(error == null ? 'error.forbidden' : problemKey(error)),
+          Text(
+            context.tr(
+              paused
+                  ? 'wiki.paused'
+                  : error == null
+                  ? 'error.forbidden'
+                  : problemKey(error),
             ),
+          ),
           if (error != null) ...extensionErrorActions(context, error, retry),
           TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
         ]),
       );
     }
-    return Load.sliver(load, (value, _) => widget.display(value));
+    return Load.sliver(
+      load,
+      (value, _) => widget.display(value),
+      key: ValueKey(reloadKey),
+    );
   }
 }
 
 class _Directory extends StatefulWidget {
-  const _Directory(this.school, this.current, this.sections);
+  const _Directory(this.school, this.current, this.tree);
   final String school;
   final SchoolSummary? current;
-  final WikiSections sections;
+  final WikiTree tree;
   @override
   State<_Directory> createState() => _DirectoryState();
 }
@@ -210,13 +254,32 @@ class _DirectoryState extends State<_Directory> {
   String get school => widget.school;
   late final api = context.session.api;
   void search(String input) => setState(() => query = input.trim());
+  Widget entries(WikiTree tree, Map<String, String> labels) {
+    final rows = directory(tree.pages);
+    return SliverList.builder(
+      itemCount: rows.length,
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        return Padding(
+          padding: EdgeInsetsDirectional.only(start: row.depth * 16.0),
+          child: ListTile(
+            leading: const Icon(Icons.article_outlined),
+            title: Text(row.page.title),
+            subtitle: Text(labels[row.page.sectionId] ?? ''),
+            onTap: () => visit(row.page.shortCode),
+          ),
+        );
+      },
+    );
+  }
+
   void visit(String code) =>
       context.visit('wikiPage', {'school': school, 'code': code});
   @override
   Widget build(BuildContext context) {
     final c = context, current = widget.current;
     final labels = {
-      for (final s in widget.sections.items)
+      for (final s in widget.tree.sections)
         s.id: s.names[c.session.http.locale] ?? s.names['zh-CN'] ?? s.slug,
     };
     final sectionId = section.isEmpty ? null : section;
@@ -247,40 +310,25 @@ class _DirectoryState extends State<_Directory> {
       ),
       if (q.isEmpty) ...[
         box(
-          StackList([
-            Text(
-              c.tr('wiki.directory'),
-              style: Theme.of(c).textTheme.titleLarge,
+          Text(c.tr('wiki.directory'), style: Theme.of(c).textTheme.titleLarge),
+        ),
+        if (sectionId == null && campusSlug == null)
+          entries(widget.tree, labels)
+        else
+          Load.sliver(
+            () => api.getSchoolWikiTree(
+              school: school,
+              sectionId: sectionId,
+              campus: campusSlug,
             ),
-            Load(
-              () => api.getSchoolWikiTree(
-                school: school,
-                sectionId: sectionId,
-                campus: campusSlug,
-              ),
-              (tree, _) => Column(
-                children: [
-                  for (final row in directory(tree.pages))
-                    Padding(
-                      padding: EdgeInsetsDirectional.only(
-                        start: row.depth * 16.0,
-                      ),
-                      child: ListTile(
-                        leading: const Icon(Icons.article_outlined),
-                        title: Text(row.page.title),
-                        subtitle: Text(labels[row.page.sectionId] ?? ''),
-                        onTap: () => visit(row.page.shortCode),
-                      ),
-                    ),
-                ],
-              ),
-              key: ValueKey((section, campus)),
-            ),
-            Text(
-              c.tr('catalog.byRecent'),
-              style: Theme.of(c).textTheme.titleLarge,
-            ),
-          ]),
+            (tree, _) => entries(tree, labels),
+            key: ValueKey((section, campus)),
+          ),
+        box(
+          Text(
+            c.tr('catalog.byRecent'),
+            style: Theme.of(c).textTheme.titleLarge,
+          ),
         ),
         Pages<WikiEntry>(
           (cursor) async {

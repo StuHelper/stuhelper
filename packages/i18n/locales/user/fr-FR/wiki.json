@@ -19,6 +19,8 @@
   "wiki.unchanged": "{count} lignes identiques",
   "wiki.new": "Nouvelle page",
   "wiki.edit": "Modifier la page",
+  "wiki.comparePrevious": "Comparer à la version précédente",
+  "wiki.paused": "Affichage en pause. Appuyez pour recharger.",
   "wiki.history": "Historique des versions",
   "wiki.mine": "Mes brouillons et propositions",
   "wiki.article": "Titre de la page",

@@ -382,7 +382,7 @@ async function remove() {
             {{ context.revision?.title }} · {{ context.revision?.slug }} ·
             {{ t('wiki.' + context.protection) }}
           </p>
-          <TextDiffView :before="context.markdown" :after="form.markdown" />
+          <TextDiffView editing :before="context.markdown" :after="form.markdown" />
         </section>
         <WikiMarkdown
           :key="editorVersion"

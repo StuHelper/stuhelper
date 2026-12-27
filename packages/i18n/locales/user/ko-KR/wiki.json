@@ -19,6 +19,8 @@
   "wiki.unchanged": "변경되지 않은 {count}개 줄",
   "wiki.new": "새 문서",
   "wiki.edit": "문서 편집",
+  "wiki.comparePrevious": "이전 버전과 비교",
+  "wiki.paused": "표시가 일시 중지되었습니다. 탭하여 다시 불러오세요.",
   "wiki.history": "버전 기록",
   "wiki.mine": "내 초안 및 제안",
   "wiki.article": "문서 제목",

@@ -45,10 +45,9 @@ int? statusOf(Object? error) =>
     error is DioException ? error.response?.statusCode : null;
 String problemKey(Object? error) {
   if (error is FormatException) return 'error.invalid';
-  if (error is DioException) {
-    final data = error.response?.data;
-    if (data is Map && data['code'] is String) return 'error.${data['code']}';
-  }
+  if (error is! DioException) return 'error.internal';
+  final data = error.response?.data;
+  if (data is Map && data['code'] is String) return 'error.${data['code']}';
   return switch (statusOf(error)) {
     401 => 'error.unauthorized',
     403 => 'error.forbidden',

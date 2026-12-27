@@ -4,6 +4,7 @@
   "error.csrf": "تعذر التحقق. أعد تحميل الصفحة.",
   "error.forbidden": "تم رفض الوصول",
   "error.guard_challenge": "أكمل التحقق الأمني",
+  "error.wechat_wasm_unavailable": "إصدار WeChat الحالي لا يدعم عرض مقالات الويكي. حدّث WeChat وحاول مرة أخرى.",
   "error.internal": "الخدمة غير متاحة",
   "error.invalid": "تحقق من البيانات المدخلة",
   "error.network": "تعذّر الاتصال. تحقّق من اتصالك بالشبكة وحاول مرة أخرى.",

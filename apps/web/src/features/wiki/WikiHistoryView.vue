@@ -72,6 +72,12 @@ const current = computed(() => !detail.isFetching.value && !error.value && detai
     />
     <p v-if="error" role="alert">{{ errorText(error) }}</p>
     <div v-if="rows.length > 1" class="row">
+      <button
+        v-if="rows[0].version_no === rows[1].version_no + 1"
+        class="btn btn-sm"
+        type="button"
+        @click="from = rows[1].id; to = rows[0].id; revision = ''"
+      >{{ t('wiki.comparePrevious') }}</button>
       <label
         >{{ t('wiki.from') }}
         <AppSelect v-model="from" name="from" class="input" @change="revision = ''">

@@ -102,6 +102,8 @@ const mutation = useScopedMutation<Command | 'reveal'>(async (http, input, key) 
     return
   }
   await moderate(http, props.module, props.target, input, key)
+  if (active) toast(t('quick.saved'))
+  refreshContent()
 })
 const busy = mutation.isPending
 const canSubmit = computed(
@@ -120,11 +122,15 @@ function clear() {
   mutation.reset()
 }
 function close() {
+  if (busy.value) return
+  dismiss()
+}
+function dismiss() {
   clear()
   emit('close')
 }
 onBeforeUnmount(clear)
-watch([sessionEpoch, denialEpoch], close, { flush: 'sync' })
+watch([sessionEpoch, denialEpoch], dismiss, { flush: 'sync' })
 function reveal() {
   if (needsReason.value || busy.value) return
   confirmReveal.value = false
@@ -157,11 +163,7 @@ function submit() {
       category: category.value || undefined,
     },
     {
-      onSuccess() {
-        toast(t('quick.saved'))
-        close()
-        refreshContent()
-      },
+      onSuccess: dismiss,
       onError(err) {
         if (err instanceof HttpError && err.status === 409) {
           action.value = undefined
@@ -174,13 +176,13 @@ function submit() {
 }
 </script>
 <template>
-  <SideDrawer open :title="t('quick.title')" @close="close">
+  <SideDrawer open :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :title="t('quick.title')" @close="close">
     <form class="stack quick-form" @submit.prevent="submit">
       <button
         v-if="rights.direct && module !== 'wiki'"
         type="button"
         class="btn"
-        :aria-pressed="!selected"
+        :disabled="busy" :aria-pressed="!selected"
         @click="selected = ''"
       >
         {{ t('quick.direct') }}
@@ -198,7 +200,7 @@ function submit() {
           :key="row.id"
           type="button"
           class="btn"
-          :aria-pressed="selected === row.id"
+          :disabled="busy" :aria-pressed="selected === row.id"
           @click="selected = row.id"
         >
           {{ row.module === 'wiki' ? t('wiki.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>

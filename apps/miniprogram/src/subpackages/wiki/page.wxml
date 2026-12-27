@@ -7,7 +7,9 @@
         <text class="muted">{{run.alt ? run.alt + ' · ' : ''}}{{msg['wiki.imageFailed']}}</text>
         <t-button size="small" variant="outline" data-action="retryImage" data-id="{{run.image}}" bind:tap="act">{{msg['common.retry']}}</t-button>
       </view>
-      <t-loading wx:else text="{{msg['common.loading']}}"/>
+      <view wx:else class="illustration" style="{{run.ratio ? 'aspect-ratio:' + run.ratio : ''}}">
+        <t-loading text="{{msg['common.loading']}}"/>
+      </view>
     </block>
     <text wx:elif="{{run.action}}" class="{{run.style}}" data-action="follow" data-index="{{run.action}}" bind:tap="act">{{run.text}}</text>
     <text wx:else class="{{run.style}}">{{run.text}}</text>
@@ -68,7 +70,7 @@
       </view>
       <text class="title">{{msg['wiki.backlinks']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" arrow data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link"/>
-      <text wx:if="{{!busy && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
+      <text wx:if="{{model.backlinksReady && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
       <t-dialog visible="{{!!model.externalLink}}" title="{{msg['wiki.link']}}" content="{{model.externalLink}}" confirm-btn="{{msg['openPlatform.common.copy']}}" cancel-btn="{{msg['common.cancel']}}" data-action="copy" bind:confirm="act" bind:cancel="cancelLink"/>
       <t-dialog visible="{{model.flag}}" title="{{msg['wiki.report']}}" confirm-btn="{{msg['common.submit']}}" cancel-btn="{{msg['common.cancel']}}" data-action="report" bind:confirm="act" bind:cancel="cancelReport">
         <view slot="content">

@@ -60,6 +60,9 @@ const guard = new GuardChallengeCoordinator(async (res, ctx) => {
     }
   }
 })
+export function resolveDownloadChallenge(response: Response) {
+  return guard.resolve(response, { signal: http.binarySignal, http })
+}
 export function cancelChallenge() {
   guard.reset()
 }

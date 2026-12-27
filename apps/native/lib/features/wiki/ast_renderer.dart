@@ -162,7 +162,7 @@ class WikiAstRenderer extends StatelessWidget {
               n.alt ?? '',
               school: document.page.school,
               revision: document.page.revision.id,
-              key: ValueKey((image.url, n.index)),
+              key: ValueKey((image.url, n.index, c.session.http.locale)),
             ),
           );
         case WikiNodeType.link:

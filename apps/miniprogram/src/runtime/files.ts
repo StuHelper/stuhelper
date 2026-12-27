@@ -2,7 +2,7 @@ import { HttpError, isPreviewableMime, PREVIEW_MAX_BYTES } from '@stuhelper/clie
 import { downloadWechatFile } from '@stuhelper/client-core/miniprogram'
 import { extensionRequestHeaders } from './extensions'
 import { ui } from './i18n'
-import { api, http, mutation, onAuthError, origin } from './http'
+import { api, http, mutation, onAuthError, origin, resolveDownloadChallenge } from './http'
 import { onClear, session, type Schema } from './session'
 
 export type LocalFile = { path: string; name: string; size: number }
@@ -97,7 +97,9 @@ export class PreviewFiles {
     if (this.paths.delete(path)) unlink(path)
   }
   private async download(url: string, generation: number, noStore: boolean) {
-    for (let attempt = 0; ; attempt++) {
+    let challenged = false
+    let refreshed = false
+    for (;;) {
       if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
       const token = session.access
       const extra = extensionRequestHeaders()
@@ -110,16 +112,26 @@ export class PreviewFiles {
       if (noStore) header['Cache-Control'] = 'no-store'
       header.Authorization = 'Bearer ' + token
       header['Accept-Language'] = ui.loadedLocale
-      const { tempFilePath, statusCode } = await downloadWechatFile(wx, url, header, this.downloads)
+      const { tempFilePath, statusCode, header: headers } = await downloadWechatFile(wx, url, header, this.downloads)
       if (generation === this.generation && statusCode === 200) {
         this.paths.add(tempFilePath)
         return tempFilePath
       }
       unlink(tempFilePath)
       if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-      if (statusCode === 401 && !attempt && session.refresh) {
+      if (statusCode === 401 && !refreshed && session.refresh) {
+        refreshed = true
         await http.refreshBearer(token)
         continue
+      }
+      if (statusCode === 403 && !challenged && headers) {
+        const response = new Response(null, { status: statusCode, headers })
+        if (response.headers.get('X-Guard-Challenge')?.trim()) {
+          challenged = true
+          const retry = await resolveDownloadChallenge(response).catch(() => false)
+          if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
+          if (retry) continue
+        }
       }
       if (statusCode === 403) http.purgeCache()
       if (statusCode === 401 || statusCode === 403) onAuthError(statusCode)

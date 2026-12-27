@@ -19,6 +19,8 @@
   "wiki.unchanged": "変更のない {count} 行",
   "wiki.new": "記事を作成",
   "wiki.edit": "記事を編集",
+  "wiki.comparePrevious": "前の版と比較",
+  "wiki.paused": "表示を一時停止しました。タップして再読み込みしてください。",
   "wiki.history": "変更履歴",
   "wiki.mine": "自分の下書きと提案",
   "wiki.article": "記事のタイトル",

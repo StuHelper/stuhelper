@@ -19,6 +19,8 @@
   "wiki.unchanged": "相同的 {count} 行",
   "wiki.new": "新建词条",
   "wiki.edit": "编辑词条",
+  "wiki.comparePrevious": "与上一版比较",
+  "wiki.paused": "已暂停显示，点击重新加载。",
   "wiki.history": "历史版本",
   "wiki.mine": "我的草稿与提案",
   "wiki.article": "词条标题",

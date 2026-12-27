@@ -13,6 +13,7 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   preserveSchool?: boolean
   requireSchool?: boolean
   member?: boolean
+  consentExempt?: boolean
   permission?: string
   globalScope?: boolean
   capability?: string

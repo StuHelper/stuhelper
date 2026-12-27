@@ -99,14 +99,18 @@ export function createWechatTransport(
 
 // Native streaming avoids buffering large downloads in the JS heap. Callers
 // validate the endpoint and own cancellation and temporary-file disposal.
+type DownloadResult = { tempFilePath: string; statusCode: number; header?: Record<string, string> }
 export interface WechatFileBridge {
   downloadFile(options: {
     url: string
     header: Record<string, string>
-    success(result: { tempFilePath: string; statusCode: number }): void
+    success(result: DownloadResult): void
     fail(error: unknown): void
     complete(): void
-  }): { abort(): void }
+  }): {
+    abort(): void
+    onHeadersReceived?(listener: (result: { header: Record<string, string> }) => void): void
+  }
 }
 
 export function downloadWechatFile(
@@ -115,14 +119,17 @@ export function downloadWechatFile(
   header: Record<string, string>,
   pending: Set<{ abort(): void }>,
 ) {
-  return new Promise<{ tempFilePath: string; statusCode: number }>((resolve, reject) => {
+  return new Promise<DownloadResult>((resolve, reject) => {
+    let received: DownloadResult['header']
     const task = bridge.downloadFile({
       url,
       header,
-      success: resolve,
+      success: result => resolve({ ...result, header: { ...received, ...result.header } }),
       fail: reject,
       complete: () => pending.delete(task),
     })
+    // Native DownloadTask exposes headers separately from its success result.
+    task.onHeadersReceived?.(result => { received = result.header })
     pending.add(task)
   })
 }

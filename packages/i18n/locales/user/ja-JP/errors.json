@@ -4,6 +4,7 @@
   "error.csrf": "確認に失敗しました。再読み込みしてください",
   "error.forbidden": "アクセス権がありません",
   "error.guard_challenge": "セキュリティ確認を完了してください",
+  "error.wechat_wasm_unavailable": "このバージョンのWeChatでは記事を表示できません。WeChatを更新して再試行してください。",
   "error.internal": "サービスを利用できません",
   "error.invalid": "入力内容を確認してください",
   "error.network": "接続に失敗しました。ネットワークを確認してもう一度お試しください。",

@@ -6,7 +6,7 @@ import { queueGrant, wikiSectionName } from '@stuhelper/client-core'
 import { useRuntime } from '@stuhelper/vue-core'
 import { useWikiSections } from './api'
 
-const props = defineProps<{ school: string; disabled?: boolean }>()
+const props = defineProps<{ school: string; campus?: string; disabled?: boolean }>()
 const group = defineModel<string>()
 const emit = defineEmits<{ change: [] }>()
 const { principal } = useRuntime()
@@ -18,6 +18,7 @@ const options = computed(() => {
       (g) =>
         queueGrant(g) &&
         (g.school === '*' || g.school === props.school) &&
+        (!props.campus || g.campus === '*' || g.campus === props.campus) &&
         (g.module === '*' || g.module === 'wiki'),
     ) ?? []
   const all = principal.value?.is_super_admin || grants.some((g) => g.group_id === '*')

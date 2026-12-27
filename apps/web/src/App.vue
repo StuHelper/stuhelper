@@ -32,7 +32,7 @@ installPageTransition(useRouter())
         <ContentGuardSlot :key="sessionEpoch">
           <ConsentGate
             v-if="
-              principal?.consent_required &&
+              principal?.consent_required && !route.meta.consentExempt &&
               (route.meta.member || route.meta.section === 'home' || route.meta.section === 'portal')
             "
             gate

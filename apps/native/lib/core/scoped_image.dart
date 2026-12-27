@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -140,6 +141,7 @@ class ShScopedImage extends StatefulWidget {
     this.scope,
     this.purpose = DeliveryPurpose.memoryOnly,
     this.maxLongEdge = shMainstreamInlineLongEdgePx,
+    this.maxDecodeWidth,
     this.width,
     this.height,
     this.fit = BoxFit.contain,
@@ -152,6 +154,9 @@ class ShScopedImage extends StatefulWidget {
   final ReadScope? scope;
   final DeliveryPurpose purpose;
   final int maxLongEdge;
+
+  /// A logical-pixel decode limit that does not set the image's layout width.
+  final double? maxDecodeWidth;
   final double? width;
   final double? height;
   final BoxFit fit;
@@ -208,6 +213,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
     if (replaced ||
         oldWidget.purpose != widget.purpose ||
         oldWidget.maxLongEdge != widget.maxLongEdge ||
+        oldWidget.maxDecodeWidth != widget.maxDecodeWidth ||
         oldWidget.width != widget.width ||
         oldWidget.height != widget.height) {
       _reload(_lastDpr ?? 1.0);
@@ -260,7 +266,10 @@ class _ShScopedImageState extends State<ShScopedImage> {
       devicePixelRatio: dpr,
       maxLongEdgePx: cap,
     );
-    final targetWidth = dimension(widget.width);
+    final targetWidth = math.min(
+      dimension(widget.width),
+      dimension(widget.maxDecodeWidth),
+    );
     final targetHeight = dimension(widget.height);
 
     if (!_isDirectTier0) {

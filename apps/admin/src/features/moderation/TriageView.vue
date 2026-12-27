@@ -6,11 +6,12 @@ import { Alert, Button, Drawer, Empty, Select, Spin } from 'ant-design-vue'
 import { hasGrant, hasPermission, useErrorText, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 import { filterFields, useFilter } from '../../shared/scope'
 import { useModerationPages, useQueueSummary, type ModerationScope, type Schema, type Task } from './api'
-import { queueGrant, wikiGroup } from '@stuhelper/client-core'
+import { useWikiSections } from '../wiki/api'
+import { queueGrant, wikiGroup, wikiSectionName } from '@stuhelper/client-core'
 import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import TriageCard from './TriageCard.vue'
 
-const { t } = useI18n()
+const { t, te, locale } = useI18n()
 const errorText = useErrorText()
 const route = useRoute()
 const router = useRouter()
@@ -86,6 +87,22 @@ const { data: schools } = useScopedQuery(
   'schools',
   async (api) => (await api().GET('/api/v1/schools')).data ?? [],
 )
+const sections = useWikiSections(() => scope.value.group_id ? scope.value.school : '')
+function moduleLabel(value: string) {
+  const key = 'page.moderation.modules.' + value
+  return te(key) ? t(key) : value
+}
+const range = computed(() => {
+  const { school, campus, module, group_id } = scope.value
+  const current = schools.value?.find(s => s.slug === school)
+  const board = sections.data.value?.find(s => wikiGroup(s.id) === group_id)
+  return [
+    current?.name || school,
+    school && (current?.campuses?.find(c => c.slug === campus)?.name || campus || t('catalog.allCampuses')),
+    module ? moduleLabel(module) : t('page.common.all'),
+    group_id && (wikiSectionName(board, locale.value) || t('wiki.section')),
+  ].filter(Boolean).join(' · ')
+})
 const sites = computed(() => schools.value?.find((s) => s.slug === school.value)?.campuses ?? [])
 const siteChoices = computed(() => {
   const options = allowedSites(school.value)
@@ -160,9 +177,10 @@ async function move(step: number) {
   if (tasks.value[next]) index.value = next
   else if (step > 0) index.value = 0
 }
-async function reload(conflict = false) {
+async function reload(conflict?: boolean) {
   notice.value = conflict ? t('page.moderation.triageConflict') : ''
-  await Promise.all([rows.refetch(), summary.refetch()])
+  // Successful decisions already invalidate the queue in the mutation.
+  if (conflict !== false) await Promise.all([rows.refetch(), summary.refetch()])
 }
 </script>
 
@@ -177,6 +195,7 @@ async function reload(conflict = false) {
         }}{{ rows.hasNextPage.value ? '+' : '' }}</strong
       >
       <Button :disabled="locked" @click="openFilters">{{ t('page.moderation.filters') }}</Button>
+      <small v-if="ready" class="w-full text-muted-foreground">{{ range }}</small>
     </header>
     <Alert v-if="locked" type="error" :message="t('error.forbidden')" role="alert" />
     <template v-else>
@@ -232,11 +251,11 @@ async function reload(conflict = false) {
           :options="
             choices.data.value?.modules.filter((value) => value !== 'profiles').map((value) => ({
               value,
-              label: t('page.moderation.modules.' + value),
+              label: moduleLabel(value),
             }))
           "
         />
-        <WikiSectionFilter v-if="module === 'wiki' && school" v-model="group" :school="school" />
+        <WikiSectionFilter v-if="module === 'wiki' && school" v-model="group" :school="school" :campus="site" />
         <Button html-type="submit" type="primary" :disabled="!(draft.school || draft.module)">{{
           t('page.moderation.applyFilters')
         }}</Button>
@@ -262,7 +281,8 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  block-size: 52px;
+  min-block-size: 52px;
+  flex-wrap: wrap;
 }
 @media (min-width: 768px) {
   header {

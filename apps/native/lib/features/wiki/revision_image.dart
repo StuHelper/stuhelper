@@ -126,18 +126,26 @@ class _RevisionImageState extends State<RevisionImage> {
     if (failed) return retry();
     final value = bytes;
     if (value == null) return const Center(child: CircularProgressIndicator());
-    return ShScopedImage(
-      bytes: value,
-      scope: scope,
-      purpose: DeliveryPurpose.memoryOnly,
-      maxLongEdge: shMainstreamInlineLongEdgePx,
-      semanticLabel: widget.alt,
-      fit: BoxFit.contain,
-      errorBuilder: (_, _) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && identical(bytes, value)) clear();
-        });
-        return retry();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth <= 0) return const SizedBox.shrink();
+        return ShScopedImage(
+          maxDecodeWidth: constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : null,
+          bytes: value,
+          scope: scope,
+          purpose: DeliveryPurpose.memoryOnly,
+          maxLongEdge: shMainstreamInlineLongEdgePx,
+          semanticLabel: widget.alt,
+          fit: BoxFit.scaleDown,
+          errorBuilder: (_, _) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && identical(bytes, value)) clear();
+            });
+            return retry();
+          },
+        );
       },
     );
   }

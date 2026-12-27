@@ -19,6 +19,8 @@
   "wiki.unchanged": "{count} líneas sin cambios",
   "wiki.new": "Crear artículo",
   "wiki.edit": "Editar artículo",
+  "wiki.comparePrevious": "Comparar con la versión anterior",
+  "wiki.paused": "Visualización en pausa. Toca para volver a cargar.",
   "wiki.history": "Historial de versiones",
   "wiki.mine": "Mis borradores y propuestas",
   "wiki.article": "Título del artículo",

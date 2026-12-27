@@ -4,6 +4,7 @@
   "error.csrf": "Request verification failed. Refresh the page.",
   "error.forbidden": "Access denied",
   "error.guard_challenge": "Complete the security check",
+  "error.wechat_wasm_unavailable": "This version of WeChat cannot display wiki pages. Update WeChat and try again.",
   "error.internal": "Service unavailable",
   "error.invalid": "Check your input",
   "error.network": "Connection failed. Check your network and try again.",

@@ -242,6 +242,7 @@ const entryColumns = computed(() => [
       />
 
       <ModerationFilters
+        :campus="scope.campus"
         :kinds="categoryCounts?.kinds ?? []"
         :filters="filters"
         @update:filters="(value) => Object.assign(filters, value)"

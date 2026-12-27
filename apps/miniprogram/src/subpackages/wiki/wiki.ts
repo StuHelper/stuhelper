@@ -1,6 +1,6 @@
 import { api } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
-import { screen, pagination } from '../../runtime/page'
+import { screen, pagination, type Binding } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
 
 type Entry = Schema['WikiEntry']
@@ -26,8 +26,8 @@ function directory(pages: Entry[]) {
   return rows
 }
 
-Page(
-  screen(
+Page({
+  ...screen(
     'wiki',
     (v) => {
       const path = { school: v.school }
@@ -61,32 +61,30 @@ Page(
             params: { path, query: filters },
             signal,
           })
-          v.set({ rows: directory(data!.pages) })
+          const rows = directory(data!.pages)
+          if (filters.campus || filters.section_id) v.set({ rows })
+          else {
+            const choices = data!.sections.map(s => ({
+              label: s.names[ui.loadedLocale] || s.names['zh-CN'] || s.slug,
+              value: s.id,
+            }))
+            v.set({ rows, sections: [all, ...choices], labels: Object.fromEntries(choices.map(s => [s.value, s.label])) })
+          }
         }
         await list()
       }
       return {
         async load() {
           if (!v.school) return v.set({ missingSchool: true })
-          const [schools, sections] = await Promise.all([
-            api().GET('/api/v1/schools', { signal }),
-            api().GET('/api/v1/schools/{school}/wiki/sections', { params: { path }, signal }),
-          ])
+          const [schools] = await Promise.all([api().GET('/api/v1/schools', { signal }), browse()])
           const school = schools.data?.find((s) => s.slug === path.school)
-          const choices = sections.data!.items.map((s) => ({
-            label: s.names[ui.loadedLocale] || s.names['zh-CN'] || s.slug,
-            value: s.id,
-          }))
           v.set({
             school: school?.name ?? path.school,
             campuses: [
               all,
               ...(school?.campuses ?? []).map((c) => ({ label: c.name, value: c.slug })),
             ],
-            sections: [all, ...choices],
-            labels: Object.fromEntries(choices.map((s) => [s.value, s.label])),
           })
-          await browse()
         },
         browse,
         resetSearch() {
@@ -98,4 +96,7 @@ Page(
     },
     { incremental: true },
   ),
-)
+  browse(this: Binding) {
+    return this.perform('browse')
+  },
+})

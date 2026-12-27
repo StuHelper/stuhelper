@@ -13,6 +13,8 @@ Page({
       const signal = v.signal
       let body: Awaited<ReturnType<typeof article>> | undefined
       let images: Record<string, { path?: string; failed?: boolean }> = {}
+      let queue: string[] = []
+      let running = 0
       let windowIndex = -1
       let target = ''
       let revision = ''
@@ -28,16 +30,15 @@ Page({
         externalLink = ''
         reportKey = undefined
       })
-      const backlinks = pagination(
-        v,
-        async (cursor) =>
-          (
-            await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks', {
-              params: { path, query: { cursor } },
-              signal,
-            })
-          ).data!,
-      )
+      const backlinks = pagination(v, async cursor => {
+        const current = body
+        const { data } = await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks', {
+          params: { path, query: { cursor } },
+          signal,
+        })
+        if (body !== current) throw new DOMException('Expired', 'AbortError')
+        return data!
+      })
 
       function scroll(anchor: string) {
         const id = body?.headings.get(anchor)?.id
@@ -53,41 +54,40 @@ Page({
         windowIndex = index
         v.files.clear()
         const visible = (images = {})
-        const active = () => !signal.aborted && current === body && visible === images
+        queue = []
+        running = 0
         v.set({
           blocks: current.blocks.slice(part.start, part.end),
           images,
           windowIndex,
           windowCount: current.windows.length,
         }, () => {
-          if (active() && anchor) v.scroll.revealAnchor(anchor, -96)
+          if (signal.aborted || visible !== images) return
+          if (anchor) v.scroll.revealAnchor(anchor, -96)
+          queue = [...part.assets]
+          drain()
         })
-        void loadImages(part.assets, active)
       }
-      async function image(id: string) {
-        const current = body
-        const asset = current?.images.get(id)
-        if (!asset || signal.aborted || !current?.windows[windowIndex]?.assets.has(id)) return
+      function updateImage(id: string, state: typeof images[string]) {
+        images[id] = state
+        v.set({ ['images.' + id]: state })
+      }
+      function drain() {
         const visible = images
-        images[id] = {}
-        v.set({ images })
-        try {
-          const file = await v.files.open(asset.url, asset.mime_type, asset.size_bytes, {
+        while (running < 3 && queue.length && !signal.aborted) {
+          const id = queue.shift()!
+          const asset = body?.images.get(id)
+          if (!asset) continue
+          running++
+          void v.files.open(asset.url, asset.mime_type, asset.size_bytes, {
             inline: true,
             noStore: true,
+          }).then(file => file.image, () => undefined).then(path => {
+            if (signal.aborted || visible !== images) return
+            running--
+            updateImage(id, path ? { path } : { failed: true })
+            drain()
           })
-          if (signal.aborted || body !== current || visible !== images) return
-          images[id] = file.image ? { path: file.image } : { failed: true }
-        } catch {
-          if (signal.aborted || body !== current || visible !== images) return
-          images[id] = { failed: true }
-        }
-        v.set({ images })
-      }
-      async function loadImages(assets: Set<string>, active: () => boolean) {
-        for (const id of assets) {
-          if (!active()) return
-          await image(id)
         }
       }
       async function versions(more: boolean) {
@@ -134,6 +134,7 @@ Page({
             showToc: false,
             flag: false,
             favoriteReady: false,
+            backlinksReady: false,
           })
           if (!/^[a-z0-9-]+$/.test(path.school) || !/^[1-9]\d{9}$/.test(path.short_code))
             throw new HttpError(400, 'invalid')
@@ -174,8 +175,11 @@ Page({
           )
           const id = current.headings.get(v.query.anchor)?.id
           showWindow(id ? current.windowByHeading.get(id) ?? 0 : 0, id)
-          await Promise.all([
-            backlinks(),
+          // The shared client already handles terminal 401/403 responses.
+          void Promise.allSettled([
+            backlinks().then(() => {
+              if (current === body) v.set({ backlinksReady: true })
+            }),
             api()
               .GET('/api/v1/favorites/items', {
                 params: { query: { kind: 'wiki', target_ids: target } },
@@ -222,11 +226,13 @@ Page({
         failed({ id, src }) {
           if (!src || images[id]?.path !== src) return
           v.files.release(src)
-          images[id] = { failed: true }
-          v.set({ images })
+          updateImage(id, { failed: true })
         },
         retryImage({ id }) {
-          if (images[id]?.failed) void image(id)
+          if (!images[id]?.failed) return
+          updateImage(id, {})
+          queue.push(id)
+          drain()
         },
         async favorite() {
           const body = { target_kind: 'wiki' as const, target_id: target }

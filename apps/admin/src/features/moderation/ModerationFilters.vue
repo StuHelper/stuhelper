@@ -12,6 +12,7 @@ const adapter = useDirectModeration()
 
 const props = defineProps<{
   mode: 'queue' | 'content'
+  campus?: string
   ready: boolean
   locked: boolean
   kinds: Schema['KindSpec'][]
@@ -81,7 +82,7 @@ const contentKindOptions = computed(() =>
         />
       </FormItem>
       <FormItem v-if="mode === 'queue' && filters.module === 'wiki' && school" :label="t('wiki.section')">
-        <WikiSectionFilter v-model="filters.group_id" :school="school" :disabled="locked" @change="emit('submit')" />
+        <WikiSectionFilter v-model="filters.group_id" :school="school" :campus="campus" :disabled="locked" @change="emit('submit')" />
       </FormItem>
       <FormItem :label="t('page.common.status')" html-for="moderationview-field-1">
         <Select

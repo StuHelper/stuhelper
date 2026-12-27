@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import type { WechatFileBridge, WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
 import type { Binding, screen } from '../../runtime/page'
 
@@ -31,26 +31,29 @@ const document = {
   resolved_links: [],
 }
 
-async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknown) {
+async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknown, expectedError?: string) {
   const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
   const unlink = vi.fn(),
     abort = vi.fn(),
     navigateTo = vi.fn(),
     pageScrollTo = vi.fn()
   const requests: WechatRequestOptions[] = []
-  const downloads: WechatMiniprogram.DownloadFileOption[] = []
+  type Download = Parameters<WechatFileBridge['downloadFile']>[0]
+  const downloads: Download[] = []
+  const headers: ((result: { header: Record<string, string> }) => void)[] = []
   vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki })
   vi.stubGlobal('Page', register)
   vi.stubGlobal('wx', {
     reLaunch: vi.fn(),
+    setStorageSync: vi.fn(),
     removeStorageSync: vi.fn(),
     navigateTo,
     pageScrollTo,
     showToast: vi.fn(),
     getFileSystemManager: () => ({ unlink }),
-    downloadFile(options: WechatMiniprogram.DownloadFileOption) {
+    downloadFile(options: Download) {
       downloads.push(options)
-      return { abort }
+      return { abort, onHeadersReceived: (listener: typeof headers[number]) => headers.push(listener) }
     },
     request(o: WechatRequestOptions) {
       requests.push(o)
@@ -58,13 +61,11 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
       const result = url.pathname.endsWith('/unread-count')
         ? { count: 0, by_box: { interaction: 0, review: 0, system: 0, verification: 0 } }
         : respond(url)
-      queueMicrotask(() =>
-        o.success({
-          header: { 'Content-Type': 'application/json' },
-          statusCode: 200,
-          data: new TextEncoder().encode(JSON.stringify(result)).buffer,
-        }),
-      )
+      void Promise.resolve(result).then(data => o.success({
+        header: { 'Content-Type': 'application/json' },
+        statusCode: data instanceof Response ? data.status : 200,
+        data: new TextEncoder().encode(JSON.stringify(data)).buffer,
+      }))
       return { abort: vi.fn() }
     },
   })
@@ -94,13 +95,12 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
   })
   page.onLoad({ school: 'east', code, anchor: 'top' })
   page.onShow()
-  await vi.waitFor(() => expect(state).toMatchObject({ active: true, busy: false, error: '' }))
-  function finish(statusCode: number, i = 0) {
-    downloads[i].success?.({
-      statusCode,
-      tempFilePath: 'temporary-' + i,
-    } as WechatMiniprogram.DownloadFileSuccessCallbackResult)
-    downloads[i].complete?.({ errMsg: 'ok' })
+  const { t } = await import('../../runtime/i18n')
+  await vi.waitFor(() => expect(state).toMatchObject({ active: true, busy: false, error: expectedError ? t(expectedError) : '' }))
+  function finish(statusCode: number, i = 0, header?: Record<string, string>, event = false) {
+    if (header && event) headers[i]({ header })
+    downloads[i].success({ statusCode, header: event ? {} : header, tempFilePath: 'temporary-' + i })
+    downloads[i].complete()
   }
   return {
     page,
@@ -134,6 +134,142 @@ function read(u: URL) {
   if (u.pathname.endsWith('/session')) return { id: 'member', grants: [], is_super_admin: false }
   return { items: [] }
 }
+
+it.each(['missing', 'broken'])('distinguishes a %s WASM runtime without exposing article text', async mode => {
+  const expected = mode === 'missing' ? 'error.wechat_wasm_unavailable' : 'error.internal'
+  const { page, state } = await mount(async () => {
+    vi.stubGlobal('WXWebAssembly', mode === 'missing' ? undefined : { instantiate: async () => ({}) })
+    await import('./page')
+  }, read, expected)
+  expect(page.failure?.key).toBe(expected)
+  expect(state['model.blocks']).toEqual([])
+  expect(state['model.title']).toBe('')
+  page.onUnload()
+})
+
+it('waits for each bridge callback and drops superseded window and page batches', async () => {
+  const { page } = await mount(() => import('./page'), read)
+  const callbacks: (() => void)[] = []
+  const writes = vi.spyOn(page, 'setData').mockImplementation((_, done) => { if (done) callbacks.push(done) })
+  const ready = vi.fn()
+  page.context!.set({ blocks: ['x'.repeat(120000), 'y'.repeat(120000)] }, ready)
+  expect(writes).toHaveBeenCalledExactlyOnceWith({ 'model.blocks': [] }, expect.any(Function))
+  callbacks.shift()!()
+  expect(writes).toHaveBeenCalledTimes(2)
+  expect(writes.mock.calls[1][0]).toHaveProperty('model.blocks[0]')
+  page.context!.set({ blocks: ['current'] }, ready)
+  callbacks.shift()!()
+  expect(writes).toHaveBeenCalledTimes(3)
+  expect(ready).not.toHaveBeenCalled()
+  callbacks.shift()!()
+  expect(ready).toHaveBeenCalledOnce()
+  page.context!.set({ blocks: ['x'.repeat(120000), 'y'.repeat(120000)] }, ready)
+  page.onUnload()
+  writes.mockClear()
+  callbacks.shift()!()
+  expect(writes).not.toHaveBeenCalled()
+  expect(ready).toHaveBeenCalledOnce()
+})
+
+it.each(['retry', 'cancel', 'error', 'denied-again'])('handles a download challenge: %s', async outcome => {
+  const { page, state, finish, downloads, unlink } = await mount(() => import('./page'), read)
+  const { registerMiniProgramExtensions } = await import('../../runtime/extensions')
+  const handler = vi.fn(async (response: Response) => {
+    expect(response.headers.get('X-Guard-Challenge')).toBe('mode=member')
+    if (outcome === 'error') throw new Error('failed')
+    return outcome === 'cancel' ? 'cancel' as const : 'retry' as const
+  })
+  registerMiniProgramExtensions([{ id: 'test', guardChallengeHandler: handler }])
+  const header = { 'x-guard-challenge': 'mode=member' }
+  finish(403, 0, header, outcome === 'retry')
+  await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce())
+  expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-0' })
+  if (outcome === 'retry' || outcome === 'denied-again') {
+    expect(downloads).toHaveLength(2)
+    expect(downloads[1].header?.['Cache-Control']).toBe('no-store')
+    finish(outcome === 'retry' ? 200 : 403, 1, header)
+  }
+  if (outcome === 'retry') {
+    await vi.waitFor(() => expect(state['model.images.' + asset]).toEqual({ path: 'temporary-1' }))
+    expect(page.context).toBeDefined()
+  } else {
+    await vi.waitFor(() => expect(page.context).toBeUndefined())
+    expect(state.model).toEqual({})
+    expect(handler).toHaveBeenCalledOnce()
+  }
+  page.onUnload()
+})
+
+it('can rotate an expired token after a download challenge', async () => {
+  const { page, state, session, downloads, finish, unlink } = await mount(() => import('./page'), u =>
+    u.pathname.endsWith('/tokens/refresh') ? { access_token: 'new', refresh_token: 'next' } : read(u))
+  session.refresh = 'initial'
+  const { registerMiniProgramExtensions } = await import('../../runtime/extensions')
+  registerMiniProgramExtensions([{ id: 'test', guardChallengeHandler: async () => 'retry' }])
+  finish(403, 0, { 'X-Guard-Challenge': 'mode=member' })
+  await vi.waitFor(() => expect(downloads).toHaveLength(2))
+  finish(401, 1)
+  await vi.waitFor(() => expect(downloads).toHaveLength(3))
+  expect(downloads[2].header.Authorization).toBe('Bearer new')
+  expect(unlink).toHaveBeenCalledTimes(2)
+  finish(200, 2)
+  await vi.waitFor(() => expect(state['model.images.' + asset]).toEqual({ path: 'temporary-2' }))
+  page.onUnload()
+})
+
+it('bounds downloads, sends one image key at a time and cancels queued work on unload', async () => {
+  const images = Array.from({ length: 6 }, (_, i) => {
+    const id = asset.slice(0, -1) + i
+    return { ...document.images[0], asset_id: id, url: url.replace(asset, id), width: 600, height: 400 }
+  })
+  const many = { ...document, images, nodes: [
+    ...document.nodes.slice(0, 3),
+    ...images.map(({ asset_id }, i) => ({ index: i + 3, parent_index: 0, type: 'image', asset_id })),
+  ] }
+  const { page, state, downloads, finish, unlink } = await mount(() => import('./page'), u => u.pathname === base ? many : read(u))
+  expect(downloads).toHaveLength(3)
+  const write = vi.spyOn(page, 'setData')
+  finish(200, 1)
+  await vi.waitFor(() => expect(downloads).toHaveLength(4))
+  expect(write.mock.calls.map(([data]) => data)).toContainEqual({ ['model.images.' + images[1].asset_id]: { path: 'temporary-1' } })
+  expect(write.mock.calls.some(([data]) => 'model.images' in data)).toBe(false)
+  expect(JSON.stringify(state['model.blocks'])).toContain('600 / 400')
+  page.onUnload()
+  finish(200, 2)
+  await vi.waitFor(() => expect(unlink).toHaveBeenCalledWith({ filePath: 'temporary-2' }))
+  expect(downloads).toHaveLength(4)
+})
+
+it('only marks backlinks ready after the initial page has arrived', async () => {
+  let finish!: (value: { items: never[] }) => void
+  const pending = new Promise<{ items: never[] }>(resolve => { finish = resolve })
+  const { page, state } = await mount(() => import('./page'), u =>
+    u.pathname.endsWith('/backlinks') ? pending : read(u))
+  expect(state['model.backlinksReady']).toBe(false)
+  finish({ items: [] })
+  await vi.waitFor(() => expect(state['model.backlinksReady']).toBe(true))
+  expect(state['model.items']).toEqual([])
+  page.onUnload()
+})
+
+it.each([403, 500])('unlocks the reader before auxiliary requests and handles late %s', async status => {
+  let resolve!: (value: Response) => void
+  const slow = new Promise<Response>(done => { resolve = done })
+  const { page, state } = await mount(() => import('./page'), u =>
+    u.pathname.endsWith('/backlinks') || u.pathname.endsWith('/favorites/items') ? slow : read(u))
+  await page.perform('toggleToc', { open: '1' })
+  expect(state['model.showToc']).toBe(true)
+  resolve(new Response(null, { status }))
+  if (status === 403) await vi.waitFor(() => expect(page.context).toBeUndefined())
+  else {
+    await new Promise(done => setTimeout(done, 0))
+    expect(page.context).toBeDefined()
+    expect(state['model.title']).toBe('Article')
+    expect(state['model.backlinksReady']).toBe(false)
+    expect(state.error).toBe('')
+  }
+  page.onUnload()
+})
 
 it('windows by UTF-8 bytes and mounts images only in the selected heading window', async () => {
   const long = {
@@ -215,6 +351,7 @@ it('paginates with the submitted search and filter scope, sorts the cross-sectio
         return [{ slug: 'east', campuses: [{ slug: 'main', name: 'Main' }] }]
       if (u.pathname.endsWith('/tree'))
         return {
+          sections: [{ id: 'a', names: { 'zh-CN': 'Guide' } }],
           pages: [
             { id: 'child', parent_id: 'root', sort_order: 1, title: 'Child', section_id: 'b' },
             { id: 'other', sort_order: 3, title: 'Other', section_id: 'a' },
@@ -226,13 +363,16 @@ it('paginates with the submitted search and filter scope, sorts the cross-sectio
       return { items: [] }
     },
   )
+  expect(requests.some(r => r.url.includes('/wiki/sections'))).toBe(false)
+  expect(state['model.labels']).toEqual({ a: 'Guide' })
   expect(state['model.rows']).toMatchObject([
     { title: 'Root' },
     { title: 'Child', depth: 1 },
     { title: 'Other' },
   ])
   page.context!.fill({ campus: 'main', section: 'a', q: 'term' })
-  await page.perform('browse')
+  if (!('browse' in page) || typeof page.browse !== 'function') throw new Error('Missing search handler')
+  await page.browse()
   page.context!.fill({ q: 'not yet submitted' })
   await page.perform('more')
   const params = new URL(requests.at(-1)!.url).searchParams

@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useDebouncedValue } from './index'
 import { compareText, type Comparison, type DiffBlock } from './textDiff'
 
-const props = defineProps<Comparison>()
+const props = defineProps<Comparison & { editing?: boolean }>()
+const input = useDebouncedValue(() => [props.before, props.after] as const, {
+  delay: 250,
+  immediate: () => !props.editing,
+  resetOn: () => props.before,
+})
 const { t } = useI18n()
 const blocks = shallowRef<DiffBlock[]>()
 let worker: Worker | undefined
@@ -13,10 +19,10 @@ function stop() {
   worker = undefined
 }
 watch(
-  () => [props.before, props.after] as const,
-  ([before, after]) => {
+  input,
+  ([before, after], previous) => {
     const id = ++sequence
-    blocks.value = undefined
+    if (!props.editing || previous?.[0] !== before) blocks.value = undefined
     const fallback = () => {
       if (id !== sequence) return
       stop()

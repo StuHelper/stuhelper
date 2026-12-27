@@ -29,10 +29,13 @@ it.each(['community_post_report', 'wiki_report', 'wiki_submit'])('omits the cate
   const module = kind.startsWith('wiki_') ? 'wiki' : 'community'
   const task = { id: 'task', module, revision: 1, ticket_no: 'T1', content_kind: kind }
   const writes: unknown[] = []
+  const close = vi.fn()
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>((resolve) => { finish = resolve })
   vi.stubGlobal('fetch', async (request: Request) => {
     if (request.method === 'POST') {
       writes.push(await request.json())
-      return Response.json({})
+      return pending
     }
     if (new URL(request.url).pathname.endsWith('/summary'))
       return Response.json({ kinds: [{ kind, actions: ['reject', kind === 'wiki_submit' ? 'approve' : 'hide'], quick_approve: module === 'community' ? 'reject' : '' }] })
@@ -44,7 +47,7 @@ it.each(['community_post_report', 'wiki_report', 'wiki_submit'])('omits the cate
     rt = useRuntime()
     return () =>
       h(QuickModerationDrawer, {
-        module,
+        module, onClose: close,
         target: { id: 'post', school: 'east', state: 'published', revision: 1 },
         rights: { decide: true, direct: false, reveal: undefined },
       })
@@ -81,6 +84,12 @@ it.each(['community_post_report', 'wiki_report', 'wiki_submit'])('omits the cate
     expect(host.querySelector('select[required]')).toBeNull()
     expect(submit.disabled).toBe(false)
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(writes).toHaveLength(1))
+    host.querySelector('aside')!.dispatchEvent(new Event('close'))
+    await nextTick()
+    expect(close).not.toHaveBeenCalled()
+    finish(Response.json({}))
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
     await vi.waitFor(() =>
       expect(rt.client.getQueryState([module + '-detail'])?.isInvalidated).toBe(true),
     )

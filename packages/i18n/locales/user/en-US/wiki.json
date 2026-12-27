@@ -19,6 +19,8 @@
   "wiki.unchanged": "{count} unchanged lines",
   "wiki.new": "New page",
   "wiki.edit": "Edit page",
+  "wiki.comparePrevious": "Compare with previous version",
+  "wiki.paused": "Display paused. Tap to reload.",
   "wiki.history": "Revision history",
   "wiki.mine": "My drafts and proposals",
   "wiki.article": "Page title",

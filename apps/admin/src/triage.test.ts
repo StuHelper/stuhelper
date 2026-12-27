@@ -48,6 +48,9 @@ function mountTriage() {
       await server.sessionGate
       return Response.json(server.user)
     }
+    if (url.pathname.endsWith('/moderation/sections')) return Response.json({
+      items: [{ id: delegated.slice(5), names: { 'zh-CN': 'Guides' } }],
+    })
     if (url.pathname.endsWith('/schools')) return Response.json([])
     if (url.pathname.endsWith('/summary')) return Response.json({ kinds: [{
       kind: 'review', actions: ['approve', 'reject'], quick_approve: 'approve', quick_reject: 'reject',
@@ -112,6 +115,7 @@ it.each([undefined, '*', delegated])('retains the Wiki queue for a single delega
   const tasks = requests.find((u) => u.pathname.endsWith('/tasks') && u.searchParams.get('school') === 'south')
   expect(tasks?.searchParams.get('module')).toBe('wiki')
   expect(tasks?.searchParams.get('group_id')).toBe(group_id === delegated ? delegated : null)
+  if (group_id === delegated) expect(host.querySelector('header')?.textContent).toContain('Guides')
   server.user = { ...user, grants: user.grants.map((g) => g.school === 'south' ? { ...g, module: 'sample', group_id: '*' } : g) }
   await rt.refreshSession()
   await vi.waitFor(() => {

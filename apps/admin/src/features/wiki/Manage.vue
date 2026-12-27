@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Space, Table, Tag, Tabs, TabPane } from 'ant-design-vue'
+import { allowsModeration, wikiGroup } from '@stuhelper/client-core'
 import { errorCode, useDebouncedValue, useFormat, useRuntime, useSchoolScope } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
@@ -12,7 +13,7 @@ import WikiActionDialog from './WikiActionDialog.vue'
 
 const { t, locale } = useI18n()
 const format = useFormat()
-const { client, sessionEpoch } = useRuntime()
+const { client, sessionEpoch, principal } = useRuntime()
 const school = useSchoolScope()
 const q = ref('')
 const input = ref('')
@@ -21,9 +22,37 @@ const valid = computed(() => /^[1-9]\d{9}$/.test(input.value.trim()))
 const query = useDebouncedValue(() => q.value.trim(), { resetOn: () => school.value })
 const { tree, search } = useWikiBrowse(() => school.value, () => query.value)
 const list = computed(() => query.value ? search : tree)
-const rows = computed(() => query.value
-  ? search.data.value?.pages.flatMap((p) => p.items) ?? []
-  : tree.data.value?.pages ?? [])
+const directory = computed(() => (tree.data.value?.pages ?? []).filter(page =>
+  allowsModeration(principal.value, 'wiki.moderate', {
+    school: school.value, module: 'wiki', campus: page.campus, section_id: page.section_id,
+  })))
+const allowed = computed(() => new Set(directory.value.map(page => page.id)))
+// Only a campus delegation for the hit's section can make the tree relevant.
+const campusGroups = computed(() => new Set(principal.value?.grants.filter(g =>
+  g.permission === 'wiki.moderate' && g.campus !== '*' &&
+  (g.school === '*' || g.school === school.value) && (g.module === '*' || g.module === 'wiki'),
+).map(g => g.group_id)))
+const results = computed(() => {
+  if (!query.value) return { rows: directory.value, needsTree: false }
+  let needsTree = false
+  const hits = search.data.value?.pages.flatMap(p => p.items) ?? []
+  const rows = hits.filter(item => {
+    // Hits omit campus. A school-wide grant on this section is sufficient.
+    if (allowsModeration(principal.value, 'wiki.moderate', {
+      school: school.value, module: 'wiki', section_id: item.section_id,
+    })) return true
+    if (!campusGroups.value.has('*') && !campusGroups.value.has(wikiGroup(item.section_id) ?? '*')) return false
+    needsTree = true
+    return !tree.error.value && allowed.value.has(item.id)
+  })
+  return { rows, needsTree }
+})
+const listError = computed(() => list.value.error.value ?? (results.value.needsTree ? tree.error.value : null))
+const listPending = computed(() => list.value.isPending.value || (results.value.needsTree && tree.isPending.value))
+function retryList() {
+  void list.value.refetch()
+  if (query.value && tree.error.value) void tree.refetch()
+}
 const detail = useWikiPage(() => school.value && code.value
   ? { school: school.value, short_code: code.value }
   : undefined)
@@ -92,12 +121,13 @@ const columns = computed(() => [
         <Card size="small" :title="t('wiki.browse')">
           <Input v-model:value="q" name="q" allow-clear :maxlength="150" :placeholder="t('page.common.search')" />
           <LoadState
-            :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
-            :error="errorCode(list.error.value)" :empty="!rows.length" @retry="list.refetch()"
+            :status="listError ? 'error' : listPending ? 'loading' : 'ready'"
+            :error="errorCode(listError)" :empty="!results.rows.length" :retain-rows="results.needsTree"
+            @retry="retryList"
           >
             <div class="mt-2 grid max-h-96 gap-1 overflow-auto">
               <Button
-                v-for="item in rows" :key="item.id" :type="code === item.short_code ? 'primary' : 'text'"
+                v-for="item in results.rows" :key="item.id" :type="code === item.short_code ? 'primary' : 'text'"
                 class="h-auto text-start" @click="select(item.short_code)"
               ><span class="whitespace-normal break-words">{{ item.title }} · {{ item.short_code }}</span></Button>
               <Button v-if="query && search.hasNextPage.value" :loading="search.isFetchingNextPage.value"
