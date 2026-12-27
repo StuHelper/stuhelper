@@ -4,6 +4,7 @@ import 'package:json_annotation/json_annotation.dart';
 
 import 'attachment.dart';
 import 'field2.dart';
+import 'moderation_section.dart';
 
 part 'preview.g.dart';
 
@@ -17,6 +18,7 @@ class Preview {
     this.fields,
     this.originalBody,
     this.proposedBody,
+    this.section,
     required this.shortCode,
     required this.state,
     required this.title,
@@ -44,6 +46,9 @@ class Preview {
 
   @JsonKey(name: "proposed_body", disallowNullValue: true, includeIfNull: false)
   final String? proposedBody;
+
+  @JsonKey(disallowNullValue: true, includeIfNull: false)
+  final ModerationSection? section;
 
   @JsonKey(name: "short_code", required: true, disallowNullValue: true)
   final String shortCode;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Input, Modal, Select, Space } from 'ant-design-vue'
 import { HttpError } from '@stuhelper/client-core'
@@ -14,6 +14,7 @@ const { http, principal, sessionEpoch, denialEpoch } = useRuntime()
 const format = useFormat()
 const errorText = useErrorText()
 const operations = useWikiActions()
+const republish = computed(() => props.action === 'rollback' && props.page.state === 'hidden')
 const reason = ref('')
 const summary = ref('')
 const levels = ['open', 'trusted', 'reviewers'] as const
@@ -86,7 +87,7 @@ async function submit() {
   >
     <div v-if="history" class="grid min-w-0 gap-3">
       <strong>{{ history.revision.title }} · v{{ history.revision.version_no }}</strong>
-      <span>{{ history.revision.origin }} · {{ format.dateTime(history.revision.published_at) }}
+      <span>{{ t('wiki.origin.' + history.revision.origin) }} · {{ format.dateTime(history.revision.published_at) }}
         · {{ history.suppressed ? t('wiki.suppressed') : t('wiki.notSuppressed') }}</span>
       <code>{{ history.revision.id }}</code>
       <span>{{ history.revision.summary }}</span>
@@ -102,6 +103,8 @@ async function submit() {
         v-if="action === 'hide' || (action === 'suppress' && page.state === 'published' && page.active_revision_id === revision?.id)"
         type="warning" show-icon :message="impact" :description="t('wiki.nonCascade')"
       />
+      <Alert v-if="republish && revision" type="warning" show-icon
+        :message="t('wiki.republishWarning', { version: revision.version_no })" />
       <label v-if="action === 'rollback'">{{ t('wiki.summary') }}
         <Input v-model:value="summary" name="summary" :maxlength="300" required />
       </label>
@@ -110,8 +113,8 @@ async function submit() {
       <ReasonInput v-model="reason" />
       <Alert v-if="error" type="error" :message="error" role="alert" />
       <Space>
-        <Button type="primary" html-type="submit" :danger="action === 'hide' || action === 'suppress'" :loading="pending">
-          {{ t('wiki.' + action) }}
+        <Button type="primary" html-type="submit" :danger="republish || action === 'hide' || action === 'suppress'" :loading="pending">
+          {{ t(republish ? 'wiki.republish' : 'wiki.' + action) }}
         </Button>
         <Button :disabled="pending && action !== 'history'" @click="close">{{ t('common.cancel') }}</Button>
       </Space>

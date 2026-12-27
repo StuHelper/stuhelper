@@ -9,8 +9,11 @@ class WikiWork {
   const WikiWork({
     required this.decisionAction,
     this.draftId,
+    this.draftRevision,
     required this.shortCode,
     this.submissionId,
+    required this.title,
+    required this.updatedAt,
   });
 
   factory WikiWork.fromJson(Map<String, Object?> json) => _$WikiWorkFromJson(json);
@@ -21,11 +24,50 @@ class WikiWork {
   @JsonKey(name: "draft_id", disallowNullValue: true, includeIfNull: false)
   final String? draftId;
 
+  @JsonKey(
+    name: "draft_revision",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: WikiWork._read_draftRevision,
+    toJson: WikiWork._write_draftRevision,
+  )
+  final int? draftRevision;
+
   @JsonKey(name: "short_code", required: true, disallowNullValue: true)
   final String shortCode;
 
   @JsonKey(name: "submission_id", disallowNullValue: true, includeIfNull: false)
   final String? submissionId;
 
+  @JsonKey(required: true, disallowNullValue: true)
+  final String title;
+
+  @JsonKey(
+    name: "updated_at",
+    required: true,
+    disallowNullValue: true,
+    fromJson: WikiWork._read_updatedAt,
+    toJson: WikiWork._write_updatedAt,
+  )
+  final DateTime updatedAt;
+
+  static int? _read_draftRevision(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_draftRevision(int? value) => value;
+
+  static DateTime _read_updatedAt(Object? value) => DateTime.parse(value as String).toUtc();
+
+  static Object? _write_updatedAt(DateTime value) => value.toUtc().toIso8601String();
+
   Map<String, Object?> toJson() => _$WikiWorkToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

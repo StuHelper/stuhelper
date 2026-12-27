@@ -78,6 +78,7 @@ const actions = computed(() =>
 const needsReason = computed(() => !principal.value?.is_super_admin && !reason.value.trim())
 const needsCategory = computed(() => {
   if (spec.value?.kind === 'wiki_submit' && action.value === 'approve') return false
+  if (task.value?.module === 'wiki' && action.value === 'reject') return false
   if (selected.value && spec.value?.quick_approve && action.value === spec.value.quick_approve)
     return false
   return (
@@ -203,6 +204,7 @@ function submit() {
           {{ row.module === 'wiki' ? t('wiki.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
         </button>
         <div v-if="wikiTask.data.value" class="stack">
+          <p v-if="target.section_name">{{ t('quick.scope') }} · {{ target.section_name }}</p>
           <strong>{{ wikiTask.data.value.preview.title }}</strong>
           <p>{{ wikiTask.data.value.preview.body }}</p>
           <TextDiffView v-if="task?.content_kind === 'wiki_submit'" :before="wikiTask.data.value.preview.original_body ?? ''" :after="wikiTask.data.value.preview.proposed_body ?? ''" />

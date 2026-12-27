@@ -50,6 +50,7 @@
   "wiki.requestReview": "Request review instead",
   "wiki.merge": "Compare the latest version with your edits. Merge manually before resubmitting.",
   "wiki.reload": "Reload and discard local edits",
+  "wiki.deleteDraftConfirm": "Delete the draft “{title}”? Last updated {time}.",
   "wiki.wiki_submit": "Wiki proposal",
   "wiki.wiki_report": "Wiki report",
   "wiki.superseded": "Superseded by a newer version",

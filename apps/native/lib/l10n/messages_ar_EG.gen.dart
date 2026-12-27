@@ -1402,6 +1402,7 @@ const messagesarEG = <String, String>{
   "wiki.closed": "مغلق",
   "wiki.comparing": "جارٍ إجراء المقارنة…",
   "wiki.complete": "اكتب [[ للبحث عن مقالة في ويكي المؤسسة وإدراج رابطها",
+  "wiki.deleteDraftConfirm": "هل تريد حذف المسودة «{title}»؟ آخر تحديث في {time}.",
   "wiki.directory": "دليل المقالات",
   "wiki.draft": "مسودة خاصة",
   "wiki.edit": "تعديل المقالة",

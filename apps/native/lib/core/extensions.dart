@@ -83,6 +83,7 @@ typedef ProtectedContentBuilder = Widget Function(
   BuildContext context,
   Widget child, {
   required bool sliver,
+  required bool active,
 });
 
 class StuHelperNativeExtension {

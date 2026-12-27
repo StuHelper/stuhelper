@@ -102,6 +102,7 @@ class _WikiScope<T> extends StatefulWidget {
 class _WikiScopeState<T> extends State<_WikiScope<T>> {
   late final session = context.session;
   PreviewCancellation? pending;
+  bool readerReady = false;
   late int generation;
   late int cacheEpoch;
   late String locale;
@@ -120,11 +121,13 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
   Future<T> load() async {
     final attempt = generation;
     pending?.cancel();
+    readerReady = false;
     final operation = pending = PreviewCancellation();
     bool active() => mounted && operation.active;
     try {
       final value = await widget.load(operation);
       if (!active()) throw StateError('Expired Wiki operation');
+      readerReady = value is WikiDocument;
       return value;
     } catch (error) {
       // The client clears sensitive widgets at response headers, before the
@@ -156,10 +159,22 @@ class _WikiScopeState<T> extends State<_WikiScope<T>> {
     super.dispose();
   }
 
+  // An opaque overlay can cover the current page without changing the
+  // navigator's page stack. Keep only a completed reader in that case.
+  // Navigating to another page still retires the old document and reads.
+  bool get coveredReader {
+    if (!readerReady) return false;
+    final route = ModalRoute.of(context);
+    return route != null &&
+        !route.isCurrent &&
+        route.settings == Navigator.of(context).widget.pages.lastOrNull;
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (!TickerMode.valuesOf(context).enabled) {
+    if (!TickerMode.valuesOf(context).enabled && !coveredReader) {
       pending?.cancel();
+      readerReady = false;
       return box(const SizedBox.shrink());
     }
     if (generation != session.sensitive.value ||

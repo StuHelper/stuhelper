@@ -50,6 +50,7 @@
   "wiki.requestReview": "Solicitar revisión",
   "wiki.merge": "Compara la última versión con tus cambios. Combínalos manualmente antes de volver a enviar.",
   "wiki.reload": "Recargar y descartar los cambios locales",
+  "wiki.deleteDraftConfirm": "¿Eliminar el borrador «{title}»? Última actualización el {time}.",
   "wiki.wiki_submit": "Propuesta de artículo",
   "wiki.wiki_report": "Denuncia de artículo",
   "wiki.superseded": "Sustituida por una versión nueva",

@@ -125,14 +125,13 @@ class _ProtectedContentState extends State<ProtectedContentScope> {
           const empty = SizedBox.shrink();
           return widget.sliver ? box(empty) : empty;
         }
-        if (!TickerMode.valuesOf(c).enabled ||
-            ModalRoute.isCurrentOf(c) == false) {
-          return widget.child;
-        }
+        final active = TickerMode.valuesOf(c).enabled;
         var content = widget.child;
         for (final ext in c.extensions) {
           final wrap = ext.protectedContentBuilder;
-          if (wrap != null) content = wrap(c, content, sliver: widget.sliver);
+          if (wrap != null) {
+            content = wrap(c, content, sliver: widget.sliver, active: active);
+          }
         }
         return widget.sliver || identical(content, widget.child)
             ? content

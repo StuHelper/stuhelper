@@ -1402,6 +1402,7 @@ const messagesruRU = <String, String>{
   "wiki.closed": "Закрыто",
   "wiki.comparing": "Сравнение…",
   "wiki.complete": "Введите [[ для поиска и вставки ссылки на статью вики вашего учебного заведения",
+  "wiki.deleteDraftConfirm": "Удалить черновик «{title}»? Последнее изменение — {time}.",
   "wiki.directory": "Каталог статей",
   "wiki.draft": "Личный черновик",
   "wiki.edit": "Изменить статью",

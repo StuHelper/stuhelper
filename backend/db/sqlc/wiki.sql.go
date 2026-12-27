@@ -121,10 +121,11 @@ func (q *Queries) RecordWikiImport(ctx context.Context, arg RecordWikiImportPara
 	return err
 }
 
-const revokeWikiChecks = `-- name: RevokeWikiChecks :exec
+const revokeWikiChecks = `-- name: RevokeWikiChecks :many
 UPDATE core.wiki_controls c SET checked_at=NULL,checked_from_revision_id=NULL
 FROM core.wiki_revisions r WHERE c.revision_id=r.id AND r.page_id=$1::text::uuid
  AND c.checked_from_revision_id=$2::text::uuid
+RETURNING c.revision_id::text
 `
 
 type RevokeWikiChecksParams struct {
@@ -132,9 +133,24 @@ type RevokeWikiChecksParams struct {
 	Revision string `json:"revision"`
 }
 
-func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksParams) error {
-	_, err := q.db.Exec(ctx, revokeWikiChecks, arg.Page, arg.Revision)
-	return err
+func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, revokeWikiChecks, arg.Page, arg.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var c_revision_id string
+		if err := rows.Scan(&c_revision_id); err != nil {
+			return nil, err
+		}
+		items = append(items, c_revision_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const searchWiki = `-- name: SearchWiki :many
@@ -257,6 +273,7 @@ func (q *Queries) SuppressWikiRevision(ctx context.Context, arg SuppressWikiRevi
 
 const wikiAdminPage = `-- name: WikiAdminPage :one
 SELECT p.id::text AS id,p.short_code,s.slug AS school,p.section_id::text AS section_id,coalesce(c.slug,'')::text AS campus,
+ sec.slug AS section_slug,sec.names AS section_names,
  p.school_id::text AS school_id,coalesce(p.campus_id::text,'')::text AS campus_id,coalesce(p.creator_id::text,'')::text AS creator_id,
  coalesce(p.parent_id::text,'')::text AS parent_id,p.sort_order,
  (s.status='active' AND (p.campus_id IS NULL OR c.status='active') AND sec.status='active')::boolean AS location_active,
@@ -277,6 +294,8 @@ type WikiAdminPageRow struct {
 	School           string `json:"school"`
 	SectionID        string `json:"section_id"`
 	Campus           string `json:"campus"`
+	SectionSlug      string `json:"section_slug"`
+	SectionNames     []byte `json:"section_names"`
 	SchoolID         string `json:"school_id"`
 	CampusID         string `json:"campus_id"`
 	CreatorID        string `json:"creator_id"`
@@ -299,6 +318,8 @@ func (q *Queries) WikiAdminPage(ctx context.Context, arg WikiAdminPageParams) (W
 		&i.School,
 		&i.SectionID,
 		&i.Campus,
+		&i.SectionSlug,
+		&i.SectionNames,
 		&i.SchoolID,
 		&i.CampusID,
 		&i.CreatorID,

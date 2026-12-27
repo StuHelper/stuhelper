@@ -8,6 +8,21 @@ export type Restricted = Schema['WikiRestrictedHistory']
 export type Action = Schema['VisibilityInputBody']['action'] | 'history' | 'rollback' | 'protection'
 type Path = paths['/api/v1/admin/schools/{school}/wiki/pages/{short_code}']['get']['parameters']['path']
 
+export function useWikiSections(school: () => string) {
+  return useScopedQuery(
+    'wiki-filter-sections',
+    async (api) => {
+      if (!school()) return []
+      const { data } = await api().GET('/api/v1/admin/schools/{school}/wiki/moderation/sections', {
+        params: { path: { school: school() } },
+      })
+      return data!.items
+    },
+    school,
+    { recoverAfterDenial: () => false },
+  )
+}
+
 export function useWikiBrowse(school: () => string, query: () => string) {
   const tree = useScopedQuery(
     'admin-wiki-tree',

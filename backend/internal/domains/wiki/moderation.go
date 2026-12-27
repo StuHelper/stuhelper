@@ -52,13 +52,22 @@ func reportTarget(ctx context.Context, q *sqlc.Queries, t moderation.Task) (sqlc
 }
 func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	out := moderation.Preview{State: t.State}
-	// A historical task scope cannot authorize current content after a move.
-	if t.State != "waiting" {
-		return out, nil
-	}
 	q := sqlc.New(tx)
+	// Resolve only the original task's section, even if archived. Its scope
+	// cannot authorize the current page or its new section after a move.
+	if t.State != "waiting" {
+		items, err := sectionLabels(ctx, q, t.School, []string{t.GroupID})
+		if len(items) == 1 {
+			out.Section = &items[0]
+		}
+		return out, err
+	}
 	p, err := taskPage(ctx, q, t)
 	if err != nil {
+		return out, err
+	}
+	out.Section = &moderation.ModerationSection{ID: p.SectionID, Slug: p.SectionSlug}
+	if err := json.Unmarshal(p.SectionNames, &out.Section.Names); err != nil {
 		return out, err
 	}
 	out.ShortCode, out.State = p.ShortCode, p.State
@@ -71,7 +80,7 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 			return out, err
 		}
 		out.Title, out.Body = target.Title, target.Summary
-		out.Fields = []moderation.Field{{Key: "category", Value: t.Category}, {Key: "reason", Value: t.Reason}, {Key: "version_no", Value: strconv.Itoa(int(target.VersionNo))}}
+		out.Fields = []moderation.Field{{Key: "version_no", Value: strconv.Itoa(int(target.VersionNo))}}
 		return out, nil
 	}
 	if !p.LocationActive || p.State != "new" && p.State != "published" {

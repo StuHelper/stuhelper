@@ -4,6 +4,7 @@ import type { Schema } from '../../runtime/session'
 export function needsCategory(action: string, spec?: Schema['KindSpec'], module?: Module) {
   if (!spec && module === 'community') return false
   if (spec?.kind === 'wiki_submit' && action === 'approve') return false
+  if (spec?.module === 'wiki' && action === 'reject') return false
   if (spec?.quick_approve && action === spec.quick_approve) return false
   return (
     ['hide', 'reject', 'remove', 'archive'].includes(action) || (!!spec && action === 'approve')

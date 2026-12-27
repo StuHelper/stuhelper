@@ -59,6 +59,32 @@ class _TriageState extends State<ModerationTriageScreen> {
   ({Uint8List bytes, String mime, ReadScope scope})? attachment;
   int _preview = 0;
   late QueueScope scope;
+  final sections = <String, Map<String, ModerationSection>>{};
+
+  Future<void> loadSections(String school, int v) async {
+    if (school.isEmpty || sections.containsKey(school)) return;
+    try {
+      final result = await s.api.listWikiModerationSections(school: school);
+      if (current(v)) {
+        sections[school] = {
+          for (final item in result.items) 'wiki.${item.id}': item,
+        };
+      }
+    } on Exception {
+      // A missing label must not prevent review of an authorized task.
+    }
+  }
+
+  String boardName(ModerationSection? item) {
+    for (final name in [
+      item?.names[s.http.locale],
+      item?.names['zh-CN'],
+      item?.slug,
+    ]) {
+      if (name != null && name.isNotEmpty) return name;
+    }
+    return context.tr('wiki.section');
+  }
 
   Set<QueueScope> get scopes => moderationScopes(s.user, s.http.school);
 
@@ -108,6 +134,7 @@ class _TriageState extends State<ModerationTriageScreen> {
       reset();
       rows.clear();
       kinds = [];
+      sections.clear();
       after = null;
       locked = true;
       loading = false;
@@ -165,6 +192,14 @@ class _TriageState extends State<ModerationTriageScreen> {
         );
         if (!mounted || !current(v)) return;
         kinds = summary.kinds;
+        if (target == null && scopes.length > 1) {
+          final schools = {
+            for (final option in scopes)
+              if (option.groupId.isNotEmpty) option.school,
+          };
+          await Future.wait(schools.map((school) => loadSections(school, v)));
+          if (!current(v)) return;
+        }
       }
       if (position == null || position >= rows.length && after != null) {
         final page = await s.api.listModerationTasks(
@@ -442,7 +477,8 @@ class _TriageState extends State<ModerationTriageScreen> {
                       option.module.isEmpty
                           ? c.tr('common.all')
                           : moderationModuleLabel(c, option.module),
-                      if (option.groupId.isNotEmpty) option.groupId,
+                      if (option.groupId.isNotEmpty)
+                        boardName(sections[option.school]?[option.groupId]),
                     ].join(' · '),
                 },
                 (value) {
@@ -480,7 +516,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                     if (actions.contains(intent)) select(intent);
                     return false;
                   },
-                  child: _caseCard(c, data),
+                  child: _caseCard(c, data, boardName(data.preview.section)),
                 ),
                 for (final a in data.preview.attachments ?? <Attachment>[])
                   Run(
@@ -590,6 +626,7 @@ String moderationModuleLabel(BuildContext c, String module) {
     'community': 'quick.modules.community',
     'resources': 'quick.modules.resources',
     'groups': 'quick.modules.groups',
+    'wiki': 'quick.modules.wiki',
     'profiles': 'quick.modules.profiles',
     'teacher_homepage': 'quick.modules.teacher_homepage',
     for (final extension in c.extensions) ...extension.moderationModuleKeys,
@@ -652,12 +689,12 @@ String _fieldText(BuildContext c, String module, Field2 field) {
   return '${label == labelKey ? field.key : label} · $text';
 }
 
-Widget _caseCard(BuildContext c, TaskDetail data) {
+Widget _caseCard(BuildContext c, TaskDetail data, String board) {
   final preview = data.preview;
   final scope = [
     data.school,
     data.campus,
-    if (data.module == 'wiki') data.groupId,
+    if (data.module == 'wiki') board,
   ].where((s) => s.isNotEmpty).join(' · ');
   final kindKey = 'quick.taskKind.${data.contentKind}';
   final kind = c.tr(kindKey);

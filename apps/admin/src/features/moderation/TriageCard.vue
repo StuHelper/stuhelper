@@ -60,6 +60,7 @@ const category = ref<string>()
 const destructive = computed(
   () =>
     !(task.value?.content_kind === 'wiki_submit' && action.value === 'approve') &&
+    !(task.value?.module === 'wiki' && action.value === 'reject') &&
     action.value !== 'restore' &&
     action.value !== 'feature' &&
     action.value !== 'unfeature' &&

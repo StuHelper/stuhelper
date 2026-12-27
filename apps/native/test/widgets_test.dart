@@ -61,6 +61,27 @@ void mobile(WidgetTester tester) {
 }
 
 void main() {
+  test('Wiki dismissals need no category, but hiding a page does', () {
+    KindSpec wikiKind(String kind) => KindSpec(
+      actions: kind == 'wiki_report'
+          ? ['reject', 'hide']
+          : ['approve', 'reject'],
+      batchActions: const [],
+      kind: kind,
+      module: 'wiki',
+      proposalMode: kind == 'wiki_report'
+          ? KindSpecProposalMode.none
+          : KindSpecProposalMode.replace,
+      quickApprove: '',
+      quickHide: '',
+      quickReject: kind == 'wiki_submit' ? 'reject' : '',
+    );
+    final report = wikiKind('wiki_report');
+    expect(needsCategory('reject', report, 'wiki'), isFalse);
+    expect(needsCategory('reject', wikiKind('wiki_submit'), 'wiki'), isFalse);
+    expect(needsCategory('hide', report, 'wiki'), isTrue);
+  });
+
   test('Wiki queue grants retain the section boundary', () {
     const id = 'wiki.00000000-1111-2222-3333-444444444444';
     const grant = Grant(
@@ -298,6 +319,92 @@ void main() {
       );
     },
   );
+
+  testWidgets('Wiki filters load both schools and skip empty translations', (
+    tester,
+  ) async {
+    const id = '00000000-1111-2222-3333-444444444444';
+    final requested = <String>[];
+    final s = controller(
+      Transport((o) {
+        final path = o.uri.path;
+        if (path.endsWith('/session')) {
+          return response(
+            principal(
+              grants: [
+                for (final school in ['east', 'west'])
+                  Grant(
+                    permission: 'moderation.decide',
+                    module: 'wiki',
+                    school: school,
+                    groupId: 'wiki.$id',
+                  ),
+              ],
+            ),
+          );
+        }
+        if (path.endsWith('/summary')) {
+          return response(
+            const ModerationSummary(
+              byCategory: {},
+              decided: 0,
+              failed: 0,
+              kinds: [],
+              modules: ['wiki'],
+              waiting: 0,
+            ),
+          );
+        }
+        if (path.endsWith('/tasks')) return response({'items': <Object>[]});
+        requested.add(path);
+        return response({
+          'items': [
+            {
+              'id': id,
+              'slug': 'library',
+              'names': {
+                'en-US': '',
+                'zh-CN': path.contains('/east/') ? '指南' : '',
+              },
+            },
+          ],
+        }, cache: 'no-store');
+      }),
+    );
+    s.http.access = 'demo';
+    s.http.changeSchool('east');
+    s.http.locale = 'en-US';
+    await tester.runAsync(s.recheck);
+    await tester.pumpWidget(
+      AppScope(
+        session: s,
+        child: MaterialApp(
+          locale: const Locale('en', 'US'),
+          supportedLocales: dictionaries.keys,
+          localizationsDelegates: const [
+            StuHelperLocalizationsDelegate(),
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const ModerationTriageScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      requested,
+      unorderedEquals([
+        for (final school in ['east', 'west'])
+          '/api/v1/admin/schools/$school/wiki/moderation/sections',
+      ]),
+    );
+    final filter = tester.widget<Choice<QueueScope>>(
+      find.byType(Choice<QueueScope>),
+    );
+    expect(
+      filter.options.values,
+      orderedEquals([endsWith(' · 指南'), endsWith(' · library')]),
+    );
+  });
 
   testWidgets(
     'author-only access opens audited attribution without a task lookup',

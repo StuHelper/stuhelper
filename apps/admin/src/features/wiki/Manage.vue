@@ -67,7 +67,7 @@ function refresh(stale: boolean, message?: string) {
 const columns = computed(() => [
   { dataIndex: 'version_no', title: t('wiki.version') },
   { dataIndex: 'title', title: t('wiki.article') },
-  { dataIndex: 'origin', title: t('wiki.origin') },
+  { key: 'origin', title: t('wiki.origin') },
   { key: 'published', title: t('page.moderation.publishedAt') },
   { key: 'suppressed', title: t('wiki.suppression') },
   { key: 'checked', title: t('wiki.checkedAt') },
@@ -133,6 +133,7 @@ const columns = computed(() => [
                   :data-source="page.revisions" :pagination="false">
                   <template #bodyCell="{ column, record }">
                     <template v-if="column.key === 'published'">{{ format.dateTime(record.published_at) }}</template>
+                    <template v-else-if="column.key === 'origin'">{{ t('wiki.origin.' + record.origin) }}</template>
                     <template v-else-if="column.key === 'checked'">{{ record.checked_at ? format.dateTime(record.checked_at) : '—' }}</template>
                     <Tag v-else-if="column.key === 'suppressed'" :color="record.suppressed ? 'red' : undefined">
                       {{ record.suppressed ? t('wiki.suppressed') : t('wiki.notSuppressed') }}

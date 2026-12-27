@@ -1144,6 +1144,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/wiki/moderation/sections": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listWikiModerationSections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/schools/{school}/wiki/pages/{short_code}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getAdminWikiPage"];
@@ -3640,6 +3651,7 @@ export interface components {
         DecideRequestBody: { decision: "approve" | "reject"; note?: string; };
         DecisionPage: { items: components["schemas"]["ReviewDecision"][]; next_id?: string; };
         DecisionReceipt: { decision_id: string; id: string; revision: number; state: string; target_id: string; target_revision: number; target_state: string; };
+        DeleteDraftInputBody: { expected_draft_revision: number; };
         DeleteModerationRuleRequest: { expected_revision: number; reason?: string; };
         DeleteModerationTermRequest: { expected_revision: number; reason?: string; };
         DeletionNotice: { ack_note: string; acknowledged_at?: string; acknowledgement: "pending" | "received" | "retention_exception" | "deleted"; app_id: string; created_at: string; id: string; reason: string; scopes: string[]; user_ref: string; };
@@ -3765,6 +3777,11 @@ export interface components {
         ModerationAppealMessage: { body: string; created_at: string; id: string; };
         ModerationMessageReceipt: { id: string; };
         ModerationPolicyValue: { action: "allow" | "refer" | "reject"; content_kind: string; match_mode?: "exact" | "contains"; reason?: string; term?: string; };
+        ModerationSection: {
+            id: string;
+            names: { [key: string]: string; };
+            slug: string;
+        };
         ModerationSummary: {
             by_category: { [key: string]: number; };
             decided: number;
@@ -3838,7 +3855,7 @@ export interface components {
         Policy: { choices?: string[] | null; configured: unknown; default: unknown; description: string; effective: unknown; key: string; kind: string; max?: number; min?: number; revision: number; school: boolean; title: string; };
         PopularItem: { code: string; id: string; kind: "course" | "teacher" | "resource"; name: string; refreshed_at: string; samples: number; score: number; short_code: string; subtitle: string; };
         PopularResponse: { items: components["schemas"]["PopularItem"][]; kind: "course" | "teacher" | "resource"; school: string; };
-        Preview: { attachments?: components["schemas"]["Attachment"][] | null; author_reveal_path?: string; author_reveal_permission?: string; body: string; fields?: components["schemas"]["Field"][] | null; original_body?: string; proposed_body?: string; short_code: string; state: string; title: string; };
+        Preview: { attachments?: components["schemas"]["Attachment"][] | null; author_reveal_path?: string; author_reveal_permission?: string; body: string; fields?: components["schemas"]["Field"][] | null; original_body?: string; proposed_body?: string; section?: components["schemas"]["ModerationSection"]; short_code: string; state: string; title: string; };
         PreviewAdminLegalVersionRequest: { effective_date?: string; };
         PreviewInputBody: { markdown: string; short_code?: string; };
         PreviewModerationPolicyRequest: { body: string; content_kind: string; title?: string; };
@@ -4131,6 +4148,7 @@ export interface components {
         WikiHistoryEntry: { checked_at?: string; checked_from_revision_id?: string; id: string; origin: string; published_at: string; suppressed: boolean; title: string; version_no: number; };
         WikiImage: { asset_id: string; filename: string; mime_type: string; size_bytes: number; url: string; };
         WikiImpact: { visible_descendants: number; visible_direct_children: number; };
+        WikiModerationSections: { items: components["schemas"]["ModerationSection"][]; };
         WikiNewPage: { id: string; revision: number; short_code: string; };
         WikiNode: { align?: string; alt?: string; anchor?: string; asset_id?: string; checked?: boolean; fragment?: string; href?: string; index: number; language?: string; level?: number; ordered?: boolean; parent_index: number; short_code?: string; start?: number; text?: string; type: "document" | "heading" | "paragraph" | "text" | "line_break" | "emphasis" | "strong" | "strikethrough" | "blockquote" | "list" | "list_item" | "task" | "code" | "code_block" | "rule" | "table" | "table_header" | "table_row" | "table_cell" | "link" | "wiki_link" | "image"; };
         WikiPage: { ai_hold: boolean; breadcrumbs: components["schemas"]["WikiReference"][]; campus: string; id: string; images: components["schemas"]["WikiImage"][]; nodes: components["schemas"]["WikiNode"][]; parent_id?: string; protection: string; resolved_links: components["schemas"]["WikiResolvedLink"][]; revision: components["schemas"]["WikiRevision"]; school: string; section: components["schemas"]["WikiSection"]; short_code: string; toc: components["schemas"]["WikiHeading"][]; };
@@ -4188,7 +4206,7 @@ export interface components {
         WikiVersionText: { added_lines?: number; author: components["schemas"]["WikiAuthor"] | null; checked: boolean; id: string; markdown: string; origin: string; published_at: string; removed_lines?: number; rollback_of?: string; slug: string; summary: string; title: string; version_no: number; };
         WikiVisibility: { ai_hold: boolean; revision: number; state: string; visible_descendants: number; visible_direct_children: number; };
         WikiWithdrawal: { id: string; };
-        WikiWork: { decision_action: string; draft_id?: string; short_code: string; submission_id?: string; };
+        WikiWork: { decision_action: string; draft_id?: string; draft_revision?: number; short_code: string; submission_id?: string; title: string; updated_at: string; };
         WikiWorkspace: { edit_mode: "read_only" | "review_required" | "trusted_publish"; items: components["schemas"]["WikiWork"][]; };
     };
     responses: never;
@@ -6800,6 +6818,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["WikiDelegationRevoked"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listWikiModerationSections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["WikiModerationSections"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -11118,7 +11155,9 @@ export interface operations {
             path: { school: string; id: string; };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: { "application/json": components["schemas"]["DeleteDraftInputBody"]; };
+        };
         responses: {
             204: {
                 headers: { [name: string]: unknown; };

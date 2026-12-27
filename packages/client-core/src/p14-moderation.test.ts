@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { moderationCase } from './moderation'
+import { moderationCase, wikiSectionName } from './moderation'
 
 const report = {
   module: 'groups',
@@ -101,8 +101,13 @@ it('only translates exact enum members of the corresponding module and field', (
 it('keeps the Wiki board in the case scope and uses each client’s task labels', () => {
   const group_id = 'wiki.00000000-1111-2222-3333-444444444444'
   const task = { ...report, module: 'wiki', content_kind: 'wiki_submit', group_id }
-  expect(moderationCase(task, 'quick', (key) => key)).toMatchObject({
-    scope: 'east · north · ' + group_id,
+  expect(moderationCase(task, 'quick', (key) => key).scope).toBe('east · north')
+  const section = { id: group_id.slice(5), names: { 'en-US': '', 'zh-CN': 'Library' }, slug: 'library' }
+  const label = wikiSectionName(section, 'en-US')
+  expect(wikiSectionName(undefined, 'zh-CN')).toBeUndefined()
+  expect(wikiSectionName({ ...section, names: {} }, 'en-US')).toBe('library')
+  expect(moderationCase(task, 'quick', (key) => key, label)).toMatchObject({
+    scope: 'east · north · Library',
     taskKind: 'quick.taskKind.wiki_submit',
   })
   expect(moderationCase(task, 'page.moderation', (key) => key).taskKind).toBe(

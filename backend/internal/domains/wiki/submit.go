@@ -142,7 +142,7 @@ func (r routes) submit(ctx context.Context, in *submitInput) (*output[WikiChange
 			return out, err
 		}
 		if b.Draft != nil {
-			n, err := q.WikiDeleteDraft(ctx, sqlc.WikiDeleteDraftParams{ID: *b.Draft, Uid: uid})
+			n, err := q.WikiDeleteDraft(ctx, sqlc.WikiDeleteDraftParams{ID: *b.Draft, Uid: uid, Expected: *b.DraftRevision})
 			if err != nil {
 				return out, err
 			}

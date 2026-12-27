@@ -8,6 +8,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -49,6 +50,47 @@ type updateSectionInput struct {
 type WikiSectionResult struct {
 	ID       string `json:"id" format:"uuid"`
 	Revision int32  `json:"revision"`
+}
+
+type WikiModerationSections struct {
+	Items []moderation.ModerationSection `json:"items" nullable:"false"`
+}
+
+func sectionLabels(ctx context.Context, q *sqlc.Queries, school string, groups []string) ([]moderation.ModerationSection, error) {
+	return app.DecodeRows[moderation.ModerationSection](q.WikiModerationSections(ctx, sqlc.WikiModerationSectionsParams{School: school, Groups: groups}))
+}
+
+func (r routes) moderationSections(ctx context.Context, in *SchoolPath) (*output[WikiModerationSections], error) {
+	var out WikiModerationSections
+	err := r.snapshot(ctx, func(tx pgx.Tx) error {
+		s, err := app.SessionGrantsInTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var groups []string
+		if s.Allows(manage, app.ModuleScope(in.School, "", "wiki")) {
+			groups = []string{"*"}
+		} else {
+			// Sections are school-wide. Each matching campus grant contributes
+			// only its own group, never the scope of another binding.
+			for _, g := range s.Grants {
+				if g.Permission != "moderation.decide" && g.Permission != moderate {
+					continue
+				}
+				target := app.ModuleScope(in.School, g.Campus, "wiki")
+				target.GroupID = g.GroupID
+				if app.ValidBindingScope(g.Scope) && app.ValidBindingScope(target) && app.Covers(g.Scope, target) {
+					groups = append(groups, g.GroupID)
+				}
+			}
+		}
+		if len(groups) == 0 {
+			return app.Forbidden()
+		}
+		out.Items, err = sectionLabels(ctx, sqlc.New(tx), in.School, groups)
+		return err
+	})
+	return reply(out, err)
 }
 
 func (r routes) adminSections(ctx context.Context, in *SchoolPath) (*output[WikiAdminSections], error) {

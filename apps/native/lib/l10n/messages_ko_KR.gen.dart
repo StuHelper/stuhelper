@@ -1402,6 +1402,7 @@ const messageskoKR = <String, String>{
   "wiki.closed": "종료됨",
   "wiki.comparing": "비교 중…",
   "wiki.complete": "[[ 입력 후 교내 위키 문서를 검색하여 링크를 삽입하세요",
+  "wiki.deleteDraftConfirm": "초안 ‘{title}’을 삭제할까요? 마지막 수정 시간은 {time}입니다.",
   "wiki.directory": "문서 목록",
   "wiki.draft": "비공개 초안",
   "wiki.edit": "문서 편집",

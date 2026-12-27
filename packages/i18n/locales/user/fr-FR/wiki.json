@@ -50,6 +50,7 @@
   "wiki.requestReview": "Demander une validation",
   "wiki.merge": "Comparez la dernière version à vos modifications. Fusionnez-les manuellement avant de renvoyer.",
   "wiki.reload": "Recharger et abandonner les modifications locales",
+  "wiki.deleteDraftConfirm": "Supprimer le brouillon « {title} » ? Dernière modification le {time}.",
   "wiki.wiki_submit": "Proposition wiki",
   "wiki.wiki_report": "Signalement wiki",
   "wiki.superseded": "Remplacée par une version plus récente",

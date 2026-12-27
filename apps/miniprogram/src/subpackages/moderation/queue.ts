@@ -5,6 +5,7 @@ import {
   HttpError,
   moderate,
   moderationCase,
+  wikiSectionName,
   type Module,
   type Action,
 } from '@stuhelper/client-core'
@@ -36,6 +37,17 @@ export function queue(v: View, quick = false) {
     module: source?.module ?? (initial?.module === 'wiki' ? 'wiki' : undefined) as string | undefined,
     group_id: !source && initial?.module === 'wiki' && initial.group_id !== '*' ? initial.group_id : undefined,
   }
+  const sections = new Map<string, Map<string, Schema['ModerationSection']>>()
+  async function loadSections(school: string) {
+    if (!school || sections.has(school)) return
+    const result = await api().GET('/api/v1/admin/schools/{school}/wiki/moderation/sections', {
+      signal: v.signal, params: { path: { school } },
+    }).catch(() => undefined)
+    v.signal.throwIfAborted()
+    if (result?.data) sections.set(school, new Map(result.data.items.map((item) => ['wiki.' + item.id, item])))
+  }
+  const boardName = (school: string, group: string) =>
+    wikiSectionName(sections.get(school)?.get(group), ui.loadedLocale) || t('wiki.section')
   let rows: Schema['Task'][] = []
   let specs: Schema['KindSpec'][] = []
   let index = 0,
@@ -119,7 +131,7 @@ export function queue(v: View, quick = false) {
       revealPath = preview.author_reveal_path
     v.set({
       task,
-      details: moderationCase(item, 'quick', (key) => ui.msg[key]),
+      details: moderationCase(item, 'quick', (key) => ui.msg[key], wikiSectionName(preview.section, ui.loadedLocale)),
       reveal: !!revealPath,
       actions: options('quick.', actions),
       first: index === 0,
@@ -157,6 +169,8 @@ export function queue(v: View, quick = false) {
     })
     v.signal.throwIfAborted()
     specs = data!.kinds
+    if (!quick && grants.some((g) => g.school === filter.school && g.module === 'wiki' && g.group_id !== '*'))
+      await loadSections(filter.school)
     v.set({
       waiting: data!.waiting,
       boards: [
@@ -165,14 +179,14 @@ export function queue(v: View, quick = false) {
           new Set(grants
             .filter((g) => g.school === filter.school && g.group_id.startsWith('wiki.'))
             .map((g) => g.group_id)),
-          (value) => ({ value, label: value.slice(5) }),
+          (value) => ({ value, label: boardName(filter.school, value) }),
         ),
       ],
       scope: [
         filter.school || t('common.all'),
         filter.campus,
         filter.module && t('quick.modules.' + filter.module),
-        filter.group_id,
+        filter.group_id && boardName(filter.school, filter.group_id),
       ]
         .filter(Boolean)
         .join(' · '),

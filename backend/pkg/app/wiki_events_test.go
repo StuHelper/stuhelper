@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/wiki"
@@ -69,7 +70,10 @@ func TestWikiContentEvents(t *testing.T) {
 	expect := func(action, page, revision, author string) {
 		t.Helper()
 		want := ContentLifecycleEvent{Module: "wiki", Action: action, SchoolID: scope.SchoolID, TargetKind: "wiki_page", TargetID: page, RevisionID: revision, AuthorID: author}
-		if len(probe.events) != 1 || probe.events[0] != want {
+		if action == "suppress" {
+			want.AffectedRevisionIDs = []string{revision}
+		}
+		if len(probe.events) != 1 || !reflect.DeepEqual(probe.events[0], want) {
 			t.Fatalf("got %+v, want %+v", probe.events, want)
 		}
 		probe.events = nil

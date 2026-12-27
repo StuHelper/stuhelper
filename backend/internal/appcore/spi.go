@@ -66,6 +66,9 @@ type RoutePolicy struct {
 	AllowNoOrigin bool
 	// Member routes resolve school from {school}, or require EligibilitySchoolResolver.
 	EligibilityAction EligibilityAction
+	// AlternativePermissions only admit additional callers to a resource-scoped
+	// admin GET. The handler must recheck the matching grant for each resource.
+	AlternativePermissions []string
 }
 
 type Principal struct {
@@ -442,13 +445,14 @@ type UnverifiedRelatedPage struct {
 }
 
 type ContentLifecycleEvent struct {
-	Module     string
-	Action     string
-	SchoolID   string
-	TargetKind string
-	TargetID   string
-	AuthorID   string
-	RevisionID string // Wiki revision affected by the action, possibly historical.
+	Module              string
+	Action              string
+	SchoolID            string
+	TargetKind          string
+	TargetID            string
+	AuthorID            string
+	RevisionID          string   // Wiki revision affected by the action, possibly historical.
+	AffectedRevisionIDs []string // On suppression, includes the target and revisions whose checks were revoked.
 }
 
 // ContentEventObserver observes content publication/moderation transitions inside the write transaction.

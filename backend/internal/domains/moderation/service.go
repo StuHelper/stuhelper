@@ -41,17 +41,24 @@ type Task struct {
 	Payload          []byte     `json:"-"`
 }
 
+type ModerationSection struct {
+	ID    string            `json:"id" format:"uuid"`
+	Slug  string            `json:"slug"`
+	Names map[string]string `json:"names"`
+}
+
 type Preview struct {
-	AuthorRevealPath       string       `json:"author_reveal_path,omitempty"`
-	AuthorRevealPermission string       `json:"author_reveal_permission,omitempty"`
-	OriginalBody           string       `json:"original_body,omitempty"`
-	Fields                 []Field      `json:"fields,omitempty"`
-	Attachments            []Attachment `json:"attachments,omitempty"`
-	Title                  string       `json:"title"`
-	Body                   string       `json:"body"`
-	State                  string       `json:"state"`
-	ShortCode              string       `json:"short_code"`
-	ProposedBody           string       `json:"proposed_body,omitempty"`
+	Section                *ModerationSection `json:"section,omitempty"`
+	AuthorRevealPath       string             `json:"author_reveal_path,omitempty"`
+	AuthorRevealPermission string             `json:"author_reveal_permission,omitempty"`
+	OriginalBody           string             `json:"original_body,omitempty"`
+	Fields                 []Field            `json:"fields,omitempty"`
+	Attachments            []Attachment       `json:"attachments,omitempty"`
+	Title                  string             `json:"title"`
+	Body                   string             `json:"body"`
+	State                  string             `json:"state"`
+	ShortCode              string             `json:"short_code"`
+	ProposedBody           string             `json:"proposed_body,omitempty"`
 }
 
 type Decision struct {

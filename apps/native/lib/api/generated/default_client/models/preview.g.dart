@@ -17,6 +17,7 @@ Preview _$PreviewFromJson(Map<String, dynamic> json) {
       'fields',
       'original_body',
       'proposed_body',
+      'section',
       'short_code',
       'state',
       'title',
@@ -28,6 +29,7 @@ Preview _$PreviewFromJson(Map<String, dynamic> json) {
       'body',
       'original_body',
       'proposed_body',
+      'section',
       'short_code',
       'state',
       'title',
@@ -45,6 +47,9 @@ Preview _$PreviewFromJson(Map<String, dynamic> json) {
         .toList(),
     originalBody: json['original_body'] as String?,
     proposedBody: json['proposed_body'] as String?,
+    section: json['section'] == null
+        ? null
+        : ModerationSection.fromJson(json['section'] as Map<String, dynamic>),
     shortCode: json['short_code'] as String,
     state: json['state'] as String,
     title: json['title'] as String,
@@ -59,6 +64,7 @@ Map<String, dynamic> _$PreviewToJson(Preview instance) => <String, dynamic>{
   'fields': ?instance.fields?.map((e) => e.toJson()).toList(),
   'original_body': ?instance.originalBody,
   'proposed_body': ?instance.proposedBody,
+  'section': ?instance.section?.toJson(),
   'short_code': instance.shortCode,
   'state': instance.state,
   'title': instance.title,

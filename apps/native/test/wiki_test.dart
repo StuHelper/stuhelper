@@ -647,6 +647,36 @@ void main() {
     },
   );
 
+  testWidgets(
+    'an opaque overlay retains the reader but releases private images',
+    (tester) async {
+      final api = ReaderApi();
+      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      api.overrides[path] = () => response(article(full: true));
+      api.overrides[imagePath] = () => binary();
+      await api.mount(tester, '/wikiPage?school=east&code=$code');
+      final reader = find.byType(WikiReader, skipOffstage: false);
+      final state = tester.state(reader);
+      final navigator = Navigator.of(tester.element(reader));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      final covered = navigator.push<void>(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.state(reader), same(state));
+      expect(find.byType(RevisionImage, skipOffstage: false), findsNothing);
+      expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await covered;
+      expect(tester.state(reader), same(state));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      expect(api.requests.where((o) => o.uri.path == path), hasLength(1));
+      expect(api.requests.where((o) => o.uri.path == imagePath), hasLength(4));
+    },
+  );
+
   testWidgets('covering a reader disposes its article and images offstage', (
     tester,
   ) async {

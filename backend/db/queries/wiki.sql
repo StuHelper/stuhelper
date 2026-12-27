@@ -95,6 +95,7 @@ ORDER BY relevance,name COLLATE "C",id,kind LIMIT sqlc.arg(page_size)::int;
 
 -- name: WikiAdminPage :one
 SELECT p.id::text AS id,p.short_code,s.slug AS school,p.section_id::text AS section_id,coalesce(c.slug,'')::text AS campus,
+ sec.slug AS section_slug,sec.names AS section_names,
  p.school_id::text AS school_id,coalesce(p.campus_id::text,'')::text AS campus_id,coalesce(p.creator_id::text,'')::text AS creator_id,
  coalesce(p.parent_id::text,'')::text AS parent_id,p.sort_order,
  (s.status='active' AND (p.campus_id IS NULL OR c.status='active') AND sec.status='active')::boolean AS location_active,
@@ -140,10 +141,11 @@ WHERE id=sqlc.arg(page)::text::uuid;
 UPDATE core.wiki_controls SET suppressed=true,checked_at=NULL,checked_from_revision_id=NULL
 WHERE page_id=sqlc.arg(page)::text::uuid AND revision_id=sqlc.arg(revision)::text::uuid AND NOT suppressed;
 
--- name: RevokeWikiChecks :exec
+-- name: RevokeWikiChecks :many
 UPDATE core.wiki_controls c SET checked_at=NULL,checked_from_revision_id=NULL
 FROM core.wiki_revisions r WHERE c.revision_id=r.id AND r.page_id=sqlc.arg(page)::text::uuid
- AND c.checked_from_revision_id=sqlc.arg(revision)::text::uuid;
+ AND c.checked_from_revision_id=sqlc.arg(revision)::text::uuid
+RETURNING c.revision_id::text;
 
 -- name: DeleteWikiSearch :exec
 DELETE FROM core.wiki_search WHERE page_id=sqlc.arg(page)::text::uuid;

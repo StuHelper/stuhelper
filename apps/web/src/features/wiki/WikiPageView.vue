@@ -88,7 +88,7 @@ function scrollToHeading(hash: string) {
             <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/edit'">{{ t('wiki.edit') }}</RouterLink>
             <RouterLink class="btn btn-sm" :to="wikiPath(school, code) + '/history'">{{ t('wiki.history') }}</RouterLink>
             <WikiReports :key="page.revision.id" :school="school" :page="page" />
-            <QuickModeration module="wiki" :target="{ id: page.id, school, campus: page.campus, section_id: page.section.id,
+            <QuickModeration module="wiki" :target="{ id: page.id, school, campus: page.campus, section_id: page.section.id, section_name: label(page.section),
               state: 'published', revision: page.revision.version_no }" />
             <FavoriteButton :key="page.id" kind="wiki" :id="page.id" />
             <RouterLink v-if="has('feedback')" class="btn btn-sm" :to="{

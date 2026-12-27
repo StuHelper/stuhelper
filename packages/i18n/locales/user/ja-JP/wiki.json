@@ -50,6 +50,7 @@
   "wiki.requestReview": "審査を依頼する",
   "wiki.merge": "最新版と自分の変更を比較し、手動で統合してから再提出してください。",
   "wiki.reload": "ローカルの変更を破棄して再読み込み",
+  "wiki.deleteDraftConfirm": "下書き「{title}」を削除しますか？最終更新日時は {time} です。",
   "wiki.wiki_submit": "記事の提案",
   "wiki.wiki_report": "記事の報告",
   "wiki.superseded": "新しい版に差し替え済み",

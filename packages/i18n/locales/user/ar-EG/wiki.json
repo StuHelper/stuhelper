@@ -50,6 +50,7 @@
   "wiki.requestReview": "طلب المراجعة قبل النشر",
   "wiki.merge": "قارن أحدث إصدار بتعديلاتك وادمجها يدويًا قبل إعادة الإرسال.",
   "wiki.reload": "إعادة التحميل وتجاهل التعديلات المحلية",
+  "wiki.deleteDraftConfirm": "هل تريد حذف المسودة «{title}»؟ آخر تحديث في {time}.",
   "wiki.wiki_submit": "مقترح مقالة",
   "wiki.wiki_report": "بلاغ عن مقالة",
   "wiki.superseded": "حل محله إصدار أحدث",

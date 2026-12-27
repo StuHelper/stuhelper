@@ -77,6 +77,13 @@ it('uses the kind quick action and requires real categories and nonblank reasons
   expect(needsCategory('reject', { ...spec, quick_approve: 'approve' })).toBe(true)
 })
 
+it('requires a category for hiding a Wiki page but not for dismissing a report or proposal', () => {
+  const report = { ...spec, module: 'wiki', kind: 'wiki_report', quick_approve: '' }
+  expect(needsCategory('reject', report)).toBe(false)
+  expect(needsCategory('reject', { ...report, kind: 'wiki_submit' })).toBe(false)
+  expect(needsCategory('hide', report)).toBe(true)
+})
+
 it('only exempts direct community actions from a violation category', () => {
   const form = { decision: 'hide', reason: 'audit' }
   expect(validDecision(principal(), ['hide'], form, undefined, 'community')).toBe(true)
@@ -316,6 +323,57 @@ it('recovers a 409 with a fresh revision and discards the reveal', async () => {
   expect(unlink).toHaveBeenCalledOnce()
   expect(state.form).toMatchObject({ decision: '', category: '', reason: '' })
   expect(state.model).toMatchObject({ author: null })
+  page.onUnload()
+})
+
+it('uses the Wiki task preview and retries the admin filter after a transient failure', async () => {
+  const labelPath = '/api/v1/admin/schools/east/wiki/moderation/sections'
+  const section = { id, names: { 'zh-CN': 'Guide' }, slug: 'guide' }
+  const grant = { ...scope, module: 'wiki', group_id: 'wiki.' + id, permission: 'moderation.decide' }
+  const kind = { ...spec, module: 'wiki', kind: 'wiki_report', quick_approve: '' }
+  const task = { ...grant, id, state: 'waiting', content_kind: kind.kind, preview: { section } }
+  const paths: string[] = []
+  vi.stubGlobal('wx', {
+    request(o: WechatRequestOptions) {
+      const path = new URL(o.url).pathname
+      paths.push(path)
+      const body = path.endsWith('/summary')
+        ? { kinds: [kind], modules: ['wiki'], waiting: 1 }
+        : path === labelPath
+          ? { items: [section] }
+          : path.endsWith('/tasks') ? { items: [task] } : task
+      queueMicrotask(() => {
+        if (path === labelPath && paths.filter((p) => p === labelPath).length === 1)
+          return o.fail({ errMsg: 'request:fail timeout' })
+        o.success({
+          statusCode: 200,
+          header: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' },
+          data: new TextEncoder().encode(JSON.stringify(body)).buffer,
+        })
+      })
+      return { abort: vi.fn() }
+    },
+  })
+  const { session } = await import('../../runtime/session')
+  const { screen } = await import('../../runtime/page')
+  const { queue } = await import('./queue')
+  session.principal = { ...principal(), grants: [grant] }
+  session.school = 'east'
+  session.capabilities = ['moderation', 'wiki']
+  session.access = 'access'
+  const state: Record<string, unknown> = {}
+  const page = Object.assign(screen('triage', (v) => queue(v)), {
+    query: {}, busy: false,
+    setData(data: Record<string, unknown>) { Object.assign(state, data) },
+  })
+  page.onLoad({ school: 'east' })
+  page.onShow()
+  await vi.waitFor(() => expect(state.model).toMatchObject({ details: { scope: 'east · north · Guide' } }))
+  expect(paths.filter((path) => path.endsWith('/sections'))).toEqual([labelPath])
+  await page.perform('tasks')
+  expect(state.model).toMatchObject({ boards: [{ value: '' }, { value: grant.group_id, label: 'Guide' }] })
+  await page.perform('tasks')
+  expect(paths.filter((path) => path.endsWith('/sections'))).toEqual([labelPath, labelPath])
   page.onUnload()
 })
 

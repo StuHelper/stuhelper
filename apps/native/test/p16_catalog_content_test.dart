@@ -500,8 +500,12 @@ class _Content extends MobileFixture {
               'compare.mobileEmpty': 'Pick a course',
             },
           },
-          protectedContentBuilder: (_, child, {required sliver}) =>
-              KeyedSubtree(key: const ValueKey('protected'), child: child),
+          protectedContentBuilder: (
+            _,
+            child, {
+            required sliver,
+            required active,
+          }) => KeyedSubtree(key: const ValueKey('protected'), child: child),
         ),
       ],
     );

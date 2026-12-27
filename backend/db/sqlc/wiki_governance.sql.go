@@ -158,6 +158,38 @@ func (q *Queries) WikiLockSection(ctx context.Context, arg WikiLockSectionParams
 	return column_1, err
 }
 
+const wikiModerationSections = `-- name: WikiModerationSections :many
+SELECT jsonb_build_object('id',w.id,'slug',w.slug,'names',w.names)::jsonb
+FROM core.wiki_sections w JOIN core.schools s ON s.id=w.school_id
+WHERE s.slug=$1 AND ('*'=ANY($2::text[]) OR 'wiki.'||w.id::text=ANY($2::text[]))
+ORDER BY w.sort_order,w.id
+`
+
+type WikiModerationSectionsParams struct {
+	School string   `json:"school"`
+	Groups []string `json:"groups"`
+}
+
+func (q *Queries) WikiModerationSections(ctx context.Context, arg WikiModerationSectionsParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, wikiModerationSections, arg.School, arg.Groups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var column_1 []byte
+		if err := rows.Scan(&column_1); err != nil {
+			return nil, err
+		}
+		items = append(items, column_1)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const wikiMove = `-- name: WikiMove :exec
 UPDATE core.wiki_pages SET section_id=$1::text::uuid,campus_id=nullif($2::text,'')::uuid,
  parent_id=nullif($3::text,'')::uuid,sort_order=$4,revision=revision+1,updated_at=now()

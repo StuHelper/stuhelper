@@ -1402,6 +1402,7 @@ const messagesfrFR = <String, String>{
   "wiki.closed": "Clôturée",
   "wiki.comparing": "Comparaison…",
   "wiki.complete": "Saisissez [[ pour rechercher et lier une page du wiki de l’établissement",
+  "wiki.deleteDraftConfirm": "Supprimer le brouillon « {title} » ? Dernière modification le {time}.",
   "wiki.directory": "Répertoire des articles",
   "wiki.draft": "Brouillon privé",
   "wiki.edit": "Modifier la page",

@@ -118,6 +118,7 @@ import 'models/decide_input_body.dart' show DecideInputBody;
 import 'models/decide_request_body.dart' show DecideRequestBody;
 import 'models/decision_page.dart' show DecisionPage;
 import 'models/decision_receipt.dart' show DecisionReceipt;
+import 'models/delete_draft_input_body.dart' show DeleteDraftInputBody;
 import 'models/delete_moderation_rule_request.dart' show DeleteModerationRuleRequest;
 import 'models/delete_moderation_term_request.dart' show DeleteModerationTermRequest;
 import 'models/deletion_notice.dart' show DeletionNotice;
@@ -418,6 +419,7 @@ import 'models/wiki_entries.dart' show WikiEntries;
 import 'models/wiki_expected.dart' show WikiExpected;
 import 'models/wiki_governance_result.dart' show WikiGovernanceResult;
 import 'models/wiki_history.dart' show WikiHistory;
+import 'models/wiki_moderation_sections.dart' show WikiModerationSections;
 import 'models/wiki_page.dart' show WikiPage;
 import 'models/wiki_patrol.dart' show WikiPatrol;
 import 'models/wiki_placement.dart' show WikiPlacement;
@@ -4988,6 +4990,33 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required RevokeDelegationInputBody body,
+  });
+  Future<WikiModerationSections> _listWikiModerationSectionsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/wiki/moderation/sections",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return WikiModerationSections.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/wiki/moderation/sections')
+  Future<WikiModerationSections> listWikiModerationSections({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
   });
   Future<AdminWikiPage> _getAdminWikiPageWithOptions({
     Map<String, Object?> extra = const {},
@@ -12322,27 +12351,36 @@ abstract class ApiClient {
     Options? options,
     required String school,
     required String id,
+    required DeleteDraftInputBody body,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
     );
     await _transport.request<dynamic>(
       "/api/v1/schools/" + school.toString() + "/wiki/me/drafts/" + id.toString(),
       options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
   }
 
   @DELETE('/api/v1/schools/{school}/wiki/me/drafts/{id}')
+  @Headers({'Content-Type': 'application/json'})
   Future<void> deleteMyWikiDraft({
     @Extras() Map<String, Object?> extra = const {},
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('school') required String school,
     @Path('id') required String id,
+    @Body() required DeleteDraftInputBody body,
   });
   Future<List<int>> getMyWikiDraftImage({
     Map<String, Object?> extra = const {},
@@ -15601,6 +15639,28 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<WikiModerationSections> listWikiModerationSections({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.listWikiModerationSections(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _listWikiModerationSectionsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
           );
   }
 
@@ -19566,6 +19626,7 @@ class _ApiClientWithOptions extends _ApiClient {
     Options? options,
     required String school,
     required String id,
+    required DeleteDraftInputBody body,
   }) {
     return options == null
         ? super.deleteMyWikiDraft(
@@ -19574,6 +19635,7 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             id: id,
+            body: body,
           )
         : _deleteMyWikiDraftWithOptions(
             extra: extra,
@@ -19581,6 +19643,7 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             id: id,
+            body: body,
           );
   }
 

@@ -1402,6 +1402,7 @@ const messagesenUS = <String, String>{
   "wiki.closed": "Closed",
   "wiki.comparing": "Comparing…",
   "wiki.complete": "Type [[ to find and link a school Wiki page",
+  "wiki.deleteDraftConfirm": "Delete the draft “{title}”? Last updated {time}.",
   "wiki.directory": "Article directory",
   "wiki.draft": "Private draft",
   "wiki.edit": "Edit page",

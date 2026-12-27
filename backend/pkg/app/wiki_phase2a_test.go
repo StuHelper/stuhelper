@@ -263,15 +263,21 @@ func TestWiki2Governance(t *testing.T) {
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now()+interval '2 days' WHERE username='member'")
 	work := decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
 	if work.Mode != "read_only" ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Draft: d.ID}) ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID}) {
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Draft == d.ID && item.Title == d.Title && item.DraftRevision == d.Revision && item.Updated.Equal(d.Updated)
+		}) ||
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Submission == sub.SubmissionID && item.Title == "Wiki edit" && !item.Updated.IsZero() && item.DraftRevision == 0
+		}) {
 		t.Fatal(work)
 	}
-	m.do("DELETE", wikiBase+"me/drafts/"+d.ID, "", 204)
+	m.do("DELETE", wikiBase+"me/drafts/"+d.ID, fmt.Sprintf(`{"expected_draft_revision":%d}`, d.Revision), 204)
 	m.do("POST", wikiBase+"me/submissions/"+sub.SubmissionID+"/withdraw", "", 200)
 	work = decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
 	if slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool { return item.Draft == d.ID }) ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID, Decision: "withdrawn"}) {
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Submission == sub.SubmissionID && item.Decision == "withdrawn"
+		}) {
 		t.Fatal(work)
 	}
 	f.count(1, `SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed' AND search_text='' AND payload='{}'`, sub.TaskID)
@@ -409,12 +415,23 @@ func TestWiki2PrivateImagesAndReplay(t *testing.T) {
 	}
 	f.count(0, `SELECT count(*) FROM platform.idempotency_replays WHERE response_body::text LIKE '%draft only%'`)
 	a.do("GET", wikiBase+"pages/"+first.Page.ShortCode+"/edit-context", "", 404)
-	m.do("DELETE", wikiBase+"me/drafts/"+first.Draft.ID, "", 204)
+	m.do("DELETE", wikiBase+"me/drafts/"+first.Draft.ID, `{"expected_draft_revision":1}`, 204)
 	keyed.do("POST", wikiBase+"pages", body, 404)
 	asset := wikiUpload(m, testPNGBytes(t, 17, 17, color.RGBA{B: 150, A: 255}), false, 200)
 	d := f.draft()
 	input := fmt.Sprintf(`{"expected_draft_revision":1,"markdown":"![map](wiki-asset://%s)"}`, asset.Asset)
-	m.do("PUT", wikiBase+"me/drafts/"+d.ID, input, 200)
+	mine := wikiBase + "me/drafts/" + d.ID
+	saved := decode[wiki.WikiDraft](t, m.do("PUT", mine, input, 200))
+	m.do("DELETE", mine, "{}", 422)
+	got := m.do("DELETE", mine, `{"expected_draft_revision":1}`, 409)
+	if !strings.Contains(got.Body.String(), "wiki_draft_changed") {
+		t.Fatal(got.Body.String())
+	}
+	if current := decode[wiki.WikiDraft](t, m.do("GET", mine, "", 200)); current.Revision != 2 || current.Markdown != saved.Markdown {
+		t.Fatal(current)
+	}
+	m.do("GET", mine+"/images/"+asset.Asset, "", 200)
+	f.count(1, "SELECT count(*) FROM core.wiki_draft_images WHERE draft_id=$1 AND asset_id=$2", d.ID, asset.Asset)
 	preview := func(c client, code string) {
 		t.Helper()
 		c.do("POST", wikiBase+"preview", fmt.Sprintf(`{"short_code":%q,"markdown":"![map](wiki-asset://%s)"}`, code, asset.Asset), 422)

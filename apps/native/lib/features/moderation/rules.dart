@@ -138,6 +138,7 @@ extension Rights on CardTarget {
 bool needsCategory(String action, KindSpec? kind, String module) {
   if (kind == null && module == 'community') return false;
   if (kind?.kind == 'wiki_submit' && action == 'approve') return false;
+  if (kind?.module == 'wiki' && action == 'reject') return false;
   if (kind != null &&
       kind.quickApprove.isNotEmpty &&
       kind.quickApprove == action) {

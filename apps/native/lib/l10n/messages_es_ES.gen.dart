@@ -1402,6 +1402,7 @@ const messagesesES = <String, String>{
   "wiki.closed": "Cerrada",
   "wiki.comparing": "Comparando…",
   "wiki.complete": "Escribe [[ para buscar e insertar enlaces a artículos de la wiki del centro",
+  "wiki.deleteDraftConfirm": "¿Eliminar el borrador «{title}»? Última actualización el {time}.",
   "wiki.directory": "Directorio de artículos",
   "wiki.draft": "Borrador privado",
   "wiki.edit": "Editar artículo",

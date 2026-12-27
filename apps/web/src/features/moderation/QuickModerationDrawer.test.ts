@@ -25,8 +25,9 @@ vi.mock('../../shared/ui/AppSelect.vue', () => ({
   }),
 }))
 
-it('requires a category to hide reported content but omits it on dismissal and refreshes my posts', async () => {
-  const kind = 'community_post_report'
+it.each(['community_post_report', 'wiki_report', 'wiki_submit'])('omits the category on dismissal of %s and refreshes the target', async (kind) => {
+  const module = kind.startsWith('wiki_') ? 'wiki' : 'community'
+  const task = { id: 'task', module, revision: 1, ticket_no: 'T1', content_kind: kind }
   const writes: unknown[] = []
   vi.stubGlobal('fetch', async (request: Request) => {
     if (request.method === 'POST') {
@@ -34,15 +35,16 @@ it('requires a category to hide reported content but omits it on dismissal and r
       return Response.json({})
     }
     if (new URL(request.url).pathname.endsWith('/summary'))
-      return Response.json({ kinds: [{ kind, actions: ['reject', 'hide'], quick_approve: 'reject' }] })
-    return Response.json({ items: [{ id: 'task', revision: 1, ticket_no: 'T1', content_kind: kind }] })
+      return Response.json({ kinds: [{ kind, actions: ['reject', kind === 'wiki_submit' ? 'approve' : 'hide'], quick_approve: module === 'community' ? 'reject' : '' }] })
+    if (new URL(request.url).pathname.endsWith('/tasks/task')) return Response.json({ ...task, preview: { title: 'Wiki article' } })
+    return Response.json({ items: [task] })
   })
   let rt!: ReturnType<typeof useRuntime>
   const root = defineComponent(() => {
     rt = useRuntime()
     return () =>
       h(QuickModerationDrawer, {
-        module: 'community',
+        module,
         target: { id: 'post', school: 'east', state: 'published', revision: 1 },
         rights: { decide: true, direct: false, reveal: undefined },
       })
@@ -57,20 +59,22 @@ it('requires a category to hide reported content but omits it on dismissal and r
   app.mount(host)
   try {
     rt.client.setQueryData(['my-posts'], {})
-    rt.client.setQueryData(['community-detail'], {})
+    rt.client.setQueryData([module + '-detail'], {})
     await vi.waitFor(() => expect(host.textContent).toContain('T1'))
     host.querySelector<HTMLButtonElement>('button[aria-pressed]')!.click()
-    await nextTick()
+    await vi.waitFor(() => expect(host.querySelector('select')).toBeTruthy())
     const reason = host.querySelector('textarea')!
     reason.value = 'Reviewed'
     reason.dispatchEvent(new Event('input'))
     const submit = host.querySelector<HTMLButtonElement>('button[type=submit]')!
     const action = host.querySelector('select')!
-    action.value = 'hide'
-    action.dispatchEvent(new Event('change'))
-    await nextTick()
-    expect(submit.disabled).toBe(true)
-    expect(host.querySelector('select[required]')).toBeTruthy()
+    if (kind !== 'wiki_submit') {
+      action.value = 'hide'
+      action.dispatchEvent(new Event('change'))
+      await nextTick()
+      expect(submit.disabled).toBe(true)
+      expect(host.querySelector('select[required]')).toBeTruthy()
+    }
     action.value = 'reject'
     action.dispatchEvent(new Event('change'))
     await nextTick()
@@ -78,9 +82,9 @@ it('requires a category to hide reported content but omits it on dismissal and r
     expect(submit.disabled).toBe(false)
     host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await vi.waitFor(() =>
-      expect(rt.client.getQueryState(['community-detail'])?.isInvalidated).toBe(true),
+      expect(rt.client.getQueryState([module + '-detail'])?.isInvalidated).toBe(true),
     )
-    expect(rt.client.getQueryState(['my-posts'])?.isInvalidated).toBe(true)
+    if (module === 'community') expect(rt.client.getQueryState(['my-posts'])?.isInvalidated).toBe(true)
     expect(writes).toEqual([{ action: 'reject', expected_revision: 1, reason: 'Reviewed' }])
   } finally {
     app.unmount()

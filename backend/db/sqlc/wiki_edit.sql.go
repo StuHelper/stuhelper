@@ -185,16 +185,17 @@ func (q *Queries) WikiCreatePage(ctx context.Context, arg WikiCreatePageParams) 
 }
 
 const wikiDeleteDraft = `-- name: WikiDeleteDraft :execrows
-DELETE FROM core.wiki_drafts WHERE id=$1::text::uuid AND owner_id=$2::text::uuid
+DELETE FROM core.wiki_drafts WHERE id=$1::text::uuid AND owner_id=$2::text::uuid AND revision=$3
 `
 
 type WikiDeleteDraftParams struct {
-	ID  string `json:"id"`
-	Uid string `json:"uid"`
+	ID       string `json:"id"`
+	Uid      string `json:"uid"`
+	Expected int32  `json:"expected"`
 }
 
 func (q *Queries) WikiDeleteDraft(ctx context.Context, arg WikiDeleteDraftParams) (int64, error) {
-	result, err := q.db.Exec(ctx, wikiDeleteDraft, arg.ID, arg.Uid)
+	result, err := q.db.Exec(ctx, wikiDeleteDraft, arg.ID, arg.Uid, arg.Expected)
 	if err != nil {
 		return 0, err
 	}
@@ -375,17 +376,18 @@ func (q *Queries) WikiMyReports(ctx context.Context, arg WikiMyReportsParams) ([
 
 const wikiMyWork = `-- name: WikiMyWork :many
 WITH mine AS (
- SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at
+ SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at,d.revision AS draft_revision,d.title
  FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
  WHERE d.owner_id=$1::text::uuid AND s.slug=$2 AND d.expires_at>now()
  UNION ALL
- SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at
+ SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at,NULL,a.title
  FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id
  JOIN core.wiki_pages p ON p.id=a.page_id JOIN core.schools s ON s.id=p.school_id
  WHERE a.author_id=$1::text::uuid AND s.slug=$2
  AND (t.state='waiting' OR t.updated_at>now()-interval '30 days')
 )
-SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action)::jsonb
+SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action,
+ 'draft_revision',draft_revision,'title',title,'updated_at',updated_at)::jsonb
 FROM mine ORDER BY priority,updated_at DESC,short_code LIMIT 120
 `
 
@@ -394,7 +396,7 @@ type WikiMyWorkParams struct {
 	School string `json:"school"`
 }
 
-// Only personal identifiers. Keep every live draft and pending proposal,
+// Use only the author's own titles. Keep every live draft and pending proposal,
 // then the most recent retained decisions.
 func (q *Queries) WikiMyWork(ctx context.Context, arg WikiMyWorkParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, wikiMyWork, arg.Uid, arg.School)

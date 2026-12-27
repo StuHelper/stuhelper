@@ -1402,6 +1402,7 @@ const messagesjaJP = <String, String>{
   "wiki.closed": "終了",
   "wiki.comparing": "比較中…",
   "wiki.complete": "[[ と入力して学内 Wiki の記事を検索し、リンクを挿入できます",
+  "wiki.deleteDraftConfirm": "下書き「{title}」を削除しますか？最終更新日時は {time} です。",
   "wiki.directory": "記事一覧",
   "wiki.draft": "非公開の下書き",
   "wiki.edit": "記事を編集",
