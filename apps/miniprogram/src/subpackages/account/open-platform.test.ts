@@ -712,3 +712,65 @@ it('blocks an altered callback path even when URL normalization would conceal th
     notice: 'openPlatform.authorize.invalidParams',
   })
 })
+
+it('carries the seven opaque OAuth parameters through login and consent exactly once, in memory', async () => {
+  const { page, platform, session, clearSession } = await mount('oauthAuthorize', () => [200, preview], {
+    guest: true, query: { ...oauth, ignored: 'unused' },
+  })
+  const { pendingIntent, cancelIntent, rememberIntent } = await import('../../runtime/intent')
+  const { restoreIntent } = await import('../../runtime/routes')
+  expect(pendingIntent()?.params).toEqual(oauth)
+  session.principal = {
+    id: 'me', display_name: 'Reader', username: 'reader', consent_required: true,
+    is_super_admin: false, permissions: [], grants: [], closure_effective_at: null,
+  }
+  restoreIntent()
+  expect(platform.reLaunch).toHaveBeenLastCalledWith({ url: expect.stringContaining('/pages/consent?') })
+  expect(pendingIntent()?.params).toEqual(oauth)
+  session.principal.consent_required = false
+  restoreIntent()
+  const url = new URL(platform.reLaunch.mock.calls.at(-1)![0].url, 'https://stu.example.org')
+  expect(url.pathname).toBe('/subpackages/account/oauthAuthorize')
+  for (const [key, value] of Object.entries(oauth)) expect(url.searchParams.get(key)).toBe(value)
+  expect(pendingIntent()).toBeUndefined()
+  rememberIntent('oauthAuthorize', oauth, '')
+  cancelIntent()
+  expect(pendingIntent()).toBeUndefined()
+  rememberIntent('oauthAuthorize', oauth, '')
+  clearSession()
+  expect(pendingIntent()).toBeUndefined()
+  expect(platform.setStorageSync).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it('retries the active developer view without erasing edited fields or rotating another secret', async () => {
+  const { page, calls, state } = await mount('developerApps', (r) => {
+    if (r.path === apps) return [200, { items: [client] }]
+    if (r.method === 'GET') return [200, [hook]]
+    return [200, { ...hook, signing_secret: 'only-once' }]
+  })
+  await page.perform('editApp', { id: client.id })
+  page.context!.fill({ name: 'Changed' })
+  await page.perform('load')
+  expect(state.form).toMatchObject({ name: 'Changed' })
+  expect(state.model).toMatchObject({ mode: 'app', editing: true })
+  await page.perform('back')
+  await page.perform('hooks', { id: client.id })
+  const before = calls.length
+  await page.perform('load')
+  expect(calls).toHaveLength(before + 1)
+  expect(calls.at(-1)?.path).toContain('/webhooks')
+  await page.perform('editHook', { id: hook.id })
+  page.context!.fill({ description: 'Local' })
+  await page.perform('load')
+  expect(state.form).toMatchObject({ description: 'Local' })
+  expect(state.model).toMatchObject({ mode: 'hook', editing: true })
+  await page.perform('back')
+  await page.perform('rotateHook', { id: hook.id })
+  await page.perform('reveal')
+  expect(state.model).toMatchObject({ mode: 'secret', secret: 'only-once' })
+  await page.perform('load')
+  expect(state.model).toMatchObject({ mode: 'secret', label: hook.url, secret: '' })
+  expect(calls.filter((r) => r.method === 'POST')).toHaveLength(1)
+  page.onUnload()
+})

@@ -1,5 +1,6 @@
 import { formatInstant, HttpError } from '@stuhelper/client-core'
 import { screen, favorite, violations, options } from '../../runtime/page'
+import { postPhotos } from '../../runtime/image-canvas'
 import { communityCard } from '../../runtime/extensions'
 import { api } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
@@ -16,7 +17,7 @@ const initial = () => ({
   model: {
     post: null,
     items: [],
-    images: [],
+    images: {},
     statuses: [],
     categories: [],
     moderated: [],
@@ -161,34 +162,17 @@ Page(
         }
         project()
       }
-      async function loadImages() {
-        if (!active() || !post) return
-        const images: string[] = []
-        let failed = false
-        for (const image of post.images) {
-          signal.throwIfAborted()
-          try {
-            const file = await v.files.open(
-              '/api/v1/community/posts/' + path.short_code + '/images/' + image.media_asset_id,
-              image.mime_type,
-              image.size_bytes,
-              { inline: true },
-            )
-            if (file.image) images.push(file.image)
-          } catch (error) {
-            if (signal.aborted || (error instanceof HttpError && [401, 403].includes(error.status)))
-              throw error
-            failed = true
-          }
-        }
-        v.set({ images, imagesError: failed })
+      const photos = postPhotos(v)
+      function loadImages() {
+        photos.clear()
+        if (post && active()) photos.mount([post])
       }
       async function load() {
         post = meta = flagged = undefined
         comments = []
         moderated = []
         next = historyNext = undefined
-        v.files.clear()
+        photos.clear()
         target()
         v.set({ ...initial().model, more: false })
         const p =
@@ -208,13 +192,19 @@ Page(
         if (!active()) return
         await list()
         await history()
-        await loadImages()
+      }
+      function rendered() {
+        loadImages()
         if (v.query.section === 'comments') {
           v.query.section = ''
           v.set({ focusComments: true }, () =>
             wx.nextTick(() => v.scroll.revealAnchor('comments', -72)),
           )
         }
+      }
+      async function reload() {
+        await load()
+        rendered()
       }
       async function refreshComments() {
         target()
@@ -224,7 +214,8 @@ Page(
       return {
         load,
         project,
-        conflict: load,
+        rendered,
+        conflict: reload,
         retryMeta: policy,
         retryImages: loadImages,
         more: () => list(true),

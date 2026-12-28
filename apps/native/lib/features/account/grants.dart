@@ -21,133 +21,53 @@ String _translated(BuildContext c, String group, String value) {
 bool _available(BuildContext c, String route) =>
     c.session.member && c.allowed(route);
 
-// A cache-only invalidation accompanies the shared transport's negotiated
-// refresh or challenge. Keep the approved write bound to the same account,
-// permissions and active view; it never populates a reusable cache.
-bool _ownsWrite(SessionController session, ReadScope scope) =>
+// Account mutations survive credential rotation, but never a change of
+// principal, authorization, foreground lifecycle or language.
+typedef _AccountScope = (String, int, int, int, String);
+_AccountScope _accountScope(SessionController session) => (
+  session.http.principal,
+  session.sessionEpoch,
+  session.denialEpoch,
+  session.accountGeneration,
+  session.http.locale,
+);
+
+bool _ownsWrite(SessionController session, _AccountScope scope) =>
+    session.member &&
     session.foreground.value &&
-    session.http.principal == scope.principal &&
-    session.sessionEpoch == scope.sessionEpoch &&
-    session.schoolEpoch == scope.schoolEpoch &&
-    session.denialEpoch == scope.denialEpoch &&
-    session.sensitive.value == scope.sensitiveGeneration &&
-    session.http.locale == scope.locale;
+    _accountScope(session) == scope;
 
 Widget _authorizeEntry(BuildContext c, [VoidCallback? reload]) => ShCompactRow(
   c.title('oauthAuthorize'),
   icon: Icons.verified_user_outlined,
   onTap: () async {
     final session = c.session;
-    final scope = session.captureRead('', 'oauthAuthorize', 0);
+    final scope = _accountScope(session);
     await c.push<void>(c.route('oauthAuthorize'));
     if (c.mounted &&
-        session.accepts(scope) &&
+        _ownsWrite(session, scope) &&
         _available(c, 'oauthAuthorize')) {
       reload?.call();
     }
   },
 );
 
-Widget developerApps(BuildContext c) => const _OpenPage(developer: true);
+Widget developerApps(BuildContext c) => const ScopedRouteContent<void>(
+  'developerApps',
+  _DeveloperApps(),
+  resetOnCacheChange: false,
+);
 
-Widget oauthAuthorize(BuildContext c) =>
-    _OpenPage(developer: false, key: ObjectKey(GoRouterState.of(c).uri));
-
-/// Drop the entire form, retry closure, and any one-time credential together.
-/// Never rebuild an authorization decision from a stale preview on resume.
-class _OpenPage extends StatefulWidget {
-  const _OpenPage({required this.developer, super.key});
-  final bool developer;
-
-  @override
-  State<_OpenPage> createState() => _OpenPageState();
-}
-
-class _OpenPageState extends State<_OpenPage> {
-  late final session = context.session;
-  late ReadScope read = session.captureRead('', 'open_platform', 0);
-  bool fresh = true;
-  int generation = 0;
-
-  static Future<T> write<T>(
-    BuildContext context,
-    Future<T> Function() send,
-  ) async {
-    final page = context.findAncestorStateOfType<_OpenPageState>()!;
-    final session = page.session;
-    void revalidate() {
-      if (page.mounted && _ownsWrite(session, page.read)) {
-        page.read = session.captureRead('', 'open_platform', 0);
-      }
-    }
-
-    session.cacheChanges.addListener(revalidate);
-    try {
-      return await send();
-    } finally {
-      session.cacheChanges.removeListener(revalidate);
-    }
-  }
-
-  @override
-  Widget build(BuildContext c) => ListenableBuilder(
-    listenable: Listenable.merge([
-      session.mediaChanges,
-      session.foreground,
-      session.navigation,
-    ]),
-    builder: (c, _) {
-      Widget wrap(Widget body) => widget.developer ? box(body) : body;
-      final next = session.captureRead('', 'open_platform', 0);
-      if (!session.foreground.value) {
-        read = next;
-        fresh = false;
-        return wrap(const SizedBox.shrink());
-      }
-      if (!TickerMode.valuesOf(c).enabled ||
-          ModalRoute.isCurrentOf(c) == false) {
-        fresh = false;
-        return wrap(const SizedBox.shrink());
-      }
-      if (!_available(
-            c,
-            widget.developer ? 'developerApps' : 'oauthAuthorize',
-          ) ||
-          read.sessionEpoch != next.sessionEpoch ||
-          read.principal != next.principal ||
-          !widget.developer && session.closing) {
-        return wrap(
-          ShEmptyState(
-            c.tr(session.member ? 'error.forbidden' : 'account.signInHint'),
-          ),
-        );
-      }
-      if (read.denialEpoch != next.denialEpoch) {
-        return wrap(
-          ShEmptyState(
-            c.tr('error.forbidden'),
-            action: TextButton(
-              onPressed: () => setState(() {
-                fresh = false;
-                read = session.captureRead('', 'open_platform', 0);
-              }),
-              child: Text(c.tr('common.retry')),
-            ),
-          ),
-        );
-      }
-      if (read != next) {
-        generation++;
-        fresh = false;
-        read = next;
-      }
-      return KeyedSubtree(
-        key: ValueKey((generation, session.closing)),
-        child: widget.developer
-            ? const _DeveloperApps()
-            : _Authorization(request: fresh ? GoRouterState.of(c).uri : null),
-      );
-    },
+Widget oauthAuthorize(BuildContext c) {
+  final uri = GoRouterState.of(c).uri;
+  return ScopedRouteContent<void>(
+    'oauthAuthorize',
+    const _Authorization(request: null),
+    initialChild: _Authorization(request: uri),
+    key: ValueKey(uri),
+    sliver: false,
+    resetOnCacheChange: false,
+    allowClosing: false,
   );
 }
 
@@ -200,6 +120,7 @@ class _GrantCardState extends State<_GrantCard> {
   ) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     final session = context.session;
+    final generation = session.accountGeneration;
     final dialog = DialogRoute<bool>(
       context: context,
       builder: (c) => AlertDialog(
@@ -229,6 +150,9 @@ class _GrantCardState extends State<_GrantCard> {
       ),
     );
     void discard() {
+      if (session.foreground.value && generation == session.accountGeneration) {
+        return;
+      }
       if (dialog.isActive) navigator.removeRoute(dialog);
     }
 
@@ -251,7 +175,7 @@ class _GrantCardState extends State<_GrantCard> {
       return;
     }
     final session = context.session;
-    final scope = session.captureRead('', g.appId, g.grantId);
+    final scope = _accountScope(session);
     bool current() =>
         mounted &&
         _ownsWrite(session, scope) &&

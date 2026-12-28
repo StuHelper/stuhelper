@@ -16,7 +16,7 @@
           <t-button data-action="invite" bind:tap="act" size="small">{{msg['groups.joinByInvite']}}</t-button>
         </view>
         <view class="stack" wx:if="{{!model.mine}}">
-          <t-search shape="round" data-field="q" bind:change="change" value="{{form.q}}" bind:submit="retry" placeholder="{{msg['groups.searchPlaceholder']}}"/>
+          <t-search shape="round" data-field="q" bind:change="change" value="{{form.q}}" data-submit="browse" bind:submit="submitSearch" placeholder="{{msg['groups.searchPlaceholder']}}"/>
           <view class="row">
             <text class="muted">{{msg['groups.kind']}}</text>
             <text wx:for="{{model.filterKinds}}" wx:key="value" data-action="pickKind" data-value="{{item.value}}" class="chip {{form.filterKind===item.value?'selected':''}}" bindtap="act">{{item.label}}</text>

@@ -30,7 +30,7 @@
             <t-tab-panel value="course" label="{{msg['nav.courses']}}"/>
             <t-tab-panel value="teacher" label="{{msg['nav.teachers']}}"/>
           </t-tabs>
-          <t-search shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" bind:submit="retry"/>
+          <t-search shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" data-submit="pick" bind:submit="submitSearch"/>
         </view>
         <block wx:if="{{form.pickKind==='course' && !form.q}}">
           <t-button wx:if="{{!model.showRecent}}" variant="text" size="small" data-action="recent" bind:tap="act">{{msg['academic.launcher.recent']}}</t-button>

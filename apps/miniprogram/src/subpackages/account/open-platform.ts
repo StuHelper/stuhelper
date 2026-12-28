@@ -1,5 +1,5 @@
 import { formatInstant, HttpError } from '@stuhelper/client-core'
-import { http } from '../../runtime/http'
+import { deterministic, http, retryable, type mutation } from '../../runtime/http'
 import { ui } from '../../runtime/i18n'
 import type { View } from '../../runtime/page'
 import { session } from '../../runtime/session'
@@ -22,9 +22,7 @@ export function canWrite() {
 }
 
 export function uncertain(error: unknown) {
-  return (
-    !(error instanceof HttpError) || !error.status || error.status === 408 || error.status >= 500
-  )
+  return !deterministic(error)
 }
 
 export async function removeIfPresent(request: Promise<unknown>) {
@@ -38,6 +36,8 @@ export async function removeIfPresent(request: Promise<unknown>) {
 // Only mutations with a replay key or an idempotent DELETE use this helper.
 // Keep the original immutable input and key, never the response or follow-up GET.
 export function writes(v: View) {
+  const write = retryable(v.signal)
+  let attempt = 0
   let retry: (() => Promise<void>) | undefined
   v.signal.addEventListener('abort', () => {
     retry = undefined
@@ -46,9 +46,10 @@ export function writes(v: View) {
     retry = undefined
     v.set({ uncertain: false })
   }
-  async function run<T>(request: () => Promise<T>, saved: (value: T) => void | Promise<void>) {
+  async function run<T>(request: (params: ReturnType<typeof mutation>) => Promise<T>, saved: (value: T) => void | Promise<void>) {
     if (retry) return
     // The shortest server replay window for these operations is ten minutes.
+    const id = ++attempt
     const expires = Date.now() + 10 * 60_000
     async function send() {
       v.signal.throwIfAborted()
@@ -58,7 +59,7 @@ export function writes(v: View) {
       }
       let result: T
       try {
-        result = await request()
+        result = await write(id, request)
       } catch (error) {
         if (v.signal.aborted) throw error
         if (!uncertain(error)) {

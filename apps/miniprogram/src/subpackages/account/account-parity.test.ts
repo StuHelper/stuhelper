@@ -411,3 +411,13 @@ it('limits rendered sessions and reveals the remaining rows without a duplicate 
   expect(requests).toHaveLength(1)
   page.onUnload()
 })
+
+it('rejects the right legal version with a different digest before showing its contents', async () => {
+  const { page, requests, model, state } = await mount('legalReading', () => [200, old], {
+    slug: 'guide', version: old.version, digest: guide.digest,
+  })
+  expect(requests.map((r) => r.path)).toEqual(['/api/v1/legal/documents/guide/versions/v1.0'])
+  expect(model().doc).toBeNull()
+  expect(state.loadState).toBe('error')
+  page.onUnload()
+})

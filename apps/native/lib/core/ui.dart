@@ -20,7 +20,9 @@ export '../api/generated/api.dart' hide Page;
 export '../l10n/localizations.dart';
 export 'api_client.dart';
 export 'scoped_image.dart';
+export 'scoped_route_content.dart';
 export 'surfaces.dart';
+export 'validators.dart';
 export '../theme/app_theme.dart';
 export 'extensions.dart';
 export 'session_controller.dart';
@@ -97,19 +99,26 @@ extension CampusContext on BuildContext {
     ..showSnackBar(SnackBar(content: Text(tr(key))));
 }
 
-Future<bool> confirm(BuildContext context, String message) async =>
+Future<bool> confirm(
+  BuildContext context,
+  String message, {
+  String? detail,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         scrollable: true,
-        content: Text(c.tr(message)),
+        title: detail == null ? null : Text(c.tr(message)),
+        content: Text(detail ?? c.tr(message)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(c).pop(false),
             child: Text(c.tr('common.cancel')),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(c).pop(true),
+            onPressed: () {
+              if (ModalRoute.isCurrentOf(c) == true) Navigator.of(c).pop(true);
+            },
             child: Text(c.tr('common.confirm')),
           ),
         ],
@@ -196,10 +205,21 @@ List<Widget> extensionErrorActions(
 ];
 
 class Load<T> extends StatefulWidget {
-  const Load(this.load, this.display, {super.key, this.protectedContent})
-    : sliver = false;
-  const Load.sliver(this.load, this.display, {super.key, this.protectedContent})
-    : sliver = true;
+  const Load(
+    this.load,
+    this.display, {
+    super.key,
+    this.protectedContent,
+    this.fallback,
+  }) : sliver = false;
+  const Load.sliver(
+    this.load,
+    this.display, {
+    super.key,
+    this.protectedContent,
+    this.fallback,
+  }) : sliver = true;
+  final Widget? fallback;
   // Set false when the display supplies narrower explicit content scopes.
   final bool? protectedContent;
   final bool sliver;
@@ -239,9 +259,11 @@ class _LoadState<T> extends State<Load<T>> {
     builder: (context, snapshot) {
       Widget wrap(Widget child) => widget.sliver ? box(child) : child;
       if (snapshot.connectionState != ConnectionState.done) {
-        return wrap(const LinearProgressIndicator());
+        return wrap(widget.fallback ?? const LinearProgressIndicator());
       }
-      if (snapshot.hasError) return wrap(ShErrorCard(snapshot.error!, refresh));
+      if (snapshot.hasError) {
+        return wrap(widget.fallback ?? ShErrorCard(snapshot.error!, refresh));
+      }
       Widget display() => widget.display(snapshot.data as T, refresh);
       if (authorization == null ||
           context.findAncestorWidgetOfExactType<ProtectedContentScope>() !=

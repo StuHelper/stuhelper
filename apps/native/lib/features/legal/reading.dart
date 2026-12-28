@@ -84,7 +84,7 @@ class _LegalReadingState extends State<LegalReading> {
   late final session = context.session;
   late final locale = session.http.locale;
   late final epoch = session.sessionEpoch;
-  static final versionPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$');
+  late int accountGeneration;
   PublicLegalDocument? document;
   ({String version, String? digest})? pinned;
   List<PublicLegalVersionSummary>? versions;
@@ -109,6 +109,7 @@ class _LegalReadingState extends State<LegalReading> {
   @override
   void initState() {
     super.initState();
+    accountGeneration = session.accountGeneration;
     scroll.addListener(checkEnd);
     session.sensitive.addListener(invalidate);
     session.foreground.addListener(resume);
@@ -129,7 +130,7 @@ class _LegalReadingState extends State<LegalReading> {
           ? const <String, String>{}
           : GoRouterState.of(context).uri.queryParameters;
       if (query['version'] case final version?) {
-        pinned = (version: version, digest: null);
+        pinned = (version: version, digest: query['digest']);
       }
       history = pinned == null && (widget.history || query['tab'] == 'history');
       started = true;
@@ -161,6 +162,8 @@ class _LegalReadingState extends State<LegalReading> {
   }
 
   void invalidate() {
+    if (accountGeneration == session.accountGeneration) return;
+    accountGeneration = session.accountGeneration;
     setState(() {
       reset();
       error = 'error.forbidden';
@@ -256,14 +259,17 @@ class _LegalReadingState extends State<LegalReading> {
             const [];
         if (!current(id)) return;
         if (rows.any(
-          (v) => !versionPattern.hasMatch(v.version) || v.digest.isEmpty,
+          (v) => !legalVersionPattern.hasMatch(v.version) || v.digest.isEmpty,
         )) {
           throw const FormatException();
         }
         setState(() => versions = rows);
         return;
       }
-      if (version != null && !versionPattern.hasMatch(version.version)) {
+      if (version != null &&
+          (!legalVersionPattern.hasMatch(version.version) ||
+              version.digest != null &&
+                  !digestPattern.hasMatch(version.digest!))) {
         throw const FormatException();
       }
       final doc = version != null
@@ -279,7 +285,7 @@ class _LegalReadingState extends State<LegalReading> {
       if (!current(id)) return;
       if (doc.slug != widget.slug ||
           doc.digest.isEmpty ||
-          !versionPattern.hasMatch(doc.version) ||
+          !legalVersionPattern.hasMatch(doc.version) ||
           (version != null
               ? doc.version != version.version ||
                     version.digest != null && doc.digest != version.digest

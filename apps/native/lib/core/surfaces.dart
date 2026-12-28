@@ -108,7 +108,15 @@ class ProtectedContentScope extends StatefulWidget {
 
 class _ProtectedContentState extends State<ProtectedContentScope> {
   late final session = context.session;
-  late final generation = session.sensitive.value;
+  late final account =
+      context
+          .findAncestorStateOfType<State<ScopedRouteContent<Object?>>>()
+          ?.widget
+          .schoolScoped ==
+      false;
+  int get currentGeneration =>
+      account ? session.accountGeneration : session.sensitive.value;
+  late final generation = currentGeneration;
 
   @override
   Widget build(BuildContext context) {
@@ -121,7 +129,7 @@ class _ProtectedContentState extends State<ProtectedContentScope> {
       builder: (c, _) {
         if (!session.foreground.value ||
             !session.member ||
-            session.sensitive.value != generation) {
+            currentGeneration != generation) {
           const empty = SizedBox.shrink();
           return widget.sliver ? box(empty) : empty;
         }

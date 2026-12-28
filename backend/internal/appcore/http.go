@@ -758,6 +758,7 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	}
 	var current *FileTransferResult
 	var callbacks []func(context.Context, FileTransferOutcome)
+	var pageTransforms []func(context.Context, []byte) ([]byte, error)
 	curIn := in
 	curIn.DeliveryPurpose = DeliveryExplicitExport
 	if in.Inline {
@@ -767,7 +768,7 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(in.DeliveryPurpose)
 	}
 	abortPrevious := func() {
-		if current != nil {
+		if current != nil && current.Body != nil {
 			_ = current.Body.Close()
 		}
 		for _, fn := range callbacks {
@@ -776,13 +777,13 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	}
 	for _, h := range a.fileTransformers {
 		nextOpen := open
-		if current != nil {
-			prev := current
+		if current != nil && current.Body != nil {
+			prev := current.Body
 			nextOpen = func() (io.ReadCloser, error) {
-				if _, err := prev.Body.Seek(0, io.SeekStart); err != nil {
+				if _, err := prev.Seek(0, io.SeekStart); err != nil {
 					return nil, err
 				}
-				return io.NopCloser(prev.Body), nil
+				return io.NopCloser(prev), nil
 			}
 		}
 		res, transformed, err := h.TransformFile(ctx, curIn, nextOpen)
@@ -793,32 +794,62 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		if !transformed {
 			continue
 		}
-		if res == nil || res.Body == nil || res.Size < 0 {
+		if res != nil && res.OnFinish != nil {
+			callbacks = append(callbacks, res.OnFinish)
+		}
+		if res == nil || res.Size < 0 || (in.PDFPage <= 0 && (res.Body == nil || res.TransformPage != nil)) {
 			if res != nil && res.Body != nil {
 				_ = res.Body.Close()
 			}
 			abortPrevious()
 			return nil, false, errors.New("invalid file transfer result")
 		}
-		if current != nil {
-			_ = current.Body.Close()
+		if current == nil {
+			current = &FileTransferResult{Size: in.Size}
 		}
-		if res.OnFinish != nil {
-			callbacks = append(callbacks, res.OnFinish)
+		if res.Body != nil {
+			if current.Body != nil {
+				_ = current.Body.Close()
+			}
+			current.Body, current.Size = res.Body, res.Size
+			curIn.Size = res.Size
+		}
+		if res.TransformPage != nil {
+			pageTransforms = append(pageTransforms, res.TransformPage)
 		}
 		if res.DeliveryPurpose != "" {
 			curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(res.DeliveryPurpose)
 		}
-		res.DeliveryPurpose = curIn.DeliveryPurpose
-		current = res
-		curIn.Size = res.Size
+		current.DeliveryPurpose = curIn.DeliveryPurpose
 	}
 	if current == nil {
 		return nil, false, nil
 	}
-	if _, err := current.Body.Seek(0, io.SeekStart); err != nil {
-		abortPrevious()
-		return nil, false, err
+	if current.Body != nil {
+		if _, err := current.Body.Seek(0, io.SeekStart); err != nil {
+			abortPrevious()
+			return nil, false, err
+		}
+	}
+	if len(pageTransforms) > 0 {
+		current.TransformPage = func(ctx context.Context, png []byte) ([]byte, error) {
+			for _, transform := range pageTransforms {
+				next, err := transform(ctx, png)
+				if err == nil && len(next) == 0 {
+					err = errors.New("empty transformed page")
+				}
+				if err != nil {
+					clear(png)
+					clear(next)
+					return nil, err
+				}
+				if len(png) > 0 && &next[0] != &png[0] {
+					clear(png)
+				}
+				png = next
+			}
+			return png, nil
+		}
 	}
 	if len(callbacks) > 1 {
 		fns := callbacks

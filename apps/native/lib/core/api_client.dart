@@ -10,13 +10,36 @@ import '../api/binary.gen.dart';
 import '../api/generated/api.dart';
 import '../platform/file_bridge.dart';
 import 'extensions.dart';
+import 'validators.dart';
 
 const chunkBytes = 4 * 1024 * 1024;
 const previewLimit = 50 * 1024 * 1024;
 const skipChallengeExtraKey = '_skipChallenge';
+const bestEffortVisitExtraKey = '_bestEffortVisit';
 const _inChallengeZone = #_inChallengeZone;
 const _inRecovery = #_inRecovery;
 const _actionScope = #_actionScope;
+const _accountUpload = 'stuhelper.accountUpload';
+const _accountPaths = [
+  '/api/v1/auth',
+  '/api/v1/profile',
+  '/api/v1/oauth',
+  '/api/v1/users',
+  '/api/v1/me/oauth-grants',
+  '/api/v1/me/developer-apps',
+  '/api/v1/me/feedback',
+  '/api/v1/feedback/tickets',
+  '/api/v1/favorites',
+  '/api/v1/me/review-drafts',
+  '/api/v1/me/reviews',
+  '/api/v1/me/review-votes',
+  '/api/v1/me/resources',
+  '/api/v1/me/groups',
+  '/api/v1/me/recent-courses',
+  '/api/v1/system',
+  '/api/v1/legal',
+  '/api/v1/notifications',
+];
 const _reservedExtraHeaders = {
   'authorization',
   'accept-language',
@@ -24,6 +47,10 @@ const _reservedExtraHeaders = {
   'cookie',
   'x-csrf-token',
 };
+bool isAccountUpload(CreateUploadBodyPurpose purpose) =>
+    purpose == CreateUploadBodyPurpose.profileAvatar ||
+    purpose == CreateUploadBodyPurpose.feedbackAttachment;
+
 bool isPreviewableMime(String mime) => const {
   'application/pdf',
   'image/png',
@@ -147,6 +174,7 @@ class StuHelperApiClient {
     required this.onDenied,
     required this.onForbidden,
     required this.onSensitiveClear,
+    this.onSchoolClear,
     this.onAuthorizationLost,
     this.onCacheClear,
     this.onReadingRequired,
@@ -174,6 +202,7 @@ class StuHelperApiClient {
   final Future<void> Function(String path, bool recovery) onForbidden;
   final void Function(String slug)? onReadingRequired;
   final void Function() onSensitiveClear;
+  final void Function()? onSchoolClear;
   final void Function()? onAuthorizationLost;
   final Future<bool> Function(DioException error, Dio dio)? onChallenge;
   final Map<String, String> Function()? extraHeaders;
@@ -223,7 +252,7 @@ class StuHelperApiClient {
     _schoolRequests.clear();
     _cache.removeWhere((key, _) => key.$2 != null);
     closePreviews();
-    onSensitiveClear();
+    (onSchoolClear ?? onSensitiveClear)();
   }
 
   // Scope an entire async action, including requests started after an await.
@@ -380,18 +409,22 @@ class StuHelperApiClient {
     final epoch = sessionEpoch, schoolVersion = schoolEpoch;
     final owner = principal, generation = denialEpoch;
     final token = cancellation?.cancelToken ?? CancelToken();
+    final accountScoped = isAccountUpload(purpose);
+    final target = schoolSlug ?? school;
+    final extra = {if (accountScoped) _accountUpload: true};
     void checkUpload() {
       if (token.isCancelled) throw token.cancelError!;
       _check(epoch);
-      if (schoolVersion != schoolEpoch) throw StateError('Expired upload');
+      if (!accountScoped && schoolVersion != schoolEpoch) {
+        throw StateError('Expired upload');
+      }
     }
 
     checkUpload();
     var upload = await api.createUpload(
       cancelToken: token,
-      school: purpose == CreateUploadBodyPurpose.feedbackAttachment
-          ? null
-          : schoolSlug ?? (school.isEmpty ? null : school),
+      extra: extra,
+      school: accountScoped || target.isEmpty ? null : target,
       idempotencyKey: nonce(),
       body: CreateUploadBody(
         declaredSize: file.size,
@@ -407,8 +440,8 @@ class StuHelperApiClient {
     final id = upload.id;
     final input = StreamIterator(file.bytes);
     _active.add(token);
-    _schoolRequests.add(token);
-    unawaited(token.whenCancel.then((_) => input.cancel()));
+    if (!accountScoped) _schoolRequests.add(token);
+    token.whenCancel.then((_) => input.cancel()).ignore();
     try {
       var skip = upload.uploadedBytes;
       final buffer = BytesBuilder(copy: false);
@@ -438,6 +471,7 @@ class StuHelperApiClient {
               data: buffer.takeBytes(),
               options: Options(
                 method: endpoint.method,
+                extra: extra,
                 contentType: 'application/octet-stream',
                 headers: {'Upload-Offset': offset},
               ),
@@ -458,16 +492,17 @@ class StuHelperApiClient {
       // separate operation, scoped to the same owner and school only.
       if (upload.assetId == null &&
           sessionEpoch == epoch &&
-          schoolEpoch == schoolVersion &&
+          (accountScoped || schoolEpoch == schoolVersion) &&
           generation == denialEpoch &&
           principal == owner) {
-        api.uploadDELETE(id: id).ignore();
+        api.uploadDELETE(id: id, extra: extra).ignore();
       }
       rethrow;
     } finally {
       _active.remove(token);
       _schoolRequests.remove(token);
-      await input.cancel();
+      // A failing platform stream must not mask the original upload error.
+      await input.cancel().catchError((Object _) {});
     }
     checkUpload();
     onComplete?.call(upload);
@@ -622,9 +657,12 @@ class StuHelperApiClient {
         await body.stream.listen(null).cancel();
         throw StateError('Expired delivery');
       }
+      final limit = coreEndpoint == BinaryEndpoint.getUserAvatar
+          ? 5 << 20
+          : previewLimit;
       if (!download &&
           (int.tryParse(res.headers.value('content-length') ?? '') ?? 0) >
-              previewLimit) {
+              limit) {
         await body.stream.listen(null).cancel();
         throw const FormatException();
       }
@@ -633,8 +671,7 @@ class StuHelperApiClient {
         await for (final bytes in body.stream) {
           checkStream();
           total += bytes.length;
-          if (generation != denialEpoch ||
-              (!download && total > previewLimit)) {
+          if (generation != denialEpoch || (!download && total > limit)) {
             throw const FormatException();
           }
           yield bytes;
@@ -677,13 +714,9 @@ class StuHelperApiClient {
     String url, {
     PreviewCancellation? cancellation,
   }) async {
-    final uri = Uri.tryParse(url);
+    final uri = checkedWebUri(url);
     if (url.length > 1024 ||
         uri == null ||
-        uri.scheme != 'https' ||
-        uri.host.isEmpty ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasFragment ||
         (uri.origin == origin && uri.path.startsWith('/api/'))) {
       throw const FormatException();
     }
@@ -891,21 +924,21 @@ class _SessionDio extends DioForNative {
     final inChallenge =
         Zone.current[_inChallengeZone] == true ||
         request.extra[skipChallengeExtraKey] == true;
+    // A passive history write may be forbidden independently of the course
+    // read. Reject it locally at both headers and decode, retaining normal 401s.
+    final bestEffortVisit =
+        request.extra[bestEffortVisitExtraKey] == true &&
+        request.method == 'POST' &&
+        uri.path.endsWith('/visit');
+    final localForbidden = bestEffortVisit || inChallenge && !session;
+    // A school page can also issue account requests. Match whole path
+    // segments so a sibling endpoint never inherits the exemption.
     final scoped =
-        !auth &&
-        !session &&
-        (action != null ||
-            uri.path != '/api/v1/schools' &&
-                !uri.path.startsWith('/api/v1/auth/') &&
-                !uri.path.startsWith('/api/v1/profile/') &&
-                !uri.path.startsWith('/api/v1/me/developer-apps') &&
-                !uri.path.startsWith('/api/v1/me/feedback/') &&
-                !uri.path.startsWith('/api/v1/favorites/') &&
-                uri.path != '/api/v1/me/review-drafts' &&
-                uri.path != '/api/v1/me/recent-courses' &&
-                !uri.path.startsWith('/api/v1/system/') &&
-                !uri.path.startsWith('/api/v1/legal/') &&
-                !uri.path.startsWith('/api/v1/notifications'));
+        uri.path != '/api/v1/schools' &&
+        request.extra[_accountUpload] != true &&
+        !_accountPaths.any(
+          (base) => uri.path == base || uri.path.startsWith('$base/'),
+        );
     final schoolEpoch = action?.$2 ?? c.schoolEpoch;
     if (scoped) c._schoolRequests.add(request.cancelToken!);
     bool current() =>
@@ -1010,7 +1043,7 @@ class _SessionDio extends DioForNative {
           return;
         }
         if (status == 403) {
-          if (inChallenge && !session) return;
+          if (localForbidden) return;
           final challenge = headers['x-guard-challenge'];
           if (!inChallenge &&
               !challengedOnce &&
@@ -1093,10 +1126,8 @@ class _SessionDio extends DioForNative {
         if (status == 304 && entry != null) {
           final sameEntry = c._cache[key] == entry;
           if (sameEntry) c._cache.remove(key);
-          if (sameEntry &&
-              cacheCurrent() &&
-              generation == c.denialEpoch &&
-              !_noReuse(e.response!.headers)) {
+          if (generation != c.denialEpoch) throw StateError('Access changed');
+          if (sameEntry && cacheCurrent() && !_noReuse(e.response!.headers)) {
             c._cache[key] = entry;
             return Response<T>(
               requestOptions: request,
@@ -1112,7 +1143,7 @@ class _SessionDio extends DioForNative {
         if (status != 401 && status != 403) rethrow;
         if (!sameIdentity()) reject();
         if (status == 403) {
-          if (inChallenge && !session) reject();
+          if (localForbidden) reject();
           if (denial == null &&
               !challengedOnce &&
               !inChallenge &&

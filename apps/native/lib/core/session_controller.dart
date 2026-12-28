@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart' show CancelToken, HttpClientAdapter;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -17,6 +18,7 @@ import '../platform/school_store.dart';
 import 'api_client.dart';
 import 'extensions.dart';
 import 'router.dart' show AppRouteMeta, RouteSchoolSource, routes;
+import 'validators.dart';
 
 const defaultCallback = 'org.stuhelper.app://auth/callback';
 final sessionProvider = NotifierProvider<SessionController, Principal?>(
@@ -126,8 +128,9 @@ class SessionController extends Notifier<Principal?>
 
   final SchoolStore schoolStore;
   final unreadCount = ValueNotifier<int?>(null);
-  UnreadSummary? _unreadSummary;
-  UnreadSummary? get unreadSummary => _unreadSummary;
+  final _unreadSummary = ValueNotifier<UnreadSummary?>(null);
+  ValueListenable<UnreadSummary?> get unreadSummary => _unreadSummary;
+  Future<void>? _readingUnread;
   final reconfirmed = ValueNotifier<({int sessionEpoch, int denialEpoch})?>(
     null,
   );
@@ -136,6 +139,20 @@ class SessionController extends Notifier<Principal?>
   final scrollTop = ValueNotifier<String?>(null);
   final homeRefresh = ValueNotifier(0);
   final foreground = ValueNotifier(true);
+
+  // Background cleanup advances denialEpoch even for a native picker. Keep
+  // the last foreground refusal or change of grants separate from that pause.
+  int _pickerDenial = 0;
+  (int, String, int?, int)? pickerOwner({bool schoolScoped = true}) =>
+      member && !closing
+      ? (
+          sessionEpoch,
+          http.principal,
+          schoolScoped ? schoolEpoch : null,
+          _pickerDenial,
+        )
+      : null;
+
   int get schoolEpoch => http.schoolEpoch;
   bool get closing => user?.closureEffectiveAt != null;
   bool get member => user?.consentRequired == false;
@@ -154,7 +171,7 @@ class SessionController extends Notifier<Principal?>
     Map<String, String> params, {
     required bool scoped,
   }) {
-    const fields = {
+    final fields = {
       'id',
       'kind',
       'code',
@@ -169,6 +186,18 @@ class SessionController extends Notifier<Principal?>
       'course',
       'linked_kind',
       'linked_id',
+      if (route == 'wikiPage') 'anchor',
+      if (route == 'feedback') ...['wikiSchool', 'wikiCode', 'wikiVersion'],
+      if (route == 'publicProfile') 'username',
+      if (route == 'upload') 'directory',
+      if (route == 'publish') ...['campus', 'zone'],
+    };
+    bool valid(String key, String value) => switch ((route, key)) {
+      ('legalReading', 'version') => legalVersionPattern.hasMatch(value),
+      ('legalReading', 'digest') => digestPattern.hasMatch(value),
+      _ =>
+        fields.contains(key) &&
+            RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(value),
     };
     final target =
         routes[route] ??
@@ -185,25 +214,9 @@ class SessionController extends Notifier<Principal?>
       route,
       Map.unmodifiable({
         for (final e in params.entries)
-          if ((fields.contains(e.key) ||
-                  (route == 'wikiPage' && e.key == 'anchor') ||
-                  (route == 'feedback' &&
-                      const {
-                        'wikiSchool',
-                        'wikiCode',
-                        'wikiVersion',
-                      }.contains(e.key)) ||
-                  (route == 'publicProfile' && e.key == 'username') ||
-                  (route == 'legalReading' && e.key == 'version') ||
-                  (route == 'upload' && e.key == 'directory') ||
-                  (route == 'publish' &&
-                      const {'campus', 'zone'}.contains(e.key))) &&
-              RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(e.value))
-            e.key: e.value,
+          if (valid(e.key, e.value)) e.key: e.value,
       }),
-      scoped && RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$').hasMatch(school)
-          ? school
-          : '',
+      scoped && schoolSlugPattern.hasMatch(school) ? school : '',
       _authSeq,
     );
   }
@@ -340,45 +353,50 @@ class SessionController extends Notifier<Principal?>
     }
   }
 
-  void _clearUnread() {
-    _unreadRequest++;
-    _unreadSummary = null;
-    unreadCount.value = null;
+  bool get _canReadUnread =>
+      ref.mounted &&
+      foreground.value &&
+      member &&
+      capabilities.contains('notifications');
+
+  void _setUnread(UnreadSummary? summary) {
+    // Keep existing badge listeners compatible. The full summary drives the inbox.
+    _unreadSummary.value = summary;
+    unreadCount.value = summary?.count;
     unreadError.value = null;
   }
 
-  Future<void> acknowledge(Future<UnreadSummary> receipt) async {
-    final request = ++_unreadRequest;
-    final result = await receipt;
-    if (ref.mounted &&
-        foreground.value &&
-        request == _unreadRequest &&
-        member &&
-        capabilities.contains('notifications')) {
-      _unreadSummary = result;
-      unreadCount.value = result.count;
-      unreadError.value = null;
-    }
+  void _clearUnread() {
+    _unreadRequest++;
+    _readingUnread = null;
+    _setUnread(null);
   }
 
-  Future<void> refreshUnread() async {
-    if (!foreground.value ||
-        !member ||
-        !capabilities.contains('notifications')) {
-      _clearUnread();
-      return;
-    }
+  Future<void> acknowledge(Future<UnreadSummary> receipt) async {
+    _readingUnread = null;
     final request = ++_unreadRequest;
+    final result = await receipt;
+    if (_canReadUnread && request == _unreadRequest) _setUnread(result);
+  }
+
+  Future<void> refreshUnread() {
+    if (!_canReadUnread) {
+      if (ref.mounted) _clearUnread();
+      return Future.value();
+    }
+    return _readingUnread ??= _readUnread(++_unreadRequest);
+  }
+
+  Future<void> _readUnread(int request) async {
     try {
       final summary = await api.getNotificationUnreadCount();
-      if (!ref.mounted || request != _unreadRequest) return;
-      _unreadSummary = summary;
-      unreadCount.value = summary.count;
-      unreadError.value = null;
+      if (_canReadUnread && request == _unreadRequest) _setUnread(summary);
     } catch (e) {
-      if (ref.mounted && request == _unreadRequest) {
+      if (_canReadUnread && request == _unreadRequest) {
         unreadError.value = problemKey(e);
       }
+    } finally {
+      if (request == _unreadRequest) _readingUnread = null;
     }
   }
 
@@ -515,11 +533,15 @@ class SessionController extends Notifier<Principal?>
         }
       },
       onSensitiveClear: clearSensitive,
+      onSchoolClear: _clearContent,
       onCacheClear: () {
         cacheChanges.value++;
         _clearImages();
       },
-      onAuthorizationLost: _clearUnread,
+      onAuthorizationLost: () {
+        if (foreground.value) _pickerDenial = denialEpoch;
+        _clearUnread();
+      },
       onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
       extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
       extraBinaryEndpoints: extraBinaryEndpoints,
@@ -539,6 +561,7 @@ class SessionController extends Notifier<Principal?>
       unawaited(files.clear());
       for (final notifier in [
         reconfirmed,
+        _unreadSummary,
         unreadCount,
         unreadError,
         foreground,
@@ -652,7 +675,16 @@ class SessionController extends Notifier<Principal?>
   @override
   void didHaveMemoryPressure() => http.releaseMemory();
 
+  // School changes retire school content without invalidating account forms.
+  int _accountGeneration = 0;
+  int get accountGeneration => _accountGeneration;
+
   void clearSensitive() {
+    _accountGeneration++;
+    _clearContent();
+  }
+
+  void _clearContent() {
     sensitive.value++;
     cleanup = files.clear();
     _clearImages();
@@ -947,6 +979,7 @@ class SessionController extends Notifier<Principal?>
             previous.consentRequired != next.consentRequired ||
             jsonEncode(previous.grants) != jsonEncode(next.grants))) {
       http.invalidateAuthorization();
+      _pickerDenial = denialEpoch;
     }
     if (previous == null && http.principal != next.id) {
       http.changeSchool('');
@@ -955,11 +988,16 @@ class SessionController extends Notifier<Principal?>
     loginError.value = null;
     state = next;
     if (!member || closing) {
-      push
-          .terminate(
-            closing ? PushTermination.closeAccount : PushTermination.optOut,
-          )
-          .ignore();
+      final detached = push.terminate(
+        closing ? PushTermination.closeAccount : PushTermination.optOut,
+      );
+      // A refusal during bind can itself trigger this recheck.
+      if (closing && _confirming == null) {
+        await detached;
+        if (!ref.mounted || seq != _checkSeq || epoch != sessionEpoch) return;
+      } else {
+        detached.ignore();
+      }
     }
     if (member && (previous == null || previous.consentRequired)) {
       if (capabilities.any(

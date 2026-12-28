@@ -24,8 +24,7 @@ Page(
     async function load() {
       if (write.locked()) return
       grants = []
-      for (const key of Object.keys(v.flags)) delete v.flags[key]
-      v.fill()
+      v.clearFlags()
       project()
       const { data } = await api().GET('/api/v1/me/oauth-grants', { signal })
       signal.throwIfAborted()

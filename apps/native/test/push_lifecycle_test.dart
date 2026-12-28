@@ -32,6 +32,12 @@ class _DelayedPushPort extends FakePushPort {
   }
 
   @override
+  Future<void> stop() async {
+    if (stage == 'stop') await _pause();
+    await super.stop();
+  }
+
+  @override
   Future<bool> requestPermission() async {
     if (stage == 'permission') await _pause();
     return super.requestPermission();
@@ -158,24 +164,96 @@ void main() {
       expect(port.initializations, 1);
     },
   );
-  for (final stage in ['initialize', 'permission']) {
-    test('a late $stage cannot stop a newer opted-in session', () async {
+  for (final reason in [PushTermination.optOut, PushTermination.closeAccount]) {
+    test('${reason.name} unbinds only after a pending bind', () async {
+      final entered = Completer<void>(), release = Completer<void>();
+      final calls = <String>[];
+      final s = controller(
+        Transport((request) async {
+          calls.add(request.method);
+          if (request.method == 'PUT') {
+            entered.complete();
+            await release.future;
+          }
+          return response(null, status: 204);
+        }),
+      );
+      final push = PushCoordinator(FakePushPort(), ApiPushBindings(s.api));
+      final initial = push.configure(consentRequired: false, optIn: true);
+      await entered.future;
+      final done = push.terminate(reason);
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, ['PUT']);
+      release.complete();
+      await Future.wait([initial, done]);
+      expect(calls, ['PUT', 'DELETE']);
+      expect(push.hasBinding, isFalse);
+    });
+  }
+  for (final stage in ['initialize', 'stop']) {
+    test('native $stage cannot overlap a new initialization', () async {
       final port = _DelayedPushPort(stage);
       final bindings = FakePushBindings();
       final push = PushCoordinator(port, bindings);
       final old = push.configure(consentRequired: false, optIn: true);
-      await port.entered.future;
-      await push.terminate(PushTermination.logout);
-      await push.configure(consentRequired: false, optIn: true);
-      expect(push.hasBinding, isTrue);
+      if (stage == 'initialize') {
+        await port.entered.future;
+      } else {
+        await old;
+      }
+      final stopped = push.terminate(PushTermination.logout);
+      if (stage == 'stop') await port.entered.future;
+      final next = push.configure(consentRequired: false, optIn: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(port.stops, 0);
+      expect(port.initializations, 1);
       port.release.complete();
-      await old;
+      await Future.wait([old, stopped, next]);
       expect(port.stops, 1);
-      expect(port.tokenRequests, 1);
+      expect(port.initializations, 2);
+      expect(port.tokenRequests, stage == 'initialize' ? 1 : 2);
+      expect(push.hasBinding, isTrue);
       expect(bindings.bound, isTrue);
     });
-    test('a late $stage completion stops the SDK again after logout', () async {
-      final port = _DelayedPushPort(stage);
+  }
+  test(
+    'logout waits for initialization and stops before requesting permission',
+    () async {
+      final port = _DelayedPushPort('initialize');
+      final bindings = FakePushBindings();
+      final push = PushCoordinator(port, bindings);
+      final pending = push.configure(consentRequired: false, optIn: true);
+      await port.entered.future;
+      final stopped = push.terminate(PushTermination.logout);
+      await Future<void>.delayed(Duration.zero);
+      expect(port.stops, 0);
+      port.release.complete();
+      await Future.wait([pending, stopped]);
+      expect(port.stops, 1);
+      expect(port.permissionRequests, 0);
+      expect(port.tokenRequests, 0);
+      expect(bindings.bound, isFalse);
+    },
+  );
+  test('a late permission cannot stop a newer opted-in session', () async {
+    final port = _DelayedPushPort('permission');
+    final bindings = FakePushBindings();
+    final push = PushCoordinator(port, bindings);
+    final old = push.configure(consentRequired: false, optIn: true);
+    await port.entered.future;
+    await push.terminate(PushTermination.logout);
+    await push.configure(consentRequired: false, optIn: true);
+    expect(push.hasBinding, isTrue);
+    port.release.complete();
+    await old;
+    expect(port.stops, 1);
+    expect(port.tokenRequests, 1);
+    expect(bindings.bound, isTrue);
+  });
+  test(
+    'a late permission completion stops the SDK again after logout',
+    () async {
+      final port = _DelayedPushPort('permission');
       final bindings = FakePushBindings();
       final push = PushCoordinator(port, bindings);
       final pending = push.configure(consentRequired: false, optIn: true);
@@ -187,8 +265,8 @@ void main() {
       expect(port.stops, 2);
       expect(port.tokenRequests, 0);
       expect(bindings.bound, isFalse);
-    });
-  }
+    },
+  );
   test('a late device token cannot bind after logout', () async {
     final port = FakePushPort();
     final bindings = FakePushBindings();

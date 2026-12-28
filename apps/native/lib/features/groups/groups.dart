@@ -5,9 +5,8 @@ import '../community/fields.dart';
 import '../moderation/report.dart';
 import '../moderation/triage.dart';
 
-Widget joinByInvite(BuildContext c, [VoidCallback? refresh]) {
-  final write = CommunityWrite();
-  return Run(c.tr('groups.joinByInvite'), () async {
+Widget joinByInvite(BuildContext c, [VoidCallback? refresh]) => _GroupWrite(
+  (_, _, write) => Run(c.tr('groups.joinByInvite'), () async {
     final s = c.session, generation = s.sensitive.value;
     final code = await prompt(c, c.tr('groups.fields.inviteCode'));
     if (code == null ||
@@ -28,7 +27,21 @@ Widget joinByInvite(BuildContext c, [VoidCallback? refresh]) {
         if (c.mounted && generation == s.sensitive.value) refresh?.call();
       }
     });
-  });
+  }),
+);
+
+// Each action owns its retry key across rebuilds and repeat sheet openings.
+class _GroupWrite extends StatefulWidget {
+  const _GroupWrite(this.buildAction, {super.key});
+  final Widget Function(BuildContext, StateSetter, CommunityWrite) buildAction;
+  @override
+  State<_GroupWrite> createState() => _GroupWriteState();
+}
+
+class _GroupWriteState extends State<_GroupWrite> {
+  final write = CommunityWrite();
+  @override
+  Widget build(BuildContext c) => widget.buildAction(c, setState, write);
 }
 
 String _details(BuildContext c, Group g) => [
@@ -63,6 +76,34 @@ class _DirectoryState extends State<_Directory> {
   @override
   Widget build(BuildContext c) {
     final api = c.session.api, school = c.school, campuses = schoolCampuses(c);
+    final listing = Pages<Group>(
+      (cursor) async {
+        final page = mine
+            ? await api.listMyGroups(cursor: cursor, limit: 20)
+            : await api.listSchoolGroups(
+                school: school,
+                q: query.isEmpty ? null : query,
+                campus: campus.isEmpty ? null : campus,
+                kind: kind.isEmpty ? null : ListSchoolGroupsKind.fromJson(kind),
+                cursor: cursor,
+                limit: 20,
+              );
+        return (items: page.items, next: page.nextCursor);
+      },
+      (g, refresh) => Tile(
+        g.name,
+        caption: _details(c, g),
+        menu: moderationMenu(c, g, refresh),
+        onTap: () async {
+          await c.push<void>(
+            c.route('group', {'code': g.shortCode, 'school': g.school}),
+          );
+          if (mounted) refresh();
+        },
+      ),
+      key: ValueKey((mine, school, kind, campus, query, reset)),
+      emptyKey: mine ? 'groups.emptyMine' : 'groups.empty',
+    );
     return slivers([
       box(
         StackList([
@@ -123,36 +164,13 @@ class _DirectoryState extends State<_Directory> {
           ],
         ]),
       ),
-      Pages<Group>(
-        (cursor) async {
-          final page = mine
-              ? await api.listMyGroups(cursor: cursor, limit: 20)
-              : await api.listSchoolGroups(
-                  school: school,
-                  q: query.isEmpty ? null : query,
-                  campus: campus.isEmpty ? null : campus,
-                  kind: kind.isEmpty
-                      ? null
-                      : ListSchoolGroupsKind.fromJson(kind),
-                  cursor: cursor,
-                  limit: 20,
-                );
-          return (items: page.items, next: page.nextCursor);
-        },
-        (g, refresh) => Tile(
-          g.name,
-          caption: _details(c, g),
-          menu: moderationMenu(c, g, refresh),
-          onTap: () async {
-            await c.push<void>(
-              c.route('group', {'code': g.shortCode, 'school': g.school}),
-            );
-            if (mounted) refresh();
-          },
-        ),
-        key: ValueKey((mine, school, kind, campus, query, reset)),
-        emptyKey: mine ? 'groups.emptyMine' : 'groups.empty',
-      ),
+      if (mine)
+        ScopedRouteContent<void>(
+          'groups',
+          ProtectedContentScope.sliver(child: listing),
+        )
+      else
+        listing,
     ]);
   }
 }
@@ -164,7 +182,7 @@ bool _editable(Group g) =>
 
 Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
   final s = c.session, school = c.school, generation = s.sensitive.value;
-  final campuses = schoolCampuses(c), write = CommunityWrite();
+  final campuses = schoolCampuses(c);
   var name = group?.name ?? '',
       description = group?.description ?? '',
       tags = group?.tags.join(', ') ?? '',
@@ -179,7 +197,11 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
       generation == s.sensitive.value &&
       s.member &&
       !s.closing;
-  Future<void> submit(BuildContext context, {bool archive = false}) async {
+  Future<void> submit(
+    BuildContext context,
+    CommunityWrite write, {
+    bool archive = false,
+  }) async {
     if (!current(context) || (group != null && !_editable(group))) return;
     if (archive &&
         (group?.state != GroupState.published ||
@@ -194,36 +216,51 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
             description.trim().runes.length > 2000)) {
       throw const FormatException();
     }
-    final fields = archive
+    final memberLimit = archive
         ? null
-        : CreateGroupBody(
+        : numberIn(
+            limit,
+            group != null && group.memberCount > 2 ? group.memberCount : 2,
+            2000,
+          );
+    final labels = archive ? null : parseTags(tags, max: 6, length: 32);
+    final create = group == null
+        ? CreateGroupBody(
             name: name.trim(),
             description: description.trim(),
             kind: CreateGroupBodyKind.fromJson(kind),
             joinMode: CreateGroupBodyJoinMode.fromJson(mode),
             visibility: CreateGroupBodyVisibility.fromJson(visibility),
-            campusId: group == null && campus.isNotEmpty ? campus : null,
-            memberLimit: numberIn(
-              limit,
-              group != null && group.memberCount > 2 ? group.memberCount : 2,
-              2000,
-            ),
-            tags: parseTags(tags, max: 6, length: 32),
+            campusId: campus.isEmpty ? null : campus,
+            memberLimit: memberLimit!,
+            tags: labels!,
+          )
+        : null;
+    final update = group == null
+        ? null
+        : archive
+        ? UpdateGroupBody(expectedRevision: group.revision, archive: true)
+        : UpdateGroupBody(
+            expectedRevision: group.revision,
+            name: name.trim(),
+            description: description.trim(),
+            kind: UpdateGroupBodyKind.fromJson(kind),
+            joinMode: UpdateGroupBodyJoinMode.fromJson(mode),
+            visibility: UpdateGroupBodyVisibility.fromJson(visibility),
+            memberLimit: memberLimit,
+            tags: labels,
           );
-    await write.run([archive, fields?.toJson()], (key) async {
+    await write.run(create?.toJson() ?? update!.toJson(), (key) async {
       final receipt = group == null
           ? await s.api.createGroup(
               school: school,
               idempotencyKey: key,
-              body: fields!,
+              body: create!,
             )
           : await s.api.updateGroup(
               id: group.id,
               idempotencyKey: key,
-              body: UpdateGroupBody.fromJson({
-                'expected_revision': group.revision,
-                if (archive) 'archive': true else ...fields!.toJson(),
-              }),
+              body: update!,
             );
       if (!context.mounted || !current(context)) return;
       context.pop();
@@ -243,8 +280,8 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
     });
   }
 
-  return StatefulBuilder(
-    builder: (context, set) => StackList([
+  return _GroupWrite(
+    (context, set, write) => StackList([
       Input(c.tr('groups.fields.name'), (v) => name = v, initial: name),
       Input(
         c.tr('groups.fields.description'),
@@ -280,9 +317,12 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
         for (final v in CreateGroupBodyVisibility.values)
           v.value: c.tr('groups.visibilities.${v.value}'),
       }, (v) => set(() => visibility = v)),
-      Run(c.tr('common.submit'), () => submit(context), filled: true),
+      Run(c.tr('common.submit'), () => submit(context, write), filled: true),
       if (group?.state == GroupState.published)
-        Run(c.tr('groups.archiveAction'), () => submit(context, archive: true)),
+        Run(
+          c.tr('groups.archiveAction'),
+          () => submit(context, write, archive: true),
+        ),
       TextButton(
         onPressed: () => context.pop(),
         child: Text(c.tr('common.cancel')),
@@ -293,7 +333,7 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
 
 Widget group(BuildContext c) {
   final code = c.param('code');
-  if (!RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
+  if (!shortCodePattern.hasMatch(code)) {
     return box(ShEmptyState(c.tr('error.invalid')));
   }
   return _GroupDetail(code);
@@ -746,59 +786,62 @@ class _InvitesState extends State<_Invites> {
 }
 
 Widget announcement(BuildContext c, Group g, VoidCallback refresh) =>
-    Run(c.tr('groups.newAnnouncement'), () async {
-      var title = '', body = '', pin = false;
-      final s = c.session,
-          generation = s.sensitive.value,
-          write = CommunityWrite();
-      await panel(
-        c,
-        c.tr('groups.newAnnouncement'),
-        StatefulBuilder(
-          builder: (context, set) => StackList([
-            Input(c.tr('groups.fields.announcementTitle'), (v) => title = v),
-            Input(
-              c.tr('groups.fields.announcementBody'),
-              (v) => body = v,
-              multiline: true,
-            ),
-            SwitchListTile(
-              value: pin,
-              onChanged: (v) => set(() => pin = v),
-              title: Text(c.tr('groups.pinAnnouncement')),
-            ),
-            Run(c.tr('groups.publishAnnouncement'), () async {
-              if (title.trim().isEmpty ||
-                  title.runes.length > 120 ||
-                  body.trim().isEmpty ||
-                  body.runes.length > 4000) {
-                throw const FormatException();
-              }
-              if (!c.mounted || generation != s.sensitive.value || s.closing) {
-                return;
-              }
-              final input = CreateAnnouncementBody(
-                title: title.trim(),
-                body: body.trim(),
-                pinned: pin,
-              );
-              await write.run(input.toJson(), (key) async {
-                await s.api.createGroupAnnouncement(
-                  id: g.id,
-                  idempotencyKey: key,
-                  body: input,
-                );
-                if (!context.mounted ||
-                    !c.mounted ||
-                    s.sensitive.value != generation) {
+    _GroupWrite(
+      (_, _, write) => Run(c.tr('groups.newAnnouncement'), () async {
+        var title = '', body = '', pin = false;
+        final s = c.session, generation = s.sensitive.value;
+        await panel(
+          c,
+          c.tr('groups.newAnnouncement'),
+          StatefulBuilder(
+            builder: (context, set) => StackList([
+              Input(c.tr('groups.fields.announcementTitle'), (v) => title = v),
+              Input(
+                c.tr('groups.fields.announcementBody'),
+                (v) => body = v,
+                multiline: true,
+              ),
+              SwitchListTile(
+                value: pin,
+                onChanged: (v) => set(() => pin = v),
+                title: Text(c.tr('groups.pinAnnouncement')),
+              ),
+              Run(c.tr('groups.publishAnnouncement'), () async {
+                if (title.trim().isEmpty ||
+                    title.runes.length > 120 ||
+                    body.trim().isEmpty ||
+                    body.runes.length > 4000) {
+                  throw const FormatException();
+                }
+                if (!c.mounted ||
+                    generation != s.sensitive.value ||
+                    s.closing) {
                   return;
                 }
-                context.pop();
-                c.toast('groups.announcementCreated');
-                refresh();
-              });
-            }, filled: true),
-          ]),
-        ),
-      );
-    });
+                final input = CreateAnnouncementBody(
+                  title: title.trim(),
+                  body: body.trim(),
+                  pinned: pin,
+                );
+                await write.run(input.toJson(), (key) async {
+                  await s.api.createGroupAnnouncement(
+                    id: g.id,
+                    idempotencyKey: key,
+                    body: input,
+                  );
+                  if (!context.mounted ||
+                      !c.mounted ||
+                      s.sensitive.value != generation) {
+                    return;
+                  }
+                  context.pop();
+                  c.toast('groups.announcementCreated');
+                  refresh();
+                });
+              }, filled: true),
+            ]),
+          ),
+        );
+      }),
+      key: ValueKey(g.id),
+    );

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/ui.dart';
@@ -43,6 +46,13 @@ const scores = {
 
 class AcademicFixture extends MobileFixture {
   bool conflict = false;
+  bool rotateSearch = false;
+  StreamController<Uint8List>? pendingVisit;
+  bool denyVisit = false;
+  bool challengeVisit = false;
+  bool rotateVisit = false;
+  bool manageHomepage = false;
+  bool hasRecent = false;
   @override
   ResponseBody handle(RequestOptions o) {
     final p = o.uri.path;
@@ -100,7 +110,30 @@ class AcademicFixture extends MobileFixture {
           ..remove('recommendation'),
       });
     }
-    if (p.endsWith('/visit')) return ok({'course_id': 'course-0'});
+    if (p.endsWith('/visit')) {
+      if (rotateVisit) {
+        rotateVisit = false;
+        return ok({'code': 'unauthorized'}, 401);
+      }
+      if (denyVisit) {
+        final denied = ok({'code': 'forbidden'}, 403);
+        if (challengeVisit) {
+          denied.headers['x-guard-challenge'] = ['mode=member;scope=write'];
+        }
+        return denied;
+      }
+      if (pendingVisit case final pending?) {
+        calls.add(o);
+        return ResponseBody(
+          pending.stream,
+          503,
+          headers: {
+            'content-type': ['application/json'],
+          },
+        );
+      }
+      return ok({'course_id': 'course-0'});
+    }
     if (p.endsWith('/offerings') || p.endsWith('/enrollments')) {
       return ok(<Object>[]);
     }
@@ -120,11 +153,26 @@ class AcademicFixture extends MobileFixture {
         ],
       });
     }
+    if (p.endsWith('/media/uploads')) {
+      return ok({
+        'id': 'upload',
+        'filename': 'portrait.png',
+        'declared_size': 5,
+        'uploaded_bytes': 5,
+        'state': 'ready',
+        'asset_id': 'photo-asset',
+      });
+    }
+    if (p.endsWith('/homepage/requests')) {
+      return o.method == 'POST'
+          ? ok({'task_id': 'photo-receipt'})
+          : ok(<Object>[]);
+    }
     if (p.endsWith('/homepage')) {
       return ok({
         'teacher_id': 'teacher',
         'teacher_short_code': '2234567890',
-        'can_manage': false,
+        'can_manage': manageHomepage,
         'page_visibility': 'visible',
         'contacts_available': false,
         'contacts_revealed': false,
@@ -177,12 +225,35 @@ class AcademicFixture extends MobileFixture {
         'term_teacher_ids': {'term': <Object>[]},
       });
     }
+    if (p.endsWith('/search') && rotateSearch) {
+      rotateSearch = false;
+      return ok({}, 401);
+    }
     if (p.endsWith('/search') ||
         p.endsWith('/reviews') ||
         p.endsWith('/popular')) {
       return ok({'items': <Object>[], 'next_cursor': ''});
     }
-    if (p.endsWith('/recent-courses')) return ok(<Object>[]);
+    if (p.endsWith('/recent-courses')) {
+      if (o.method == 'DELETE') {
+        calls.add(o);
+        hasRecent = false;
+        return response(null, status: 204);
+      }
+      return ok([
+        if (hasRecent)
+          {
+            'course_code': 'M101',
+            'course_id': 'course-0',
+            'department': 'Math',
+            'english_name': '',
+            'name': 'Linear Algebra',
+            'school': 'west',
+            'short_code': '1234567890',
+            'visited_at': sampleTime,
+          },
+      ]);
+    }
     if (p.endsWith('/review-votes')) {
       return ok({
         'items': [
@@ -233,6 +304,238 @@ Future<void> tap(WidgetTester t, Finder f) async {
 }
 
 void main() {
+  testWidgets(
+    'a negotiated 401 preserves selected comparisons and campus visits',
+    (t) async {
+      final f = AcademicFixture();
+      await f.open(t, '/compare?school=west&kind=teacher&id=teacher');
+      expect(find.byType(InputChip), findsOneWidget);
+      recordCampusVisit(
+        f.session,
+        school: 'west',
+        kind: 'teacher',
+        code: '2234567890',
+        title: 'A. Lin',
+      );
+      final before = f.session.cacheEpoch;
+      f.rotateSearch = true;
+      final search = f.session.api.searchCatalog(q: 'rotate');
+      await t.pumpAndSettle();
+      await search;
+      expect(f.session.cacheEpoch, before + 1);
+      expect(campusVisits(f.session, 'west').single.title, 'A. Lin');
+      expect(find.byType(InputChip), findsOneWidget);
+      f.session.clearSensitive();
+      await t.pumpAndSettle();
+      expect(campusVisits(f.session, 'west'), isEmpty);
+      expect(find.byType(InputChip), findsNothing);
+    },
+  );
+
+  for (final fromCompare in [false, true]) {
+    testWidgets(
+      'clearing recent courses from ${fromCompare ? "compare" : "history"} preserves teacher visits',
+      (t) async {
+        final f = AcademicFixture()..hasRecent = true;
+        await f.open(
+          t,
+          fromCompare ? '/compare?school=west&kind=course' : '/recentCourses',
+        );
+        for (final kind in ['teacher', 'course']) {
+          recordCampusVisit(
+            f.session,
+            school: 'west',
+            kind: kind,
+            code: '1234567890',
+            title: kind,
+          );
+        }
+        if (fromCompare) {
+          await tap(t, find.text(tr(t, 'compare.recentCourses')));
+        }
+        await tap(t, find.text(tr(t, 'compare.clearRecent')));
+        await tap(t, find.text(tr(t, 'common.confirm')));
+        expect(
+          f.requests('/recent-courses').where((r) => r.method == 'DELETE'),
+          hasLength(1),
+        );
+        expect(campusVisits(f.session, 'west').single.kind, 'teacher');
+        expect(find.text(tr(t, 'compare.clearRecent')), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('a slow visit receipt never delays or replaces course details', (
+    t,
+  ) async {
+    final pending = StreamController<Uint8List>();
+    final f = AcademicFixture()..pendingVisit = pending;
+    await f.open(t, '/subject?kind=course&school=east&code=1234567891');
+    expect(f.requests('/visit'), hasLength(1));
+    expect(campusVisits(f.session, 'west').single.title, 'Linear Algebra');
+    expect(find.text('Linear Algebra'), findsWidgets);
+    pending.add(Uint8List.fromList('{}'.codeUnits));
+    unawaited(pending.close());
+    await t.pumpAndSettle();
+    expect(find.text('Linear Algebra'), findsWidgets);
+    expect(find.byType(ShErrorCard), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(f.requests('/catalog/courses/1234567891'), hasLength(1));
+  });
+
+  for (final challenge in [false, true]) {
+    testWidgets(
+      'a forbidden visit preserves the course (challenge: $challenge)',
+      (t) async {
+        final f = AcademicFixture()
+          ..denyVisit = true
+          ..challengeVisit = challenge;
+        var challenges = 0;
+        await f.mount(
+          t,
+          extensions: [
+            StuHelperNativeExtension(
+              id: 'visit-test',
+              onChallenge: (_, _) async {
+                challenges++;
+                return false;
+              },
+            ),
+          ],
+        );
+        final before = f.session.denialEpoch;
+        final checks = f.requests('/auth/session').length;
+        f.router(t).go('/subject?kind=course&school=east&code=1234567891');
+        await t.pumpAndSettle();
+        final visit = f.requests('/visit').single;
+        expect(visit.method, 'POST');
+        expect(visit.path, endsWith('/west/courses/1234567890/visit'));
+        expect(challenges, 0);
+        expect(f.session.denialEpoch, before);
+        expect(f.requests('/auth/session'), hasLength(checks));
+        expect(find.text('Linear Algebra'), findsWidgets);
+        expect(find.text(tr(t, 'common.retry')), findsNothing);
+        expect(find.byType(ShErrorCard), findsNothing);
+        f.router(t).go('/campus');
+        await t.pumpAndSettle();
+        expect(visit.cancelToken?.isCancelled, isTrue);
+        expect(f.requests('/visit'), hasLength(1));
+      },
+    );
+  }
+
+  testWidgets('a visit still rotates an expired token and retries once', (
+    t,
+  ) async {
+    final f = AcademicFixture()..rotateVisit = true;
+    await f.mount(t);
+    final refreshes = f.requests('/tokens/refresh').length;
+    final before = f.session.denialEpoch;
+    f.router(t).go('/subject?kind=course&school=east&code=1234567891');
+    await t.pumpAndSettle();
+    expect(f.requests('/tokens/refresh'), hasLength(refreshes + 1));
+    expect(f.requests('/visit'), hasLength(2));
+    expect(f.session.denialEpoch, before);
+    expect(find.text('Linear Algebra'), findsWidgets);
+    expect(find.text(tr(t, 'common.retry')), findsNothing);
+  });
+
+  testWidgets('leaving a course cancels a pending visit', (t) async {
+    final pending = StreamController<Uint8List>();
+    final f = AcademicFixture()..pendingVisit = pending;
+    await f.open(t, '/subject?kind=course&school=east&code=1234567891');
+    final visit = f.requests('/visit').single;
+    expect(visit.cancelToken?.isCancelled, isFalse);
+    f.router(t).go('/campus');
+    await t.pumpAndSettle();
+    expect(visit.cancelToken?.isCancelled, isTrue);
+    unawaited(pending.close());
+    await t.pumpAndSettle();
+    expect(find.byType(ShErrorCard), findsNothing);
+  });
+
+  for (final path in [
+    '/subject?school=east&kind=teacher&code=2234567890',
+    '/teacherHomepage?school=west&id=teacher',
+  ]) {
+    testWidgets('teacher photo survives picking and submits once from $path', (
+      t,
+    ) async {
+      final picker = PendingPicker();
+      final f = AcademicFixture()
+        ..manageHomepage = true
+        ..picker = picker;
+      await f.open(t, path);
+      await tap(t, find.text(tr(t, 'teacherHomepage.manageSelf')));
+      await t.enterText(
+        find.widgetWithText(TextFormField, tr(t, 'teacherHomepage.reason')),
+        'Update photo',
+      );
+      await tap(t, find.text(tr(t, 'teacherHomepage.uploadPhoto')));
+      expect(picker.requestedImage, isTrue);
+      final s = f.session, generation = s.sensitive.value;
+      s.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pump();
+      expect(s.foreground.value, isFalse);
+      expect(s.sensitive.value, greaterThan(generation));
+      s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(s.foreground.value, isTrue);
+      picker.select();
+      await t.pumpAndSettle();
+      expect(find.text('portrait.png'), findsOneWidget);
+      final upload = f.requests('/media/uploads').single;
+      expect(upload.uri.queryParameters, {'school': 'west'});
+      expect(upload.data, containsPair('purpose', 'teacher_homepage_image'));
+      await tap(t, find.text(tr(t, 'teacherHomepage.submitRequest')));
+      final submitted = f
+          .requests('/homepage/requests')
+          .where((o) => o.method == 'POST')
+          .single;
+      expect(
+        submitted.path,
+        endsWith('/west/teachers/2234567890/homepage/requests'),
+      );
+      expect(submitted.data, containsPair('photo_asset_id', 'photo-asset'));
+      expect(submitted.data, containsPair('reason', 'Update photo'));
+      expect(find.text('photo-receipt'), findsOneWidget);
+      await tap(t, find.text(tr(t, 'common.close')));
+      expect(find.text(tr(t, 'common.retry')), findsNothing);
+      expect(find.text(tr(t, 'teacherHomepage.manageSelf')), findsOneWidget);
+      expect(f.requests('/homepage'), hasLength(2));
+    });
+  }
+
+  for (final denial in [true, false]) {
+    testWidgets(
+      'a teacher draft cannot survive ${denial ? "refusal" : "a school switch"}',
+      (t) async {
+        final picker = PendingPicker();
+        final f = AcademicFixture()
+          ..manageHomepage = true
+          ..picker = picker;
+        await f.open(t, '/teacherHomepage?school=west&id=teacher');
+        await tap(t, find.text(tr(t, 'teacherHomepage.manageSelf')));
+        await tap(t, find.text(tr(t, 'teacherHomepage.uploadPhoto')));
+        picker.select();
+        await t.pumpAndSettle();
+        expect(find.text('portrait.png'), findsOneWidget);
+        if (denial) {
+          f.session.http.invalidateAuthorization();
+        } else {
+          f.session.http.changeSchool('west');
+        }
+        await t.pumpAndSettle();
+        expect(find.text('portrait.png'), findsNothing);
+        expect(find.text(tr(t, 'teacherHomepage.submitRequest')), findsNothing);
+        expect(
+          f.requests('/homepage/requests').where((o) => o.method == 'POST'),
+          isEmpty,
+        );
+      },
+    );
+  }
+
   for (final (kind, requested, canonical, title) in [
     ('teacher', '2234567891', '2234567890', 'A. Lin'),
     ('course', '1234567891', '1234567890', 'Linear Algebra'),
@@ -399,6 +702,33 @@ void main() {
       expect(find.textContaining(tr(t, 'search.votes.up')), findsOneWidget);
     },
   );
+  testWidgets(
+    'editor asks before discarding changed text but not restored text',
+    (t) async {
+      final f = AcademicFixture();
+      await f.mount(t);
+      unawaited(f.router(t).push<void>('/editor?school=east&draft=a'));
+      await t.pumpAndSettle();
+      final field = find.widgetWithText(TextFormField, 'Original');
+      await t.enterText(field, 'Unsaved');
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text(tr(t, 'common.leaveUnsaved')), findsOneWidget);
+      await tap(t, find.text(tr(t, 'common.cancel')));
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Unsaved'),
+        'Original',
+      );
+      await t.pump();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text(tr(t, 'common.leaveUnsaved')), findsNothing);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(f.requests('/review-drafts/a').single.method, 'GET');
+    },
+  );
+
   testWidgets(
     'conflict shows server text and local text without auto-overwriting',
     (t) async {

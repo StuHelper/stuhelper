@@ -1,42 +1,5 @@
 part of 'grants.dart';
 
-// Parse with Dart's URI implementation. Only the public/native authorization
-// flow may use the HTTP loopback exception. Never pass a raw link to the OS.
-Uri? _webUri(String raw, {bool allowLoopback = false, bool homepage = false}) {
-  if (RegExp(
-    r'[\s\\<>\x00-\x1f\x7f-\x9f]|%0[ad]|%(?![a-f0-9]{2})',
-    caseSensitive: false,
-  ).hasMatch(raw)) {
-    return null;
-  }
-  final uri = Uri.tryParse(raw);
-  if (uri == null ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty ||
-      !homepage && uri.hasFragment ||
-      uri.port < 1 ||
-      uri.port > 65535) {
-    return null;
-  }
-  final authority = raw.split(RegExp('[/?#]')).elementAtOrNull(2) ?? '';
-  if (authority.isEmpty ||
-      authority.contains('@') ||
-      authority.contains('%') ||
-      authority.endsWith(':')) {
-    return null;
-  }
-  if (uri.scheme == 'https') return uri;
-  if (!allowLoopback || uri.scheme != 'http') return null;
-  if (uri.host == 'localhost' || uri.host == '::1') return uri;
-  try {
-    final ip = Uri.parseIPv4Address(uri.host);
-    if (ip.first == 127 && ip.join('.') == uri.host) return uri;
-  } on FormatException {
-    return null;
-  }
-  return null;
-}
-
 class _AuthorizationRequest {
   const _AuthorizationRequest(
     this.clientId,
@@ -64,7 +27,7 @@ class _AuthorizationRequest {
           clientId.length > 80 ||
           redirect.length < 8 ||
           redirect.length > 512 ||
-          _webUri(redirect, allowLoopback: true) == null ||
+          checkedWebUri(redirect, allowLoopback: true) == null ||
           field('response_type') != 'code' ||
           scope.isEmpty ||
           scope.length > 256 ||
@@ -122,7 +85,7 @@ class _AuthorizationRequest {
 
   Uri? callback(String raw, bool approve) {
     final expected = Uri.parse(redirect);
-    final actual = _webUri(raw, allowLoopback: true);
+    final actual = checkedWebUri(raw, allowLoopback: true);
     if (actual == null ||
         actual.origin != expected.origin ||
         actual.path != expected.path) {
@@ -184,7 +147,7 @@ class _AuthorizationState extends State<_Authorization> {
   }
 
   void review() {
-    final uri = _webUri(link.trim(), allowLoopback: true);
+    final uri = checkedWebUri(link.trim(), allowLoopback: true);
     final parsed =
         uri != null &&
             uri.origin == context.session.origin &&
@@ -274,7 +237,7 @@ class _ConsentState extends State<_Consent> {
       return;
     }
     final request = widget.request;
-    final read = session.captureRead('', widget.preview.appId, request);
+    final read = _accountScope(session);
     bool current() =>
         mounted &&
         _available(context, 'oauthAuthorize') &&
@@ -290,12 +253,9 @@ class _ConsentState extends State<_Consent> {
     final AuthorizeDecisionResult result;
     try {
       final body = request.body(approve, selected);
-      result = await _OpenPageState.write(
-        context,
-        () => session.api.decideOAuthAuthorize(
-          cancelToken: decision.cancelToken,
-          body: body,
-        ),
+      result = await session.api.decideOAuthAuthorize(
+        cancelToken: decision.cancelToken,
+        body: body,
       );
     } catch (error) {
       if (!current()) return;

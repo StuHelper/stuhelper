@@ -7,7 +7,7 @@ Widget wikiHistory(BuildContext c) {
       selected.isNotEmpty && !wikiId.hasMatch(selected)) {
     return box(Text(c.tr('wiki.unavailable')));
   }
-  return _WikiScope(
+  return _wikiContent(
     (op) => c.session.api.listSchoolWikiHistory(
       school: school,
       shortCode: code,
@@ -77,7 +77,7 @@ class _HistoryState extends State<_History> {
     if (target != null) unawaited(Scrollable.ensureVisible(target));
   }
 
-  Widget revision(String id) => _WikiScope(
+  Widget revision(String id) => _wikiContent(
     (operation) async {
       final item = await session.api.getSchoolWikiRevision(
         extra: NoStoreReceipt().extra,
@@ -128,7 +128,7 @@ class _HistoryState extends State<_History> {
     key: ValueKey(id),
   );
 
-  Widget comparison(String before, String after) => _WikiScope(
+  Widget comparison(String before, String after) => _wikiContent(
     (operation) async {
       final result = await session.api.getSchoolWikiDiff(
         extra: NoStoreReceipt().extra,
@@ -253,10 +253,25 @@ class _ChangesState extends State<WikiChanges> {
   @override
   void didUpdateWidget(WikiChanges old) {
     super.didUpdateWidget(old);
-    if (old.before != widget.before || old.after != widget.after) {
+    if (old.before == widget.before && old.after == widget.after) return;
+    debounce?.cancel();
+    if (old.before != widget.before) {
       expanded.clear();
       project();
+    } else {
+      debounce = Timer(
+        const Duration(milliseconds: 450),
+        () => setState(project),
+      );
     }
+  }
+
+  Timer? debounce;
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    super.dispose();
   }
 
   void project() {

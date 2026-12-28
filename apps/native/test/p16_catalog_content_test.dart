@@ -128,6 +128,7 @@ class _Content extends MobileFixture {
   String draftKind = 'course', target = 'West subject';
   bool enrolled = false, revokeOnSave = false;
   bool extraTerm = false, hasClass = false;
+  String? enrolledClass;
   String? failed;
   int errorStatus = 500;
   Map<String, Object> get draft => {
@@ -270,12 +271,27 @@ class _Content extends MobileFixture {
         },
       ]);
     }
+    if (path.endsWith('/enrollments/entry') && o.method == 'DELETE') {
+      calls.add(o);
+      enrolled = false;
+      return response(null, status: 204);
+    }
     if (path.endsWith('/enrollments')) {
       if (o.method == 'POST') {
         enrolled = true;
-        return ok(_enrollment);
+        enrolledClass = o.data['class_id'] as String?;
+        return ok({
+          ..._enrollment,
+          if (enrolledClass != null) 'class_id': enrolledClass,
+        });
       }
-      return ok([if (enrolled) _enrollment]);
+      return ok([
+        if (enrolled)
+          {
+            ..._enrollment,
+            if (enrolledClass != null) 'class_id': enrolledClass,
+          },
+      ]);
     }
     if (path.endsWith('/recent-courses')) {
       return ok([
@@ -1124,6 +1140,38 @@ void main() {
       expect(find.text(_text(t, 'schedule.addCourse')), findsNothing);
       expect(find.text(_text(t, 'schedule.searchCourse')), findsNothing);
       expect(find.text(_text(t, 'schedule.enroll')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'only the enrolled section is marked and manual removal refreshes home',
+    (t) async {
+      final f = _Content()
+        ..hasClass = true
+        ..enrolled = true
+        ..enrolledClass = 'class-B';
+      await f.open(t, _subject);
+      final before = f.session.homeRefresh.value;
+      expect(
+        find.text(_text(t, 'academic.offerings.inSchedule')),
+        findsNothing,
+      );
+      await _tap(t, find.text(_text(t, 'academic.offerings.addToSchedule')));
+      expect(f.session.homeRefresh.value, before + 1);
+      expect(
+        find.text(_text(t, 'academic.offerings.inSchedule')),
+        findsOneWidget,
+      );
+      await _tap(
+        t,
+        find.text(_text(t, 'academic.offerings.removeFromSchedule')),
+      );
+      expect(f.requests('/enrollments/entry').single.method, 'DELETE');
+      expect(f.session.homeRefresh.value, before + 2);
+      expect(
+        find.text(_text(t, 'academic.offerings.addToSchedule')),
+        findsOneWidget,
+      );
     },
   );
 

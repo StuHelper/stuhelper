@@ -11,10 +11,10 @@ const published = (status: string) => status === 'archived' || status === 'publi
 
 Page(
   screen('legalReading', (v) => {
-    const { slug, section, version } = v.query
+    const { slug, section, version, digest } = v.query
     const { signal } = v
     let mode: 'history' | 'current' | 'version' = version !== undefined ? 'version' : section === 'history' ? 'history' : 'current'
-    let selected: { version: string; digest?: string } | undefined = version !== undefined ? { version } : undefined
+    let selected: { version: string; digest?: string } | undefined = version !== undefined ? { version, digest } : undefined
     let versions: Summary[] = []
     let count = 20
     let doc: Document | undefined
@@ -145,7 +145,7 @@ Page(
           })
       signal.throwIfAborted()
       if (data?.slug !== slug || !data.html?.trim() || !data.digest || !validVersion(data.version) ||
-        !published(data.status) || (pinned ? data.version !== pinned.version || (pinned.digest && data.digest !== pinned.digest)
+        !published(data.status) || (pinned ? data.version !== pinned.version || (pinned.digest !== undefined && data.digest !== pinned.digest)
           : data.status !== 'published')) throw new HttpError(422, 'invalid')
       if (data.requires_reading && canRead()) await sync(data, checkStatus)
       doc = data

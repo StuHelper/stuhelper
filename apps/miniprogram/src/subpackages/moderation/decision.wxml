@@ -18,9 +18,10 @@
       <text class="body" wx:if="{{model.task.preview.body}}">{{model.task.preview.body}}</text>
       <text class="before" wx:if="{{model.task.preview.original_body}}">− {{model.task.preview.original_body}}</text>
       <text class="after" wx:if="{{model.task.preview.proposed_body}}">+ {{model.task.preview.proposed_body}}</text>
-      <view wx:for="{{model.changes}}" wx:key="index" wx:for-item="change">
+      <view id="wiki-diff" wx:if="{{model.diff.length}}"/>
+      <view wx:for="{{model.diff}}" wx:key="index" wx:for-item="change">
         <block wx:if="{{change.kind==='context'}}">
-          <t-button wx:if="{{change.toggle}}" size="small" variant="text" data-index="{{change.index}}" data-action="expand" bind:tap="act">{{change.toggle}}</t-button>
+          <t-button wx:if="{{change.caption}}" size="small" variant="text" data-index="{{change.index}}" data-action="expand" bind:tap="act">{{change.caption}}</t-button>
           <text class="body" wx:if="{{change.text}}" user-select>{{change.text}}</text>
         </block>
         <block wx:else>
@@ -28,14 +29,25 @@
           <view class="after">+ <text wx:for="{{change.right}}" wx:key="index" class="{{item.changed?'strong':''}}" user-select>{{item.text}}</text></view>
         </block>
       </view>
-      <view wx:if="{{model.diffPages > 1}}" class="row">
-        <t-button size="small" data-action="changes" data-page="{{model.diffPage - 1}}" disabled="{{!model.diffPage}}" bind:tap="act">{{msg['common.back']}}</t-button>
-        <text>{{model.diffPage + 1}} / {{model.diffPages}}</text>
-        <t-button size="small" data-action="changes" data-page="{{model.diffPage + 1}}" disabled="{{model.diffPage + 1 >= model.diffPages}}" bind:tap="act">{{msg['common.next']}}</t-button>
+      <view wx:if="{{model.diffCount > 1}}" class="row">
+        <t-button size="small" data-action="diffPage" data-index="{{model.diffPage - 1}}" disabled="{{!model.diffPage}}" bind:tap="act">{{msg['common.back']}}</t-button>
+        <text>{{model.diffPage + 1}} / {{model.diffCount}}</text>
+        <t-button size="small" data-action="diffPage" data-index="{{model.diffPage + 1}}" disabled="{{model.diffPage + 1 >= model.diffCount}}" bind:tap="act">{{msg['common.next']}}</t-button>
       </view>
       <text wx:for="{{model.details.fields}}" wx:key="key" class="body">{{item.label}} · {{item.value}}</text>
       <t-button wx:for="{{model.task.preview.attachments}}" wx:key="filename" disabled="{{!item.preview_url}}" data-index="{{index}}" data-action="preview" bind:tap="act" variant="outline">{{item.filename}}</t-button>
-      <canvas wx:if="{{model.task.module === 'wiki' && model.task.preview.attachments.length}}" type="2d" id="task-image-0" style="width: 100%; height: {{model.previewHeight || 1}}px;"/>
+      <block wx:if="{{model.preview}}">
+        <canvas wx:if="{{model.preview.image}}" type="2d" id="task-image-0" style="width: 100%; height: {{model.preview.height}}px;"/>
+        <text wx:else class="body">{{model.preview.text}}</text>
+        <view class="row">
+          <block wx:if="{{model.preview.pages>1}}">
+            <t-button size="small" disabled="{{model.preview.page<=1}}" data-action="previousPage" bind:tap="act">{{msg['resources.previousPage']}}</t-button>
+            <text>{{model.preview.page}} / {{model.preview.pages}}</text>
+            <t-button size="small" disabled="{{model.preview.page>=model.preview.pages}}" data-action="nextPage" bind:tap="act">{{msg['common.next']}}</t-button>
+          </block>
+          <t-button size="small" data-action="closePreview" bind:tap="act">{{msg['common.cancel']}}</t-button>
+        </view>
+      </block>
     </view>
     <view class="card" wx:if="{{model.actions.length || model.reveal || model.author}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">

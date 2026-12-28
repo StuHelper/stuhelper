@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
+import '../catalog/recent_courses.dart';
 import 'reviews.dart';
 
 Widget editorScreen(BuildContext c) {
@@ -13,54 +14,51 @@ Widget editorScreen(BuildContext c) {
   if (!c.allowed('courses')) {
     return box(ShEmptyState(c.tr('notFound.disabled')));
   }
-  var tab = 'courses';
-  return StatefulBuilder(
-    builder: (_, set) => slivers([
-      box(ShSectionHeader(c.tr('study.pickSubject'))),
-      box(
-        ShPillBar(
-          {'courses': c.title('courses'), 'teachers': c.title('teachers')},
-          tab,
-          (v) => set(() => tab = v),
-        ),
+  return const _ReviewLauncher();
+}
+
+class _ReviewLauncher extends StatefulWidget {
+  const _ReviewLauncher();
+  @override
+  State<_ReviewLauncher> createState() => _ReviewLauncherState();
+}
+
+class _ReviewLauncherState extends State<_ReviewLauncher> {
+  String tab = 'courses';
+  @override
+  Widget build(BuildContext c) => slivers([
+    box(ShSectionHeader(c.tr('study.pickSubject'))),
+    box(
+      ShPillBar(
+        {'courses': c.title('courses'), 'teachers': c.title('teachers')},
+        tab,
+        (v) => setState(() => tab = v),
       ),
-      if (tab == 'courses' && c.allowed('recentCourses'))
-        box(
-          ExpansionTile(
-            title: Text(c.tr('academic.launcher.recent')),
-            children: [
-              Load(
-                () => c.session.api.listRecentCourses(
-                  school: c.school,
-                  limit: 12,
-                ),
-                (data, _) => StackList([
-                  if (data == null || data.isEmpty) Text(c.tr('common.empty')),
-                  for (final item in data ?? const <RecentCourse>[])
-                    if (item.school == c.school)
-                      ShCompactRow(
-                        item.name,
-                        caption: item.courseCode,
-                        onTap: () => c.pushReplacement(
-                          c.route('editor', {
-                            'kind': 'course',
-                            'id': item.courseId,
-                            'school': item.school,
-                          }),
-                        ),
-                      ),
-                ]),
-              ),
-            ],
+    ),
+    if (tab == 'courses' && c.allowed('recentCourses'))
+      box(
+        RecentCoursesSection(
+          school: c.school,
+          title: c.tr('academic.launcher.recent'),
+          item: (item) => ShCompactRow(
+            item.name,
+            caption: item.courseCode,
+            onTap: () => c.pushReplacement(
+              c.route('editor', {
+                'kind': 'course',
+                'id': item.courseId,
+                'school': item.school,
+              }),
+            ),
           ),
         ),
-      Filtered(
-        (q) =>
-            directoryRows(c, teachers: tab == 'teachers', query: q, pick: true),
-        key: ValueKey(tab),
       ),
-    ]),
-  );
+    Filtered(
+      (q) =>
+          directoryRows(c, teachers: tab == 'teachers', query: q, pick: true),
+      key: ValueKey(tab),
+    ),
+  ]);
 }
 
 Widget editor(BuildContext c) {
@@ -241,7 +239,22 @@ Widget editor(BuildContext c) {
         );
       }
 
+      Object snapshot() => (
+        title,
+        body,
+        term,
+        signed,
+        assessment,
+        enrollment,
+        jsonEncode(teachers.toList()..sort()),
+        jsonEncode(ratings),
+        scale,
+        score,
+      );
+      var baseline = snapshot();
+
       Future<void> save({bool publish = false}) async {
+        final submitted = snapshot();
         final values = fields();
         final saved = draft == null
             ? await api.createReviewDraft(
@@ -267,6 +280,7 @@ Widget editor(BuildContext c) {
             !matches(saved) || (draft != null && draft!.id != saved.id);
         if (!unavailable) {
           draft = saved;
+          baseline = submitted;
           teachers
             ..clear()
             ..addAll(saved.payload.teacherIds ?? const <String>[]);
@@ -302,6 +316,7 @@ Widget editor(BuildContext c) {
           scale = scoreData?['scale'] as String? ?? 'none';
           score = scoreData?['value']?.toString() ?? '';
           formVersion++;
+          baseline = snapshot();
         }
         draft = fresh;
         conflict = false;
@@ -341,7 +356,7 @@ Widget editor(BuildContext c) {
               }),
           ]);
         }
-        return StackList([
+        final form = StackList([
           if (draft case final saved?) ...[
             Text(draftContext(c, saved)),
             if (saved.withdrawn) Text(draftExpiry(c, saved)),
@@ -441,13 +456,13 @@ Widget editor(BuildContext c) {
           if (!reply)
             Input(
               c.tr('academic.editor.title'),
-              (v) => title = v,
+              (v) => set(() => title = v),
               initial: title,
               key: ValueKey(('title', formVersion)),
             ),
           Input(
             c.tr('academic.editor.body'),
-            (v) => body = v,
+            (v) => set(() => body = v),
             initial: body,
             key: ValueKey(('body', formVersion)),
             multiline: true,
@@ -475,10 +490,11 @@ Widget editor(BuildContext c) {
                 },
                 (v) => set(() => ratings[name] = v),
               ),
-            Choice(c.tr('academic.assessment.title'), assessment, {
+            Choice(c.tr('academic.assessment.title'), assessment ?? '', {
+              '': c.tr('common.notSpecified'),
               for (final m in NewReviewAssessmentMethod.values)
                 m.value: c.tr('academic.assessment.methods.${m.value}'),
-            }, (v) => set(() => assessment = v)),
+            }, (v) => set(() => assessment = v.isEmpty ? null : v)),
             Choice(
               c.tr('academic.grade.label'),
               scale,
@@ -501,7 +517,7 @@ Widget editor(BuildContext c) {
             if (scale == 'percent')
               Input(
                 c.tr('academic.grade.percentLabel'),
-                (v) => score = v,
+                (v) => set(() => score = v),
                 initial: score,
                 key: ValueKey(('score', formVersion)),
               )
@@ -684,6 +700,18 @@ Widget editor(BuildContext c) {
             filled: true,
           ),
         ]);
+        final dirty = snapshot() != baseline;
+        return PopScope(
+          canPop: !dirty && !sending,
+          onPopInvokedWithResult: (popped, _) async {
+            if (popped || sending || !dirty) return;
+            if (await confirm(context, 'common.leaveUnsaved') &&
+                context.mounted) {
+              context.pop();
+            }
+          },
+          child: form,
+        );
       }
 
       return buildForm;

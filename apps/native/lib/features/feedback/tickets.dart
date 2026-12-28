@@ -4,7 +4,6 @@ import '../../api/binary.gen.dart';
 import '../../core/router.dart' show AppRouteMeta;
 import '../../platform/file_bridge.dart';
 import '../../core/ui.dart';
-import '../notifications/member_content.dart';
 
 Widget feedbackTickets(BuildContext c) => const _Tickets();
 
@@ -28,15 +27,15 @@ class _TicketsState extends State<_Tickets> {
         code = context.param('wikiCode'),
         version = context.param('wikiVersion');
     if (context.param('category') != 'suggestion' ||
-        !RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$').hasMatch(school) ||
-        !RegExp(r'^[1-9]\d{9}$').hasMatch(code) ||
+        !schoolSlugPattern.hasMatch(school) ||
+        !shortCodePattern.hasMatch(code) ||
         !RegExp(r'^[1-9]\d{0,9}$').hasMatch(version)) {
       return;
     }
-    final epoch = s.sensitive.value;
+    final epoch = s.accountGeneration;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
-          s.sensitive.value == epoch &&
+          s.accountGeneration == epoch &&
           ModalRoute.isCurrentOf(context) == true) {
         unawaited(
           compose({'school': school, 'code': code, 'version': version}),
@@ -54,26 +53,26 @@ class _TicketsState extends State<_Tickets> {
       return;
     }
     composing = true;
-    final epoch = s.sensitive.value;
+    final epoch = s.accountGeneration;
     try {
       final ticket = await _message(context, correction: correction);
       if (!mounted ||
           ticket == null ||
-          epoch != s.sensitive.value ||
+          epoch != s.accountGeneration ||
           !s.member ||
           !s.foreground.value ||
           !context.allowed('feedbackDetail')) {
         return;
       }
       await context.push<void>(context.route('feedbackDetail', {'id': ticket}));
-      if (mounted && epoch == s.sensitive.value) setState(() => generation++);
+      if (mounted && epoch == s.accountGeneration) setState(() => generation++);
     } finally {
       composing = false;
     }
   }
 
   @override
-  Widget build(BuildContext c) => MemberContent(
+  Widget build(BuildContext c) => ScopedRouteContent<void>(
     'feedback',
     slivers([
       box(
@@ -100,9 +99,9 @@ class _TicketsState extends State<_Tickets> {
             c.date(t.updatedAt),
           ].join(' · '),
           onTap: () async {
-            final epoch = s.sensitive.value;
+            final epoch = s.accountGeneration;
             await c.push<void>(c.route('feedbackDetail', {'id': t.id}));
-            if (mounted && epoch == s.sensitive.value) reload();
+            if (mounted && epoch == s.accountGeneration) reload();
           },
         ),
         emptyKey: 'feedback.empty',
@@ -119,14 +118,10 @@ bool canReplyToTicket(MemberFeedbackDetailState state) =>
 Widget feedbackDetail(BuildContext c) {
   final s = c.session, id = c.param('id');
   if (id.isEmpty) return box(Text(c.tr('error.invalid')));
-  return MemberContent(
+  return ScopedRouteContent<void>(
     'feedbackDetail',
     Load.sliver(
-      () async {
-        final ticket = await s.api.getMyFeedbackTicket(id: id);
-        if (ticket.id != id) throw const FormatException();
-        return ticket;
-      },
+      () => s.api.getMyFeedbackTicket(id: id),
       (t, reload) => slivers([
         box(
           Tile(
@@ -165,9 +160,9 @@ Widget feedbackDetail(BuildContext c) {
         if (!s.closing && canReplyToTicket(t.state))
           box(
             Run(c.tr('feedback.sendReply'), () async {
-              final generation = s.sensitive.value;
+              final generation = s.accountGeneration;
               if (await _message(c, id: id) != null &&
-                  generation == s.sensitive.value) {
+                  generation == s.accountGeneration) {
                 reload();
               }
             }, filled: true),
@@ -198,7 +193,7 @@ class _Message extends StatefulWidget {
 
 class _MessageState extends State<_Message> {
   late final session = context.session;
-  late final generation = session.sensitive.value;
+  late final generation = session.accountGeneration;
   final files = <String, String>{};
   (String, String, CreateFeedbackTicketRequestCategory, String)? attempt;
   String? idempotencyKey;
@@ -211,7 +206,7 @@ class _MessageState extends State<_Message> {
       mounted &&
       session.foreground.value &&
       session.member &&
-      session.sensitive.value == generation &&
+      session.accountGeneration == generation &&
       !session.closing &&
       session.capabilities.contains('feedback');
   bool get valid =>
@@ -243,6 +238,7 @@ class _MessageState extends State<_Message> {
   }
 
   void expire() {
+    if (generation == session.accountGeneration) return;
     upload?.cancel();
     subject.clear();
     body.clear();

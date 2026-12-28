@@ -1,6 +1,6 @@
 import { HttpError } from '@stuhelper/client-core'
-import { screen, pagination, visibleFavorite } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { screen, pagination, visibleFavorite, type Binding } from '../../runtime/page'
+import { api, http, mutation } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import { allowed, targets } from '../../runtime/routes'
 import { session, type Schema } from '../../runtime/session'
@@ -18,8 +18,8 @@ function folderName(name: string) {
   return value
 }
 
-Page(
-  screen(
+Page({
+  ...screen(
     'favorites',
     (v) => {
       let folders: Schema['FavoriteFolder'][] = []
@@ -92,8 +92,7 @@ Page(
       })
       function clearSelection() {
         single = undefined
-        for (const id of Object.keys(v.flags)) delete v.flags[id]
-        v.fill({ destination: '' })
+        v.clearFlags({ destination: '' })
         v.set({ selected: 0, moving: false, current: '' })
       }
       async function refresh() {
@@ -140,17 +139,19 @@ Page(
         load,
         project,
         async exportAll({ mode }) {
+          const signal = AbortSignal.any([v.signal, http.binarySignal])
+          const client = http.api(undefined, { requireNoStore: true })
           let after_id: string | undefined
           let result: Omit<Schema['FavoriteExport'], 'delivery_purpose'> | undefined
           const cursors = new Set<string>()
           do {
             const page: Schema['FavoriteExport'] = (
-              await api().GET('/api/v1/favorites/export', {
+              await client.GET('/api/v1/favorites/export', {
                 params: { query: { after_id, limit: 100 } },
-                signal: v.signal,
+                signal,
               })
             ).data!
-            v.signal.throwIfAborted()
+            signal.throwIfAborted()
             if (page.delivery_purpose !== 'explicit_export') throw new HttpError(403, 'forbidden')
             if (!result)
               result = { folders: page.folders, items: [], exported_at: page.exported_at }
@@ -281,4 +282,7 @@ Page(
     },
     { initial, incremental: true },
   ),
-)
+  navbarMeasured(this: Binding, event: WechatMiniprogram.CustomEvent<{ height: number }>) {
+    this.setData({ navbarHeight: event.detail.height })
+  },
+})

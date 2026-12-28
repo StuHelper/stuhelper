@@ -1,3 +1,4 @@
+import { canvasBridge, png, previewResponse } from '../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   createWechatTransport,
@@ -24,6 +25,7 @@ const memberPrincipal = {
 it('keeps core behavior intact when launched with empty extensions', async () => {
   const navigateTo = vi.fn()
   const downloadHeaders: Record<string, string>[] = []
+  const downloadFile = vi.fn()
   vi.stubGlobal('wx', {
     getStorageSync: () => '',
     setStorageSync: vi.fn(),
@@ -33,17 +35,13 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
     switchTab: vi.fn(),
     getFileSystemManager: () => ({ unlink: vi.fn() }),
     openDocument: vi.fn(),
-    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
-      downloadHeaders.push({ ...(o.header ?? {}) })
-      queueMicrotask(() =>
-        o.success?.({
-          statusCode: 200,
-          tempFilePath: '/tmp/doc.pdf',
-        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
-      )
-      return { abort: vi.fn() }
-    },
+    downloadFile,
     request(o: WechatRequestOptions) {
+      if (o.url.endsWith('/preview')) {
+        downloadHeaders.push(o.header)
+        queueMicrotask(() => o.success(previewResponse()))
+        return { abort: vi.fn() }
+      }
       queueMicrotask(() =>
         o.success({
           statusCode: 200,
@@ -61,7 +59,7 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
   const boot = await import('./boot')
   const { go, meta, openTarget } = await import('./routes')
   const { clearViews, session } = await import('./session')
-  const { PreviewFiles } = await import('./files')
+  const { withMemoryPreview } = await import('./image-canvas')
   const { ui } = await import('./i18n')
 
   boot.launch([])
@@ -73,13 +71,13 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
   expect(navigateTo).not.toHaveBeenCalled()
 
   session.access = 'core-token'
-  const files = new PreviewFiles()
-  await files.open('/api/v1/admin/resources/versions/v/files/f/preview', 'application/pdf', 10)
-  expect(downloadHeaders).toEqual([
-    { Authorization: 'Bearer core-token', 'Accept-Language': 'zh-CN' },
+  await withMemoryPreview({ path: '/api/v1/admin/resources/versions/a/files/f/preview' },
+    new AbortController().signal, vi.fn())
+  expect(downloadHeaders).toMatchObject([
+    { authorization: 'Bearer core-token', 'accept-language': 'zh-CN', 'cache-control': 'no-store' },
   ])
+  expect(downloadFile).not.toHaveBeenCalled()
   clearViews('background')
-  files.clear()
 })
 
 it('wires extension routes, targets, mobile slots, and locale bundles including fallback', async () => {
@@ -235,7 +233,8 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   const requestHeaders: Record<string, string>[] = []
   let activePass = 'pass-initial'
 
-  const rawPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe])
+  const rawPng = new Uint8Array(png())
+  const { bridge, canvas } = canvasBridge()
   let chooseResolve!: (value: { tempFiles: Array<{ tempFilePath: string; size: number }> }) => void
   let failWithMeta = false
 
@@ -257,17 +256,13 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
       readFileSync: (p: string) =>
         p === '/tmp/huge.png' ? new ArrayBuffer(5_000_000) : rawPng.buffer.slice(0),
     }),
-    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
-      downloadHeaders.push({ ...(o.header ?? {}) })
-      queueMicrotask(() =>
-        o.success?.({
-          statusCode: 200,
-          tempFilePath: '/tmp/preview.png',
-        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
-      )
-      return { abort: vi.fn() }
-    },
+    ...bridge,
     request(o: WechatRequestOptions) {
+      if (o.url.endsWith('/images/abc-1/preview')) {
+        downloadHeaders.push(o.header)
+        queueMicrotask(() => o.success(previewResponse()))
+        return { abort: vi.fn() }
+      }
       requestHeaders.push({ ...o.header })
       queueMicrotask(() => {
         if (o.url.endsWith('/auth/session')) {
@@ -367,14 +362,12 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
     return {
       async load() {
         await api().GET('/api/v1/system/capabilities')
-        const preview = await v.files.open(
-          '/api/v1/ext/items/images/img-1/preview',
-          'image/png',
-          rawPng.byteLength,
-          { inline: true },
-        )
+        const { imageCanvas } = await import('./image-canvas')
+        const preview = await imageCanvas(v, 'ext-preview').show({
+          path: '/api/v1/ext/items/images/abc-1/preview', mime: 'image/png', size: rawPng.byteLength,
+        }, 0, { preview: 1 })
         v.fill({ secret: 'top-secret' })
-        v.set({ secretData: 'private-record', preview: preview.image })
+        v.set({ secretData: 'private-record', preview })
       },
       async pickPhoto() {
         await v.pick(true)
@@ -387,8 +380,9 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   const page = Object.assign(pageOptions, {
     query: {},
     busy: false,
-    setData(patch: Record<string, unknown>) {
+    setData(patch: Record<string, unknown>, ready?: () => void) {
       Object.assign(state, patch)
+      ready?.()
     },
   })
 
@@ -397,17 +391,17 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   await vi.waitFor(() =>
     expect(state.model).toMatchObject({
       secretData: 'private-record',
-      preview: '/tmp/preview.png',
+      preview: 320,
     }),
   )
-  // Custom header attached on both JSON request and downloadFile without overriding built-ins.
+  // The same scoped headers apply to JSON and in-memory previews.
   expect(requestHeaders[0]['x-ext-pass']).toBe('pass-initial')
   expect(requestHeaders[0].authorization).toBe('Bearer real-token')
-  expect(downloadHeaders[0]).toEqual({
-    'X-Ext-Pass': 'pass-initial',
-    Authorization: 'Bearer real-token',
-    'Accept-Language': 'zh-CN',
+  expect(downloadHeaders[0]).toMatchObject({
+    'x-ext-pass': 'pass-initial', authorization: 'Bearer real-token', 'accept-language': 'zh-CN',
   })
+  expect(bridge.downloadFile).not.toHaveBeenCalled()
+  expect(canvas.width).toBe(1)
 
   // Generic picking protection keeps page context intact during camera/picker hide & background.
   const pickingPromise = page.perform('pickPhoto')
@@ -425,7 +419,8 @@ it('protects picking, clears sensitive state, wires error actions, headers, and 
   await page.perform('triggerDenied')
   expect(staleView.signal.aborted).toBe(true)
   expect(() => staleView.set({ secretData: 'leaked-after-403' })).toThrow()
-  expect(unlink).toHaveBeenCalledWith({ filePath: '/tmp/preview.png' })
+  expect(unlink).not.toHaveBeenCalled()
+  expect(canvas.width).toBe(0)
   expect(state.model).toEqual({})
   expect(state.form).toEqual({})
   expect(state.active).toBe(true)
@@ -549,8 +544,9 @@ it('loads dynamic extension_channels and linked query parameters in community pu
   const page = Object.assign(register.mock.calls[0][0], {
     query: {},
     busy: false,
-    setData(patch: Record<string, unknown>) {
+    setData(patch: Record<string, unknown>, ready?: () => void) {
       Object.assign(state, patch)
+      ready?.()
     },
   })
   page.onLoad({

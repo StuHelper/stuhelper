@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 
+import '../../core/router.dart' show routePath;
 import '../../core/ui.dart';
 import '../catalog/catalog.dart';
 
@@ -15,6 +16,7 @@ Widget campusSchoolChoice(BuildContext c, String route) {
       caption: school?.shortName ?? '',
       onTap: () async {
         final router = GoRouter.of(c);
+        final path = routePath(c, route);
         final before = s.schoolEpoch;
         final account = s.sessionEpoch;
         await ShSchoolPickerSheet.open(c);
@@ -25,7 +27,7 @@ Widget campusSchoolChoice(BuildContext c, String route) {
             s.http.school.isNotEmpty) {
           router.go(
             Uri(
-              path: '/$route',
+              path: path,
               queryParameters: {'school': s.http.school},
             ).toString(),
           );

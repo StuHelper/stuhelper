@@ -1,12 +1,11 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import '../../api/binary.gen.dart';
 import '../../core/ui.dart';
 
-final wikiId = RegExp(r'^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$');
-final wikiSchool = RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$');
-final wikiCode = RegExp(r'^[1-9]\d{9}$');
+final wikiId = canonicalUuidPattern;
+final wikiSchool = schoolSlugPattern;
+final wikiCode = shortCodePattern;
 const wikiImageLimit = 20 << 20;
 
 String? _revisionPath(
@@ -206,107 +205,67 @@ class RevisionImage extends StatefulWidget {
 }
 
 class _RevisionImageState extends State<RevisionImage> {
-  late final session = context.session;
-  PreviewCancellation? pending;
-  Uint8List? bytes;
-  ReadScope? scope;
   bool failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    session.mediaChanges.addListener(clear);
-    unawaited(load());
-  }
 
   @override
   void didUpdateWidget(RevisionImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.image.url != widget.image.url) unawaited(load());
-  }
-
-  void release() {
-    pending?.cancel();
-    pending = null;
-    bytes = null;
-  }
-
-  void clear() {
-    release();
-    if (mounted) setState(() => failed = true);
-  }
-
-  @override
-  void dispose() {
-    session.mediaChanges.removeListener(clear);
-    release();
-    super.dispose();
-  }
-
-  Future<void> load() async {
-    release();
-    final request = pending = PreviewCancellation();
-    final image = widget.image;
-    final captured = scope = session.captureRead(
-      widget.school ?? session.http.school,
-      image.url,
-      widget.revision ?? image.url,
-    );
-    setState(() => failed = false);
-    try {
-      final data = await session.http.preview(
-        image.url,
-        image.mimeType,
-        cancellation: request,
-      );
-      if (!mounted || pending != request || !session.accepts(captured)) return;
-      if (data.length != image.sizeBytes) throw const FormatException();
-      setState(() => bytes = data);
-    } catch (_) {
-      if (mounted && pending == request) clear();
-    } finally {
-      if (pending == request) pending = null;
+    if (oldWidget.image.url != widget.image.url ||
+        oldWidget.revision != widget.revision) {
+      failed = false;
     }
   }
 
-  Widget retry() => Wrap(
-    children: [
-      Text(
-        [
-          if (widget.alt.isNotEmpty) widget.alt,
-          context.tr('wiki.imageFailed'),
-        ].join(' · '),
-      ),
-      TextButton(onPressed: load, child: Text(context.tr('common.retry'))),
-    ],
-  );
+  // Dispose the preview (including its bytes) on size or decode failure.
+  Widget fail() {
+    final image = widget.image;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.image == image) setState(() => failed = true);
+    });
+    return const SizedBox.shrink();
+  }
 
   @override
-  Widget build(BuildContext context) {
-    if (failed) return retry();
-    final value = bytes;
-    if (value == null) return const Center(child: CircularProgressIndicator());
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth <= 0) return const SizedBox.shrink();
-        return ShScopedImage(
-          maxDecodeWidth: constraints.hasBoundedWidth
-              ? constraints.maxWidth
-              : null,
-          bytes: value,
-          scope: scope,
-          purpose: DeliveryPurpose.memoryOnly,
-          maxLongEdge: shMainstreamInlineLongEdgePx,
-          semanticLabel: widget.alt,
-          fit: BoxFit.scaleDown,
-          errorBuilder: (_, _) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && identical(bytes, value)) clear();
-            });
-            return retry();
-          },
-        );
-      },
+  Widget build(BuildContext c) {
+    if (failed) {
+      return Wrap(
+        children: [
+          Text(
+            [
+              if (widget.alt.isNotEmpty) widget.alt,
+              c.tr('wiki.imageFailed'),
+            ].join(' · '),
+          ),
+          TextButton(
+            onPressed: () => setState(() => failed = false),
+            child: Text(c.tr('common.retry')),
+          ),
+        ],
+      );
+    }
+    final image = widget.image;
+    return ScopedPreview(
+      path: image.url,
+      school: widget.school ?? c.session.http.school,
+      revision: widget.revision ?? image.url,
+      mime: image.mimeType,
+      display: (bytes, scope) => bytes.length != image.sizeBytes
+          ? fail()
+          : LayoutBuilder(
+              builder: (c, constraints) {
+                if (constraints.maxWidth <= 0) return const SizedBox.shrink();
+                return ShScopedImage(
+                  maxDecodeWidth: constraints.hasBoundedWidth
+                      ? constraints.maxWidth
+                      : null,
+                  bytes: bytes,
+                  scope: scope,
+                  semanticLabel: widget.alt,
+                  fit: BoxFit.scaleDown,
+                  errorBuilder: (_, _) => fail(),
+                );
+              },
+            ),
     );
   }
 }

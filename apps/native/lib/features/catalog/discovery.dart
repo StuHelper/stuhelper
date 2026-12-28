@@ -1,5 +1,6 @@
 import '../../core/ui.dart';
 import 'catalog.dart';
+import 'recent_courses.dart';
 
 String searchText(String input) =>
     String.fromCharCodes(input.trim().runes.take(200));
@@ -259,34 +260,19 @@ class _CatalogSearchState extends State<CatalogSearch> {
         ],
         if (scope.isNotEmpty && c.allowed('recentCourses'))
           box(
-            ExpansionTile(
-              title: Text(c.tr('compare.recentCourses')),
-              children: [
-                Load(
-                  () => api.listRecentCourses(school: scope, limit: 12),
-                  (items, _) => StackList([
-                    if (items == null || items.isEmpty)
-                      Text(c.tr('common.empty')),
-                    for (final item in items ?? const <RecentCourse>[])
-                      if (item.school == scope)
-                        Tile(
-                          item.name,
-                          caption: item.courseCode,
-                          onTap: () => openTarget(
-                            c,
-                            'course',
-                            item.shortCode,
-                            item.school,
-                          ),
-                        ),
-                  ]),
-                  key: ValueKey(scope),
-                ),
-              ],
+            RecentCoursesSection(
+              school: scope,
+              title: c.tr('compare.recentCourses'),
+              item: (item) => Tile(
+                item.name,
+                caption: item.courseCode,
+                onTap: () =>
+                    openTarget(c, 'course', item.shortCode, item.school),
+              ),
             ),
           ),
       ] else ...[
-        if (RegExp(r'^[1-9]\d{9}$').hasMatch(q))
+        if (shortCodePattern.hasMatch(q))
           box(
             Wrap(
               children: [

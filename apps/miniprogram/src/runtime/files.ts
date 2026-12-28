@@ -1,8 +1,5 @@
-import { HttpError, isPreviewableMime, PREVIEW_MAX_BYTES } from '@stuhelper/client-core'
-import { downloadWechatFile } from '@stuhelper/client-core/miniprogram'
-import { extensionRequestHeaders } from './extensions'
-import { ui } from './i18n'
-import { api, http, mutation, onAuthError, origin, resolveDownloadChallenge } from './http'
+import { HttpError } from '@stuhelper/client-core'
+import { api, http, mutation, origin } from './http'
 import { onClear, session, type Schema } from './session'
 
 export type LocalFile = { path: string; name: string; size: number }
@@ -26,7 +23,10 @@ export function readLocalFileBytes(filePath: string, maxBytes: number): ArrayBuf
         ? new TextEncoder().encode(raw).buffer
         : null
   if (!bytes) throw new HttpError(400, 'invalid')
-  if (bytes.byteLength > maxBytes) throw new HttpError(413, 'payload_too_large')
+  if (bytes.byteLength > maxBytes) {
+    new Uint8Array(bytes).fill(0)
+    throw new HttpError(413, 'payload_too_large')
+  }
   return bytes
 }
 export async function choose(image = false): Promise<LocalFile> {
@@ -124,80 +124,55 @@ const documents = new Map<string, NonNullable<WechatMiniprogram.OpenDocumentOpti
   ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
 ])
 
-// Never accept absolute/redirect URLs from a ticket or the moderation API.
+export function cancelled(error: unknown) {
+  return /\bcancel\b/i.test(String((error as { errMsg?: string })?.errMsg))
+}
+
+function safeName(name: string) {
+  return name.replace(/[\\/<>:"|?*\x00-\x1f\x7f]/g, '_').slice(-100).replace(/^\.+/, '') || 'attachment'
+}
+
+// Only explicit exports may create temporary files. Previews stay in image-canvas.
 export class PreviewFiles {
   viewing = false
   private paths = new Set<string>()
-  private downloads = new Set<{ abort(): void }>()
-  private generation = 0
   private transfer?: AbortController
   clear() {
     this.viewing = false
-    this.generation++
     this.transfer?.abort()
     this.transfer = undefined
     active.delete(this)
-    this.downloads.forEach((task) => task.abort())
-    this.downloads.clear()
     this.paths.forEach(unlink)
     this.paths.clear()
   }
-  release(path: string) {
+  private release(path: string) {
     if (this.paths.delete(path)) unlink(path)
   }
-  private async download(url: string, generation: number, noStore: boolean) {
-    let challenged = false
-    let refreshed = false
-    for (;;) {
-      if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-      const token = session.access
-      const extra = extensionRequestHeaders()
-      const header: Record<string, string> = {}
-      for (const [name, value] of Object.entries(extra)) {
-        if (value && !/^(?:authorization|accept-language|x-csrf-token|cookie)$/i.test(name)) {
-          header[name] = value
-        }
-      }
-      if (noStore) header['Cache-Control'] = 'no-store'
-      header.Authorization = 'Bearer ' + token
-      header['Accept-Language'] = ui.loadedLocale
-      const { tempFilePath, statusCode, header: headers } = await downloadWechatFile(wx, url, header, this.downloads)
-      if (generation === this.generation && statusCode === 200) {
-        this.paths.add(tempFilePath)
-        return tempFilePath
-      }
-      unlink(tempFilePath)
-      if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-      if (statusCode === 401 && !refreshed && session.refresh) {
-        refreshed = true
-        await http.refreshBearer(token)
-        continue
-      }
-      if (statusCode === 403 && !challenged && headers) {
-        const response = new Response(null, { status: statusCode, headers })
-        if (response.headers.get('X-Guard-Challenge')?.trim()) {
-          challenged = true
-          const retry = await resolveDownloadChallenge(response).catch(() => false)
-          if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-          if (retry) continue
-        }
-      }
-      if (statusCode === 403) http.purgeCache()
-      if (statusCode === 401 || statusCode === 403) onAuthError(statusCode)
-      throw new HttpError(statusCode, statusCode === 401 ? 'unauthorized' : 'forbidden')
-    }
-  }
-  async share(fileName: string, content: string | ArrayBuffer) {
-    const path = wx.env.USER_DATA_PATH + '/' + Date.now() + '-' + fileName
-    wx.getFileSystemManager().writeFileSync(path, content, 'utf8')
+  async share(name: string, content: string | ArrayBuffer) {
+    const fileName = safeName(name)
+    const path = wx.env.USER_DATA_PATH + '/stuhelper-' + Date.now() + '-' + fileName
+    const fs = wx.getFileSystemManager()
     this.paths.add(path)
     active.add(this)
-    await this.send(path, fileName)
+    try {
+      if (typeof content === 'string') fs.writeFileSync(path, content, 'utf8')
+      else fs.writeFileSync(path, content)
+    } catch (error) {
+      this.clear()
+      throw error
+    } finally {
+      if (content instanceof ArrayBuffer) new Uint8Array(content).fill(0)
+    }
+    return this.send(path, fileName)
   }
   private async send(filePath: string, fileName: string) {
     this.viewing = true
     try {
       await wx.shareFileMessage({ filePath, fileName })
+      return true
+    } catch (error) {
+      if (cancelled(error)) return false
+      throw error
     } finally {
       this.clear()
     }
@@ -216,7 +191,7 @@ export class PreviewFiles {
       (mime === 'application/octet-stream'
         ? [...documents.values()].find((ext) => name.toLowerCase().endsWith('.' + ext))
         : undefined)
-    const fileName = name.replace(/[\\/<>:"|?*]/g, '_').slice(-100) || 'document'
+    const fileName = safeName(name)
     const path =
       wx.env.USER_DATA_PATH +
       '/stuhelper-' +
@@ -299,68 +274,12 @@ export class PreviewFiles {
       throw new HttpError(400, 'invalid')
     await this.resourceExport(url, { school, id }, 'StuHelper.zip', 'application/zip')
   }
-  async open(
-    path: string,
-    mime: string,
-    size: number,
-    {
-      inline,
-      resourceName,
-      noStore = false,
-    }: { inline?: boolean; resourceName?: string; noStore?: boolean } = {},
-  ) {
+  async open(path: string, mime: string, resourceName: string) {
     const url = new URL(path, origin)
-    const download = /^\/api\/v1\/resources\/[\w-]+\/files\/[\w-]+\/download$/.test(url.pathname)
-    if (
-      url.origin !== new URL(origin).origin ||
-      !path.startsWith('/api/v1/') ||
-      !/^\/api\/v1\/(?:(?:[\w-]+\/)+(?:files\/[\w-]+\/(?:preview|download)|images\/[\w-]+(?:\/preview)?)|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo)$/.test(
-        url.pathname,
-      ) ||
-      url.pathname + url.search !== path ||
-      url.hash ||
-      (url.search &&
-        !(download && url.searchParams.has('ticket') && [...url.searchParams].length === 1))
-    )
+    if (!resourceName || url.origin !== new URL(origin).origin || url.pathname + url.search !== path ||
+      !/^\/api\/v1\/resources\/[\w-]+\/files\/[0-9a-f-]+\/download$/.test(url.pathname))
       throw new HttpError(400, 'invalid')
-    if (download) {
-      if (!resourceName) throw new HttpError(400, 'invalid')
-      const parts = url.pathname.split('/')
-      await this.resourceExport(
-        url,
-        { short_code: parts[4], file_id: parts[6] },
-        resourceName,
-        mime,
-      )
-      return {}
-    }
-    // Member previews are never passed to downloadFile or a platform viewer.
-    if (resourceName !== undefined || url.pathname.startsWith('/api/v1/resources/') || url.pathname.includes('/wiki/'))
-      throw new HttpError(400, 'invalid')
-    if (!isPreviewableMime(mime)) throw new HttpError(415, 'unsupported_media_type')
-    if (size > PREVIEW_MAX_BYTES) throw new HttpError(413, 'payload_too_large')
-    const generation = this.generation
-    active.add(this)
-    const filePath = await this.download(url.href, generation, noStore)
-    if (generation !== this.generation) throw new DOMException('Expired', 'AbortError')
-    if (mime.startsWith('text/')) {
-      // Bound setData payloads on JSCore. The document itself stays temporary.
-      return {
-        text: String(
-          wx.getFileSystemManager().readFileSync(filePath, 'utf8', 0, Math.min(size, 128 * 1024)),
-        ),
-      }
-    }
-    const image = mime.startsWith('image/')
-    if (inline && image) return { image: filePath }
-    this.viewing = true
-    try {
-      if (image) await wx.previewImage({ urls: [filePath] })
-      else await wx.openDocument({ filePath, fileType: 'pdf', showMenu: false })
-    } catch (error) {
-      this.clear()
-      throw error
-    }
-    return {}
+    const parts = url.pathname.split('/')
+    await this.resourceExport(url, { short_code: parts[4], file_id: parts[6] }, resourceName, mime)
   }
 }

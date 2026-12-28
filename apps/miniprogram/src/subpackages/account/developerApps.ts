@@ -1,4 +1,3 @@
-import { mutation } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import { options, screen } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
@@ -75,8 +74,9 @@ Page(
     let editing: Hook | undefined
     let available = scopes
     let secret = ''
+    let secretLabel = '', replay = ''
     function forgetSecret() {
-      secret = ''
+      secret = secretLabel = replay = ''
     }
     signal.addEventListener('abort', forgetSecret)
 
@@ -87,8 +87,7 @@ Page(
       mode = next
       cursor = undefined
       for (const key of Object.keys(v.form)) delete v.form[key]
-      for (const key of Object.keys(v.flags)) delete v.flags[key]
-      v.fill()
+      v.clearFlags()
       v.set({
         mode,
         items: [],
@@ -128,7 +127,9 @@ Page(
     function showSecret(label: string, value: string | undefined, hint: string) {
       enter('secret')
       secret = value || ''
-      v.set({ label, replay: secret ? '' : hint })
+      secretLabel = label
+      replay = secret ? '' : hint
+      project()
     }
     function appSecret(app: Schema['OAuthApp']) {
       if (app.client_type !== 'confidential') return home()
@@ -160,7 +161,6 @@ Page(
           ...checks(grantTypes, app?.grant_types ?? ['authorization_code', 'refresh_token']),
         },
       )
-      v.set({ editing: !!app, available, grantTypes })
       project()
     }
     function saveApp() {
@@ -170,12 +170,10 @@ Page(
       if (client_type !== 'public' && client_type !== 'confidential') return v.done('error.invalid')
       const fields = appFields(v, available, client_type)
       if (!fields) return v.done('error.invalid')
-      const key = mutation()
       if (app) {
-        const params = { path: { id: app.id }, ...key }
         const body = { ...fields, expected_revision: app.revision }
         return write.run(
-          () => privateApi().PATCH('/api/v1/me/developer-apps/{id}', { params, body, signal }),
+          (key) => privateApi().PATCH('/api/v1/me/developer-apps/{id}', { params: { path: { id: app.id }, ...key }, body, signal }),
           () => {
             v.done('openPlatform.developers.saved')
             return home()
@@ -189,7 +187,7 @@ Page(
         homepage_url: fields.homepage_url || undefined,
       }
       return write.run(
-        () => privateApi().POST('/api/v1/me/developer-apps', { params: key, body, signal }),
+        (params) => privateApi().POST('/api/v1/me/developer-apps', { params, body, signal }),
         ({ data }) => {
           v.done('openPlatform.developers.created')
           return appSecret(data!)
@@ -227,18 +225,18 @@ Page(
         { url: hook?.url ?? '', description: hook?.description ?? '' },
         checks(events, hook?.events ?? ['webhook.test', 'oauth.grant.revoked']),
       )
-      v.set({ editing: !!hook, events })
+      project()
     }
     function updateHook(
       hook: Hook,
       fields: Omit<Schema['UpdateWebhookBody'], 'expected_revision'>,
     ) {
-      const params = { path: { id: hook.app_id, webhook_id: hook.id }, ...mutation() }
+      const path = { id: hook.app_id, webhook_id: hook.id }
       const body = { ...fields, expected_revision: hook.revision }
       return write.run(
-        () =>
+        (key) =>
           privateApi().PATCH('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}', {
-            params,
+            params: { path, ...key },
             body,
             signal,
           }),
@@ -258,11 +256,11 @@ Page(
       const parsed = webURL(url)
       if (url.length < 10 || url.length > 512 || !parsed || parsed.port)
         return v.done('error.invalid')
-      const params = { path: { id: target.id }, ...mutation() }
+      const path = { id: target.id }
       const body = { url, events: subscribed, description: description || undefined }
       return write.run(
-        () =>
-          privateApi().POST('/api/v1/me/developer-apps/{id}/webhooks', { params, body, signal }),
+        (key) =>
+          privateApi().POST('/api/v1/me/developer-apps/{id}/webhooks', { params: { path, ...key }, body, signal }),
         ({ data }) => {
           v.done('openPlatform.webhooks.created')
           hookSecret(data!)
@@ -325,12 +323,20 @@ Page(
     function project() {
       if (mode === 'apps') v.set({ items: [...apps.values()].map(appRow), more: !!cursor })
       if (mode === 'app')
-        v.set({ types: options('openPlatform.clientTypes.', ['confidential', 'public']) })
+        v.set({ editing: !!target, available, grantTypes, types: options('openPlatform.clientTypes.', ['confidential', 'public']) })
+      if (mode === 'hook') v.set({ editing: !!editing, events })
+      if (mode === 'secret') v.set({ label: secretLabel, replay, secret: '' })
       if (mode === 'notices') v.set({ items: [...notices.values()].map(noticeRow), more: !!cursor })
       if (mode === 'deliveries') feed.project()
     }
     function load(more = false) {
-      if (write.locked()) return
+      if (write.locked()) return write.retryWrite()
+      // Form and one-time secret views have no GET. Rebuild them from the
+      // current draft, keeping a revealed secret masked on retry.
+      if (mode === 'app' || mode === 'hook' || mode === 'secret') {
+        v.fill()
+        return project()
+      }
       if (mode === 'deliveries') return feed.load(more)
       if (more && !cursor) return
       if (mode === 'notices') return more ? listNotices() : loadNotices()
@@ -369,10 +375,10 @@ Page(
       rotateApp({ id }) {
         const app = application(id)
         if (!canWrite() || app?.client_type !== 'confidential' || app.state === 'revoked') return
-        const params = { path: { id }, ...mutation() }
+        const path = { id }
         return write.run(
-          () =>
-            privateApi().POST('/api/v1/me/developer-apps/{id}/rotate-secret', { params, signal }),
+          (key) =>
+            privateApi().POST('/api/v1/me/developer-apps/{id}/rotate-secret', { params: { path, ...key }, signal }),
           ({ data }) => {
             v.done('openPlatform.developers.secretRotated')
             return appSecret(data!)
@@ -424,12 +430,12 @@ Page(
       rotateHook({ id }) {
         const hook = currentHook(id)
         if (!canWrite() || !hook) return
-        const params = { path: { id: hook.app_id, webhook_id: hook.id }, ...mutation() }
+        const path = { id: hook.app_id, webhook_id: hook.id }
         return write.run(
-          () =>
+          (key) =>
             privateApi().POST(
               '/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/rotate-secret',
-              { params, signal },
+              { params: { path, ...key }, signal },
             ),
           ({ data }) => {
             v.done('openPlatform.webhooks.secretRotated')
@@ -458,11 +464,11 @@ Page(
       testHook({ id }) {
         const hook = currentHook(id)
         if (!canWrite() || !hook?.enabled || target?.state !== 'active') return
-        const params = { path: { id: hook.app_id, webhook_id: hook.id }, ...mutation() }
+        const path = { id: hook.app_id, webhook_id: hook.id }
         return write.run(
-          () =>
+          (key) =>
             privateApi().POST('/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/test', {
-              params,
+              params: { path, ...key },
               signal,
             }),
           () => {

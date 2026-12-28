@@ -27,7 +27,7 @@ import {
   resolveExtensionHttpError,
   type MiniProgramErrorAction,
 } from './extensions'
-import { PreviewFiles, choose } from './files'
+import { PreviewFiles, choose, cancelled } from './files'
 import { api, cancelChallenge, mutation, onDenialConfirmed } from './http'
 import {
   bindTabHost,
@@ -83,9 +83,18 @@ function view(
     render(data, ready)
   }
   const fill = (fields: Fields = {}, checks: Record<string, boolean> = {}) => {
+    signal.throwIfAborted()
     Object.assign(form, fields)
     Object.assign(flags, checks)
-    set({ form, flags })
+    const patch: Data = {}
+    for (const [prefix, delta] of [['form', fields], ['flags', checks]] as const) {
+      if (Object.keys(delta).some((key) => /[.\[\]]/.test(key))) {
+        patch[prefix] = prefix === 'form' ? form : flags
+      } else {
+        for (const [key, value] of Object.entries(delta)) patch[prefix + '.' + key] = value
+      }
+    }
+    page.setData(Object.keys(patch).length ? patch : { form, flags })
   }
   return {
     query,
@@ -96,6 +105,11 @@ function view(
     set,
     select,
     fill,
+    clearFlags(fields: Fields = {}) {
+      for (const key of Object.keys(flags)) delete flags[key]
+      Object.assign(form, fields)
+      fill()
+    },
     files,
     signal,
     school: query.school || session.school,
@@ -107,6 +121,9 @@ function view(
       this.picking = true
       try {
         return await choose(image)
+      } catch (error) {
+        if (cancelled(error)) return null
+        throw error
       } finally {
         this.picking = false
       }
@@ -116,10 +133,6 @@ function view(
       files.clear()
       for (const key of Object.keys(form)) delete form[key]
       for (const key of Object.keys(flags)) delete flags[key]
-    },
-    async preview(path: string, mime: string, size: number, resourceName?: string) {
-      signal.throwIfAborted()
-      set({ preview: await files.open(path, mime, size, { resourceName }) })
     },
     done(key = 'quick.saved') {
       signal.throwIfAborted()
@@ -415,19 +428,11 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         if (reason === 'background' || reason === 'forbidden') {
           if (reason === 'background' && this.context?.picking) return
           if (authentication() && !sensitive) return
-          if (reason === 'background' && !root && !sensitive && name !== 'notifications') {
-            if (name === 'post' || name === 'resource')
-              this.context?.set({ preview: null, images: [] })
-            if (name === 'subject')
-              this.context?.set({ homepage: null, homepagePhoto: '', revealContacts: false })
-            return
-          }
+          if (reason === 'background' && !root && !sensitive && name !== 'notifications') return
           const signal = this.context?.signal
           const priorAction = !signal && this.failure?.action ? this.failure : undefined
           this.reset()
           if (reason === 'forbidden' && this.visible) {
-            // File downloads have no HTTP-client token. Keep their refusal
-            // through a grant refresh without replaying the protected request.
             if (signal) this.denial = { signal, token: denial }
             this.failure = priorAction ?? { key: 'error.forbidden' }
             const model =
@@ -592,11 +597,9 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
       const v = view(
         this,
         this.query,
-        (patch, ready) => {
-          const { form, flags, ...data } = patch
+        (data, ready) => {
           if (!options.incremental) Object.assign(model, data)
-          if (form) this.setData({ form, flags }, ready)
-          else if (options.incremental) patchModel(this, data, ready)
+          if (options.incremental) patchModel(this, data, ready)
           else if (name === 'feed' && Object.hasOwn(data, 'images'))
             this.setData({ 'model.images': data.images }, ready)
           else this.setData({ model }, ready)
@@ -737,9 +740,12 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         if (load && this.context === v) {
           if (this.resumeEditor) {
             v.fill(this.resumeEditor.form, this.resumeEditor.flags)
+            await this.handlers.restored?.({})
             this.resumeEditor = undefined
           }
-          this.setData(phase('ready'))
+          this.setData(phase('ready'), () => {
+            if (this.context === v) this.handlers?.rendered?.({})
+          })
         }
       } catch (e) {
         const source = this.denial
@@ -761,9 +767,15 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
           e.code === 'reading_required' &&
           e.meta?.readingSlug
         ) {
-          this.reading = true
-          this.resumeEditor = input
-          go('legalReading', { slug: e.meta.readingSlug, school: v.school })
+          try {
+            const opened = await go('legalReading', { slug: e.meta.readingSlug, school: v.school }, 'preserve')
+            if (!opened) return fail(this, e, v, name, load)
+            this.reading = true
+            this.resumeEditor = input
+          } catch {
+            this.reading = false
+            if (this.visible) fail(this, e, v, name, load)
+          }
           return
         }
         if (cleared) return fail(this, e, v, name, true)
@@ -798,6 +810,12 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
       else v.fill({ [field]: text })
       if (action) void this.perform(action, { field, value: text })
     },
+    submitSearch(this: Binding, e: Event) {
+      const { field, submit } = e.currentTarget.dataset
+      if (this.busy || !this.context) return
+      if (typeof e.detail.value === 'string') this.context.fill({ [field]: e.detail.value })
+      return this.perform(submit)
+    },
     act(this: Binding, e: Event) {
       const data = e.currentTarget.dataset
       const run = () => void this.perform(data.action, data)
@@ -830,19 +848,30 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         action.params?.school || this.context?.school || this.query?.school || session.school
       go(action.route, { ...(action.params ?? {}), school })
     },
-    link(this: Binding, e: Event) {
+    async link(this: Binding, e: Event) {
       const { route, kind, code, params: staticParams, ...params } = e.currentTarget.dataset
       const school = params.school || this.context?.school || session.school
-      if (name === 'upload' && (route === 'legalReading' || route === 'resource')) this.reading = true
-      if (route)
-        go(route, {
-          ...staticParams,
-          ...params,
-          school,
+      if (route) {
+        const preserve = name === 'upload' && (route === 'legalReading' || route === 'resource')
+        const target = {
+          ...staticParams, ...params, school,
           ...(kind ? { kind } : {}),
           ...(code ? { code } : {}),
-        })
-      else openTarget(kind, code, school, params.id)
+        }
+        if (!preserve) return go(route, target)
+        const current = this.context
+        if (!current || this.reading) return
+        // WeChat can hide the upload page before navigateTo resolves.
+        this.reading = true
+        try {
+          const opened = await go(route, target, 'preserve')
+          if (!opened && this.context === current) this.reading = false
+        } catch {
+          if (this.context !== current) return
+          this.reading = false
+          if (!current.signal.aborted) current.done('error.internal')
+        }
+      } else openTarget(kind, code, school, params.id)
     },
   }
 }

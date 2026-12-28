@@ -1,5 +1,5 @@
 import { HttpError, isPreviewableMime } from '@stuhelper/client-core'
-import { previewSizeLimit, renderImage } from './image'
+import { memoryPreview, previewSizeLimit } from '../../runtime/image-canvas'
 import { screen, favorite, violations } from '../../runtime/page'
 import { api, http } from '../../runtime/http'
 import { allowed } from '../../runtime/routes'
@@ -15,7 +15,6 @@ import {
   resourceState,
 } from './owner'
 
-const pageSize = 32 * 1024
 const canPreview = (file: Schema['ResourceFile']) =>
   file.size_bytes > 0 &&
   isPreviewableMime(file.mime_type) &&
@@ -27,44 +26,7 @@ Page(
     (v) => {
       const short_code = v.query.code
       let resource: Schema['Resource']
-      let text = ''
-      let currentFile = ''
-      let index = 0
-      let pages = 0
-      let release: (() => void) | undefined
-      function close() {
-        release?.()
-        release = undefined
-        text = ''
-        currentFile = ''
-        index = pages = 0
-        if (!v.signal.aborted) v.set({ preview: null })
-      }
-      v.signal.addEventListener('abort', close, { once: true })
-      function turn(at: number) {
-        if (!currentFile || !Number.isInteger(at) || at < 0 || at >= pages)
-          return v.done('error.invalid')
-        if (at === index) return
-        if (target(currentFile).mime_type === 'application/pdf') return preview(currentFile, at)
-        showText(at)
-      }
-      function showText(at: number) {
-        pages = Math.max(1, Math.ceil(text.length / pageSize))
-        index = at
-        v.fill({ pageNumber: String(at + 1) })
-        function boundary(pos: number) {
-          const char = text.charCodeAt(pos)
-          return char >= 0xdc00 && char <= 0xdfff ? pos - 1 : pos
-        }
-        v.set({
-          preview: {
-            id: currentFile,
-            text: text.slice(boundary(at * pageSize), boundary((at + 1) * pageSize)),
-            page: at + 1,
-            pages,
-          },
-        })
-      }
+      const { close, prev, next, jump, open } = memoryPreview(v, 'resource-preview')
       const selected = () => resource.version.files.filter((file) => v.flags[file.id])
       function selection() {
         const files = selected()
@@ -141,58 +103,13 @@ Page(
         if (info.locked) throw new HttpError(403, 'entitlement_required')
         return file
       }
-      async function preview(id: string, at = 0) {
-        close()
+      function preview(id: string) {
         const file = target(id)
         if (!canPreview(file)) return v.done('resources.downloadOnly')
-        const pdf = file.mime_type === 'application/pdf'
-        const signal = AbortSignal.any([v.signal, http.binarySignal])
-        const { data, response } = await http
-          .api(undefined, { requireNoStore: true })
-          .GET('/api/v1/resources/{short_code}/files/{file_id}/preview', {
-            params: { path: { short_code, file_id: id }, query: {
-              school: resource.school,
-              pdf_page: pdf ? at + 1 : undefined,
-            } },
-            headers: { 'Cache-Control': 'no-store' },
-            signal,
-            parseAs: 'arrayBuffer',
-          })
-        signal.throwIfAborted()
-        const mime = response.headers.get('Content-Type')?.split(';')[0].trim()
-        if (
-          response.status !== 200 ||
-          mime !== (pdf ? 'image/png' : file.mime_type) ||
-          response.headers.get('X-StuHelper-Delivery-Purpose') !== 'memory_only'
-        )
-          throw new HttpError(403, 'forbidden')
-        if (!data || data.byteLength > previewSizeLimit)
-          throw new HttpError(413, 'payload_too_large')
-        if (mime.startsWith('image/')) {
-          try {
-            if (pdf) {
-              const count = response.headers.get('X-StuHelper-PDF-Pages') ?? ''
-              if (!/^[1-9]\d{0,4}$/.test(count) || Number(count) > 10000 || Number(count) <= at)
-                throw new HttpError(415, 'unsupported_media_type')
-              pages = Number(count)
-              currentFile = id
-              index = at
-              v.fill({ pageNumber: String(at + 1) })
-            }
-            const clear = await renderImage(v, id, mime, data, signal,
-              pdf ? { page: at + 1, pages } : undefined,
-            )
-            if (signal.aborted) clear()
-            else release = clear
-          } catch (error) {
-            close()
-            throw error
-          }
-          return
-        }
-        text = new TextDecoder().decode(data)
-        currentFile = id
-        showText(0)
+        return open({
+          id, path: '/api/v1/resources/' + short_code + '/files/' + id + '/preview',
+          school: resource.school, mime: file.mime_type, size: file.size_bytes, maxBytes: previewSizeLimit,
+        })
       }
       return {
         load,
@@ -211,10 +128,8 @@ Page(
         },
         request: ({ kind }) => request(v, resource, kind, v.form.reason?.trim(), v.form.category),
         close,
-        prev: () => turn(index - 1),
-        next: () => turn(index + 1),
+        prev, next, jump,
         preview: ({ id }) => preview(id),
-        jump: () => turn(Number(v.form.pageNumber) - 1),
         async download({ id }) {
           const file = target(id)
           close()
@@ -237,10 +152,7 @@ Page(
             )
           )
             throw new HttpError(400, 'invalid')
-          await v.files.open(data.download_path, file.mime_type, file.size_bytes, {
-            resourceName: file.display_name,
-            noStore: true,
-          })
+          await v.files.open(data.download_path, file.mime_type, file.display_name)
         },
         async zip() {
           const info = resourceState(resource)

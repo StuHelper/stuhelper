@@ -152,7 +152,8 @@ const profile = screen('profile', (v) => {
       const file = await v.pick(true)
       signal.throwIfAborted()
       if (!has('media') || session.principal?.closure_effective_at) return
-      if (!file || !Number.isSafeInteger(file.size) || file.size <= 0)
+      if (!file) return
+      if (!Number.isSafeInteger(file.size) || file.size <= 0)
         throw new HttpError(422, 'invalid')
       if (file.size > 5 * 1024 * 1024) throw new HttpError(413, 'payload_too_large')
       transfer = new AbortController()

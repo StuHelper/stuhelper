@@ -1,3 +1,4 @@
+import { canvasBridge, previewResponse } from '../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import type { screen } from './page'
@@ -275,8 +276,9 @@ it('M4: locks review enrollment in miniprogram only when enrollment_verified is 
     const page = Object.assign(register.mock.calls[0][0], {
       query: {},
       busy: false,
-      setData(data: Record<string, unknown>) {
+      setData(data: Record<string, unknown>, ready?: () => void) {
         Object.assign(state, data)
+        ready?.()
       },
     })
     page.onLoad({ kind: 'course', id: 'course-1', school: 'east' })
@@ -289,9 +291,10 @@ it('M4: locks review enrollment in miniprogram only when enrollment_verified is 
   }
 })
 
-it('L2: clears revealed teacher homepage contacts and temporary portrait path on 403 and background', async () => {
+it('L2: clears revealed teacher homepage contacts and memory-only portrait and body images on 403 and background', async () => {
   for (const reason of ['forbidden', 'background'] as const) {
     const unlink = vi.fn()
+    const { bridge, canvas, drawImage } = canvasBridge()
     const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
     vi.stubGlobal('Page', register)
     vi.stubGlobal('getCurrentPages', () => [{}, {}])
@@ -300,11 +303,12 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
       navigateBack: vi.fn(),
       removeStorageSync: vi.fn(),
       getFileSystemManager: () => ({ unlink }),
-      downloadFile(o: { success: (res: { tempFilePath: string; statusCode: number }) => void }) {
-        queueMicrotask(() => o.success({ tempFilePath: '/tmp/portrait.png', statusCode: 200 }))
-        return { abort: vi.fn() }
-      },
+      ...bridge,
       request(o: WechatRequestOptions) {
+        if (o.url.endsWith('/homepage/photo') || o.url.endsWith('/homepage/images/af')) {
+          queueMicrotask(() => o.success(previewResponse()))
+          return { abort: vi.fn() }
+        }
         let body: object = { items: [] }
         if (o.url.includes('/catalog/teachers/')) {
           body = {
@@ -332,7 +336,7 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
               supervisors: [],
               extra_fields: [],
               sections: [],
-              body_media: [],
+              body_media: [{ id: 'image', kind: 'image', asset_url: '/api/v1/schools/east/teachers/1000000001/homepage/images/af' }],
             },
           }
         }
@@ -365,27 +369,34 @@ it('L2: clears revealed teacher homepage contacts and temporary portrait path on
     const page = Object.assign(register.mock.calls[0][0], {
       query: {},
       busy: false,
-      setData(data: Record<string, unknown>) {
+      setData(data: Record<string, unknown>, ready?: () => void) {
         Object.assign(state, data)
+        ready?.()
       },
     })
     page.onLoad({ kind: 'teacher', code: '1000000001', school: 'east' })
     page.onShow()
     await vi.waitFor(() =>
       expect(state.model).toMatchObject({
-        homepagePhoto: '/tmp/portrait.png',
+        homepagePhoto: 320,
         revealContacts: false,
       }),
     )
     await page.perform('toggleContacts')
     expect(state.model).toMatchObject({
-      homepagePhoto: '/tmp/portrait.png',
+      homepagePhoto: 320,
       revealContacts: true,
       homepage: { contacts_revealed: true },
     })
 
+    await page.perform('media', { id: 'image' })
+    expect(drawImage).toHaveBeenCalledTimes(3)
+    expect(bridge.downloadFile).not.toHaveBeenCalled()
+    expect(wx.previewImage).not.toHaveBeenCalled()
+    expect(canvas.width).toBe(1)
     clearViews(reason)
-    expect(unlink).toHaveBeenCalledWith({ filePath: '/tmp/portrait.png' })
+    expect(canvas.width).toBe(0)
+    expect(unlink).not.toHaveBeenCalled()
     expect(state.model).toMatchObject({
       homepagePhoto: '',
       homepage: null,
@@ -538,7 +549,7 @@ it('routes reading_required by the response slug and retains the unsent review o
     () => import('../subpackages/catalog/editor'),
     (o) => {
       if (o.url.includes('/composer'))
-        return [200, { terms: [], teachers: [], term_teacher_ids: {} }]
+        return [200, { terms: [{ id: 'term', name: 'Term' }], teachers: [{ id: 't' }], term_teacher_ids: { term: ['t'] } }]
       if (o.url.endsWith('/unread-count')) return [200, { count: 1 }]
       if (o.url.endsWith('/session'))
         return [
@@ -569,7 +580,8 @@ it('routes reading_required by the response slug and retains the unsent review o
   })
   page.onHide()
   page.onShow()
-  expect(state.form).toMatchObject({ body: 'Unsent review' })
+  await vi.waitFor(() => expect(state.model).toMatchObject({ teachers: [{ id: 't' }] }))
+  expect(state.form).toMatchObject({ body: 'Unsent review', term: 'term' })
   page.onUnload()
 })
 
@@ -1272,9 +1284,10 @@ it('uses the physical right capsule inset in both directions and measures it aft
   await import('../components/sh-navbar/index')
   const { lifetimes, methods, pageLifetimes } = register.mock.calls[0][0]
   const setData = vi.fn()
-  const nav = { ...methods, setData, data: { dir: 'ltr' } }
+  const nav = { ...methods, setData, triggerEvent: vi.fn(), data: { dir: 'ltr' } }
   lifetimes.attached.call(nav)
   expect(setData).toHaveBeenCalledWith({ height: 44, top: 24, rightReserve: 102 })
+  expect(nav.triggerEvent).toHaveBeenCalledWith('measure', { height: 68 })
   nav.data.dir = 'rtl'
   windowWidth = 430
   pageLifetimes.resize.call(nav)

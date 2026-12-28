@@ -12,11 +12,11 @@ import {
 } from '@stuhelper/client-core'
 import { api, http, mutation } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
-import { imageCanvas } from '../../runtime/image-canvas'
+import { memoryPreview } from '../../runtime/image-canvas'
 import { access, session, type Schema } from '../../runtime/session'
 import { options, violations, type View } from '../../runtime/page'
 import { go } from '../../runtime/routes'
-import { compareText, type DiffBlock } from '@stuhelper/client-core/text-diff'
+import { comparison } from '../../runtime/comparison'
 import { context, needsCategory, uuid, validDecision, validReason } from './rules'
 
 export function queue(v: View, quick = false) {
@@ -79,11 +79,8 @@ export function queue(v: View, quick = false) {
   let spec: Schema['KindSpec'] | undefined
   let actions: string[] = []
   let revealPath: string | undefined
-  const taskImage = imageCanvas(v, 'task-image')
-  let diff: DiffBlock[] = []
-  let diffPage = 0
-  const expanded = new Set<number>()
-  const pageSize = 40
+  const attachment = memoryPreview(v, 'task-image')
+  const diff = comparison(v, t)
   const current = () =>
     !v.signal.aborted &&
     !!user &&
@@ -93,34 +90,6 @@ export function queue(v: View, quick = false) {
     sessionEpoch === session.sessionEpoch &&
     denialEpoch === session.denialEpoch &&
     session.capabilities.includes('moderation')
-  function projectDiff() {
-    const start = diffPage * pageSize
-    v.set({
-      changes: diff.slice(start, start + pageSize).map((block, i) => {
-        const index = start + i
-        if (block.kind === 'change') {
-          const part = (item: { text: string; changed: boolean }, index: number) => ({
-            ...item,
-            index,
-          })
-          return {
-            kind: block.kind,
-            left: block.left.map(part),
-            right: block.right.map(part),
-            index,
-          }
-        }
-        return {
-          index,
-          kind: block.kind,
-          toggle: block.hidden ? t('wiki.unchanged', { count: block.hidden }) : '',
-          text: block.hidden && !expanded.has(index) ? '' : block.text,
-        }
-      }),
-      diffPage,
-      diffPages: Math.ceil(diff.length / pageSize),
-    })
-  }
   function details(item: Schema['TaskDetail']) {
     return moderationCase(item, 'quick', (key) => ui.msg[key], wikiSectionName(item.preview.section, ui.loadedLocale))
   }
@@ -130,27 +99,22 @@ export function queue(v: View, quick = false) {
       actions: options('quick.', actions),
       details: task ? details(task) : null,
     })
-    if (diff.length) projectDiff()
+    diff.project()
   }
   function reset() {
-    diff = []
-    diffPage = 0
-    expanded.clear()
+    diff.clear()
     task = spec = revealPath = undefined
     actions = []
-    v.files.clear()
-    taskImage.clear()
+    attachment.close()
     v.fill({ category: '', decision: '', reason: '' })
     v.set({
       task: null,
-      changes: [],
       tickets: [],
       details: null,
       author: null,
       actions: [],
       reveal: false,
       preview: null,
-      previewHeight: 0,
       destructive: false,
       empty: false,
     })
@@ -239,13 +203,8 @@ export function queue(v: View, quick = false) {
     const positive = kind.quick_approve || (item.module === 'wiki' ? '' : 'approve')
     const negative = kind.quick_reject || kind.quick_hide
     const preview = item.preview
-    if (item.module === 'wiki' && item.content_kind === 'wiki_submit') {
-      diff = compareText({
-        before: preview.original_body ?? '',
-        after: preview.proposed_body ?? '',
-      })
-      projectDiff()
-    }
+    const comparing = item.module === 'wiki' && item.content_kind === 'wiki_submit'
+    if (comparing) diff.render(preview.original_body ?? '', preview.proposed_body ?? '')
     const paths =
       item.module === 'community'
         ? ['community/posts', 'community/comments']
@@ -265,7 +224,7 @@ export function queue(v: View, quick = false) {
     v.set({
       task: {
         ...task,
-        preview: diff.length ? { ...preview, original_body: '', proposed_body: '' } : preview,
+        preview: comparing ? { ...preview, original_body: '', proposed_body: '' } : preview,
       },
       tickets: quick ? rows.map(({ id, ticket_no }) => ({ id, ticket_no })) : [],
       details: details(item),
@@ -282,17 +241,6 @@ export function queue(v: View, quick = false) {
     if (!current() || (quick && !canDecide)) throw new HttpError(403, 'forbidden')
     rows = []
     next = undefined
-    if (
-      !user?.is_super_admin &&
-      !grants.some(
-        (g) =>
-          (g.school === '*' || g.school === filter.school) &&
-          (!filter.campus || g.campus === '*' || g.campus === filter.campus) &&
-          (!filter.group_id || g.group_id === '*' || g.group_id === filter.group_id) &&
-          (!filter.module || g.module === '*' || g.module === filter.module),
-      )
-    )
-      throw new HttpError(403, 'forbidden')
     const { data } = await api().GET('/api/v1/admin/moderation/summary', {
       signal: v.signal,
       params: {
@@ -306,20 +254,20 @@ export function queue(v: View, quick = false) {
     })
     v.signal.throwIfAborted()
     specs = data!.kinds
-    if (!quick && grants.some((g) => g.school === filter.school && g.module === 'wiki' && g.group_id !== '*'))
+    const scopes = grants.filter((g) =>
+      (!filter.school || g.school === '*' || g.school === filter.school) &&
+      (g.module === 'wiki' || g.module === '*'))
+    const boards = new Set(scopes.map((g) => g.group_id).filter((id) => id.startsWith('wiki.')))
+    const allBoards = user?.is_super_admin || scopes.some((g) => g.group_id === '*')
+    if (!quick && filter.school && (boards.size || (allBoards && data!.modules.includes('wiki')))) {
       await loadSections(filter.school)
+      for (const id of sections.get(filter.school)?.keys() ?? []) boards.add(id)
+    }
     v.set({
       waiting: data!.waiting,
       boards: [
         { value: '', label: t('common.all') },
-        ...Array.from(
-          new Set(
-            grants
-              .filter((g) => g.school === filter.school && g.group_id.startsWith('wiki.'))
-              .map((g) => g.group_id),
-          ),
-          (value) => ({ value, label: boardName(filter.school, value) }),
-        ),
+        ...Array.from(boards, (value) => ({ value, label: boardName(filter.school, value) })),
       ],
       scope: [
         filter.school || t('common.all'),
@@ -343,8 +291,6 @@ export function queue(v: View, quick = false) {
       rows = []
       specs = []
       actions = []
-      diff = []
-      expanded.clear()
       task = spec = revealPath = undefined
     },
     { once: true },
@@ -387,19 +333,7 @@ export function queue(v: View, quick = false) {
       const position = rows.findIndex((row) => row.id === id)
       if (quick && canDecide && task && position >= 0) await show(position)
     },
-    expand({ index }: Record<string, string>) {
-      const i = Number(index)
-      if (diff[i]?.kind !== 'context') return
-      if (expanded.has(i)) expanded.delete(i)
-      else expanded.add(i)
-      projectDiff()
-    },
-    changes({ page }: Record<string, string>) {
-      const i = Number(page)
-      if (!Number.isInteger(i) || i < 0 || i * pageSize >= diff.length) return
-      diffPage = i
-      projectDiff()
-    },
+    ...diff.actions,
     drawer() {
       v.set({ drawer: true })
     },
@@ -430,34 +364,18 @@ export function queue(v: View, quick = false) {
       const item = task
       const file = item?.preview.attachments?.[Number(index)]
       if (!item || !file?.preview_url || !current()) return
-      if (item.module !== 'wiki') return v.preview(file.preview_url, file.mime_type, file.size_bytes)
-      const { school, id } = item
-      const asset_id = file.preview_url.split('/').pop() ?? ''
-      if (
-        !uuid.test(asset_id) || !uuid.test(id) || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(school) ||
-        file.preview_url !== `/api/v1/admin/schools/${school}/wiki/tasks/${id}/images/${asset_id}` ||
-        !['image/png', 'image/jpeg'].includes(file.mime_type) ||
-        file.size_bytes <= 0 || file.size_bytes > 20 * 1024 * 1024
-      ) throw new HttpError(400, 'invalid')
-      taskImage.clear()
-      v.set({ previewHeight: 0 })
-      const signal = AbortSignal.any([v.signal, http.binarySignal])
-      const { data, response } = await http.api(undefined, { requireNoStore: true }).GET(
-        '/api/v1/admin/schools/{school}/wiki/tasks/{id}/images/{asset_id}',
-        {
-          params: { path: { school, id, asset_id } }, parseAs: 'arrayBuffer',
-          signal, headers: { 'Cache-Control': 'no-store' },
-        },
-      )
-      signal.throwIfAborted()
-      if (task !== item || !current()) return
-      if (response.status !== 200 || !data || data.byteLength !== file.size_bytes ||
-        response.headers.get('Content-Type')?.split(';')[0] !== file.mime_type ||
-        response.headers.get('X-StuHelper-Delivery-Purpose') !== 'memory_only')
-        throw new HttpError(403, 'forbidden')
-      const height = await taskImage.paint([0], signal, { type: file.mime_type, bytes: data }, 4 * 1024 * 1024)
-      if (current() && item === task && !signal.aborted) v.set({ previewHeight: height })
+      if (item.module === 'wiki') {
+        const { school, id } = item
+        const asset = file.preview_url.split('/').pop() ?? ''
+        if (!uuid.test(asset) || !uuid.test(id) || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(school) ||
+          file.preview_url !== '/api/v1/admin/schools/' + school + '/wiki/tasks/' + id + '/images/' + asset ||
+          !['image/png', 'image/jpeg'].includes(file.mime_type)) throw new HttpError(400, 'invalid')
+      }
+      return attachment.open({ id: index, path: file.preview_url, size: file.size_bytes, mime: file.mime_type })
     },
+    previousPage: attachment.prev,
+    nextPage: attachment.next,
+    closePreview: attachment.close,
     async reveal() {
       if (!current() || !revealPath || !validReason(user, v.form.reason))
         throw new HttpError(422, 'invalid')

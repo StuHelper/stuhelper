@@ -86,7 +86,7 @@
         <view class="row">
           <t-button size="small" disabled="{{busy || model.stale || model.blocked || (!model.code && !form.section)}}" data-action="save" bind:tap="act">{{msg['academic.editor.saveDraft']}}</t-button>
           <t-button size="small" theme="primary" data-action="submit" bind:tap="act"
-            disabled="{{busy || model.stale || model.blocked || !form.title || !form.markdown || !form.summary || (!model.code && !form.section) || ((!model.direct || flags.review) && !model.reviewAllowed)}}">{{model.conflict ? msg['common.retryOriginal'] : model.direct && !flags.review ? msg['wiki.publish'] : msg['wiki.review']}}</t-button>
+            disabled="{{busy || model.stale || model.blocked || !form.title || !model.hasMarkdown || !form.summary || (!model.code && !form.section) || ((!model.direct || flags.review) && !model.reviewAllowed)}}">{{model.conflict ? msg['common.retryOriginal'] : model.direct && !flags.review ? msg['wiki.publish'] : msg['wiki.review']}}</t-button>
         </view>
       </view>
       <view class="row">

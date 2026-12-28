@@ -114,7 +114,7 @@ test('passes baseline checkMobileSpec on repository and covers all 31 Open-Core 
   }
 })
 
-test('Android manifest audit covers native and plugin changes on push and PR (MOB-PUSH-01)', () => {
+test('Android manifest audit covers native, plugin and build inputs on push and PR (MOB-PUSH-01)', () => {
   const workflow = join(repoRoot, '.github/workflows/rust-mobile-artifacts.yml')
   const paths = parseWorkflowEventPaths(readFileSync(workflow, 'utf8'))
   for (const event of ['push', 'pull_request']) {
@@ -123,6 +123,8 @@ test('Android manifest audit covers native and plugin changes on push and PR (MO
       'apps/native/pubspec.yaml',
       'apps/native/pubspec.lock',
       'apps/native/ffigen.yaml',
+      '.flutter-version',
+      'scripts/build-core-wasm.mjs',
       'scripts/check-android-push.py',
       'Makefile',
     ]) {

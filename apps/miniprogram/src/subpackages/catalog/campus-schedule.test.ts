@@ -414,7 +414,18 @@ it.each([
   { purpose: 'explicit_export', cache: 'private' },
 ])('never materializes an unapproved calendar ($purpose, $cache)', async (options) => {
   const { page, state, fs } = await mount('schedule', options)
-  await page.perform('calendar')
+  const read = vi.spyOn(Response.prototype, 'arrayBuffer')
+  try {
+    await page.perform('calendar')
+    if (options.purpose === 'memory_only') {
+      expect(read).toHaveBeenCalledOnce()
+      const bytes = new Uint8Array(await read.mock.results[0].value)
+      expect(bytes).toHaveLength('BEGIN:VCALENDAR'.length)
+      expect(bytes.every((n) => n === 0)).toBe(true)
+    }
+  } finally {
+    read.mockRestore()
+  }
   expect(state.error).toBeTruthy()
   expect(fs.writeFileSync).not.toHaveBeenCalled()
   expect(wx.shareFileMessage).not.toHaveBeenCalled()

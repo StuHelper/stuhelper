@@ -4,35 +4,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetModules()
 })
-it('rejects foreign URLs and unapproved preview types, unlinks a download finishing after hide', async () => {
-  const unlink = vi.fn(),
-    abort = vi.fn(),
-    openDocument = vi.fn()
-  let finish!: () => void
-  const downloadFile = vi.fn((options: WechatMiniprogram.DownloadFileOption) => {
-    finish = () =>
-      options.success?.({
-        tempFilePath: 'late',
-        statusCode: 200,
-      } as WechatMiniprogram.DownloadFileSuccessCallbackResult)
-    return { abort }
-  })
-  vi.stubGlobal('wx', { getFileSystemManager: () => ({ unlink }), downloadFile, openDocument })
+it('rejects foreign URLs, unapproved types and disk previews, cancels late reads on hide', async () => {
+  const abort = vi.fn(), consume = vi.fn()
+  const request = vi.fn(() => ({ abort }))
+  const downloadFile = vi.fn()
+  vi.stubGlobal('wx', { request, downloadFile, openDocument: vi.fn(), previewImage: vi.fn() })
   const { PreviewFiles } = await import('./files')
+  const { withMemoryPreview } = await import('./image-canvas')
   const files = new PreviewFiles()
   const path = '/api/v1/admin/resources/versions/a/files/b/preview'
-  await expect(
-    files.open('https://example.org' + path, 'application/pdf', 1),
-  ).rejects.toMatchObject({ status: 400 })
-  await expect(files.open(path, 'text/html', 1)).rejects.toMatchObject({ status: 415 })
-  expect(downloadFile).not.toHaveBeenCalled()
-  const pending = files.open(path, 'application/pdf', 1)
-  files.clear()
-  expect(abort).toHaveBeenCalledOnce()
-  finish()
+  const controller = new AbortController()
+  const read = (path: string, mime = 'image/png') => withMemoryPreview({ path, mime }, controller.signal, consume)
+  for (const invalid of ['https://example.org' + path, path + '#a', path + '?ticket=x',
+    path.replace('/files/', '/other/../files/'), path.replace('/b/', '/img-1/')]) {
+    await expect(read(invalid)).rejects.toMatchObject({ status: 400 })
+  }
+  await expect(read(path, 'text/html')).rejects.toMatchObject({ status: 415 })
+  await expect(files.open(path, 'application/pdf', 'doc.pdf')).rejects.toMatchObject({ status: 400 })
+  expect(request).not.toHaveBeenCalled()
+  const pending = read(path)
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+  controller.abort()
   await expect(pending).rejects.toThrow()
-  expect(unlink).toHaveBeenCalledWith({ filePath: 'late' })
-  expect(openDocument).not.toHaveBeenCalled()
+  expect(abort).toHaveBeenCalledOnce()
+  expect(consume).not.toHaveBeenCalled()
+  expect(downloadFile).not.toHaveBeenCalled()
+  expect(wx.openDocument).not.toHaveBeenCalled()
+  expect(wx.previewImage).not.toHaveBeenCalled()
 })
 
 function exportsBridge(purpose: string | undefined = 'explicit_export', cache = 'no-store') {
@@ -70,9 +68,7 @@ it.each(['', 'memory_only', 'public_cacheable', 'explicit_export, memory_only', 
     const { PreviewFiles } = await import('./files')
     const files = new PreviewFiles()
     await expect(
-      files.open('/api/v1/resources/a/files/b/download?ticket=x', 'application/pdf', 1, {
-        resourceName: 'notes.pdf',
-      }),
+      files.open('/api/v1/resources/a/files/b/download?ticket=x', 'application/pdf', 'notes.pdf'),
     ).rejects.toThrow()
     await expect(
       files.archive(
@@ -93,12 +89,12 @@ it('rejects missing no-store, ticketless resource downloads and disk-backed publ
   const path = '/api/v1/resources/a/files/b/'
   for (const tail of ['download', 'download?ticket=', 'preview', 'download?ticket=x&ticket=y']) {
     await expect(
-      files.open(path + tail, 'text/plain', 1, { resourceName: 'notes.txt' }),
+      files.open(path + tail, 'text/plain', 'notes.txt'),
     ).rejects.toThrow()
   }
   expect(request).not.toHaveBeenCalled()
   await expect(
-    files.open(path + 'download?ticket=x', 'text/plain', 1, { resourceName: 'notes.txt' }),
+    files.open(path + 'download?ticket=x', 'text/plain', 'notes.txt'),
   ).rejects.toThrow()
   expect(writeFileSync).not.toHaveBeenCalled()
 })
@@ -120,8 +116,10 @@ it.each([
   const path = '/api/v1/resources/a/files/b/download?ticket=test'
   const resourceName = mime === 'application/octet-stream' ? 'notes.DOCX' : 'notes'
   if (fileType !== 'pdf')
-    await expect(files.open(preview, mime, 1)).rejects.toMatchObject({ status: 415 })
-  await files.open(path, mime, 1, { resourceName })
+    await expect((await import('./image-canvas')).withMemoryPreview(
+      { path: preview, mime }, new AbortController().signal, vi.fn(),
+    )).rejects.toMatchObject({ status: 415 })
+  await files.open(path, mime, resourceName)
   const filePath = writeFileSync.mock.calls[0][0]
   expect(openDocument).toHaveBeenCalledWith({ filePath, fileType, showMenu: true })
   files.clear()
@@ -252,4 +250,26 @@ it('streams verified export chunks, disposes an interrupted export and ignores l
   chunk({ data: new ArrayBuffer(4) })
   expect(appendFileSync).toHaveBeenCalledOnce()
   expect(shareFileMessage).not.toHaveBeenCalled()
+})
+
+it('writes binary exports verbatim, sanitizes names, and cleans up on WeChat share cancellation', async () => {
+  const { writeFileSync, shareFileMessage, unlink } = exportsBridge()
+  const saved: number[][] = []
+  writeFileSync.mockImplementation((_path, value) => saved.push([...new Uint8Array(value)]))
+  shareFileMessage.mockRejectedValueOnce({ errMsg: 'shareFileMessage:fail cancel' })
+  const { PreviewFiles } = await import('./files')
+  const files = new PreviewFiles()
+  const bytes = new Uint8Array([0, 255, 80, 75, 3, 4])
+  await expect(files.share('../path/evil\x00.ics', bytes.buffer)).resolves.toBe(false)
+  const path = writeFileSync.mock.calls[0][0]
+  expect(writeFileSync.mock.calls[0]).toHaveLength(2)
+  expect(path).toMatch(/^private\/stuhelper-\d+-_path_evil_\.ics$/)
+  expect(saved).toEqual([[0, 255, 80, 75, 3, 4]])
+  expect(bytes.every((n) => n === 0)).toBe(true)
+  expect(unlink).toHaveBeenCalledWith({ filePath: path })
+  expect(files.viewing).toBe(false)
+  shareFileMessage.mockRejectedValueOnce({ errMsg: 'shareFileMessage:fail IO' })
+  await expect(files.share('notes.txt', 'hello')).rejects.toMatchObject({ errMsg: 'shareFileMessage:fail IO' })
+  expect(writeFileSync).toHaveBeenLastCalledWith(expect.any(String), 'hello', 'utf8')
+  expect(unlink).toHaveBeenCalledTimes(2)
 })

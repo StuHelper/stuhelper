@@ -13,77 +13,147 @@ part 'browse.dart';
 part 'detail.dart';
 part 'editor.dart';
 
-Widget assetPicker(
-  BuildContext c,
-  Map<String, String> files, {
-  bool image = false,
-  CreateUploadBodyPurpose? purpose,
-  int? maxFiles,
-  String? label,
-}) {
-  final s = c.session;
-  double? progress;
-  PreviewCancellation? upload;
-  return StatefulBuilder(
-    builder: (context, set) => StackList([
-      for (final entry in files.entries)
-        ListTile(
-          title: Text(entry.value),
-          trailing: IconButton(
-            onPressed: () => set(() => files.remove(entry.key)),
-            icon: const Icon(Icons.close),
-          ),
+class AssetPicker extends StatefulWidget {
+  const AssetPicker(
+    this.files, {
+    super.key,
+    this.image = false,
+    this.purpose,
+    this.maxFiles,
+    this.label,
+    this.school,
+  });
+  final Map<String, String> files;
+  final bool image;
+  final CreateUploadBodyPurpose? purpose;
+  final int? maxFiles;
+  final String? label, school;
+
+  @override
+  State<AssetPicker> createState() => _AssetPickerState();
+}
+
+class _AssetPickerState extends State<AssetPicker> {
+  double? _progress;
+  PreviewCancellation? _upload;
+  late final session = context.session;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!TickerMode.valuesOf(context).enabled) _upload?.cancel();
+  }
+
+  @override
+  void didUpdateWidget(AssetPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.school != widget.school || oldWidget.files != widget.files) {
+      _upload?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    _upload?.cancel();
+    super.dispose();
+  }
+
+  Future<void> pick() async {
+    final purpose =
+        widget.purpose ??
+        (widget.image
+            ? CreateUploadBodyPurpose.communityImage
+            : CreateUploadBodyPurpose.resourceFile);
+    final scoped = !isAccountUpload(purpose);
+    final owner = session.pickerOwner(schoolScoped: scoped);
+    if (owner == null || !session.foreground.value) return;
+    final school = scoped ? widget.school ?? context.school : '';
+    final token = _upload = PreviewCancellation();
+    int? uploadEpoch;
+    bool active() =>
+        mounted &&
+        token.active &&
+        _upload == token &&
+        owner == session.pickerOwner(schoolScoped: scoped) &&
+        (uploadEpoch == null ||
+            session.foreground.value && uploadEpoch == session.denialEpoch);
+    void invalidate() {
+      if (!active()) token.cancel();
+    }
+
+    final changes = Listenable.merge([session.sensitive, session.navigation]);
+    changes.addListener(invalidate);
+    try {
+      final file = await session.picker.pick(image: widget.image);
+      if (file == null || !active()) return;
+      // Platform results can arrive before resumed or during its session read.
+      // Disposal, loss of ownership or a failed recheck must release the wait.
+      if (!session.foreground.value && session.loginError.value == null) {
+        final ready = Completer<void>();
+        void wake() {
+          if (!ready.isCompleted) ready.complete();
+        }
+
+        session.foreground.addListener(wake);
+        session.loginError.addListener(wake);
+        try {
+          await Future.any([ready.future, token.cancelToken.whenCancel]);
+        } finally {
+          session.foreground.removeListener(wake);
+          session.loginError.removeListener(wake);
+        }
+      }
+      if (!active() || !session.foreground.value) return;
+      uploadEpoch = session.denialEpoch;
+      if (file.size <= 0) throw const FormatException();
+      setState(() => _progress = 0);
+      final id = await session.http.upload(
+        file,
+        purpose,
+        cancellation: token,
+        schoolSlug: school.isEmpty ? null : school,
+        progress: (n) {
+          if (active()) setState(() => _progress = n / file.size);
+        },
+      );
+      if (active()) setState(() => widget.files[id] = file.name);
+    } catch (_) {
+      if (active()) rethrow;
+    } finally {
+      changes.removeListener(invalidate);
+      if (_upload == token) {
+        _upload = null;
+        if (mounted) setState(() => _progress = null);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => StackList([
+    for (final entry in widget.files.entries)
+      ListTile(
+        title: Text(entry.value),
+        trailing: IconButton(
+          onPressed: () => setState(() => widget.files.remove(entry.key)),
+          icon: const Icon(Icons.close),
         ),
-      if (progress != null) ...[
-        LinearProgressIndicator(value: progress),
-        TextButton(
-          onPressed: () => upload?.cancel(),
-          child: Text(c.tr('common.cancel')),
-        ),
-      ],
-      Run(
-        c.tr(label ?? (image ? 'community.image' : 'resources.files')),
-        maxFiles != null && files.length >= maxFiles
-            ? null
-            : () async {
-                final epoch = s.sessionEpoch, schoolEpoch = s.schoolEpoch;
-                final file = await s.picker.pick(image: image);
-                if (file == null ||
-                    !context.mounted ||
-                    epoch != s.sessionEpoch ||
-                    schoolEpoch != s.schoolEpoch) {
-                  return;
-                }
-                final token = upload = PreviewCancellation();
-                set(() => progress = 0);
-                try {
-                  final id = await s.http.upload(
-                    file,
-                    purpose ??
-                        (image
-                            ? CreateUploadBodyPurpose.communityImage
-                            : CreateUploadBodyPurpose.resourceFile),
-                    cancellation: token,
-                    schoolSlug: c.school.isEmpty ? null : c.school,
-                    progress: (n) {
-                      if (context.mounted) set(() => progress = n / file.size);
-                    },
-                  );
-                  if (context.mounted &&
-                      token.active &&
-                      epoch == s.sessionEpoch &&
-                      schoolEpoch == s.schoolEpoch) {
-                    set(() => files[id] = file.name);
-                  }
-                } catch (_) {
-                  if (token.active) rethrow;
-                } finally {
-                  if (context.mounted) set(() => progress = null);
-                }
-              },
       ),
-    ]),
-  );
+    if (_progress != null) ...[
+      LinearProgressIndicator(value: _progress),
+      TextButton(
+        onPressed: () => _upload?.cancel(),
+        child: Text(c.tr('common.cancel')),
+      ),
+    ],
+    Run(
+      c.tr(
+        widget.label ?? (widget.image ? 'community.image' : 'resources.files'),
+      ),
+      widget.maxFiles != null && widget.files.length >= widget.maxFiles!
+          ? null
+          : pick,
+    ),
+  ]);
 }
 
 bool fitsPackage(Iterable<ResourceFile> files) =>

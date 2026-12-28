@@ -5467,7 +5467,7 @@ export interface operations {
     };
     previewAdminResourceFile: {
         parameters: {
-            query?: never;
+            query?: { pdf_page?: number; };
             header?: { Range?: string; };
             path: { file_id: string; version_id: string; };
             cookie?: never;
@@ -5475,8 +5475,8 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
-                content: { "application/octet-stream": Blob; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; "X-StuHelper-PDF-Pages"?: number; [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; "image/png": Blob; };
             };
             206: {
                 headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
@@ -5530,7 +5530,7 @@ export interface operations {
     };
     previewManagedResourceFile: {
         parameters: {
-            query?: never;
+            query?: { pdf_page?: number; };
             header?: { Range?: string; };
             path: { file_id: string; version_id: string; id: string; };
             cookie?: never;
@@ -5538,8 +5538,8 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: {
-                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };
-                content: { "application/octet-stream": Blob; };
+                headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; "X-StuHelper-PDF-Pages"?: number; [name: string]: unknown; };
+                content: { "application/octet-stream": Blob; "image/png": Blob; };
             };
             206: {
                 headers: { "X-StuHelper-Delivery-Purpose": components["schemas"]["DeliveryPurpose"]; [name: string]: unknown; };

@@ -157,6 +157,8 @@ INSERT INTO core.wiki_images(page_id,asset_id,width,height)
 SELECT target_id,id,staged_width,staged_height FROM activated ORDER BY id;
 
 -- name: WikiPrivateImages :many
+-- A draft preview can include unsaved references from the same page. Once
+-- published, an image always needs a visible revision, even if saved locally.
 SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
  coalesce(i.width,0)::int AS width,coalesce(i.height,0)::int AS height
 FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
@@ -167,10 +169,14 @@ WHERE s.slug=sqlc.arg(school) AND a.purpose='wiki_image' AND a.module='wiki' AND
  AND (sqlc.arg(asset)::text='' OR a.id=nullif(sqlc.arg(asset),'')::uuid)
  AND ((
   (NOT EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.asset_id=a.id)
-   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id WHERE ri.asset_id=a.id))
+   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id
+    WHERE ri.asset_id=a.id AND r.page_id=i.page_id))
   AND (
-   EXISTS(SELECT FROM core.wiki_draft_images d JOIN core.wiki_drafts w ON d.draft_id=w.id
-    WHERE d.asset_id=a.id AND w.id=nullif(sqlc.arg(draft)::text,'')::uuid AND w.owner_id=nullif(sqlc.arg(uid)::text,'')::uuid AND w.expires_at>now())
+   EXISTS(SELECT FROM core.wiki_drafts w
+    WHERE w.id=nullif(sqlc.arg(draft)::text,'')::uuid AND w.owner_id=nullif(sqlc.arg(uid)::text,'')::uuid
+     AND w.expires_at>now() AND w.page_id=i.page_id AND (
+      EXISTS(SELECT FROM core.wiki_draft_images d WHERE d.draft_id=w.id AND d.asset_id=a.id)
+      OR EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.page_id=w.page_id AND ri.asset_id=a.id)))
    OR EXISTS(SELECT FROM core.wiki_submission_images j JOIN core.wiki_submissions v ON v.id=j.submission_id JOIN platform.moderation_tasks t ON t.id=v.task_id
     WHERE j.asset_id=a.id AND v.id=nullif(sqlc.arg(submission)::text,'')::uuid AND v.author_id=nullif(sqlc.arg(uid)::text,'')::uuid
     AND (t.state='waiting' OR t.updated_at>now()-interval '30 days'))

@@ -4,7 +4,8 @@
 
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |
-| 按页渲染资料 PDF | `go-pdfium` v1.22.0 及其嵌入的 PDFium | MIT、BSD-3-Clause，第三方组件另见随包许可 |
+| 按页渲染资料 PDF | [`go-pdfium` v1.22.0](https://github.com/klippa-app/go-pdfium/blob/v1.22.0/LICENSE) | MIT |
+| PDF 渲染引擎 | [`pdfium.wasm` 内嵌的 PDFium `chromium/8111`](https://github.com/klippa-app/go-pdfium/blob/v1.22.0/NATIVE_VS_WEBASSEMBLY.md) | [Apache-2.0、BSD-3-Clause](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/LICENSE) |
 | PDF 渲染沙箱 | `wazero` v1.12.0、`go-commons-pool/v2` v2.1.2 | Apache-2.0 |
 | Go 与标准扩展 | Go、`golang.org/x/crypto`、`golang.org/x/oauth2`、`golang.org/x/image` | BSD-3-Clause |
 | Wiki 变更行数统计 | `github.com/aymanbagabas/go-udiff` v0.4.2 | MIT、BSD-3-Clause |
@@ -34,5 +35,21 @@
 | Dart FFI 绑定与原生通道生成（构建期） | `ffigen` 20.1.1、`pigeon` 29.2.0 | BSD-3-Clause |
 | 生成与工作流检查 | `sqlc`、`actionlint` | MIT |
 | Go 静态检查 | `golangci-lint` | GPL-3.0 |
+
+### PDFium WebAssembly 组件
+
+`go-pdfium` 嵌入的 `pdfium.wasm` 使用以下第三方组件，依赖版本见 [PDFium chromium/8111 的 DEPS](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/DEPS)。
+
+| 组件 | 许可证 |
+| --- | --- |
+| [FreeType](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/third_party/freetype/FTL.TXT) | FreeType License (FTL) |
+| [libjpeg-turbo](https://chromium.googlesource.com/chromium/deps/libjpeg_turbo/+/640f254ad0fa03f6b1f29f89b7dd9366f2f6e533/LICENSE.md) | IJG、BSD-3-Clause，SIMD 源码另标 Zlib |
+| [OpenJPEG](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/third_party/libopenjpeg/LICENSE) | BSD-2-Clause |
+| [Little CMS (lcms2)](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/third_party/lcms/LICENSE) | MIT |
+| [zlib](https://www.zlib.net/zlib_license.html) | Zlib |
+| [Anti-Grain Geometry (agg 2.3)](https://pdfium.googlesource.com/pdfium/+/refs/heads/chromium/8111/third_party/agg23/README.pdfium) | MIT（PDFium 标注），Copyright © 2002–2005 Maxim Shemanarev |
+
+This software is based in part on the work of the Independent JPEG Group.
+Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
 
 再分发时请保留相应的版权声明与许可文本。各组件附带的第三方代码及资源以对应版本随附的许可证和声明为准。

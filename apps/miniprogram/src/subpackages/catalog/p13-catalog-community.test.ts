@@ -716,3 +716,22 @@ it('clears a deleted review target on a missing focus without replaying the read
   expect(model().replyPlaceholder).toBe(t('community.replyPlaceholder'))
   expect(state.error).toBe(t('error.not_found'))
 })
+
+it('keeps the selected comparison when backgrounded, and submits search without refreshing summaries', async () => {
+  const { page, model, requests } = await mount('compare', ({ url }) => [
+    200, { items: url.pathname.endsWith('/summaries') ? summaries.slice(1) : subjects },
+  ])
+  await page.perform('add', { id: 'low' })
+  const { clearViews, session } = await import('../../runtime/session')
+  clearViews('background')
+  session.foreground = true
+  const before = requests.length
+  await page.submitSearch({
+    currentTarget: { dataset: { submit: 'search', field: 'q' } }, detail: { value: 'Algebra' },
+  } as unknown as Parameters<typeof page.submitSearch>[0])
+  expect(requests).toHaveLength(before + 1)
+  expect(requests.at(-1)?.url.searchParams.get('q')).toBe('Algebra')
+  await page.perform('load')
+  expect(model().items).toMatchObject([{ id: 'low' }])
+  page.onUnload()
+})

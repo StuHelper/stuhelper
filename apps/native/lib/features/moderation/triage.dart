@@ -73,7 +73,7 @@ class _TriageState extends State<ModerationTriageScreen> {
       s.member && s.foreground.value && s.capabilities.contains('moderation');
   int index = 0, version = 0;
   ({Uint8List bytes, String mime, ReadScope scope})? attachment;
-  int _preview = 0;
+  PreviewCancellation? _previewCancel;
   late QueueScope scope;
   final sections = <String, Map<String, ModerationSection>>{};
 
@@ -126,13 +126,15 @@ class _TriageState extends State<ModerationTriageScreen> {
   }
 
   void clearAttachment() {
-    _preview++;
+    _previewCancel?.cancel();
+    _previewCancel = null;
     if (mounted) setState(() => attachment = null);
   }
 
   void reset() {
+    _previewCancel?.cancel();
+    _previewCancel = null;
     version++;
-    s.http.closePreviews();
     task = null;
     spec = null;
     revealed = null;
@@ -326,10 +328,15 @@ class _TriageState extends State<ModerationTriageScreen> {
 
   Future<void> preview(Attachment file) async {
     final v = version;
-    final attempt = ++_preview;
+    _previewCancel?.cancel();
+    final request = _previewCancel = PreviewCancellation();
     final captured = s.captureRead(scope.school, file.previewUrl!, v);
-    final bytes = await s.http.preview(file.previewUrl!, file.mimeType);
-    if (current(v) && attempt == _preview && s.accepts(captured)) {
+    final bytes = await s.http.preview(
+      file.previewUrl!,
+      file.mimeType,
+      cancellation: request,
+    );
+    if (current(v) && request.active && s.accepts(captured)) {
       setState(
         () => attachment = (bytes: bytes, mime: file.mimeType, scope: captured),
       );

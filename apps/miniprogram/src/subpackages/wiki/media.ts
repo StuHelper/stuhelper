@@ -1,40 +1,34 @@
 import { readLocalFileBytes } from '../../runtime/files'
 import { http } from '../../runtime/http'
-import { imageCanvas } from '../../runtime/image-canvas'
-import { privateApi } from './common'
+import { imageCanvas, withMemoryPreview, type MemoryContent } from '../../runtime/image-canvas'
 import type { View } from '../../runtime/page'
 import type { ImageBinding } from './ast'
 import { uuid } from './identifiers'
 
 // Keep bytes and image sources in the view, never in setData or a downloaded file.
-async function source(school: string, image: ImageBinding, signal: AbortSignal) {
+async function source(school: string, image: ImageBinding, signal: AbortSignal,
+  consume: (data: MemoryContent, signal: AbortSignal) => Promise<void>) {
   const { asset_id } = image.asset
-  if (!uuid.test(asset_id)) return
+  if (!uuid.test(asset_id)) throw new Error()
   if (image.kind === 'staged') {
     const bytes = readLocalFileBytes(image.path, image.asset.size_bytes)
-    if (bytes.byteLength !== image.asset.size_bytes) return
-    return { type: image.asset.mime_type, bytes }
+    try {
+      if (bytes.byteLength !== image.asset.size_bytes) throw new Error()
+      return await consume({ type: image.asset.mime_type, bytes }, signal)
+    } finally {
+      new Uint8Array(bytes).fill(0)
+    }
   }
-  if (!uuid.test(image.id)) return
-  const options = {
-    parseAs: 'arrayBuffer' as const, signal, headers: { 'Cache-Control': 'no-store' },
-    params: { path: { school, id: image.id, asset_id } },
-  }
-  const { data, response } = image.kind === 'revision'
-    ? await privateApi().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/revisions/{revision_id}/images/{asset_id}', {
-        ...options, params: { path: { school, short_code: image.code, revision_id: image.id, asset_id } },
-      })
-    : image.kind === 'draft'
-      ? await privateApi().GET('/api/v1/schools/{school}/wiki/me/drafts/{id}/images/{asset_id}', options)
-      : await privateApi().GET('/api/v1/schools/{school}/wiki/me/submissions/{id}/images/{asset_id}', options)
-  signal.throwIfAborted()
-  const type = response.headers.get('Content-Type')?.split(';')[0] ?? ''
-  if (response.status !== 200 || !data || !data.byteLength || data.byteLength > 20 * 1024 * 1024 ||
-    !['image/png', 'image/jpeg'].includes(type) ||
-    response.headers.get('X-StuHelper-Delivery-Purpose') !== 'memory_only' ||
-    (image.kind !== 'proposal' && (type !== image.asset.mime_type || data.byteLength !== image.asset.size_bytes)))
-    return
-  return { type, bytes: data }
+  if (!uuid.test(image.id)) throw new Error()
+  const scope = image.kind === 'revision' ? 'pages/' + image.code + '/revisions/'
+    : image.kind === 'draft' ? 'me/drafts/' : 'me/submissions/'
+  const path = '/api/v1/schools/' + school + '/wiki/' + scope + image.id + '/images/' + asset_id
+  return withMemoryPreview({ path, ...(image.kind === 'proposal' ? {} : {
+    size: image.asset.size_bytes, mime: image.asset.mime_type,
+  }) }, signal, (data, current) => {
+    if (!['image/png', 'image/jpeg'].includes(data.type)) throw new Error()
+    return consume(data, current)
+  })
 }
 
 type Status = { ready?: boolean; failed?: boolean; height?: number }
@@ -75,17 +69,16 @@ export function media(v: View, group: 'images' | 'proposalImages') {
     const budget = 20 * 1024 * 1024
     let running = 0, reserved = 0
     async function fetchImage(key: string, binding: ImageBinding) {
-      const data = await source(v.school, binding, signal)
-      signal.throwIfAborted()
-      if (!data) throw new Error()
-      const slots = ids.get(key)
-      if (!slots?.length) return
-      const job = decode.then(async () => {
-        const height = await canvas.paint(slots, signal, data, pixels)
-        if (!signal.aborted) update(key, { ready: true, height })
+      await source(v.school, binding, signal, async (data, current) => {
+        const slots = ids.get(key)
+        if (!slots?.length) return
+        const job = decode.then(async () => {
+          const height = await canvas.paint(slots, current, data, pixels)
+          if (!current.aborted) update(key, { ready: true, height })
+        })
+        decode = job.catch(() => {})
+        await job
       })
-      decode = job.catch(() => {})
-      await job
     }
     function drain() {
       while (!signal.aborted && running < 3 && queue.length) {

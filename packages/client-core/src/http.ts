@@ -226,6 +226,12 @@ export function hasNoStore(headers: Headers) {
     value.split(',').some(directive => directive.trim().toLowerCase() === 'no-store')
 }
 
+const PREVIEW_PATH_PATTERN = /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/
+
+export function isAllowedPreviewPath(pathname: string): boolean {
+  return PREVIEW_PATH_PATTERN.test(pathname)
+}
+
 export interface HttpClientOptions {
   scope: () => Scope
   baseUrl: string
@@ -367,7 +373,8 @@ export class HttpClient {
   private authenticated(request: Request, check: () => void, chunk?: ChunkDelivery) {
     // Keep the cookie path synchronous up to transport. Even an extra promise
     // hop here can delay a denial past the completion of a concurrent write.
-    return this.bearer ? this.sendBearer(request, check, chunk) : this.transport(request)
+    if (this.bearer) return this.sendBearer(request, check, chunk)
+    return chunk ? this.transport(request, chunk) : this.transport(request)
   }
   private async sendBearer(request: Request, check: () => void, chunk?: ChunkDelivery) {
     const session = this.sessionController.signal
@@ -588,10 +595,7 @@ export class HttpClient {
   async preview(path: string, abort: AbortSignal, onForbidden?: () => void) {
     const session = this.binarySignal
     const signal = AbortSignal.any([abort, session])
-    const url = this.safeURL(
-      path,
-      /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/,
-    )
+    const url = this.safeURL(path, PREVIEW_PATH_PATTERN)
     const response = await this.guarded(
       () => {
         const headers = new Headers()
@@ -864,6 +868,7 @@ export class HttpClient {
         throw err
       }
       const purpose = response.headers.get('X-StuHelper-Delivery-Purpose')
+      // Evict on any hint of no-store, but require an exact directive in hasNoStore before delivery.
       const sensitive = (purpose !== null && purpose !== 'public_cacheable') || /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
       if (sensitive) {
         this.cache.delete(key)

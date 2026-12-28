@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:intl/intl.dart';
-import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/class_day.dart';
 import '../../core/ui.dart';
@@ -246,7 +245,7 @@ class _HomeState extends State<_Home> {
         ('groups', Icons.groups_outlined),
         ('wiki', Icons.menu_book_outlined),
       ])
-        if (c.enabled(name))
+        if (c.enabled(name) && (name != 'compare' || c.enabled('courses')))
           ShIconTile(
             switch (name) {
               'recentCourses' => c.tr('browse.recentlyViewed'),
@@ -575,10 +574,7 @@ class _DayCardState extends State<_DayCard> {
 
   Widget _lesson(BuildContext c, NextLesson item) {
     final now = DateTime.now();
-    final local = tz.TZDateTime.from(
-      item.startsAt,
-      tz.getLocation(widget.day.timeZone),
-    );
+    final local = classLocalTime(item.startsAt, widget.day.timeZone);
     final clock = DateFormat.Hm(Localizations.localeOf(c).toString())
         .format(local);
     return Padding(

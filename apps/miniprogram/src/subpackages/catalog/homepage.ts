@@ -1,4 +1,4 @@
-import { options, screen, violations } from '../../runtime/page'
+import { options, screen, violations, type Binding } from '../../runtime/page'
 import { api, mutation } from '../../runtime/http'
 import { upload } from '../../runtime/files'
 import { session, type Schema } from '../../runtime/session'
@@ -19,8 +19,9 @@ const textFields = [
 ] as const
 const kinds = ['correction', 'supplement', 'hide'] as const
 
-Page(
-  screen('homepage', (v) => {
+Page({
+  ...screen('homepage', (v) => {
+    let transfer: AbortController | undefined
     const path = { school: v.school, short_code: v.query.code }
     let manage = false,
       visible = false
@@ -29,7 +30,7 @@ Page(
     const rules: Schema['HomepageFieldRule'][] = []
     async function load() {
       manage = visible = false
-      v.set({ manage: false, visible: false, requests: [], schools: [], rules: [], photo: false })
+      v.set({ manage: false, visible: null, requests: [], schools: [], rules: [], photo: false })
       if (!path.short_code && v.query.id) {
         const teachers = path.school
           ? await api().GET('/api/v1/schools/{school}/teachers', {
@@ -124,10 +125,25 @@ Page(
       async photo() {
         if (!canWrite()) return
         const file = await v.pick(true)
-        if (file.size > 2 * 1024 * 1024) return v.done('error.payload_too_large')
-        photo = await upload(file, path.school, 'teacher_homepage_image', v.signal, () => {})
-        v.set({ photo: true })
+        v.signal.throwIfAborted()
+        if (!file) return
+        if (!/\.(png|jpe?g)$/i.test(file.name)) return v.done('error.unsupported_media_type')
+        if (!Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 2 * 1024 * 1024)
+          return v.done('error.payload_too_large')
+        transfer = new AbortController()
+        const signal = AbortSignal.any([v.signal, transfer.signal])
+        v.set({ uploading: true })
+        try {
+          photo = await upload(file, path.school, 'teacher_homepage_image', signal, () => {})
+          v.set({ photo: true })
+        } catch (error) {
+          if (!transfer.signal.aborted) throw error
+        } finally {
+          transfer = undefined
+          if (!v.signal.aborted) v.set({ uploading: false })
+        }
       },
+      cancelPhoto() { transfer?.abort() },
       async apply() {
         const kind = kinds.find((k) => k === v.form.kind)
         const reason = v.form.reason?.trim()
@@ -161,4 +177,5 @@ Page(
       },
     }
   }),
-)
+  cancelUpload(this: Binding) { this.handlers?.cancelPhoto({}) },
+})

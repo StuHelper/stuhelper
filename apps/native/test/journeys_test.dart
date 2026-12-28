@@ -395,7 +395,7 @@ void main() {
       expect(find.text(label('openPlatform.developers.empty')), findsOneWidget);
       expect(
         f.calls.where((o) => o.path.endsWith('unread-count')),
-        hasLength(1),
+        hasLength(2), // Startup and one fresh read on opening the inbox.
       );
       f.router(t).go('/campus');
       await t.pumpAndSettle();
@@ -1017,6 +1017,7 @@ void main() {
       final scopes = ['profile:read', 'catalog:read', 'schedule:read'];
       final session = controller(
         Transport((o) {
+          if (o.path == '/api/v1/auth/session') return response(principal());
           if (o.method == 'DELETE') {
             calls.add(o.uri);
             final removed = o.uri.queryParameters['scopes']?.split(',');
@@ -1030,6 +1031,9 @@ void main() {
           return response([if (scopes.isNotEmpty) grant(scopes)]);
         }),
       );
+      session.http.access = 'test';
+      await tester.runAsync(session.recheck);
+      expect(session.member, isTrue);
       await mount(tester, session, 'grants');
       expect(find.text('Test App'), findsOneWidget);
       await tap(tester, find.text('profile:read'));
@@ -1071,12 +1075,16 @@ void main() {
       final calls = <Uri>[];
       final session = controller(
         Transport((o) {
+          if (o.path == '/api/v1/auth/session') return response(principal());
           calls.add(o.uri);
           return response(null, status: 204);
         }),
       );
       final scopes = ['profile:read', 'catalog:read', 'schedule:read'];
       late StateSetter update;
+      session.http.access = 'test';
+      await tester.runAsync(session.recheck);
+      expect(session.member, isTrue);
       await mount(
         tester,
         session,
@@ -1335,6 +1343,7 @@ void main() {
         Object? submitted;
         final session = controller(
           Transport((o) {
+            if (o.path == '/api/v1/auth/session') return response(principal());
             expect(o.path, '/api/v1/schools/east/courses/C1/teacher-notes');
             if (o.method == 'PUT') {
               submitted = o.data is String
@@ -1361,6 +1370,9 @@ void main() {
             });
           }),
         );
+        session.http.access = 'test';
+        await tester.runAsync(session.recheck);
+        expect(session.member, isTrue);
         await mount(
           tester,
           session,

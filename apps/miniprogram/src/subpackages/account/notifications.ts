@@ -126,14 +126,17 @@ Page(
           v.signal.throwIfAborted()
           prefs = data!
           restorePreferences()
-        } catch {
-          v.signal.throwIfAborted()
+        } catch (error) {
+          if (v.signal.aborted || (error instanceof HttpError && [401, 403].includes(error.status))) throw error
           v.set({ preferencesError: true })
         }
       }
       async function counts() {
         // The session coordinator discards stale responses and exposes a separate retry.
-        const next = await refreshUnread(v.signal).catch(() => undefined)
+        const next = await refreshUnread(v.signal).catch((error) => {
+          if (v.signal.aborted || (error instanceof HttpError && [401, 403].includes(error.status))) throw error
+          return undefined
+        })
         v.signal.throwIfAborted()
         if (next) {
           summary = next

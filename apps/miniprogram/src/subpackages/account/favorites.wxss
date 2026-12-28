@@ -3,7 +3,6 @@
 }
 .selection {
   position: sticky;
-  top: var(--subnav-height);
   z-index: 2;
   box-shadow: var(--shadow-float);
 }

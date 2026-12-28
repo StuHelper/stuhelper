@@ -37,7 +37,7 @@
           <t-button data-action="download" bind:tap="act" size="small" data-id="{{item.id}}" theme="primary">{{msg['resources.download']}}</t-button>
         </view>
         <block wx:if="{{model.preview.id===item.id}}">
-          <canvas wx:if="{{model.preview.image}}" type="2d" id="resource-preview" aria-label="{{item.display_name}}" style="width: 100%; height: {{model.preview.height}}px;"/>
+          <canvas wx:if="{{model.preview.image}}" type="2d" id="resource-preview-0" aria-label="{{item.display_name}}" style="width: 100%; height: {{model.preview.height}}px;"/>
           <text wx:else>{{model.preview.text}}</text>
           <view wx:if="{{model.preview.pages>1}}" class="row">
             <t-input layout="vertical" class="grow" type="number" maxlength="5" label="{{msg['resources.pageNumber']}}" value="{{form.pageNumber}}" data-field="pageNumber" bind:change="change"/>

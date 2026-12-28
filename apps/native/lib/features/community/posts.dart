@@ -380,7 +380,7 @@ class _FeedState extends State<_Feed> {
   }
 }
 
-class _PostImage extends StatefulWidget {
+class _PostImage extends StatelessWidget {
   const _PostImage(
     this.code,
     this.image, {
@@ -395,45 +395,25 @@ class _PostImage extends StatefulWidget {
   final CommunityImage image;
   final bool compact;
   @override
-  State<_PostImage> createState() => _PostImageState();
-}
-
-class _PostImageState extends State<_PostImage> {
-  late final s = context.session;
-  late int authorized = s.sensitive.value;
-  @override
-  Widget build(BuildContext c) => ValueListenableBuilder(
-    valueListenable: s.sensitive,
-    builder: (_, generation, _) {
-      if (generation != authorized) {
-        return TextButton.icon(
-          icon: const Icon(Icons.image_outlined),
-          label: Text(c.tr('common.refresh')),
-          onPressed: () => setState(() => authorized = generation),
-        );
-      }
-      return ScopedPreview(
-        protectedContent: false,
-        path:
-            '/api/v1/community/posts/${widget.code}/images/${widget.image.mediaAssetId}',
-        mime: widget.image.mimeType,
-        school: widget.school,
-        revision: widget.revision,
-        display: (bytes, scope) => widget.compact
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(ShSharedTokens.radiusXs),
-                child: ShScopedImage(
-                  scope: scope,
-                  bytes: bytes,
-                  purpose: DeliveryPurpose.memoryOnly,
-                  fit: BoxFit.cover,
-                  height: 168,
-                  maxLongEdge: shMainstreamThumbnailLongEdgePx,
-                ),
-              )
-            : MemoryPreview(bytes, widget.image.mimeType, scope: scope),
-      );
-    },
+  Widget build(BuildContext c) => ScopedPreview(
+    protectedContent: false,
+    path: '/api/v1/community/posts/$code/images/${image.mediaAssetId}',
+    mime: image.mimeType,
+    school: school,
+    revision: revision,
+    display: (bytes, scope) => compact
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(ShSharedTokens.radiusXs),
+            child: ShScopedImage(
+              scope: scope,
+              bytes: bytes,
+              purpose: DeliveryPurpose.memoryOnly,
+              fit: BoxFit.cover,
+              height: 168,
+              maxLongEdge: shMainstreamThumbnailLongEdgePx,
+            ),
+          )
+        : MemoryPreview(bytes, image.mimeType, scope: scope),
   );
 }
 
@@ -447,16 +427,16 @@ Future<CommunityPostObject?> _loadPost(BuildContext c) async {
   }
   final seen = <String>{};
   String? cursor;
-  do {
+  for (var pageNumber = 0; pageNumber < 10; pageNumber++) {
     final page = await api.listMyPosts(cursor: cursor);
     for (final post in page.items.whereType<CommunityPostObject>()) {
       if (post.mine && post.shortCode == code) return post;
     }
     cursor = page.nextCursor;
-  } while (c.mounted &&
-      cursor != null &&
-      cursor.isNotEmpty &&
-      seen.add(cursor));
+    if (!c.mounted || cursor == null || cursor.isEmpty || !seen.add(cursor)) {
+      break;
+    }
+  }
   return null;
 }
 
@@ -704,9 +684,7 @@ class _PostDetailState extends State<_PostDetail> {
                 publicName(c, item.author!.username),
               if (reply && published && item.parentId == null) comment(item),
               if (published && !item.mine && !session.closing) flag(item.id),
-              if (item.mine &&
-                  (published || item.state == CommunityCommentState.pending))
-                withdraw(item.revision, item.id),
+              if (item.mine && published) withdraw(item.revision, item.id),
               if (item.mine &&
                   !session.closing &&
                   (item.state == CommunityCommentState.hidden ||

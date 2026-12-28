@@ -23,11 +23,11 @@
   display: flex;
   gap: 4px;
 }
-.photos image {
+.photos canvas {
   width: 0;
   flex: 1;
   height: 132px;
 }
-.visual .photos image {
+.visual .photos canvas {
   height: 150px;
 }

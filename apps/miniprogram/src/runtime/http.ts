@@ -63,9 +63,6 @@ const guard = new GuardChallengeCoordinator(async (res, ctx) => {
     }
   }
 })
-export function resolveDownloadChallenge(response: Response) {
-  return guard.resolve(response, { signal: http.binarySignal, http })
-}
 export function cancelChallenge() {
   guard.reset()
 }
@@ -358,4 +355,27 @@ export function refreshBadges(ticket = badgeTicket()) {
     if (error?.name !== 'AbortError' && !(error instanceof HttpError && error.denial))
       console.warn('Unread refresh failed', error)
   })
+}
+
+// An interrupted request can still have committed on the server.
+export const deterministic = (error: unknown) =>
+  error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408
+
+export function retryable(signal: AbortSignal) {
+  let pending: { input: string; params: ReturnType<typeof mutation> } | undefined
+  signal.addEventListener('abort', () => { pending = undefined })
+  return async <T>(body: unknown, send: (params: ReturnType<typeof mutation>) => Promise<T>) => {
+    signal.throwIfAborted()
+    const input = JSON.stringify(body)
+    if (pending?.input !== input) pending = { input, params: mutation() }
+    try {
+      const result = await send(pending.params)
+      signal.throwIfAborted()
+      pending = undefined
+      return result
+    } catch (error) {
+      if (deterministic(error)) pending = undefined
+      throw error
+    }
+  }
 }

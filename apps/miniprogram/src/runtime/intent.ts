@@ -10,7 +10,10 @@ export interface PendingIntent {
   attempt: number
 }
 
-// Keep only the identifiers used to enter a screen, never a raw page query.
+// Keep only route-specific fields in memory. OAuth state is opaque, including whitespace.
+export const oauthFields = [
+  'client_id', 'redirect_uri', 'scope', 'response_type', 'state', 'code_challenge', 'code_challenge_method',
+]
 const fields: Record<string, string[]> = {
   subject: ['kind'],
   wikiPage: ['anchor'],
@@ -29,7 +32,8 @@ const fields: Record<string, string[]> = {
   favorites: ['kind', 'target_id'],
   feedback: ['id', 'category', 'wikiSchool', 'wikiCode', 'wikiVersion'],
   schedule: ['term_id'],
-  legalReading: ['slug', 'version'],
+  oauthAuthorize: oauthFields,
+  legalReading: ['slug', 'version', 'digest'],
   feed: ['mine', 'channel'],
 }
 const identifier = (s: string) =>
@@ -48,7 +52,12 @@ export function rememberIntent(route: string, query: Record<string, string>, sch
     return
   const params: Record<string, string> = {}
   for (const key of ext ? ['id', 'kind', 'mode', 'channel'] : (fields[route] ?? [])) {
-    if (identifier(query[key])) params[key] = query[key]
+    const value = query[key]
+    if (route === 'oauthAuthorize') {
+      if (typeof value === 'string' && value.length <= 512) params[key] = value
+    } else if (route === 'legalReading' && key === 'version') {
+      if (/^[\w.-]{1,64}$/.test(value || '')) params[key] = value
+    } else if (identifier(value)) params[key] = value
   }
   if (
     (Object.values(targets) as string[]).includes(route) ||

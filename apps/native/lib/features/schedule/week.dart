@@ -74,15 +74,10 @@ class _WeekData {
     if (next?.timeZone == timetable.timezone) {
       date = _calendarDate(next?.todayDate);
     }
-    if (date == null && tz.timeZoneDatabase.isInitialized) {
-      try {
-        final now = tz.TZDateTime.now(tz.getLocation(timetable.timezone));
-        date = DateTime.utc(now.year, now.month, now.day);
-      } on tz.LocationNotFoundException {
-        // A missing time zone must not hide a usable periods-only schedule.
-      }
+    if (date == null) {
+      final now = classLocalTime(DateTime.now(), timetable.timezone);
+      date = DateTime.utc(now.year, now.month, now.day);
     }
-    if (date == null) return;
     final elapsed = date.difference(start).inDays;
     if (elapsed < 0) return;
     if (elapsed >= maxWeek * 7) {
@@ -276,7 +271,9 @@ class _WeekGrid extends StatelessWidget {
                                     border: continued.contains((day, p))
                                         ? BorderDirectional(
                                             start: BorderSide(
-                                              color: c.soft,
+                                              color: c.accent.withValues(
+                                                alpha: .35,
+                                              ),
                                               width: 3,
                                             ),
                                           )

@@ -60,7 +60,7 @@ class _StudyState extends State<_Study> {
   ) {
     final q = queries[name] ?? '';
     void search(String value) {
-      if (RegExp(r'^[1-9]\d{9}$').hasMatch(value)) {
+      if (shortCodePattern.hasMatch(value)) {
         openTarget(
           c,
           switch (name) {

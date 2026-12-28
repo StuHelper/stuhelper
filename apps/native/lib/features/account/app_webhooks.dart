@@ -24,21 +24,12 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
         ),
       ),
     Load.sliver(
-      () async {
-        final hooks =
-            await api.listAppWebhooks(
-              cancelToken: page.requests.cancelToken,
-              id: app.id,
-            ) ??
-            const <OAuthWebhook>[];
-        if (hooks.any(
-          (hook) =>
-              hook.appId != app.id || hook.signingSecret?.isNotEmpty == true,
-        )) {
-          throw const FormatException();
-        }
-        return hooks;
-      },
+      () async =>
+          await api.listAppWebhooks(
+            cancelToken: page.requests.cancelToken,
+            id: app.id,
+          ) ??
+          const <OAuthWebhook>[],
       (hooks, _) => box(
         StackList([
           if (hooks.isEmpty) ShEmptyState(c.tr('openPlatform.webhooks.empty')),
@@ -91,7 +82,7 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => page.confirmAction(
+                        onPressed: () => page.confirmChange(
                           'openPlatform.developers.rotateSecret',
                           hook.url,
                           () => page.submit(
@@ -102,7 +93,6 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
                               idempotencyKey: key,
                             ),
                             'openPlatform.webhooks.secretRotated',
-                            pop: true,
                             success: (result) => page.webhookReceipt(
                               result,
                               app.id,
@@ -134,7 +124,7 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
                       child: Text(c.tr('openPlatform.webhooks.deliveries')),
                     ),
                     TextButton(
-                      onPressed: () => page.confirmAction(
+                      onPressed: () => page.confirmChange(
                         'openPlatform.webhooks.delete',
                         hook.url,
                         () => page.submit(
@@ -145,7 +135,6 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
                           ),
                           'openPlatform.webhooks.deleted',
                           deleting: true,
-                          pop: true,
                         ),
                       ),
                       child: Text(c.tr('openPlatform.webhooks.delete')),
@@ -183,7 +172,7 @@ class _WebhookFormState extends State<_WebhookForm> {
     final target = hook;
     if (events.isEmpty || widget.page.locked) return;
     if (target == null) {
-      final endpoint = _webUri(url.trim());
+      final endpoint = checkedWebUri(url.trim());
       if (endpoint == null || endpoint.port != 443 || url.trim().length < 10) {
         setState(() => invalid = true);
         return;
@@ -305,8 +294,10 @@ class _DeliveriesState extends State<_Deliveries> {
 
   Future<Slice<WebhookDelivery>> fetch(String? cursor) async {
     final session = context.session;
-    final scope = session.captureRead('', widget.webhookId, revision);
-    bool active() => mounted && revision == scope.resourceRevision;
+    final scope = _accountScope(session);
+    final version = revision;
+    bool active() =>
+        mounted && revision == version && _ownsWrite(session, scope);
     timer?.cancel();
     inFlight = true;
     final first = cursor == null;
@@ -317,22 +308,14 @@ class _DeliveriesState extends State<_Deliveries> {
       // Keep the user's current depth during a poll. Cursors can change when
       // a new event arrives, so walk forward from the freshly loaded page.
       for (var i = 0; i < count; i++) {
-        final page = await session.scopedRead(
-          scope,
-          () => session.api.listAppWebhookDeliveries(
-            cancelToken: request.cancelToken,
-            id: widget.appId,
-            webhookId: widget.webhookId,
-            cursor: cursor,
-            limit: 20,
-          ),
-          active,
+        final page = await session.api.listAppWebhookDeliveries(
+          cancelToken: request.cancelToken,
+          id: widget.appId,
+          webhookId: widget.webhookId,
+          cursor: cursor,
+          limit: 20,
         );
-        if (page.items.any(
-          (d) => d.webhookId != widget.webhookId || d.appId != widget.appId,
-        )) {
-          throw const FormatException();
-        }
+        if (!active()) throw StateError('Expired delivery list');
         rows.addAll(page.items);
         received++;
         cursor = page.nextCursor;
@@ -348,7 +331,7 @@ class _DeliveriesState extends State<_Deliveries> {
           );
       if (pending && polls < 10) {
         timer = Timer(const Duration(seconds: 3), () {
-          if (!active() || !session.accepts(scope)) return;
+          if (!active()) return;
           polls++;
           refresh();
         });
@@ -414,9 +397,6 @@ WidgetBuilder _notices(_DeveloperAppsState page, String appId) {
         cursor: cursor,
         limit: 20,
       );
-      if (notices.items.any((n) => n.appId != appId)) {
-        throw const FormatException();
-      }
       return (items: notices.items, next: notices.nextCursor);
     },
     (notice, _) => _Notice(page, notice, drafts, key: ValueKey(notice.id)),

@@ -19,6 +19,7 @@ String label(String key) => english[key] ?? key;
 
 class _Community extends MobileFixture {
   String role = 'owner', groupState = 'published';
+  String groupName = 'Club';
   bool locked = false;
   bool mine = true;
   final writes = <RequestOptions>[];
@@ -30,10 +31,10 @@ class _Community extends MobileFixture {
       writes.add(o);
       return response(receipt);
     }
-    if (path.endsWith('/groups/$code')) {
-      return response({
+    if (path.endsWith('/groups/$code') || path.endsWith('/me/groups')) {
+      final group = {
         'id': 'g',
-        'name': 'Club',
+        'name': groupName,
         'short_code': code,
         'school': 'west',
         'kind': 'study',
@@ -50,7 +51,14 @@ class _Community extends MobileFixture {
         'my_request_state': role.isEmpty ? 'pending' : '',
         'created_at': sampleTime,
         'updated_at': sampleTime,
-      });
+      };
+      if (path.endsWith('/me/groups')) {
+        calls.add(o);
+        return response({
+          'items': [group],
+        });
+      }
+      return response(group);
     }
     if (path.endsWith('/announcements')) {
       return response({
@@ -176,6 +184,51 @@ Future<void> tapLabel(WidgetTester t, String key) async {
 }
 
 void main() {
+  testWidgets('only the member group list is in the protected sliver', (
+    t,
+  ) async {
+    final f = _Community();
+    await f.open(t, 'groups');
+    final listing = find.byType(Pages<Group>);
+    final protection = find.ancestor(
+      of: listing,
+      matching: find.byType(ProtectedContentScope),
+    );
+    expect(listing, findsOneWidget);
+    expect(protection, findsNothing);
+    await tapLabel(t, 'groups.tabs.mine');
+    expect(f.calls.where((o) => o.path.endsWith('/me/groups')), hasLength(1));
+    expect(t.widget<ProtectedContentScope>(protection).sliver, isTrue);
+    f.session.foreground.value = false;
+    await t.pump();
+    expect(listing, findsNothing);
+  });
+
+  testWidgets('my groups reloads after a background session recheck', (
+    t,
+  ) async {
+    final f = _Community();
+    await f.open(t, 'groups');
+    await tapLabel(t, 'groups.tabs.mine');
+    final requests = f.calls.where((o) => o.path.endsWith('/me/groups'));
+    expect(requests, hasLength(1));
+    expect(find.text('Club'), findsOneWidget);
+    final s = f.session, generation = s.sensitive.value;
+    s.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await t.pump();
+    expect(s.foreground.value, isFalse);
+    expect(s.sensitive.value, greaterThan(generation));
+    expect(find.byType(Pages<Group>), findsNothing);
+    expect(find.text('Club'), findsNothing);
+    f.groupName = 'New club';
+    s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(s.foreground.value, isTrue);
+    expect(requests, hasLength(2));
+    expect(find.text('New club'), findsOneWidget);
+    expect(find.text(label('common.retry')), findsNothing);
+  });
+
   testWidgets(
     'explicit feed school, zone, channel and target survive and reset together',
     (t) async {

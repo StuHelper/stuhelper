@@ -1,5 +1,4 @@
-import { HttpError } from '@stuhelper/client-core'
-import { mutation } from '../../runtime/http'
+import { retryable } from '../../runtime/http'
 import { options, type View } from '../../runtime/page'
 import { t } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
@@ -21,32 +20,7 @@ export function numberIn(input: string, min: number, max: number) {
     return value
 }
 
-// A retry after a lost response must replay the same operation and payload only.
-export function writes(v: View) {
-  let previous: { input: string; headers: ReturnType<typeof mutation> } | undefined
-  v.signal.addEventListener(
-    'abort',
-    () => {
-      previous = undefined
-    },
-    { once: true },
-  )
-  return async <T>(input: unknown, send: (headers: ReturnType<typeof mutation>) => Promise<T>) => {
-    v.signal.throwIfAborted()
-    const key = JSON.stringify(input)
-    if (previous?.input !== key) previous = { input: key, headers: mutation() }
-    try {
-      const result = await send(previous.headers)
-      v.signal.throwIfAborted()
-      previous = undefined
-      return result
-    } catch (error) {
-      if (error instanceof HttpError && error.status >= 400 && error.status < 500)
-        previous = undefined
-      throw error
-    }
-  }
-}
+export const writes = (v: View) => retryable(v.signal)
 
 export const campuses = (school: string) =>
   session.schools.find((s) => s.slug === school)?.campuses ?? []

@@ -72,7 +72,7 @@
           <text wx:if="{{model.homepage.page_visibility === 'hidden'}}">{{msg['teacherHomepage.hiddenNotice']}}</text>
           <text wx:elif="{{model.homepage.page_visibility === 'stopped'}}">{{msg['teacherHomepage.stoppedNotice']}}</text>
           <view wx:elif="{{model.homepage.profile}}" class="stack">
-            <image wx:if="{{model.homepagePhoto}}" src="{{model.homepagePhoto}}" mode="aspectFit" style="width: 120px; height: 150px;"/>
+            <canvas wx:if="{{model.homepagePhoto}}" type="2d" id="homepage-photo-0" style="width: 120px; height: {{model.homepagePhoto}}px;"/>
             <text wx:if="{{model.synced}}" class="caption">{{model.synced}}</text>
             <text wx:if="{{model.homepage.profile.source_url}}" user-select class="muted">{{msg['teacherHomepage.source']}} · {{model.homepage.profile.source_url}}</text>
             <text wx:for="{{model.profileFacts}}" wx:key="label" user-select>{{item.label}} · {{item.value}}</text>
@@ -86,6 +86,7 @@
             <view wx:for="{{model.media}}" wx:key="id">
               <t-button wx:if="{{item.image}}" variant="outline" size="small" data-id="{{item.id}}" data-action="media" bind:tap="act">{{item.title || msg['teacherHomepage.fields.body_media']}}</t-button>
               <text user-select wx:elif="{{item.link_url}}">{{item.title}} · {{item.link_url}}</text>
+              <canvas wx:if="{{model.bodyImage && model.bodyImage.id===item.id}}" type="2d" id="homepage-body-0" style="width: 100%; height: {{model.bodyImage.height}}px;"/>
             </view>
           </view>
         </view>

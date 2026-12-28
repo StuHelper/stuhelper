@@ -7,7 +7,7 @@ Widget wikiEditor(BuildContext c) {
       proposal.isNotEmpty && (code.isEmpty || !wikiId.hasMatch(proposal))) {
     return box(Text(c.tr('wiki.unavailable')));
   }
-  return _WikiScope(
+  return _wikiContent(
     (op) => c.session.api.getMyWikiWorkspace(
       extra: NoStoreReceipt().extra,
       school: school,

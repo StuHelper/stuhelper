@@ -162,6 +162,13 @@ Widget reviewTile(
         }),
       if (!c.session.closing && r.state == ReviewState.published)
         Run(c.tr('academic.review.reply'), () async {
+          final s = c.session, generation = s.sensitive.value;
+          bool active() =>
+              c.mounted &&
+              generation == s.sensitive.value &&
+              s.foreground.value &&
+              s.member &&
+              !s.closing;
           var signed = false, body = '', sending = false;
           await panel(
             c,
@@ -192,7 +199,7 @@ Widget reviewTile(
                     sending
                         ? null
                         : () async {
-                            if (sending) return;
+                            if (sending || !active()) return;
                             if (body.trim().isEmpty) {
                               throw const FormatException();
                             }
@@ -216,7 +223,8 @@ Widget reviewTile(
                                   ),
                                 ),
                               );
-                              if (context.mounted) context.pop();
+                              if (!active() || !context.mounted) return;
+                              context.pop();
                               if (c.mounted) {
                                 c.toast('academic.editor.draftSaved');
                               }
@@ -230,7 +238,7 @@ Widget reviewTile(
                   sending
                       ? null
                       : () async {
-                          if (sending) return;
+                          if (sending || !active()) return;
                           if (body.trim().isEmpty) {
                             throw const FormatException();
                           }
@@ -248,7 +256,8 @@ Widget reviewTile(
                                     : null,
                               ),
                             );
-                            if (context.mounted) context.pop();
+                            if (!active() || !context.mounted) return;
+                            context.pop();
                             reload();
                           } finally {
                             if (context.mounted) set(() => sending = false);

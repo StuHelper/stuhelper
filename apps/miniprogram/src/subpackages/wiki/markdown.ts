@@ -34,7 +34,7 @@ export function validMarkdown(text: string) {
 }
 
 type Scope = { code: string; draft?: string; revision?: string; editable: boolean }
-export function markdown(v: View, scope: () => Scope, changed: () => void) {
+export function markdown(v: View, scope: () => Scope, changed: () => void, edited: () => void) {
   const body = reader(v)
   const staged = new Map<string, string>()
   const path = { school: v.school }
@@ -132,6 +132,7 @@ export function markdown(v: View, scope: () => Scope, changed: () => void) {
     if (!validMarkdown(value)) return v.done('error.invalid')
     cursor = at + prefix.length
     v.fill({ markdown: value })
+    edited()
     v.set({ cursor, focus: true })
     schedule()
   }
@@ -143,7 +144,8 @@ export function markdown(v: View, scope: () => Scope, changed: () => void) {
     try {
       const file = await v.pick(true)
       signal.throwIfAborted()
-      if (!file?.path || !/\.(?:png|jpe?g)$/i.test(file.name) ||
+      if (!file) return
+      if (!file.path || !/\.(?:png|jpe?g)$/i.test(file.name) ||
         !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > 20 * 1024 * 1024)
         return v.done('wiki.imageLimit')
       v.set({ uploading: true, progress: 0 })
@@ -156,7 +158,7 @@ export function markdown(v: View, scope: () => Scope, changed: () => void) {
       const name = file.name.replace(/[\\[\]\r\n]/g, '')
       insert('![' + name + '](wiki-asset://' + asset + ')')
     } catch (error) {
-      if (signal.aborted || /cancel/i.test(String((error as { errMsg?: string })?.errMsg))) return
+      if (signal.aborted) return
       throw error instanceof HttpError ? error : new HttpError(0, 'internal')
     } finally {
       sending = undefined
@@ -180,7 +182,8 @@ export function markdown(v: View, scope: () => Scope, changed: () => void) {
         if (!scope().editable) return
         const index = Number(offset)
         cursor = Number.isInteger(index) && index >= 0 && index <= value.length ? index : value.length
-        v.fill({ markdown: value })
+        v.form.markdown = value
+        edited()
         schedule()
       },
       cursor({ cursor: offset }: Record<string, string>) {

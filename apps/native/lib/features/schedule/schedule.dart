@@ -1,5 +1,6 @@
+import 'dart:async';
+
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
-import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/class_day.dart';
 import '../../core/ui.dart';
@@ -15,10 +16,9 @@ String _dayCaption(BuildContext c, NextClassDay day) {
     return c.tr('schedule.nextUnavailable');
   }
   final locale = Localizations.localeOf(c).toString();
-  final zone = tz.getLocation(day.timeZone);
   final clock = DateFormat.Hm(locale);
   String time(DateTime instant) =>
-      clock.format(tz.TZDateTime.from(instant, zone));
+      clock.format(classLocalTime(instant, day.timeZone));
   return [
     DateFormat.MMMEd(locale).format(DateTime.parse(day.date!)),
     for (final lesson in day.items)
@@ -37,8 +37,7 @@ String _dayCaption(BuildContext c, NextClassDay day) {
 
 Widget schedule(BuildContext c) => ValueListenableBuilder(
   valueListenable: c.session.foreground,
-  builder: (c, active, _) =>
-      active && c.session.member && TickerMode.valuesOf(c).enabled
+  builder: (c, active, _) => active && c.session.member
       ? _Schedule(c.school)
       : const SizedBox.shrink(),
 );
@@ -66,27 +65,34 @@ class _ScheduleState extends State<_Schedule> {
       campusSchoolChoice(c, 'schedule'),
       for (final e in c.entries(MobileSlot.scheduleActions))
         ShCard(c.slotRow(e), inset: 0),
-      Load(() => s.api.listTerms(school: school), (rows, _) {
-        final terms = rows ?? const <Term>[];
-        final requested = term ?? c.param('term_id');
-        final selected =
-            terms.where((t) => t.id == requested).firstOrNull ??
-            terms.firstOrNull;
-        return Load(
-          () async {
+      Load(
+        () async {
+          Future<({NextClassDay? day, Object? error})> upcoming() async {
             try {
-              return (
-                day: await loadClassDay(s.api, school),
-                error: null as Object?,
-              );
+              return (day: await loadClassDay(s.api, school), error: null);
             } catch (e) {
               if (statusOf(e) == 401 || statusOf(e) == 403 || e is StateError) {
                 rethrow;
               }
-              return (day: null as NextClassDay?, error: e);
+              return (day: null, error: e);
             }
-          },
-          (result, refresh) => StackList([
+          }
+
+          try {
+            return await (s.api.listTerms(school: school), upcoming()).wait;
+          } on ParallelWaitError<Object, (AsyncError?, AsyncError?)> catch (e) {
+            final failure = e.errors.$1 ?? e.errors.$2!;
+            Error.throwWithStackTrace(failure.error, failure.stackTrace);
+          }
+        },
+        (data, refresh) {
+          final (rows, result) = data;
+          final terms = rows ?? const <Term>[];
+          final requested = term ?? c.param('term_id');
+          final selected =
+              terms.where((t) => t.id == requested).firstOrNull ??
+              terms.firstOrNull;
+          return StackList([
             if (result.day case final day?)
               Tile(
                 c.tr('schedule.nextClassDay'),
@@ -119,14 +125,21 @@ class _ScheduleState extends State<_Schedule> {
               ),
               Load(
                 key: ValueKey((school, selected.id)),
-                () => s.api.getMySchedule(school: school, termId: selected.id),
+                () async {
+                  final response = await s.api.getMySchedule(
+                    school: school,
+                    termId: selected.id,
+                  );
+                  ensureTimeZones(response.timetable?.timezone ?? '');
+                  return response;
+                },
                 (response, _) =>
                     _body(c, selected.id, response, result.day, refresh),
               ),
             ],
-          ]),
-        );
-      }),
+          ]);
+        },
+      ),
     ]);
   }
 

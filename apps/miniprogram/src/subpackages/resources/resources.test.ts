@@ -275,7 +275,7 @@ it('preserves associations and attachment order on draft save and blocks malform
     url.pathname.endsWith('/meta') ? { body: { ...meta, upload_enabled: false } } : undefined,
   )
   await off.page.perform('choose')
-  expect(off.requests.some((o) => o.url.endsWith('/uploads'))).toBe(false)
+  expect(off.requests.some((o) => new URL(o.url).pathname.endsWith('/uploads'))).toBe(false)
   off.page.onUnload()
 })
 
@@ -323,7 +323,7 @@ it('blocks locked previews before opening bytes, and ignores a late picker resul
   const pending = page.perform('choose')
   page.onUnload()
   await pending
-  expect(requests.some((o) => o.url.endsWith('/uploads'))).toBe(false)
+  expect(requests.some((o) => new URL(o.url).pathname.endsWith('/uploads'))).toBe(false)
 })
 
 function previewCanvas() {
@@ -568,5 +568,96 @@ it('retains upload order and requires renewed consent after a changed upload lic
     upload_license_version: 'v2',
     upload_license_digest: 'b'.repeat(64),
   })
+  page.onUnload()
+})
+
+it('refreshes the revision after an edit conflict, keeps local fields and retries with a fresh key', async () => {
+  let writes = 0
+  const { page, requests } = await mount('edit', { code: row.short_code }, (url, o) => {
+    if (url.pathname.endsWith('/me/resources')) return { body: { items: [{ ...row, revision: writes ? 9 : 7 }] } }
+    if (o.method === 'PUT') return ++writes === 1 ? { status: 409, body: { code: 'conflict' } } : { body: { id: row.id, revision: 10 } }
+  })
+  page.context!.fill({ title: 'Edited locally' })
+  await page.perform('draft')
+  await page.perform('draft')
+  const saves = requests.filter((o) => o.method === 'PUT')
+  expect(saves.map((o) => JSON.parse(new TextDecoder().decode(o.data)))).toMatchObject([
+    { expected_revision: 7, title: 'Edited locally' }, { expected_revision: 9, title: 'Edited locally' },
+  ])
+  expect(saves[0].header['idempotency-key']).not.toBe(saves[1].header['idempotency-key'])
+  page.onUnload()
+})
+
+it.each([
+  { route: 'legalReading', slug: 'upload-license' },
+  { route: 'resource', code: '1000000002' },
+])('keeps the upload draft when onHide precedes navigateTo success for $route', async (dataset) => {
+  const { page, bridge, model, requests } = await mount('edit', { id: 'math' }, (url, o) => {
+    if (o.method === 'POST' && url.pathname.endsWith('/resources'))
+      return { body: { id: 'draft', revision: 1 } }
+  })
+  const context = page.context!
+  const form = { title: 'My notes', description: 'In progress', category: 'cat', origin: 'unknown' }
+  context.fill(form)
+  await page.perform('choose')
+  bridge.navigateTo.mockImplementationOnce(async () => {
+    page.onHide()
+  })
+  await page.link({ currentTarget: { dataset } } as unknown as Parameters<typeof page.link>[0])
+  expect(bridge.navigateTo).toHaveBeenCalledOnce()
+  expect(context.signal.aborted).toBe(false)
+  page.onShow()
+  expect(page.reading).toBe(false)
+  expect(page.context).toBe(context)
+  expect(context.form).toMatchObject(form)
+  expect(model().files).toEqual(['notes.txt'])
+  await page.perform('draft')
+  const save = requests.find((o) => o.method === 'POST' && o.url.endsWith('/resources'))!
+  expect(JSON.parse(new TextDecoder().decode(save.data))).toMatchObject({
+    title: form.title, description: form.description, media_asset_ids: ['new'],
+  })
+  expect(requests.filter((o) => o.url.includes('/media/uploads'))).toHaveLength(1)
+  page.onUnload()
+})
+
+it('does not preserve an upload when the reading route is disabled', async () => {
+  const { page, bridge } = await mount('edit', { id: 'math' })
+  const context = page.context!
+  const { session } = await import('../../runtime/session')
+  session.capabilities = session.capabilities.filter((name) => name !== 'legal')
+  await page.link({
+    currentTarget: { dataset: { route: 'legalReading', slug: 'upload-license' } },
+  } as unknown as Parameters<typeof page.link>[0])
+  expect(bridge.navigateTo).not.toHaveBeenCalled()
+  expect(page.reading).toBe(false)
+  page.onHide()
+  expect(context.signal.aborted).toBe(true)
+  page.onUnload()
+})
+
+it('treats picker cancellation as a no-op, falls back on WASM failure and cleans a failed reading navigation', async () => {
+  vi.stubGlobal('WXWebAssembly', { instantiate: async () => { throw new Error('unavailable') } })
+  const { page, requests, bridge } = await mount('edit', { id: 'math' })
+  const choose = vi.spyOn(bridge, 'chooseMessageFile')
+  choose.mockRejectedValueOnce({ errMsg: 'chooseMessageFile:fail cancel' })
+  await page.perform('choose')
+  expect(bridge.showToast).not.toHaveBeenCalled()
+  expect(page.context?.picking).toBe(false)
+  expect(requests.some((o) => new URL(o.url).pathname.endsWith('/uploads'))).toBe(false)
+  await page.perform('choose')
+  const request = requests.find((o) => new URL(o.url).pathname.endsWith('/uploads'))!
+  expect(JSON.parse(new TextDecoder().decode(request.data))).not.toHaveProperty('expected_sha256')
+  bridge.navigateTo.mockRejectedValueOnce({ errMsg: 'navigateTo:fail' })
+  const context = page.context!
+  context.fill({ title: 'Private draft' })
+  expect(page.model?.files).toEqual(['notes.txt'])
+  await page.link({ currentTarget: { dataset: { route: 'legalReading', slug: 'license' } } } as unknown as Parameters<typeof page.link>[0])
+  expect(bridge.navigateTo).toHaveBeenCalledOnce()
+  expect(page.reading).toBe(false)
+  expect(context.signal.aborted).toBe(false)
+  page.onHide()
+  expect(context.signal.aborted).toBe(true)
+  expect(page.context).toBeUndefined()
+  expect(page.model).toBeUndefined()
   page.onUnload()
 })

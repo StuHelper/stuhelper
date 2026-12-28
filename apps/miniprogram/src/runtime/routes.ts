@@ -124,7 +124,8 @@ export function creationActions() {
   ]
 }
 
-function navigate(route: string, params: Record<string, string>, reset = false) {
+type Navigation = boolean | 'replace' | 'preserve'
+function navigate(route: string, params: Record<string, string>, reset: Navigation = false) {
   const info = meta(route)!
   const path = normalizeMiniProgramRoutePath(
     Object.hasOwn(routes, route) ? corePath(route as Route) : info.path!,
@@ -139,7 +140,9 @@ function navigate(route: string, params: Record<string, string>, reset = false) 
     .toString()
     .replace(/\+/g, '%20')
   const url = path + '?' + query
-  if (reset) wx.reLaunch({ url })
+  if (reset === 'preserve') return Promise.resolve(wx.navigateTo({ url })).then(() => true)
+  if (reset === 'replace') wx.redirectTo({ url })
+  else if (reset) wx.reLaunch({ url })
   else wx.navigateTo({ url })
 }
 
@@ -147,22 +150,24 @@ export function signIn(route: string, params: Record<string, string> = {}, reset
   rememberIntent(route, params, params.school || (meta(route)?.requireSchool ? session.school : ''))
   navigate('auth', {}, reset)
 }
-export function go(route: AnyRoute, params: Record<string, string> = {}, reset = false) {
+export function go(route: AnyRoute, params: Record<string, string>, reset: 'preserve'): Promise<boolean> | void
+export function go(route: AnyRoute, params?: Record<string, string>, reset?: boolean | 'replace'): void
+export function go(route: AnyRoute, params: Record<string, string> = {}, reset: Navigation = false) {
   const info = meta(route)
   if (!info) return
   const school = params.school || session.school
-  if (!enabled(route, school)) return unavailable(reset)
-  if (info.member && !session.principal) return signIn(route, params, reset)
+  if (!enabled(route, school)) return unavailable(reset === true)
+  if (info.member && !session.principal) return signIn(route, params, reset === true)
   if (!info.consentExempt && session.principal?.consent_required) {
     rememberIntent(route, params, school)
     return navigate('consent', {}, true)
   }
-  if (!allowed(route, school)) return unavailable(reset)
+  if (!allowed(route, school)) return unavailable(reset === true)
   if (info.requireSchool && !school) {
     rememberIntent(route, params, '')
     return requestSchool()
   }
-  navigate(route, params, reset)
+  return navigate(route, params, reset)
 }
 function requestSchool() {
   const host = currentTabHost()

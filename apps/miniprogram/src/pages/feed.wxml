@@ -33,7 +33,7 @@
         <view wx:for="{{model.directory}}" wx:key="value" class="chip" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
       </view>
       <include src="../components/guest.wxml"/>
-      <t-search wx:if="{{!guest && (form.section==='posts' || (form.section==='groups' && caps.groups))}}" shape="round" placeholder="{{msg['common.search']}}" data-field="q" bind:change="change" bind:submit="retry" value="{{form.q}}"/>
+      <t-search wx:if="{{!guest && (form.section==='posts' || (form.section==='groups' && caps.groups))}}" shape="round" placeholder="{{msg['common.search']}}" data-field="q" bind:change="change" data-submit="filter" bind:submit="submitSearch" value="{{form.q}}"/>
       <view wx:if="{{form.section==='posts'}}" class="stream">
         <view class="card post {{item.images.length && item.body.length<100?'visual':''}}" wx:for="{{model.items}}" wx:key="id">
           <block wx:if="{{item.title}}">
@@ -46,7 +46,9 @@
             </view>
             <view class="column" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && (item.state!=='published' || item.unavailable_reason)?'1':'0'}}" bindtap="link">
               <view class="photos" wx:if="{{model.images[item.id] && model.images[item.id].length}}">
-                <image wx:for="{{model.images[item.id]}}" wx:key="*this" src="{{item}}" mode="aspectFill"/>
+                <block wx:for="{{model.images[item.id]}}" wx:key="index">
+                  <canvas wx:if="{{!item.failed}}" type="2d" id="post-image-{{item.index}}"/>
+                </block>
               </view>
               <view class="row" wx:if="{{item.pinned||item.locked}}"><text class="tag info" wx:if="{{item.pinned}}">{{msg['community.pinned']}}</text><text class="tag warn" wx:if="{{item.locked}}">{{msg['community.locked']}}</text></view>
               <text class="title clamp">{{item.title}}</text><text class="clamp excerpt">{{item.body}}</text>

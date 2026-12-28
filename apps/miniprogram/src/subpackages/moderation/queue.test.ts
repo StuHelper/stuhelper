@@ -1,6 +1,8 @@
+import { canvasBridge, png, previewResponse } from '../../../test/preview'
 import { it, expect, vi, afterEach } from 'vitest'
 import { VIOLATION_CATEGORIES } from '@stuhelper/client-core'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import type { Binding } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
 import { validDecision, needsCategory } from './rules'
 
@@ -95,10 +97,11 @@ async function mount(triage = false, mime = 'application/pdf') {
   const unlink = vi.fn(),
     remove = vi.fn(),
     save = vi.fn()
+  const { canvas, bridge, drawImage } = canvasBridge()
   const file = {
     filename: 'test.pdf',
     mime_type: mime,
-    size_bytes: 12,
+    size_bytes: mime.startsWith('text/') ? 5 : png().byteLength,
     preview_url: '/api/v1/admin/resources/versions/' + id + '/files/' + id + '/preview',
   }
   const task = {
@@ -127,20 +130,15 @@ async function mount(triage = false, mime = 'application/pdf') {
     setStorageSync: save,
     reLaunch: vi.fn(),
     switchTab: vi.fn(),
-    openDocument: vi.fn(() => page.onHide()),
-    previewImage: vi.fn(() => page.onHide()),
-    downloadFile(o: WechatMiniprogram.DownloadFileOption) {
-      queueMicrotask(() =>
-        o.success?.({
-          tempFilePath: o.url.endsWith('/images/other') ? 'other' : 'temp',
-          statusCode: 200,
-        } as WechatMiniprogram.DownloadFileSuccessCallbackResult),
-      )
-      return { abort: vi.fn() }
-    },
+    ...bridge,
     request(o: WechatRequestOptions) {
       queries.push(o.url)
       const path = new URL(o.url).pathname
+      if (path === file.preview_url || path.endsWith('/images/abc')) {
+        const reply = mime.startsWith('text/') ? previewResponse(new TextEncoder().encode('hello').buffer, mime) : previewResponse()
+        queueMicrotask(() => o.success({ ...reply, header: { ...reply.header, 'X-StuHelper-PDF-Pages': '3' } }))
+        return { abort: vi.fn() }
+      }
       const body = path.endsWith('/summary')
         ? { kinds: [spec], modules: ['community'] }
         : path.endsWith('/tasks')
@@ -170,13 +168,14 @@ async function mount(triage = false, mime = 'application/pdf') {
   session.capabilities = ['moderation']
   session.access = 'access'
   const state: Record<string, unknown> = {}
-  const page = Object.assign(
+  const page: Binding & ReturnType<typeof screen> = Object.assign(
     screen(triage ? 'triage' : 'quick', (v) => queue(v, !triage)),
     {
       query: {},
       busy: false,
-      setData(data: Record<string, unknown>) {
+      setData(data: Record<string, unknown>, ready?: () => void) {
         Object.assign(state, data)
+        ready?.()
       },
     },
   )
@@ -204,7 +203,7 @@ async function mount(triage = false, mime = 'application/pdf') {
     session,
     http,
     clearSession,
-    unlink,
+    unlink, canvas, drawImage, queries, bridge,
     remove,
     save,
     deny: (status: number, user?: Schema['Principal']) => {
@@ -217,7 +216,7 @@ async function mount(triage = false, mime = 'application/pdf') {
 it.each([false, true])(
   'rechecks a business 403 with consent_required=%s',
   async (consent_required) => {
-    const { page, state, session, http, unlink, remove, deny } = await mount()
+    const { page, state, session, http, unlink, canvas, remove, deny } = await mount()
     session.refresh = 'keep'
     http.cache.set('one', 'tag', 'data')
     deny(403, { ...principal(), display_name: 'checked', consent_required })
@@ -225,7 +224,8 @@ it.each([false, true])(
     expect(http.cache.size).toBe(0)
     expect(state.model).toEqual({})
     expect(state.form).toEqual({})
-    expect(unlink).toHaveBeenCalledOnce()
+    expect(unlink).not.toHaveBeenCalled()
+    expect(canvas.width).toBe(0)
     expect(session.denialEpoch).toBe(1)
     await vi.waitFor(() => expect(session.principal?.display_name).toBe('checked'))
     expect(session.refresh).toBe('keep')
@@ -260,30 +260,44 @@ it('updates grants in both directions and leaves triage on revocation without si
   }
 })
 it.each(['application/pdf', 'image/png'])('keeps the triage position across %s', async (mime) => {
-  const { page, state, unlink, details } = await mount(true, mime)
-  expect(mime === 'image/png' ? wx.previewImage : wx.openDocument).toHaveBeenCalledOnce()
+  const { page, state, unlink, details, canvas, queries, drawImage, bridge } = await mount(true, mime)
+  expect(wx.previewImage).not.toHaveBeenCalled()
+  expect(wx.openDocument).not.toHaveBeenCalled()
+  expect(bridge.downloadFile).not.toHaveBeenCalled()
   expect(unlink).not.toHaveBeenCalled()
+  expect(drawImage).toHaveBeenCalledOnce()
+  expect(canvas.width).toBe(1)
+  if (mime === 'application/pdf') {
+    expect(queries.at(-1)).toContain('pdf_page=1')
+    await page.perform('nextPage')
+    expect(queries.at(-1)).toContain('pdf_page=2')
+    expect(state.model).toMatchObject({ preview: { page: 2, pages: 3 } })
+    await page.perform('previousPage')
+    expect(queries.at(-1)).toContain('pdf_page=1')
+  }
   page.onShow()
-  expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
   expect(state.model).toMatchObject({ first: false, author: { username: 'hidden' } })
   expect(state.form).toMatchObject({ decision: 'reject', reason: 'audit' })
   expect(details()).toBe(2)
   page.onHide()
+  expect(canvas.width).toBe(0)
   expect(state.model).toEqual({})
   page.onUnload()
 })
 it('clears the viewer and moderation state when the app backgrounds', async () => {
   const app = vi.fn()
   vi.stubGlobal('App', app)
-  const { page, state, unlink, session } = await mount(true)
+  const { page, state, unlink, session, canvas } = await mount(true)
   await import('../../app')
-  const { PreviewFiles } = await import('../../runtime/files')
-  await new PreviewFiles().open('/api/v1/community/posts/a/images/other', 'image/png', 1, {
-    inline: true,
-  })
+  const { withMemoryPreview } = await import('../../runtime/image-canvas')
+  let bytes!: ArrayBuffer
+  await withMemoryPreview({ path: '/api/v1/community/posts/a/images/abc' }, page.context!.signal,
+    (data) => { bytes = data.bytes })
+  expect(new Uint8Array(bytes).every((n) => n === 0)).toBe(true)
+  expect(canvas.width).toBe(1)
   app.mock.calls[0][0].onHide()
-  expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
-  expect(unlink).toHaveBeenCalledWith({ filePath: 'other' })
+  expect(canvas.width).toBe(0)
+  expect(unlink).not.toHaveBeenCalled()
   expect(state.model).toEqual({})
   expect(state.form).toEqual({})
   expect(session.principal).toBeDefined()
@@ -292,7 +306,7 @@ it('clears the viewer and moderation state when the app backgrounds', async () =
 it.each(['hide', 'unload', 'switch', '401', '403'])(
   'drops author, form, files and late data on %s',
   async (event) => {
-    const { page, state, session, http, clearSession, unlink, remove, save, deny } = await mount()
+    const { page, state, session, http, clearSession, unlink, canvas, remove, save, deny } = await mount()
     if (event === 'hide') {
       page.onShow()
       page.onHide()
@@ -311,28 +325,30 @@ it.each(['hide', 'unload', 'switch', '401', '403'])(
     }
     expect(state.model).toEqual({})
     expect(state.form).toEqual({})
-    expect(unlink).toHaveBeenCalledWith({ filePath: 'temp' })
+    expect(unlink).not.toHaveBeenCalled()
+    expect(canvas.width).toBe(0)
     expect(save).not.toHaveBeenCalled()
     page.onUnload()
   },
 )
 it('recovers a 409 with a fresh revision and discards the reveal', async () => {
-  const { page, state, details, unlink } = await mount()
+  const { page, state, details, unlink, canvas } = await mount()
   await page.perform('submit')
   expect(details()).toBe(2)
-  expect(unlink).toHaveBeenCalledOnce()
+  expect(unlink).not.toHaveBeenCalled()
+  expect(canvas.width).toBe(0)
   expect(state.form).toMatchObject({ decision: '', category: '', reason: '' })
   expect(state.model).toMatchObject({ author: null })
   page.onUnload()
 })
 
-it('uses the Wiki task preview and retries the admin filter after a transient failure', async () => {
+it.each(['section', 'wildcard'])('uses the Wiki task preview and retries the %s board filter after a transient failure', async (scopeKind) => {
   const labelPath = '/api/v1/admin/schools/east/wiki/moderation/sections'
   const section = { id, names: { 'zh-CN': 'Guide' }, slug: 'guide' }
   const grant = { ...scope, module: 'wiki', group_id: 'wiki.' + id, permission: 'moderation.decide' }
   const kind = { ...spec, module: 'wiki', kind: 'wiki_report', quick_approve: '' }
   const imagePath = '/api/v1/admin/schools/east/wiki/tasks/' + id + '/images/' + id
-  const file = { filename: 'test.png', mime_type: 'image/png', size_bytes: 5, preview_url: imagePath }
+  const file = { filename: 'test.png', mime_type: 'image/png', size_bytes: png().byteLength, preview_url: imagePath }
   const task = { ...grant, id, state: 'waiting', content_kind: kind.kind, preview: { section, attachments: [file] } }
   const paths: string[] = []
   const drawImage = vi.fn(), downloadFile = vi.fn()
@@ -362,7 +378,7 @@ it('uses the Wiki task preview and retries the admin filter after a transient fa
         if (path === imagePath) {
           expect(new Headers(o.header).get('Cache-Control')).toBe('no-store')
           return o.success({
-            statusCode: 200, data: new ArrayBuffer(5),
+            statusCode: 200, data: png(2400, 1200),
             header: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-StuHelper-Delivery-Purpose': purpose },
           })
         }
@@ -380,14 +396,15 @@ it('uses the Wiki task preview and retries the admin filter after a transient fa
   const { session, clearViews } = await import('../../runtime/session')
   const { screen } = await import('../../runtime/page')
   const { queue } = await import('./queue')
-  session.principal = { ...principal(), grants: [grant] }
+  session.principal = { ...principal(), grants: [scopeKind === 'wildcard'
+    ? { ...grant, school: '*', group_id: '*' } : grant] }
   session.school = 'east'
   session.capabilities = ['moderation']
   session.access = 'access'
   const state: Record<string, unknown> = {}
   const page = Object.assign(screen('triage', (v) => queue(v)), {
     query: {}, busy: false,
-    setData(data: Record<string, unknown>) { Object.assign(state, data) },
+    setData(data: Record<string, unknown>, done?: () => void) { Object.assign(state, data); done?.() },
   })
   page.onLoad({ school: 'east' })
   page.onShow()
@@ -403,7 +420,7 @@ it('uses the Wiki task preview and retries the admin filter after a transient fa
   await page.perform('preview', { index: '0' })
   expect(drawImage).toHaveBeenCalledOnce()
   expect(downloadFile).not.toHaveBeenCalled()
-  expect(state.model).toMatchObject({ previewHeight: 180 })
+  expect(state.model).toMatchObject({ preview: { height: 180 } })
   expect(JSON.stringify(state)).not.toContain('base64')
   expect(paths.every((p) => p.startsWith('/api/v1/admin/'))).toBe(true)
   await page.perform('tasks')
@@ -472,5 +489,17 @@ it('initializes attribution with only author.read and no task list or decision a
     expect(state.model).toMatchObject({ reveal: true, actions: [], direct: false, decide: false }),
   )
   expect(request).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it('lets the server scope all-school reads and displays text without writing a file', async () => {
+  const { page, state, queries, bridge } = await mount(true, 'text/markdown')
+  expect(state.model).toMatchObject({ preview: { text: 'hello' } })
+  expect(bridge.downloadFile).not.toHaveBeenCalled()
+  page.context!.fill({ filterSchool: '', filterCampus: '' })
+  await page.perform('apply')
+  const summary = queries.filter((url) => url.includes('/moderation/summary')).at(-1)!
+  expect(new URL(summary).searchParams.has('school')).toBe(false)
+  expect(state.model).toMatchObject({ first: true, preview: null })
   page.onUnload()
 })

@@ -103,19 +103,16 @@ Widget settings(BuildContext c) {
   );
 }
 
-Widget profile(BuildContext c) {
-  final s = c.session;
-  return ValueListenableBuilder(
-    valueListenable: s.foreground,
-    builder: (context, foreground, _) => !foreground || !s.member
-        ? const SizedBox.shrink()
-        : Load(
-            s.api.myProfile,
-            (p, reload) => _ProfileForm(p, reload, key: ObjectKey(p)),
-            protectedContent: true,
-          ),
-  );
-}
+Widget profile(BuildContext c) => ScopedRouteContent<void>(
+  'profile',
+  Load(
+    c.session.api.myProfile,
+    (p, reload) => _ProfileForm(p, reload, key: ObjectKey(p)),
+    protectedContent: true,
+  ),
+  sliver: false,
+  resetOnCacheChange: false,
+);
 
 class _ProfileForm extends StatefulWidget {
   const _ProfileForm(this.initial, this.reload, {super.key});
@@ -141,7 +138,7 @@ Map<String, String> _fields(Profile p) => {
 class _ProfileFormState extends State<_ProfileForm> {
   late final s = context.session;
   late final epoch = s.sessionEpoch;
-  late final generation = s.sensitive.value;
+  late final generation = s.accountGeneration;
   late Profile p = widget.initial;
   late final draft = _fields(p);
   bool busy = false, preview = false, closing = false, acknowledge = false;
@@ -159,7 +156,7 @@ class _ProfileFormState extends State<_ProfileForm> {
       mounted &&
       s.member &&
       epoch == s.sessionEpoch &&
-      generation == s.sensitive.value &&
+      generation == s.accountGeneration &&
       s.foreground.value;
 
   Map<String, String> get changes {
@@ -234,20 +231,15 @@ class _ProfileFormState extends State<_ProfileForm> {
   Future<void> save() async {
     final edit = changes;
     final avatar = edit['avatar_url'] ?? '';
-    final uri = Uri.tryParse(avatar);
     if (!usernamePattern.hasMatch(draft['username']!.trim()) ||
         draft['display_name']!.trim().isEmpty ||
         draft['display_name']!.trim().runes.length > 80 ||
         draft['bio']!.runes.length > 500 ||
         draft['preferred_school']!.trim().runes.length > 100 ||
         avatar.isNotEmpty &&
-            (uri == null ||
-                !avatar.startsWith('https://') ||
-                uri.host.isEmpty ||
-                uri.userInfo.isNotEmpty ||
-                uri.hasFragment ||
+            (!avatar.startsWith('https://') ||
                 avatar.length > 1024 ||
-                RegExp(r'\s').hasMatch(avatar))) {
+                checkedWebUri(avatar) == null)) {
       throw const FormatException();
     }
     await patch(
@@ -270,9 +262,8 @@ class _ProfileFormState extends State<_ProfileForm> {
 
   Future<void> upload() async {
     if (!s.capabilities.contains('media')) return;
-    final school = s.schoolEpoch;
     final file = await s.picker.pick(image: true);
-    if (!mounted || file == null || !active || s.schoolEpoch != school) return;
+    if (!mounted || file == null || !active) return;
     if (file.size <= 0 || file.size > 5 << 20) {
       context.toast('error.payload_too_large');
       return;
@@ -282,13 +273,12 @@ class _ProfileFormState extends State<_ProfileForm> {
     final id = await s.http.upload(
       file,
       CreateUploadBodyPurpose.profileAvatar,
-      schoolSlug: '',
       cancellation: request,
       progress: (n) {
         if (active && request.active) setState(() => progress = n / file.size);
       },
     );
-    if (!active || !request.active || s.schoolEpoch != school) return;
+    if (!active || !request.active) return;
     await patch(
       ProfileInputBody(expectedRevision: p.profileRevision, avatarAssetId: id),
     );
@@ -537,22 +527,15 @@ class _ProfileFormState extends State<_ProfileForm> {
   }
 }
 
-Widget devices(BuildContext c) {
-  final s = c.session;
-  return ValueListenableBuilder(
-    valueListenable: s.foreground,
-    builder: (context, foreground, _) {
-      if (!foreground || !s.member || !TickerMode.valuesOf(context).enabled) {
-        return const SizedBox.shrink();
-      }
-      return Load(
-        () => s.api.listMySessions(extra: NoStoreReceipt().extra),
-        (rows, reload) => _Devices(rows ?? const [], reload),
-        protectedContent: true,
-      );
-    },
-  );
-}
+Widget devices(BuildContext c) => ScopedRouteContent<void>(
+  'devices',
+  Load(
+    () => c.session.api.listMySessions(extra: NoStoreReceipt().extra),
+    (rows, reload) => _Devices(rows ?? const [], reload),
+    protectedContent: true,
+  ),
+  sliver: false,
+);
 
 class _Devices extends StatefulWidget {
   const _Devices(this.rows, this.reload);
@@ -568,6 +551,7 @@ class _DevicesState extends State<_Devices> {
   late final owner = s.user?.id;
   late final epoch = s.sessionEpoch;
   Timer? expiry;
+  late int accountGeneration;
   String? code;
   int generation = 0;
   int visibleCount = 20;
@@ -584,8 +568,15 @@ class _DevicesState extends State<_Devices> {
   @override
   void initState() {
     super.initState();
-    s.sensitive.addListener(forget);
+    accountGeneration = s.accountGeneration;
+    s.sensitive.addListener(invalidate);
     s.navigation.addListener(recheck);
+  }
+
+  void invalidate() {
+    if (accountGeneration == s.accountGeneration) return;
+    accountGeneration = s.accountGeneration;
+    forget();
   }
 
   void recheck() {
@@ -602,7 +593,7 @@ class _DevicesState extends State<_Devices> {
 
   @override
   void dispose() {
-    s.sensitive.removeListener(forget);
+    s.sensitive.removeListener(invalidate);
     s.navigation.removeListener(recheck);
     expiry?.cancel();
     super.dispose();

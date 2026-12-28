@@ -26,7 +26,7 @@ func TestRenderPDFPages(t *testing.T) {
 		{2, maxEdge / 2, color.RGBA{B: 255, A: 255}, color.RGBA{B: 255, A: 255}},
 	} {
 		start := time.Now()
-		page, err := Render(t.Context(), data, tc.number)
+		page, err := Render(t.Context(), bytes.NewReader(data), int64(len(data)), tc.number)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,15 +57,66 @@ func TestRenderRejectsInvalidPDFAndPage(t *testing.T) {
 		{[]byte("%PDF-1.7\n%%EOF"), 1, ErrUnsupported},
 		{data, 0, ErrPage}, {data, 3, ErrPage}, {data, MaxPages + 1, ErrPage},
 	} {
-		page, err := Render(t.Context(), tc.data, tc.number)
+		page, err := Render(t.Context(), bytes.NewReader(tc.data), int64(len(tc.data)), tc.number)
 		if !errors.Is(err, tc.want) || len(page.PNG) != 0 || page.Pages != 0 {
 			t.Fatalf("page %d: got %v, want %v", tc.number, err, tc.want)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Render(ctx, data, 1); !errors.Is(err, context.Canceled) {
+	if _, err := Render(ctx, bytes.NewReader(data), int64(len(data)), 1); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+type trackedPDF struct {
+	*bytes.Reader
+	read int
+}
+
+func (r *trackedPDF) Read(buf []byte) (int, error) {
+	n, err := r.Reader.Read(buf)
+	r.read += n
+	return n, err
+}
+
+func TestRenderReadsPageOnDemand(t *testing.T) {
+	// The second page's large uncompressed content stream is not needed.
+	data := testpdf.TwoPages(strings.Repeat(" ", 2<<20))
+	src := &trackedPDF{Reader: bytes.NewReader(data)}
+	page, err := Render(t.Context(), src, src.Size(), 1)
+	if err != nil || page.Pages != 2 || src.read <= 5 || src.read >= len(data) {
+		t.Fatalf("read %d of %d bytes for page 1: %v", src.read, len(data), err)
+	}
+	if err := CheckPNG(page.PNG); err != nil {
+		t.Fatal(err)
+	}
+	if CheckPNG(data) != ErrUnsupported || CheckPNG(make([]byte, maxPNGBytes+1)) != ErrTooLarge {
+		t.Fatal("post-render limits not enforced")
+	}
+}
+
+type cancelOnSeek struct {
+	*bytes.Reader
+	cancel context.CancelFunc
+}
+
+func (r cancelOnSeek) Seek(offset int64, whence int) (int64, error) {
+	// The first seek comes from PDFium's custom document reader.
+	r.cancel()
+	return r.Reader.Seek(offset, whence)
+}
+
+func TestRenderCanceledDuringDocumentRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	data := testpdf.TwoPages("")
+	src := cancelOnSeek{bytes.NewReader(data), cancel}
+	if page, err := Render(ctx, src, src.Size(), 1); !errors.Is(err, context.Canceled) || len(page.PNG) != 0 {
+		t.Fatalf("canceled render returned %d bytes, %v", len(page.PNG), err)
+	}
+	if page, err := Render(t.Context(), bytes.NewReader(data), src.Size(), 1); err != nil || page.Pages != 2 {
+		t.Fatalf("render after cancellation failed: %v", err)
 	}
 }
 
@@ -84,16 +135,18 @@ func TestPDFSandboxLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release()
+	var closeDoc func()
+	defer func() { release(closeDoc) }()
 	data := testpdf.TwoPages(strings.Repeat("0 0 200 100 re f\n", 5000))
-	doc, err := instance.OpenDocument(&requests.OpenDocument{File: &data})
+	reader := bytes.NewReader(data)
+	defer reader.Reset(nil)
+	doc, err := instance.OpenDocument(&requests.OpenDocument{FileReader: reader, FileReaderSize: reader.Size()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		// The worker may already have been killed by cancellation.
+	closeDoc = func() {
 		_, _ = instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
-	}()
+	}
 	// Ask the real WASM backend for a 144 MB bitmap. Its linear-memory
 	// limit must stop allocation even independently of our pixel limit.
 	req := requests.RenderPageInPixels{
@@ -103,6 +156,8 @@ func TestPDFSandboxLimits(t *testing.T) {
 	if out, err := instance.RenderPageInPixels(&req); err == nil {
 		out.Cleanup()
 		t.Fatal("allocated a bitmap beyond guest memory limit")
+	} else if renderError(err) != ErrTooLarge {
+		t.Fatalf("bitmap allocation failure misclassified: %v", err)
 	}
 	// Cancel a busy render after initialization, not just a wait for a worker.
 	req.Page.ByIndex.Index = 1
@@ -111,7 +166,9 @@ func TestPDFSandboxLimits(t *testing.T) {
 	timer := time.AfterFunc(30*time.Millisecond, cancel)
 	defer timer.Stop()
 	if out, err := instance.RenderPageInPixels(&req); err == nil {
-		out.Cleanup()
+		if ctx.Err() == nil {
+			out.Cleanup()
+		}
 		t.Fatal("render survived cancellation")
 	}
 	if ctx.Err() != context.Canceled || time.Since(start) > 2*time.Second {

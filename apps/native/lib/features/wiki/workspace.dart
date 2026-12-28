@@ -48,7 +48,7 @@ Widget wikiWorkspace(BuildContext c) {
     ),
   );
   if (reports) {
-    return _WikiScope(
+    return _wikiContent(
       (op) => api.listMyWikiReports(
         extra: NoStoreReceipt().extra,
         school: school,
@@ -90,7 +90,7 @@ Widget wikiWorkspace(BuildContext c) {
       key: ValueKey((school, reports)),
     );
   }
-  return _WikiScope(
+  return _wikiContent(
     (op) => api.getMyWikiWorkspace(
       extra: NoStoreReceipt().extra,
       school: school,

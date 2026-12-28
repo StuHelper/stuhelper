@@ -9,7 +9,8 @@ type Entry = { id: string; name: string; short_code: string; detail: string }
 // Keep only selected directory entries in memory. Never cache review responses.
 type Groups = Record<Kind, Map<string, Entry>>
 const selections = new Map<string, Groups>()
-onClear(() => {
+onClear((reason) => {
+  if (reason === 'background') return
   for (const group of selections.values()) {
     group.course.clear()
     group.teacher.clear()

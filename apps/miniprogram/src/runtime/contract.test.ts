@@ -1,3 +1,5 @@
+import { canvasBridge, png } from '../../test/preview'
+import { instantiateWiki } from '../../../../packages/client-core/test/wiki-wasm'
 import { spawn } from 'node:child_process'
 import { request } from 'node:http'
 import { createInterface } from 'node:readline'
@@ -440,6 +442,70 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
       body: { action: 'approve', expected_revision: task.revision, reason: 'Test approval' },
     })
     expect(result.data?.target_state).toBe('published')
+    // A member started a draft before a different editor added a new image.
+    // Render that image from the unsaved text through the real draft route.
+    await admin.api().PUT('/api/v1/admin/policies/{key}', {
+      params: { path: { key: 'wiki.edit_mode' }, ...mutation() },
+      body: { school: school.school, expected_revision: 0, value: 'trusted_publish' },
+    })
+    const section = await admin.api().POST('/api/v1/admin/schools/{school}/wiki/sections', {
+      params: { path: school, ...mutation() },
+      body: { slug: 'guide', names: { 'zh-CN': 'Guide' }, reason: 'Fixture' },
+    })
+    const created = (await admin.api().POST('/api/v1/schools/{school}/wiki/pages', {
+      params: { path: school, ...mutation() },
+      body: { section_id: section.data!.id, title: 'Guide', markdown: 'Initial text', summary: 'First' },
+    })).data!
+    const wikiPath = { ...school, short_code: created.page.short_code }
+    const submit = '/api/v1/schools/{school}/wiki/pages/{short_code}/submissions'
+    const first = (await admin.api().POST(submit, {
+      params: { path: wikiPath, ...mutation() },
+      body: {
+        draft_id: created.draft.id, expected_draft_revision: created.draft.revision,
+        expected_page_revision: created.page.revision, base_revision_id: null,
+      },
+    })).data!
+    expect(first.state).toBe('published')
+    const draft = (await api().POST('/api/v1/schools/{school}/wiki/pages/{short_code}/drafts', {
+      params: { path: wikiPath, ...mutation() },
+    })).data!
+    const image = png()
+    const upload = await admin.api().POST('/api/v1/media/uploads', {
+      params: { query: school, ...mutation() },
+      body: { purpose: 'wiki_image', filename: 'guide.png', declared_size: image.byteLength },
+    })
+    const asset = (await admin.upload({
+      id: upload.data!.id, file: image, offset: 0, signal: new AbortController().signal, progress: vi.fn(),
+    })).asset_id!
+    const markdown = '![picture](wiki-asset://' + asset + ')'
+    const update = await admin.api().POST(submit, {
+      params: { path: wikiPath, ...mutation() },
+      body: {
+        title: 'Guide', markdown, summary: 'Image', base_revision_id: first.revision_id!,
+        expected_page_revision: first.page_revision,
+      },
+    })
+    expect(update.data?.state).toBe('published')
+    const { canvas, drawImage, bridge: rendering } = canvasBridge()
+    Object.assign(bridge, rendering)
+    vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki })
+    const requests = vi.spyOn(bridge, 'request')
+    await import('../subpackages/wiki/wikiEditor')
+    const wiki: Binding & ReturnType<typeof screen> = Object.assign(register.mock.lastCall![0], {
+      query: {}, busy: false,
+      setData(_patch: Record<string, unknown>, rendered?: () => void) { rendered?.() },
+    })
+    wiki.onLoad({ school: school.school, code: wikiPath.short_code })
+    wiki.onShow()
+    await vi.waitFor(() => expect(wiki.model?.conflict).toBe(true))
+    await wiki.perform('input', { value: markdown, cursor: String(markdown.length) })
+    await wiki.perform('preview')
+    await vi.waitFor(() => expect(drawImage).toHaveBeenCalledOnce())
+    expect(requests.mock.calls.some(([r]) => r.url.endsWith('/me/drafts/' + draft.id + '/images/' + asset))).toBe(true)
+    expect(rendering.downloadFile).not.toHaveBeenCalled()
+    wiki.onUnload()
+    expect(canvas.width).toBe(0)
+    requests.mockRestore()
     // Confirm against the real server clock after the rest of the fixture has run.
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, Date.parse(attempt.available_at!) - Date.now() + 50)),

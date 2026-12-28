@@ -68,6 +68,7 @@ function receiveChunks({ kind, consume }: ChunkDelivery) {
     finish(init: { header: Record<string, string>; statusCode: number }, data: ArrayBuffer) {
       headers(init)
       if (init.statusCode >= 200 && init.statusCode < 300) {
+        if (!hasNoStore(new Headers(init.header))) throw new TypeError('Missing no-store response policy')
         if (!accepted) throw new HttpError(403, 'forbidden')
         // No chunk support: let the caller parse the final, buffered response.
         if (!total && data?.byteLength > bufferLimit) throw new HttpError(413, 'payload_too_large')
@@ -162,6 +163,7 @@ export function createWechatTransport(
           }
         },
         fail(error) {
+          if (settled) return
           cleanup()
           if (signal.aborted) reject(signal.reason)
           else reject(error instanceof Error ? error : new HttpError(0, 'network'))

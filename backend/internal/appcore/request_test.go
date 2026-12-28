@@ -513,6 +513,68 @@ func TestTransformFileRewindsAfterNonTransformingHook(t *testing.T) {
 	}
 }
 
+type pageHook func(FileTransferInput) *FileTransferResult
+
+func (h pageHook) TransformFile(_ context.Context, in FileTransferInput, _ func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+	return h(in), true, nil
+}
+
+func TestPageHooksPreserveSourceAndOrder(t *testing.T) {
+	api := NewAPI(Config{})
+	var finished string
+	add := func(tag string, expectedSize int64) {
+		api.RegisterFileTransferHook(pageHook(func(in FileTransferInput) *FileTransferResult {
+			if in.PDFPage != 2 || in.Size != expectedSize || in.DeliveryPurpose != DeliveryMemoryOnly {
+				t.Fatal(in.PDFPage, in.Size, in.DeliveryPurpose)
+			}
+			return &FileTransferResult{
+				TransformPage: func(_ context.Context, png []byte) ([]byte, error) {
+					return append(png, tag...), nil
+				},
+				OnFinish: func(context.Context, FileTransferOutcome) { finished += tag },
+			}
+		}))
+	}
+	add("a", 11)
+	api.RegisterFileTransferHook(&transformHookA{}) // replaces the source with "hello"
+	add("b", 5)
+	api.RegisterFileTransferHook(&transformHookB{}) // reads the source without replacing it
+	in := FileTransferInput{Inline: true, PDFPage: 2, Size: 11}
+	res, ok, err := api.TransformFile(t.Context(), in, nil)
+	if err != nil || !ok || res.Body == nil || res.Size != 5 {
+		t.Fatal(res, err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if data, err := io.ReadAll(res.Body); err != nil || string(data) != "hello" {
+		t.Fatal(string(data), err)
+	}
+	if png, err := res.TransformPage(t.Context(), []byte("png")); err != nil || string(png) != "pngab" {
+		t.Fatal(string(png), err)
+	}
+	res.OnFinish(t.Context(), FileTransferOutcome{Status: 200})
+	if finished != "ab" {
+		t.Fatal(finished)
+	}
+}
+
+func TestBodylessHookRestrictedToPages(t *testing.T) {
+	api := NewAPI(Config{})
+	var statuses []int
+	api.RegisterFileTransferHook(pageHook(func(FileTransferInput) *FileTransferResult {
+		return &FileTransferResult{OnFinish: func(_ context.Context, out FileTransferOutcome) {
+			statuses = append(statuses, out.Status)
+		}}
+	}))
+	for _, in := range []FileTransferInput{{Inline: true}, {}, {InPackage: true}} {
+		if res, ok, err := api.TransformFile(t.Context(), in, nil); err == nil || ok || res != nil {
+			t.Fatal("accepted missing body on a full transfer")
+		}
+	}
+	if len(statuses) != 3 || statuses[0] != 500 || statuses[1] != 500 || statuses[2] != 500 {
+		t.Fatal(statuses)
+	}
+}
+
 func TestProblemHeadersPropagatedByHumaHandlerAndDownloadTickets(t *testing.T) {
 	a := NewAPI(Config{CursorKey: strings.Repeat("k", 32)})
 	Register(a, op("GET", "/rate-limit-hdr", "rateLimitHdrOp"), RoutePolicy{

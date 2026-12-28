@@ -1,4 +1,5 @@
 import '../../core/session_controller.dart';
+import '../../core/validators.dart';
 
 typedef CampusVisit = ({String school, String kind, String code, String title});
 final _visits = Expando<List<CampusVisit>>();
@@ -18,21 +19,23 @@ void recordCampusVisit(
       school.isEmpty ||
       title.isEmpty ||
       (kind != 'teacher' && kind != 'course') ||
-      !RegExp(r'^[1-9]\d{9}$').hasMatch(code)) {
+      !shortCodePattern.hasMatch(code)) {
     return;
   }
   var rows = _visits[session];
   if (rows == null) {
     rows = _visits[session] = <CampusVisit>[];
     session.sensitive.addListener(rows.clear);
-    session.schoolChanges.addListener(rows.clear);
-    session.cacheChanges.addListener(rows.clear);
   }
   rows.removeWhere(
     (row) => row.kind == kind && row.code == code && row.school == school,
   );
   rows.insert(0, (school: school, kind: kind, code: code, title: title));
   if (rows.length > 6) rows.removeLast();
+}
+
+void clearCampusCourseVisits(SessionController session) {
+  _visits[session]?.removeWhere((visit) => visit.kind == 'course');
 }
 
 List<CampusVisit> campusVisits(SessionController session, String school) {

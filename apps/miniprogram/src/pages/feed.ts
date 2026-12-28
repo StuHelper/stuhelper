@@ -1,4 +1,5 @@
 import { screen, favorite, options } from '../runtime/page'
+import { postPhotos } from '../runtime/image-canvas'
 import { communityCard } from '../runtime/extensions'
 import { api, mutation } from '../runtime/http'
 import { publishSession, session, type Schema } from '../runtime/session'
@@ -98,51 +99,18 @@ Page(
         specs = data!.extension_channels
         v.set({ postsEnabled: data!.posts_enabled })
       }
-      const images: Record<string, string[]> = {}
-      let batch = 0
-      function loadPhotos(posts: (Post | Group)[]) {
-        const current = batch
-        void previews(posts, current).catch((error) => {
-          if (!signal.aborted && current === batch) console.warn('Post preview failed', error)
-        })
-      }
-      async function previews(posts: (Post | Group)[], current: number) {
-        for (const post of posts) {
-          signal.throwIfAborted()
-          if (current !== batch) return
-          if (
-            !('images' in post) ||
-            post.state !== 'published' ||
-            post.unavailable_reason ||
-            !post.images.length
-          )
-            continue
-          const files: string[] = []
-          for (const image of post.images.slice(0, 3)) {
-            const { image: src } = await v.files.open(
-              '/api/v1/community/posts/' + post.short_code + '/images/' + image.media_asset_id,
-              image.mime_type,
-              image.size_bytes,
-              { inline: true },
-            )
-            signal.throwIfAborted()
-            if (current !== batch) return
-            files.push(src!)
-          }
-          images[post.id] = files
-          v.set({ images })
-        }
+      const photos = postPhotos(v, true)
+      let rendered = false
+      function mount(rows: (Post | Group)[]) {
+        photos.mount(rows.filter((row): row is Extract<Post, { body: string }> => 'body' in row))
       }
       async function list(more = false) {
         const { section, channel, linkedKind, linkedId, campus } = v.form
         if (!more) {
-          batch++
+          photos.clear()
           items = []
           next = undefined
           queryText = v.form.q.trim()
-          v.files.clear()
-          for (const key of Object.keys(images)) delete images[key]
-          v.set({ images })
           project()
         }
         if (
@@ -189,9 +157,10 @@ Page(
         items = [...items, ...rows]
         next = page.next_cursor
         project()
-        loadPhotos(rows)
+        if (rendered) mount(rows)
       }
       async function load() {
+        rendered = false
         const section =
           sections().find((s) => s.value === (v.query.section || v.form.section))?.value ??
           sections()[0]?.value ??
@@ -223,6 +192,10 @@ Page(
       }
       return {
         load,
+        rendered() {
+          rendered = true
+          mount(items)
+        },
         project,
         ...picker.actions,
         more: () => list(true),

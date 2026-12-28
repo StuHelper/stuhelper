@@ -221,6 +221,58 @@ void main() {
   );
 
   testWidgets(
+    'a non-void account scope preserves protected content across schools',
+    (t) async {
+      final f = _Account();
+      await f.mount(
+        t,
+        extensions: [
+          StuHelperNativeExtension(
+            id: 'account-scope',
+            routes: {
+              'typedAccount': AppRouteMeta(
+                titleKey: 'security.title',
+                view: (_) => const ScopedRouteContent<String>(
+                  'typedAccount',
+                  ProtectedContentScope(child: Text('Account content')),
+                  sliver: false,
+                ),
+              ),
+            },
+          ),
+        ],
+      );
+      f.router(t).go('/typedAccount');
+      await t.pumpAndSettle();
+      expect(find.text('Account content'), findsOneWidget);
+      f.session.http.changeSchool('west');
+      await t.pumpAndSettle();
+      expect(find.text('Account content'), findsOneWidget);
+      f.session.http.invalidateAuthorization();
+      await t.pumpAndSettle();
+      expect(find.text('Account content'), findsNothing);
+      expect(find.text(tr('common.retry')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'school resolution keeps the active legal document and reading attempt',
+    (t) async {
+      final f = _Account();
+      await f.visit(t, '/legalReading?slug=$slug');
+      expect(find.text('Document 2'), findsOneWidget);
+      f.session.http.changeSchool('west');
+      await t.pumpAndSettle();
+      expect(find.text('Document 2'), findsOneWidget);
+      expect(find.text(tr('legal.readingGate.confirm')), findsOneWidget);
+      expect(f.calls.where((o) => o.path.endsWith('/start')), hasLength(1));
+      f.session.http.invalidateAuthorization();
+      await t.pumpAndSettle();
+      expect(find.text('Document 2'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'voluntary guide reads check status before starting a new attempt',
     (t) async {
       final f = _Account();
@@ -284,11 +336,48 @@ void main() {
       final created = f.calls.singleWhere(
         (r) => r.uri.path.endsWith('/media/uploads'),
       );
-      expect(created.uri.queryParameters['school'] ?? '', isEmpty);
+      expect(created.uri.queryParameters.containsKey('school'), isFalse);
       expect(created.data, containsPair('purpose', 'profile_avatar'));
       expect(f.patches, [
         {'expected_revision': 1, 'avatar_asset_id': sampleId},
       ]);
+    },
+  );
+
+  testWidgets(
+    'pinned legal documents retain dotted versions and reject mismatched digests',
+    (t) async {
+      final f = _Account();
+      final digest = 'a' * 64;
+      final router = await f.visit(
+        t,
+        '/legalReading?slug=$slug&version=v1&digest=$digest',
+      );
+      expect(find.text(tr('error.invalid')), findsOneWidget);
+      expect(find.text('Document 1'), findsNothing);
+      router.go('/legalReading?slug=$slug&version=v1&digest=bad');
+      await t.pumpAndSettle();
+      expect(find.text(tr('error.invalid')), findsOneWidget);
+      expect(
+        f.calls.where((o) => o.path.endsWith('/versions/v1')),
+        hasLength(1),
+      );
+      f.session.remember('legalReading', {
+        'slug': slug,
+        'version': 'v1.2',
+        'digest': digest,
+      }, scoped: false);
+      expect(f.session.pendingIntent?.params, {
+        'slug': slug,
+        'version': 'v1.2',
+        'digest': digest,
+      });
+      f.session.remember('legalReading', {
+        'slug': slug,
+        'version': '../bad',
+        'digest': 'invalid',
+      }, scoped: false);
+      expect(f.session.pendingIntent?.params, {'slug': slug});
     },
   );
 
@@ -407,6 +496,10 @@ void main() {
       expect(find.text(tr('devices.others')), findsNothing);
       await _tap(t, tr('devices.bind'));
       expect(find.text('SYNTHETIC'), findsOneWidget);
+      f.session.http.changeSchool('west');
+      await t.pump();
+      expect(find.text('SYNTHETIC'), findsOneWidget);
+      expect(f.calls.where((o) => o.path.endsWith('/bind-code')), hasLength(1));
       await t.pump(const Duration(seconds: 3));
       expect(find.text('SYNTHETIC'), findsNothing);
       await _tap(t, tr('devices.bind'));

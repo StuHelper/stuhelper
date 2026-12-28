@@ -234,15 +234,10 @@ class _ResourceState extends State<ResourceScreen> {
       protectedContent: false,
       () async {
         if (mine) return _mine(session.api, code, school);
-        final row = await session.api.resourceDetail(
+        return session.api.resourceDetail(
           id: code,
           school: school.isEmpty ? null : school,
         );
-        if (row.shortCode != code ||
-            (school.isNotEmpty && row.school != school)) {
-          throw const FormatException();
-        }
-        return row;
       },
       (r, refresh) {
         final v = r.version;

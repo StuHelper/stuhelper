@@ -1,7 +1,7 @@
 import { draftExpiry, reviewActions } from './actions'
 import { allowed } from '../../runtime/routes'
 import { screen, pagination, options } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { retryable, api, mutation } from '../../runtime/http'
 import { session, type Schema } from '../../runtime/session'
 import { t } from '../../runtime/i18n'
 import { HttpError } from '@stuhelper/client-core'
@@ -95,9 +95,8 @@ Page(
       row.target_id === target_id &&
       row.root_id === draft.root_id &&
       row.parent_id === draft.parent_id
-    let publication:
-      | { id: string; revision: number; payload: string; params: ReturnType<typeof mutation> }
-      | undefined
+    const publish = retryable(v.signal)
+    let publication: { id: string; revision: number; payload: string } | undefined
     function syncTeachers(ids: string[]) {
       v.fill(
         {},
@@ -445,6 +444,9 @@ Page(
         })
         v.back()
       },
+      restored() {
+        v.set({ teachers: teachersFor(v.form.term) })
+      },
       term() {
         v.set({ teachers: teachersFor(v.form.term) })
         v.fill({}, Object.fromEntries(composer!.teachers.map(({ id }) => [id, false])))
@@ -531,20 +533,19 @@ Page(
               id: saved.id,
               revision: saved.revision,
               payload: JSON.stringify(payload()),
-              params: mutation(),
             }
           }
-          await api().POST('/api/v1/me/review-drafts/{id}/publish', {
+          const { id, revision } = publication
+          await publish(publication, (params) => api().POST('/api/v1/me/review-drafts/{id}/publish', {
             signal: v.signal,
-            params: { path: { id: publication.id }, ...publication.params },
-            body: { expected_revision: publication.revision },
-          })
+            params: { path: { id }, ...params },
+            body: { expected_revision: revision },
+          }))
         } else {
-          await api().POST('/api/v1/schools/{school}/reviews', {
-            signal: v.signal,
-            params: { path: { school }, ...mutation() },
-            body: { ...base(), ...fields, enrollment_status, teacher_ids, term_id },
-          })
+          const body = { ...base(), ...fields, enrollment_status, teacher_ids, term_id }
+          await publish([school, body], (params) => api().POST('/api/v1/schools/{school}/reviews', {
+            signal: v.signal, params: { path: { school }, ...params }, body,
+          }))
         }
         writable = false
         v.back()

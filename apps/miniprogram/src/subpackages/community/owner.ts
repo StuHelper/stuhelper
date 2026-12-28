@@ -20,6 +20,6 @@ export async function myPost(code: string, signal: AbortSignal) {
     cursor = page.next_cursor
     if (!cursor || seen.has(cursor)) break
     seen.add(cursor)
-  } while (cursor)
+  } while (seen.size < 10)
   throw new HttpError(404, 'not_found')
 }

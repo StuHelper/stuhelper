@@ -68,26 +68,20 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
     });
   }
 
-  void confirmAction(String title, String label, VoidCallback confirm) => open(
-    title,
-    '',
-    (c) => box(
-      ShCard(
-        StackList([
-          Text(label, textDirection: TextDirection.ltr),
-          Wrap(
-            children: [
-              TextButton(onPressed: back, child: Text(c.tr('common.cancel'))),
-              FilledButton(
-                onPressed: confirm,
-                child: Text(c.tr('common.confirm')),
-              ),
-            ],
-          ),
-        ]),
-      ),
-    ),
-  );
+  Future<void> confirmChange(
+    String title,
+    String label,
+    VoidCallback apply,
+  ) async {
+    final scope = _accountScope(session);
+    if (!locked &&
+        await confirm(context, title, detail: label) &&
+        mounted &&
+        _ownsWrite(session, scope) &&
+        !locked) {
+      apply();
+    }
+  }
 
   // Pin the first key and the immutable generated body to the retry closure.
   // An acknowledgement has no idempotency header; re-read its state instead.
@@ -101,13 +95,14 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
   }) async {
     if (locked) return;
     final key = nonce();
-    final scope = session.captureRead('', 'developerApps', requests);
+    final scope = _accountScope(session);
+    final operation = requests;
     bool current() =>
         mounted &&
         _available(context, 'developerApps') &&
         _ownsWrite(session, scope) &&
         requests.active &&
-        identical(requests, scope.resourceRevision) &&
+        identical(requests, operation) &&
         ModalRoute.of(context)?.isCurrent != false;
 
     void refresh() {
@@ -128,7 +123,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
       });
       final T result;
       try {
-        result = await _OpenPageState.write(context, () => send(key));
+        result = await send(key);
       } catch (error) {
         if (!mounted || !current()) return;
         final status = statusOf(error);
@@ -222,13 +217,6 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
           cursor: cursor,
           limit: 20,
         );
-        if (page.items.any(
-          (app) =>
-              app.ownerId != session.user?.id ||
-              app.clientSecret?.isNotEmpty == true,
-        )) {
-          throw const FormatException();
-        }
         return (items: page.items, next: page.nextCursor);
       },
       (app, _) => appCard(c, app),
@@ -291,7 +279,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
               ),
               if (!public)
                 TextButton(
-                  onPressed: () => confirmAction(
+                  onPressed: () => confirmChange(
                     'openPlatform.developers.rotateSecret',
                     label,
                     () => submit(
@@ -301,7 +289,6 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
                         idempotencyKey: key,
                       ),
                       'openPlatform.developers.secretRotated',
-                      pop: true,
                       success: (result) =>
                           appReceipt(result, expectedId: app.id),
                     ),
@@ -319,7 +306,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
                 child: Text(c.tr('openPlatform.webhooks.title')),
               ),
               TextButton(
-                onPressed: () => confirmAction(
+                onPressed: () => confirmChange(
                   'openPlatform.developers.revokeApp',
                   label,
                   () => submit(
@@ -329,7 +316,6 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
                     ),
                     'openPlatform.developers.revoked',
                     deleting: true,
-                    pop: true,
                   ),
                 ),
                 child: Text(c.tr('openPlatform.developers.revokeApp')),
@@ -554,7 +540,7 @@ class _AppFormState extends State<_AppForm> {
       setState(() => invalid = 'openPlatform.fields.name');
       return;
     }
-    if (home.isNotEmpty && _webUri(home, homepage: true) == null) {
+    if (home.isNotEmpty && checkedWebUri(home, allowFragment: true) == null) {
       setState(() => invalid = 'openPlatform.fields.homepageUrl');
       return;
     }
@@ -563,7 +549,8 @@ class _AppFormState extends State<_AppForm> {
         uris.toSet().length != uris.length ||
         uris.any(
           (uri) =>
-              uri.length > 512 || _webUri(uri, allowLoopback: public) == null,
+              uri.length > 512 ||
+              checkedWebUri(uri, allowLoopback: public) == null,
         )) {
       setState(() => invalid = 'openPlatform.fields.redirectUris');
       return;

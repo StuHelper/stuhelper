@@ -9,7 +9,7 @@
       </view>
       <text class="muted">{{model.kind==='course'?msg['compare.mobileDescription']:msg['compare.description']}}</text>
       <view class="line">
-        <t-search class="grow" shape="round" value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{model.kind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" bind:submit="retry"/>
+        <t-search class="grow" shape="round" value="{{form.q}}" data-field="q" bind:change="change" placeholder="{{model.kind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-submit="search" bind:submit="submitSearch"/>
         <t-button size="small" data-action="search" bind:tap="act">{{msg['common.search']}}</t-button>
       </view>
       <view wx:if="{{model.items.length}}" class="card">

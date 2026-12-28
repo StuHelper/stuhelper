@@ -32,15 +32,19 @@ type memberFile struct {
 	PDFPage int `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
 }
 
-// An empty or ambiguous page selector must never fall back to the full file.
 func (in *memberFile) Resolve(ctx huma.Context) []error {
+	return resolvePDFPage(ctx, in.PDFPage)
+}
+
+// An empty or ambiguous page selector must never fall back to the full file.
+func resolvePDFPage(ctx huma.Context, number int) []error {
 	query, err := url.ParseQuery(ctx.URL().RawQuery)
 	if err != nil {
 		return []error{app.Invalid()}
 	}
 	if pages, ok := query["pdf_page"]; ok {
 		r, _ := humachi.Unwrap(ctx)
-		if len(pages) != 1 || in.PDFPage < 1 || len(r.Header.Values("Range")) != 0 {
+		if len(pages) != 1 || number < 1 || len(r.Header.Values("Range")) != 0 {
 			return []error{app.Invalid()}
 		}
 	}
@@ -55,7 +59,13 @@ type memberDownloadFile struct {
 type AdminFile struct {
 	FileInput
 	Version string `path:"version_id" format:"uuid"`
+	PDFPage int    `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
 }
+
+func (in *AdminFile) Resolve(ctx huma.Context) []error {
+	return resolvePDFPage(ctx, in.PDFPage)
+}
+
 type packageInput struct {
 	Key string `header:"Idempotency-Key" required:"true"`
 	SchoolPath
@@ -261,19 +271,12 @@ type downloadSigner interface {
 	SignedDownload(context.Context, string, string) (string, error)
 }
 
-func (e *Extension) prepare(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, inline, pack bool) (*app.FileTransferResult, error) {
-	res, _, err := a.TransformFile(ctx, app.FileTransferInput{
-		School:         o.Slug,
-		ResourceCode:   o.ShortCode,
-		FileID:         o.id,
-		FileName:       o.DisplayName,
-		MimeType:       o.MimeType,
-		Size:           o.SizeBytes,
-		Inline:         inline,
-		InPackage:      pack,
-		Principal:      app.Current(ctx),
-		CancelTransfer: cancel,
-	}, func() (io.ReadCloser, error) { return e.Storage.OpenBlob(ctx, a.Pool(), o.BlobID) })
+func (e *Extension) prepare(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, in app.FileTransferInput) (*app.FileTransferResult, error) {
+	in.School, in.ResourceCode = o.Slug, o.ShortCode
+	in.FileID, in.FileName = o.id, o.DisplayName
+	in.MimeType, in.Size = o.MimeType, o.SizeBytes
+	in.Principal, in.CancelTransfer = app.Current(ctx), cancel
+	res, _, err := a.TransformFile(ctx, in, func() (io.ReadCloser, error) { return e.Storage.OpenBlob(ctx, a.Pool(), o.BlobID) })
 	return res, err
 }
 
@@ -281,7 +284,9 @@ func finish(ctx context.Context, res *app.FileTransferResult, written int64, err
 	if res == nil {
 		return
 	}
-	_ = res.Body.Close()
+	if res.Body != nil {
+		_ = res.Body.Close()
+	}
 	if res.OnFinish == nil {
 		return
 	}
@@ -317,8 +322,8 @@ func (r transferReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (e *Extension) prepareMember(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, inline bool) (*app.FileTransferResult, error) {
-	res, err := e.prepare(ctx, cancel, a, o, inline, false)
+func (e *Extension) prepareMember(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, in app.FileTransferInput) (*app.FileTransferResult, error) {
+	res, err := e.prepare(ctx, cancel, a, o, in)
 	if err == nil {
 		err = ctx.Err()
 	}
@@ -337,12 +342,12 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 	if inline && !attachment.Safe(o.MimeType) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
 	}
-	if opID == "previewResourceFile" && pdfPage != 0 {
-		return e.servePDFPage(ctx, a, o, pdfPage)
+	if inline && pdfPage != 0 {
+		return e.servePDFPage(ctx, a, opID, i, o, pdfPage)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	if i.version == "" {
-		res, err := e.prepareMember(ctx, cancel, a, o, inline)
+		res, err := e.prepareMember(ctx, cancel, a, o, app.FileTransferInput{Inline: inline})
 		if err != nil {
 			finish(ctx, res, 0, err)
 			cancel()
@@ -424,7 +429,7 @@ func streamOp(path, id string) huma.Operation {
 	if id != "downloadResourcePackage" {
 		responses["206"] = &huma.Response{Description: "Partial content", Content: content}
 	}
-	if id == "previewResourceFile" {
+	if id == "previewResourceFile" || id == "previewAdminResourceFile" || id == "previewManagedResourceFile" {
 		responses["200"] = &huma.Response{
 			Description: "File preview or one rendered PNG page when pdf_page is supplied",
 			Content: map[string]*huma.MediaType{
@@ -556,13 +561,13 @@ func (e *Extension) transfers(a *app.API) {
 		return reply(downloadTicketResult{Path: dlPath + "?ticket=" + url.QueryEscape(tok)}, nil)
 	})
 	app.Register(a, streamOp(adminPath+"/versions/{version_id}/files/{file_id}/preview", "previewAdminResourceFile"), app.AdminPolicy("moderation.decide", app.ScopeResource), func(ctx context.Context, i *AdminFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewAdminResourceFile", lookup{id: i.ID, version: i.Version}, i.Range, 0)
+		return e.serve(ctx, a, "previewAdminResourceFile", lookup{id: i.ID, version: i.Version}, i.Range, i.PDFPage)
 	})
 	app.Register(a, streamOp(adminPath+"/{id}/versions/{version_id}/files/{file_id}/preview", "previewManagedResourceFile"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *struct {
 		AdminFile
 		Resource string `path:"id" format:"uuid"`
 	}) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewManagedResourceFile", lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, 0)
+		return e.serve(ctx, a, "previewManagedResourceFile", lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, i.PDFPage)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
 		return reply(e.createPackage(ctx, a, i))
@@ -625,7 +630,7 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 			release(err)
 			return nil, err
 		}
-		res, err := e.prepare(ctx, cancel, a, o, false, true)
+		res, err := e.prepare(ctx, cancel, a, o, app.FileTransferInput{InPackage: true})
 		entry := packageEntry{object: o, result: res, size: o.SizeBytes}
 		if res != nil {
 			entry.size = res.Size

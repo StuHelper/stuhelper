@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { checkWeappGlobals, runWeappModes } from './check-weapp-globals.mjs'
-import { MINIPROGRAM_GLOBAL_DEFINE } from './miniprogram-define.mjs'
+import { MINIPROGRAM_CODE_SPLITTING, MINIPROGRAM_GLOBAL_DEFINE } from './miniprogram-define.mjs'
 
 function fixture(t, files) {
   const dist = mkdtempSync(join(tmpdir(), 'weapp-'))
@@ -16,6 +16,16 @@ function fixture(t, files) {
   }
   return dist
 }
+
+test('the main package shares only display and content helpers on POSIX and Windows', () => {
+  for (const separator of ['/', '\\']) {
+    for (const file of ['display', 'content', 'textDiff', 'core-wasm', 'display.test']) {
+      const path = ['project', 'packages', 'client-core', 'src', file + '.ts'].join(separator)
+      const shared = MINIPROGRAM_CODE_SPLITTING.groups.some(group => group.test.test(path))
+      assert.equal(shared, file === 'display' || file === 'content', path)
+    }
+  }
+})
 
 test('the WeChat preset qualifies both constructors and global', () => {
   assert.deepEqual(MINIPROGRAM_GLOBAL_DEFINE, {

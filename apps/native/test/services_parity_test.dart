@@ -48,6 +48,19 @@ class _Services extends MobileFixture {
     if (path.endsWith('/favorites/targets/remove')) {
       return reply({'affected': 1});
     }
+    if (path.endsWith('/favorites/targets/set')) {
+      return reply({
+        'available': true,
+        'folder_id': o.data['folder_id'],
+        'id': 'item-0',
+        'revision': 2,
+        'school_slug': 'east',
+        'target_code': '1234567890',
+        'target_id': 'course-0',
+        'target_kind': 'course',
+        'title_snapshot': 'Linear Algebra',
+      });
+    }
     if (path.endsWith('/notifications/preferences')) {
       if (preferenceFailure) return reply({'code': 'internal'}, status: 500);
       if (conflict && o.method == 'PUT') {
@@ -88,6 +101,33 @@ const _wiki =
 
 void main() {
   testWidgets(
+    'inbox refreshes cached totals on open and follows later summary changes',
+    (t) async {
+      final f = _Services();
+      await f.mount(t);
+      expect(f.session.unreadSummary.value?.count, 3);
+      f.unread = 6;
+      f.router(t).go('/notifications?unread_only=true');
+      await t.pumpAndSettle();
+      expect(f.requests('/unread-count'), hasLength(2));
+      expect(f.session.unreadCount.value, 6);
+      expect(
+        find.text("${label('notifications.boxes.all')} · 6"),
+        findsOneWidget,
+      );
+      f.unread = 9;
+      final update = f.session.refreshUnread();
+      await t.pumpAndSettle();
+      await update;
+      expect(
+        find.text("${label('notifications.boxes.all')} · 9"),
+        findsOneWidget,
+      );
+      expect(f.session.unreadSummary.value?.byBox.interaction, 9);
+    },
+  );
+
+  testWidgets(
     'favorites support all folders, explicit search, sort, type and single removal',
     (t) async {
       final f = _Services();
@@ -115,6 +155,32 @@ void main() {
         'target_id': 'course-0',
       });
       expect(filters()['folder_id'], 'f1');
+    },
+  );
+
+  testWidgets(
+    'school resolution preserves a folder sheet and its pending move',
+    (t) async {
+      final f = _Services();
+      await f.mount(t);
+      f.router(t).go('/favorites');
+      await t.pumpAndSettle();
+      await tap(t, find.text(label('favorites.move')).first);
+      final destination = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Saved papers'),
+      );
+      expect(destination, findsOneWidget);
+      f.session.http.changeSchool('west');
+      await t.pumpAndSettle();
+      expect(destination, findsOneWidget);
+      await tap(t, destination);
+      expect(f.requests('/targets/set').single.data, {
+        'target_kind': 'course',
+        'target_id': 'course-0',
+        'folder_id': 'f1',
+      });
+      expect(find.byType(BottomSheet), findsNothing);
     },
   );
 

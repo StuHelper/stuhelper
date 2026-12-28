@@ -2,48 +2,34 @@ import '../../core/ui.dart';
 import 'catalog.dart';
 import 'rating_display.dart';
 import 'rating_radar.dart';
+import 'recent_courses.dart';
 
-Widget recentCourses(BuildContext c) => Load(
-  c.session.api.listRecentCourses,
-  (courses, reload) => StackList([
-    if (courses == null || courses.isEmpty) Text(c.tr('common.empty')),
-    for (final course in courses ?? const <RecentCourse>[])
-      Tile(
-        course.name,
-        caption: [
-          c.session.schools
-                  .where((s) => s.slug == course.school)
-                  .firstOrNull
-                  ?.name ??
-              c.tr('common.unknown'),
-          course.courseCode,
-          course.department,
-          c.date(course.visitedAt),
-        ].where((field) => field.isNotEmpty).join(' · '),
-        onTap: () => openTarget(c, 'course', course.shortCode, course.school),
-        actions: [
-          if (c.allowed('compare'))
-            compareButton(
-              c,
-              course.school,
-              course.courseId,
-              course.name,
-              code: course.shortCode,
-            ),
-        ],
-      ),
-    if (courses != null && courses.isNotEmpty)
-      Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Run(c.tr('compare.clearRecent'), () async {
-          if (!await confirm(c, 'compare.clearRecentConfirm') || !c.mounted) {
-            return;
-          }
-          await c.session.api.clearRecentCourses();
-          reload();
-        }),
-      ),
-  ]),
+Widget recentCourses(BuildContext c) => RecentCoursesSection(
+  canClear: true,
+  item: (course) => Tile(
+    course.name,
+    caption: [
+      c.session.schools
+              .where((s) => s.slug == course.school)
+              .firstOrNull
+              ?.name ??
+          c.tr('common.unknown'),
+      course.courseCode,
+      course.department,
+      c.date(course.visitedAt),
+    ].where((field) => field.isNotEmpty).join(' · '),
+    onTap: () => openTarget(c, 'course', course.shortCode, course.school),
+    actions: [
+      if (c.allowed('compare'))
+        compareButton(
+          c,
+          course.school,
+          course.courseId,
+          course.name,
+          code: course.shortCode,
+        ),
+    ],
+  ),
 );
 
 Widget compareButton(
@@ -76,8 +62,6 @@ _Selection _selection(SessionController session, String school, String kind) {
   if (groups == null) {
     groups = _comparisons[session] = {};
     session.sensitive.addListener(groups.clear);
-    session.schoolChanges.addListener(groups.clear);
-    session.cacheChanges.addListener(groups.clear);
   }
   final key = (session.http.principal, session.sessionEpoch, school, kind);
   return groups.putIfAbsent(key, () => {});
@@ -93,12 +77,8 @@ class _CourseCompareState extends State<CourseCompare> {
   late String kind = context.param('kind') == 'teacher' ? 'teacher' : 'course';
   String query = '';
   late final session = context.session;
-  late final changes = Listenable.merge([
-    session.sensitive,
-    session.cacheChanges,
-  ]);
   late final seed = context.param('id');
-  late final seedScope = session.captureRead(context.school, kind, seed);
+  late final seedGeneration = session.sensitive.value;
   bool seeded = false;
   late final resolveSeed =
       seed.isNotEmpty && !selected.containsKey(seed) && selected.length < 4;
@@ -108,7 +88,7 @@ class _CourseCompareState extends State<CourseCompare> {
   // school, and never replay the seed after clearing or invalidating the page.
   Future<void> _resolve() async {
     final school = context.school;
-    if (seeded || !session.accepts(seedScope)) return;
+    if (seeded || seedGeneration != session.sensitive.value) return;
     final items = selected;
     _Subject? item;
     if (kind == 'teacher') {
@@ -128,7 +108,7 @@ class _CourseCompareState extends State<CourseCompare> {
     }
     seeded = true;
     if (mounted &&
-        session.accepts(seedScope) &&
+        seedGeneration == session.sensitive.value &&
         item != null &&
         items.length < 4) {
       items[seed] = item;
@@ -147,7 +127,7 @@ class _CourseCompareState extends State<CourseCompare> {
   }
 
   Widget _content() => ListenableBuilder(
-    listenable: changes,
+    listenable: session.sensitive,
     builder: (c, _) {
       // A detail page can push a second comparison. Re-read the shared
       // selection when this route becomes current again.
@@ -239,34 +219,16 @@ class _CourseCompareState extends State<CourseCompare> {
             ),
           ],
           if (course && c.allowed('recentCourses'))
-            ExpansionTile(
-              title: Text(c.tr('compare.recentCourses')),
-              children: [
-                Load(
-                  () => api.listRecentCourses(school: school, limit: 12),
-                  (items, reload) => StackList([
-                    if (items == null || items.isEmpty)
-                      Text(c.tr('common.empty')),
-                    for (final item in items ?? const <RecentCourse>[])
-                      if (item.school == school)
-                        option(
-                          item.courseId,
-                          item.name,
-                          item.shortCode,
-                          item.courseCode,
-                        ),
-                    if (items?.isNotEmpty == true)
-                      Run(c.tr('compare.clearRecent'), () async {
-                        if (!await confirm(c, 'compare.clearRecentConfirm') ||
-                            !c.mounted) {
-                          return;
-                        }
-                        await api.clearRecentCourses();
-                        reload();
-                      }),
-                  ]),
-                ),
-              ],
+            RecentCoursesSection(
+              school: school,
+              title: c.tr('compare.recentCourses'),
+              canClear: true,
+              item: (item) => option(
+                item.courseId,
+                item.name,
+                item.shortCode,
+                item.courseCode,
+              ),
             ),
         ]),
       ),

@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import '../../core/ui.dart';
-import 'member_content.dart';
 import '../catalog/catalog.dart';
 
 bool _wikiVisible(Notification n) =>
     n.targetStatus == 'accessible' &&
-    _shortCode.hasMatch(n.targetCode) &&
-    _slug.hasMatch(n.params.school ?? '');
+    shortCodePattern.hasMatch(n.targetCode) &&
+    schoolSlugPattern.hasMatch(n.params.school ?? '');
 
-Widget inbox(BuildContext c) => const MemberContent('notifications', _Inbox());
+Widget inbox(BuildContext c) =>
+    const ScopedRouteContent<void>('notifications', _Inbox());
 
 class _Inbox extends StatefulWidget {
   const _Inbox();
@@ -19,20 +19,20 @@ class _Inbox extends StatefulWidget {
 
 class _InboxState extends State<_Inbox> {
   late final s = context.session;
-  late final generation = s.sensitive.value;
+  late final generation = s.accountGeneration;
   late bool unread;
   late String selected;
   UnreadSummary? summary;
   Timer? timer;
   bool writing = false, refreshing = false;
-  int revision = 0, countsRequest = 0;
+  int revision = 0;
   String? countsError;
 
   bool get current =>
       mounted &&
       s.foreground.value &&
       s.member &&
-      generation == s.sensitive.value &&
+      generation == s.accountGeneration &&
       s.capabilities.contains('notifications');
 
   @override
@@ -44,14 +44,15 @@ class _InboxState extends State<_Inbox> {
         ? box
         : '';
     unread = context.param('unread_only') == 'true';
-    summary = s.unreadSummary;
-    if (summary == null || s.unreadError.value != null) unawaited(counts());
+    summary = s.unreadSummary.value;
+    s.unreadSummary.addListener(updateSummary);
+    unawaited(counts());
     timer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (current &&
           !writing &&
           !refreshing &&
           ModalRoute.isCurrentOf(context) == true) {
-        unawaited(counts(reconcile: true));
+        unawaited(counts());
       }
     });
   }
@@ -59,44 +60,42 @@ class _InboxState extends State<_Inbox> {
   @override
   void dispose() {
     timer?.cancel();
+    s.unreadSummary.removeListener(updateSummary);
     super.dispose();
   }
 
   int? count(String box) =>
       box.isEmpty ? summary?.count : summary?.byBox.toJson()[box] as int?;
 
-  Future<void> counts({bool reconcile = false}) async {
-    if (!current || writing || refreshing) return;
-    final request = ++countsRequest;
-    refreshing = true;
-    try {
-      final data = s.api.getNotificationUnreadCount();
-      await s.acknowledge(data);
-      final next = await data;
-      if (!current || request != countsRequest) return;
-      setState(() {
-        final previous = summary;
-        final changed = selected.isEmpty
-            ? ListNotificationsBox.values.any(
-                (b) => count(b.value) != next.byBox.toJson()[b.value],
-              )
-            : count(selected) != next.byBox.toJson()[selected];
-        summary = next;
-        countsError = null;
-        if (reconcile &&
-            (changed ||
-                ((count(selected) ?? 0) > 0 &&
-                    previous?.latestUpdatedAt != next.latestUpdatedAt))) {
-          revision++;
-        }
-      });
-    } catch (e) {
-      if (current && request == countsRequest) {
-        setState(() => countsError = problemKey(e));
+  void updateSummary() {
+    if (!current) return;
+    final next = s.unreadSummary.value;
+    final changed = selected.isEmpty
+        ? ListNotificationsBox.values.any(
+            (b) => count(b.value) != next?.byBox.toJson()[b.value],
+          )
+        : count(selected) != next?.byBox.toJson()[selected];
+    setState(() {
+      final previous = summary;
+      summary = next;
+      countsError = null;
+      if (!writing &&
+          previous != null &&
+          next != null &&
+          (changed ||
+              (count(selected) ?? 0) > 0 &&
+                  previous.latestUpdatedAt != next.latestUpdatedAt)) {
+        revision++;
       }
-    } finally {
-      refreshing = false;
-    }
+    });
+  }
+
+  Future<void> counts() async {
+    if (!current || writing || refreshing) return;
+    refreshing = true;
+    await s.refreshUnread();
+    refreshing = false;
+    if (current && !writing) setState(() => countsError = s.unreadError.value);
   }
 
   Future<void> write(
@@ -106,14 +105,10 @@ class _InboxState extends State<_Inbox> {
   }) async {
     if (!current || writing) return;
     setState(() => writing = true);
-    countsRequest++;
     try {
-      final data = send();
-      await s.acknowledge(data);
-      final result = await data;
+      await s.acknowledge(send());
       if (!current || !mounted) return;
       setState(() {
-        summary = result;
         countsError = null;
         revision++;
       });
@@ -203,7 +198,7 @@ class _InboxState extends State<_Inbox> {
           ),
           if (countsError != null) ...[
             Text(c.tr(countsError!)),
-            Run(c.tr('common.retry'), () => counts(reconcile: true)),
+            Run(c.tr('common.retry'), () => counts()),
           ],
           Run(
             c.tr('notifications.readAll'),
@@ -277,14 +272,14 @@ class _Preferences extends StatefulWidget {
 
 class _PreferencesState extends State<_Preferences> {
   late final s = context.session;
-  late final generation = s.sensitive.value;
+  late final generation = s.accountGeneration;
   NotificationPreferences? original;
   bool like = false, reply = false, busy = true, conflict = false;
   String? error;
 
   bool get current =>
       mounted &&
-      s.sensitive.value == generation &&
+      s.accountGeneration == generation &&
       s.foreground.value &&
       s.member &&
       s.capabilities.contains('notifications');
@@ -438,15 +433,13 @@ String _caption(BuildContext c, Notification n, bool linked) {
   ].join(' · ');
 }
 
-final _shortCode = RegExp(r'^[1-9]\d{9}$');
-final _uuid = RegExp(r'^[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}$');
-final _slug = RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$');
-
 VoidCallback? notificationAction(BuildContext c, Notification n) {
   if (!const {'accessible', 'owner_only'}.contains(n.targetStatus)) return null;
   final id = n.targetId;
   final school = n.params.school;
-  final scopedSchool = school != null && _slug.hasMatch(school) ? school : '';
+  final scopedSchool = school != null && schoolSlugPattern.hasMatch(school)
+      ? school
+      : '';
   switch (n.targetKind) {
     case 'wiki_page':
       if (!_wikiVisible(n) || !c.allowed('wikiPage')) return null;
@@ -462,14 +455,14 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
     case 'teacher_homepage':
       if (n.targetStatus != 'accessible' ||
           scopedSchool.isEmpty ||
-          !_shortCode.hasMatch(n.targetCode) ||
+          !shortCodePattern.hasMatch(n.targetCode) ||
           !c.allowed('subject')) {
         return null;
       }
       return () => openTarget(c, 'teacher', n.targetCode, scopedSchool);
   }
   if (school != null && school.isNotEmpty && scopedSchool.isEmpty) return null;
-  if (id != null && _uuid.hasMatch(id)) {
+  if (id != null && uuidPattern.hasMatch(id)) {
     // Only the notification's server-projected school can scope a UUID.
     // Extension targets have no public short-code visibility projection.
     for (final extension in c.extensions) {
@@ -519,7 +512,7 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
       owner && const {'resource', 'community_post'}.contains(n.targetKind);
   if (mine
       ? !RegExp(r'^[a-zA-Z0-9_-]{1,80}$').hasMatch(n.targetCode)
-      : !_shortCode.hasMatch(n.targetCode)) {
+      : !shortCodePattern.hasMatch(n.targetCode)) {
     return null;
   }
   if (!const {

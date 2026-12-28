@@ -1,6 +1,6 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <sh-navbar bind:measure="navbarMeasured" heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready}}">
@@ -46,7 +46,7 @@
           <t-button size="small" data-action="list" bind:tap="act" icon="search">{{msg['common.search']}}</t-button>
         </view>
       </view>
-      <view class="card row selection" wx:if="{{model.selected && !model.moving}}">
+      <view style="top: {{navbarHeight}}px;" class="card row selection" wx:if="{{model.selected && !model.moving}}">
         <text>{{model.selected}} / 100</text>
         <t-button size="small" data-action="pick" bind:tap="act">{{msg['favorites.move']}}</t-button>
         <t-button size="small" data-action="discard" bind:tap="act" theme="danger" data-confirm="favorites.remove">{{msg['favorites.remove']}}</t-button>

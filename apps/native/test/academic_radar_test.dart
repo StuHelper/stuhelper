@@ -4,6 +4,7 @@ import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/catalog/rating_radar.dart';
 
 import 'academic_parity_test.dart' show AcademicFixture, scores, tap, tr;
+import 'journeys_test.dart' as journeys show mount;
 import 'transport.dart';
 
 class _RadarFixture extends AcademicFixture {
@@ -47,6 +48,62 @@ List<RadarSeries> _series(WidgetTester t) =>
     t.widget<RatingRadar>(find.byType(RatingRadar)).series;
 
 void main() {
+  testWidgets(
+    'radar handles empty, incomplete and over-palette series and compares drawn values',
+    (t) async {
+      final s = controller(
+        Transport((o) => throw StateError('Unexpected read')),
+      );
+      List<RadarSeries> series = const [];
+      late StateSetter update;
+      await journeys.mount(
+        t,
+        s,
+        'test',
+        view: (_) => StatefulBuilder(
+          builder: (_, set) {
+            update = set;
+            return RatingRadar(series);
+          },
+        ),
+      );
+      final chart = find.descendant(
+        of: find.byType(RatingRadar),
+        matching: find.byType(CustomPaint),
+      );
+      expect(chart, findsNothing);
+      Future<CustomPainter> render(Map<String, num> scores) async {
+        update(
+          () => series = [
+            for (var i = 0; i < 6; i++)
+              (label: 'Series $i', values: {...scores}),
+          ],
+        );
+        await t.pump();
+        return t.widget<CustomPaint>(chart).painter!;
+      }
+
+      final first = await render({
+        'quality': double.nan,
+        'grading': 7,
+        'difficulty': -2,
+      });
+      expect(find.text('Series 5'), findsOneWidget);
+      final normalized = await render({
+        'quality': 0,
+        'grading': 5,
+        'difficulty': 0,
+      });
+      expect(normalized.shouldRepaint(first), isFalse);
+      final changed = await render({
+        'quality': 3,
+        'grading': 5,
+        'difficulty': 0,
+      });
+      expect(changed.shouldRepaint(normalized), isTrue);
+    },
+  );
+
   testWidgets(
     'subject radar shows only five bands and follows the server verdict',
     (t) async {

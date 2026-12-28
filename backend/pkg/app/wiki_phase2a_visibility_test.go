@@ -1,7 +1,9 @@
 package app
 
 import (
+	"bytes"
 	"fmt"
+	"image/color"
 	"reflect"
 	"strings"
 	"testing"
@@ -152,6 +154,39 @@ func TestWiki2ImageTakedown(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWikiDraftPreviewUnsavedRevisionImage(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	m, a, p := f.member, f.root, f.rootPage
+	d := f.draft()
+	f.mode("trusted_publish", 0)
+	data := testPNGBytes(t, 19, 12, color.RGBA{B: 127, A: 255})
+	asset := wikiUpload(a, data, false, 200).Asset
+	md := "![new](wiki-asset://" + asset + ")"
+	next := f.submit(a, f.change(md, 1, p.Revision.ID))
+	preview := fmt.Sprintf(`{"short_code":%q,"markdown":%q}`, p.ShortCode, md)
+	v := decode[wiki.WikiPreview](t, m.do("POST", wikiBase+"preview", preview, 200))
+	if len(v.Images) != 1 || v.Images[0].AssetID != asset {
+		t.Fatal(v.Images)
+	}
+	base := wikiBase + "me/drafts/" + d.ID + "/images/"
+	f.count(0, "SELECT count(*) FROM core.wiki_draft_images WHERE draft_id=$1 AND asset_id=$2", d.ID, asset)
+	if got := m.do("GET", base+asset, "", 200); !bytes.Equal(got.Body.Bytes(), data) || got.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("expected the unsaved image from the concurrent revision")
+	}
+	a.do("GET", base+asset, "", 404)
+	m.do("GET", base+f.child.Images[0].AssetID, "", 404)
+
+	// A visible historical revision still qualifies until it is suppressed.
+	f.submit(a, f.change("no image", 2, next.RevisionID))
+	m.do("GET", base+asset, "", 200)
+	a.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":3}`, next.RevisionID), 200)
+	m.do("GET", base+asset, "", 404)
+	m.do("POST", wikiBase+"preview", preview, 422)
+	f.exec("UPDATE core.wiki_drafts SET updated_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE id=$1", d.ID)
+	m.do("GET", base+p.Images[0].AssetID, "", 404)
 }
 
 func TestWiki2ImageStillVisibleInAnotherRevision(t *testing.T) {

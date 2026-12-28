@@ -1,3 +1,4 @@
+import { oauthFields as fields } from '../../runtime/intent'
 import { origin } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import { screen } from '../../runtime/page'
@@ -9,15 +10,6 @@ type Request = Omit<Decision, 'decision' | 'granted_scopes'>
 type Preview = Schema['AuthorizePreview']
 const invalid = 'openPlatform.authorize.invalidParams'
 const unavailable = 'openPlatform.authorize.callbackUnavailable'
-const fields = [
-  'client_id',
-  'redirect_uri',
-  'scope',
-  'response_type',
-  'state',
-  'code_challenge',
-  'code_challenge_method',
-]
 const responseFields = ['state', 'code', 'error', 'error_description', 'error_uri', 'scope', 'iss']
 
 function requestParams(raw: Record<string, string>): Request | undefined {
@@ -143,8 +135,7 @@ Page(
 
     function clear(notice = '', callback = '') {
       preview = request = undefined
-      for (const key of Object.keys(v.flags)) delete v.flags[key]
-      v.fill({ request: '' })
+      v.clearFlags({ request: '' })
       v.set({ preview: null, redirect: '', notice, callback, finished })
     }
     function project() {

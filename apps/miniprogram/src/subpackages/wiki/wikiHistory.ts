@@ -1,8 +1,9 @@
 import { HttpError } from '@stuhelper/client-core'
+import { t } from '../../runtime/i18n'
 import { screen } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
 import { lineChanges, privateApi, versionRow } from './common'
-import { comparison } from './comparison'
+import { comparison } from '../../runtime/comparison'
 import { requirePath, uuid } from './identifiers'
 import { cancelLink, reader } from './reader'
 
@@ -11,7 +12,7 @@ Page({
     const { school, signal } = v
     const path = { school, short_code: v.query.code }
     const body = reader(v)
-    const comparisonView = comparison(v)
+    const comparisonView = comparison(v, t)
     let rows: Schema['WikiVersion'][] = []
     let next: string | undefined
     let from = '', to = ''

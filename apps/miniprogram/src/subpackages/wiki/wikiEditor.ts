@@ -1,11 +1,11 @@
 import { allowsModeration, HttpError, wikiGroup } from '@stuhelper/client-core'
 import { api } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
-import { screen, type View } from '../../runtime/page'
+import { screen, type Binding, type View } from '../../runtime/page'
 import { go } from '../../runtime/routes'
 import { session, type Schema } from '../../runtime/session'
 import { privateApi, retryable, sectionLabel, workspace } from './common'
-import { comparison } from './comparison'
+import { comparison } from '../../runtime/comparison'
 import { requirePath, shortCode, uuid } from './identifiers'
 import { markdown, markdownEvents, validMarkdown } from './markdown'
 import { proposalPanel } from './proposal'
@@ -20,7 +20,7 @@ function editor(v: View) {
   const { signal, school, form, flags } = v
   const create = retryable(signal), start = retryable(signal), submit = retryable(signal)
   const proposal = proposalPanel(v)
-  const diff = comparison(v)
+  const diff = comparison(v, t)
   const closing = () => !!session.principal?.closure_effective_at
   let code = v.query.code ?? ''
   const path = () => ({ school, short_code: code })
@@ -54,10 +54,34 @@ function editor(v: View) {
   function updateDiff() {
     if (conflict && context && validMarkdown(form.markdown)) diff.render(context.markdown, form.markdown)
   }
+  const snapshot = () => ({ ...fields(), section: form.section, campus: form.campus, parent: form.parent })
+  let baseline: ReturnType<typeof snapshot>
+  let dirty = false
+  let hasMarkdown = false
+  function alert(value: boolean) {
+    if (value === dirty) return
+    dirty = value
+    if (dirty) wx.enableAlertBeforeUnload?.({ message: t('common.leaveUnsaved') })
+    else wx.disableAlertBeforeUnload?.({})
+  }
+  function edited() {
+    const current = snapshot()
+    if (hasMarkdown !== !!current.markdown) {
+      hasMarkdown = !!current.markdown
+      v.set({ hasMarkdown })
+    }
+    alert(conflict || (Object.keys(current) as (keyof typeof current)[])
+      .some((key) => current[key] !== baseline[key]))
+  }
+  function clean() {
+    baseline = snapshot()
+    edited()
+  }
   const source = markdown(v, () => ({
     code, draft: draft?.id, revision: context?.revision?.id, editable: writable(),
-  }), updateDiff)
+  }), updateDiff, edited)
   signal.addEventListener('abort', () => {
+    alert(false)
     work = context = draft = undefined
     parents = []
     sections = []
@@ -162,6 +186,7 @@ function editor(v: View) {
       }
     }
     project()
+    clean()
     source.saved()
     const selected = mine.find((i) => i.submission_id === v.query.proposal)?.submission_id
     await proposal.load(code, selected || context?.pending?.id || mine[0]?.submission_id)
@@ -196,6 +221,7 @@ function editor(v: View) {
       v.fill(empty)
       diff.clear()
       conflict = false
+      clean()
       project()
       return
     }
@@ -203,6 +229,7 @@ function editor(v: View) {
     conflict = forceMerge || conflict || (!!previous && (previous.page_revision !== latest.page_revision ||
       previous.revision?.id !== latest.revision?.id))
     blocked = false
+    edited()
     project()
     updateDiff()
     if (forceMerge) v.set({ conflict }, () => v.scroll.revealAnchor('wiki-merge', -96))
@@ -256,6 +283,7 @@ function editor(v: View) {
     diff.clear()
     if (draft && writable()) v.fill({ markdown: draft.markdown ?? '' })
     project()
+    clean()
     source.saved()
   }
   async function save() {
@@ -288,6 +316,7 @@ function editor(v: View) {
     draft = undefined
     diff.clear()
     v.fill(empty)
+    clean()
     blocked = true
     project()
     if (data?.state === 'published') return go('wikiPage', { school, code })
@@ -329,7 +358,11 @@ function editor(v: View) {
     },
     load,
     reload: load,
-    location: project,
+    edited,
+    location() {
+      edited()
+      project()
+    },
     chooseParent() { v.set({ choosingParent: true }); projectParents() },
     filterParent() {
       parentCount = 40
@@ -342,6 +375,7 @@ function editor(v: View) {
     setParent({ id }: Record<string, string>) {
       if (id && !parents.some((p) => p.id === id)) return
       v.fill({ parent: id || '', parentQuery: '' })
+      edited()
       projectParents()
       v.set({ choosingParent: false })
     },
@@ -367,6 +401,8 @@ function editor(v: View) {
       }
       signal.throwIfAborted()
       work = draft = undefined
+      conflict = false
+      alert(false)
       blocked = true
       v.fill(empty)
       source.reset()
@@ -395,8 +431,14 @@ function editor(v: View) {
   }
 }
 
+const definition = screen('wikiEditor', editor, { incremental: true })
 Page({
-  ...screen('wikiEditor', editor, { incremental: true }),
+  ...definition,
+  change(this: Binding, event: Parameters<typeof definition.change>[0]) {
+    if (this.busy) return
+    definition.change.call(this, event)
+    if (!event.currentTarget.dataset.action) this.handlers?.edited({})
+  },
   ...markdownEvents,
   cancelLink,
 })

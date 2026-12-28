@@ -1,3 +1,4 @@
+import { canvasBridge, png, previewResponse } from '../../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import type { Binding, screen } from '../../runtime/page'
@@ -75,7 +76,10 @@ async function mount(
   const requests: Request[] = []
   vi.stubGlobal('Page', register)
   vi.stubGlobal('getCurrentPages', () => [{}, {}])
+  const preview = canvasBridge()
   vi.stubGlobal('wx', {
+    ...preview.bridge,
+    redirectTo: vi.fn(),
     showToast: vi.fn(),
     navigateBack: vi.fn(),
     navigateTo: vi.fn(),
@@ -99,7 +103,7 @@ async function mount(
       void Promise.resolve(
         req.path === '/auth/session' ? ([200, user] as Result) : respond(req),
       ).then(([statusCode, data]) =>
-        o.success({
+        o.success(data instanceof ArrayBuffer ? previewResponse(data) : {
           statusCode,
           header: { 'Content-Type': 'application/json' },
           data: new TextEncoder().encode(JSON.stringify(data)).buffer,
@@ -140,6 +144,7 @@ async function mount(
   else await vi.waitFor(() => expect(wx.reLaunch).toHaveBeenCalled(), { interval: 5 })
   const fill = (fields: Record<string, string>) => Object.assign(state.form as object, fields)
   return {
+    ...preview,
     page,
     state,
     requests,
@@ -443,6 +448,16 @@ it('filters the feed using the linked target id, clears filters and forwards sch
     linked_kind: 'course',
     linked_id: 'course',
   })
+  fill({ q: 'stale' })
+  const before = requests.length
+  await page.submitSearch({
+    currentTarget: { dataset: { submit: 'filter', field: 'q' } },
+    detail: { value: ' Book ' },
+  } as unknown as Parameters<typeof page.submitSearch>[0])
+  expect(requests).toHaveLength(before + 1)
+  expect(Object.fromEntries(requests.at(-1)!.query)).toMatchObject({
+    q: 'Book', campus: 'main', zone: 'square', channel: 'course', linked_id: 'course',
+  })
   await page.perform('like', { id: 'p' })
   expect(requests.some((r) => r.method === 'PUT' && r.path.endsWith('/like'))).toBe(true)
   await page.perform('clear')
@@ -690,4 +705,48 @@ it('projects an extension summary only for the post’s available, matching link
     })).toEqual({ available: false })
   }
   expect(caption).not.toHaveBeenCalled()
+})
+
+it.each(['feed', 'post'] as const)('keeps %s photos off disk and continues past a failed image', async (name) => {
+  const images = ['aa', 'bb'].map((media_asset_id) => ({ media_asset_id, mime_type: 'image/png', size_bytes: png().byteLength }))
+  const { page, drawImage, canvas, bridge, requests, model } = await mount(name, ({ path }) => {
+    if (path.endsWith('/meta')) return [200, meta]
+    if (path.endsWith('/images/aa')) return [500, {}]
+    if (path.endsWith('/images/bb')) return [200, png()]
+    if (path.endsWith('/community/posts')) return [200, { items: [
+      { ...post, images: [images[0]] },
+      { ...post, id: 'p2', short_code: '1234567891', images: [images[1]] },
+    ] }]
+    if (path.endsWith('/' + code)) return [200, { ...post, images }]
+    return [200, { items: [] }]
+  })
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalledOnce())
+  expect(requests.filter((r) => r.path.includes('/images/'))).toHaveLength(2)
+  expect(JSON.stringify(model())).not.toContain('base64')
+  expect(bridge.downloadFile).not.toHaveBeenCalled()
+  expect(bridge.previewImage).not.toHaveBeenCalled()
+  expect(bridge.openDocument).not.toHaveBeenCalled()
+  expect(canvas.width).toBe(1)
+  page.onHide()
+  expect(canvas.width).toBe(0)
+  page.onUnload()
+})
+
+it('replaces the composer with a newly published post without resetting the tabs', async () => {
+  const { page, fill } = await mount('publish', ({ method }) =>
+    method === 'POST' ? [200, { ...receipt, state: 'published' }] : [200, meta],
+    { school: 'west', channel: 'market' })
+  fill({ title: 'Book', body: 'More' })
+  await page.perform('submit')
+  expect(wx.redirectTo).toHaveBeenCalledWith({ url: expect.stringContaining('/subpackages/community/post?school=west&code=' + code) })
+  expect(wx.reLaunch).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it('bounds an owner-only lookup even if every page gives a new cursor', async () => {
+  let count = 0
+  const { page, requests } = await mount('post', () => [200, { items: [], next_cursor: String(++count) }],
+    { school: 'west', code, mine: '1' })
+  expect(requests.filter((r) => r.path === '/me/posts')).toHaveLength(10)
+  page.onUnload()
 })

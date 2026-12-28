@@ -1,3 +1,4 @@
+import { png } from '../../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
@@ -31,7 +32,7 @@ const document = {
 const imageDocument = {
   ...document,
   nodes: [...document.nodes, { type: 'image', index: 3, parent_index: 0, asset_id: asset }],
-  images: [{ asset_id: asset, filename: 'pic.png', mime_type: 'image/png', size_bytes: 5 }],
+  images: [{ asset_id: asset, filename: 'pic.png', mime_type: 'image/png', size_bytes: png().byteLength }],
 }
 const sections = [{ id: id(5), names: { 'zh-CN': 'Main', 'en-US': 'EN' }, slug: 'a' }]
 const campuses = [{ id: id(6), name: 'Campus', slug: 'campus' }]
@@ -76,13 +77,14 @@ async function mount(
   const requests: Request[] = []
   const abort = vi.fn(), navigateTo = vi.fn(), reLaunch = vi.fn(), pageScrollTo = vi.fn()
   const showToast = vi.fn()
-  const chooseMedia = vi.fn(async () => ({ tempFiles: [{ tempFilePath: 'wxfile://tmp/pic.png', size: 5 }] }))
+  const chooseMedia = vi.fn(async () => ({ tempFiles: [{ tempFilePath: 'wxfile://tmp/pic.png', size: png().byteLength }] }))
   const canvas = testCanvas()
   vi.stubGlobal('WXWebAssembly', { instantiate: instantiateWiki })
   vi.stubGlobal('Page', register)
   vi.stubGlobal('wx', {
+    enableAlertBeforeUnload: vi.fn(), disableAlertBeforeUnload: vi.fn(),
     reLaunch, navigateTo, showToast, chooseMedia, pageScrollTo, setStorageSync: vi.fn(),
-    removeStorageSync: vi.fn(), getFileSystemManager: () => ({ readFileSync: () => new ArrayBuffer(5) }),
+    removeStorageSync: vi.fn(), getFileSystemManager: () => ({ readFileSync: () => png(800, 400) }),
     arrayBufferToBase64: () => 'AAAAAAA=', createSelectorQuery: canvas.createSelectorQuery,
     request(o: WechatRequestOptions) {
       const url = new URL(o.url)
@@ -350,7 +352,7 @@ it('inserts markup and a scoped wiki link at the cursor, uploads a staged image 
   await perform('complete', { code })
   expect(binding.context?.form.markdown).toBe('Hi [Other \\[page\\]](wiki://' + code + ')')
   await perform('upload')
-  expect(byPath('/api/v1/media/uploads')[0].body).toMatchObject({ purpose: 'wiki_image', filename: 'pic.png', declared_size: 5 })
+  expect(byPath('/api/v1/media/uploads')[0].body).toMatchObject({ purpose: 'wiki_image', filename: 'pic.png', declared_size: png().byteLength })
   expect(binding.context?.form.markdown).toContain('![pic.png](wiki-asset://' + asset + ')')
   await perform('preview')
   expect(state['model.blocks']).toMatchObject([{ type: 'heading' }, { type: 'image' }])
@@ -363,7 +365,7 @@ it('loads only bound draft and proposal images into memory and clears them on ba
   const { binding, perform, clearViews, drawImage, byPath, state } = await mount('wikiEditor', { code }, ({ path }) => {
     if (path.endsWith('/edit-context')) return { data: { ...context, draft, pending: proposal } }
     if (path === '/me/submissions/' + proposal.id) return { data: { ...proposal, image_ids: [asset] } }
-    if (path.endsWith('/images/' + asset)) return { data: new ArrayBuffer(5) }
+    if (path.endsWith('/images/' + asset)) return { data: png(800, 400) }
     if (path === '/preview') return { data: imageDocument }
   })
   await perform('preview')
@@ -589,5 +591,85 @@ it('keeps stale draft text and requires a fresh read and confirmation after a de
   await perform('reload')
   await perform('remove')
   expect(writes()).toEqual([{ expected_draft_revision: 3 }, { expected_draft_revision: 4 }])
+  binding.onUnload()
+})
+
+it('keeps typed Markdown off the bridge and guards unsaved edits until save or undo', async () => {
+  const { binding, perform } = await mount('wikiEditor', { code }, ({ path, method, body }) => {
+    if (path.endsWith('/edit-context')) return { data: { ...context, draft } }
+    if (method === 'PUT') return { data: { ...draft, ...body, revision: draft.revision + 1 } }
+  })
+  const write = vi.spyOn(binding, 'setData')
+  const input = (value: string) => binding.handlers!.input({ value, cursor: String(value.length) })
+  const text = 'a'.repeat(256 * 1024)
+  input(text)
+  binding.context!.fill({ summary: 'Changed' })
+  expect(binding.context!.form.markdown).toBe(text)
+  expect(write.mock.calls.every(([patch]) => !('form' in patch) && !('form.markdown' in patch))).toBe(true)
+  expect(write).toHaveBeenCalledWith({ 'form.summary': 'Changed' })
+  expect(wx.enableAlertBeforeUnload).toHaveBeenCalledOnce()
+  binding.context!.fill({ summary: draft.summary })
+  input(draft.markdown)
+  expect(wx.disableAlertBeforeUnload).toHaveBeenCalledOnce()
+  input('Updated')
+  await perform('save')
+  expect(wx.disableAlertBeforeUnload).toHaveBeenCalledTimes(2)
+  binding.onUnload()
+})
+
+it('paginates both giant replacement lines and expanded context by serialized UTF-8 bytes', async () => {
+  const { binding, state, perform } = await mount('wikiEditor', { code }, ({ path }) => {
+    if (path.endsWith('/edit-context')) return { data: {
+      ...context, draft: { ...draft, markdown: 'b'.repeat(200000) }, revision, markdown: 'a'.repeat(200000),
+    } }
+  })
+  expect(wx.enableAlertBeforeUnload).toHaveBeenCalled()
+  const pages = async () => {
+    const count = Number(state['model.diffCount'])
+    expect(count).toBeGreaterThan(1)
+    const rows = []
+    for (let i = 0; i < count; i++) {
+      await perform('diffPage', { index: String(i) })
+      const data = state['model.diff'] as { text?: string; left?: { text: string }[] }[]
+      expect(new TextEncoder().encode(JSON.stringify(data)).length).toBeLessThanOrEqual(65536)
+      rows.push(...data)
+    }
+    return rows
+  }
+  expect((await pages()).flatMap((row) => row.left?.map((p) => p.text) ?? []).join('')).toBe('a'.repeat(200000))
+  const { comparison } = await import('../../runtime/comparison')
+  const { t } = await import('../../runtime/i18n')
+  const diff = comparison(binding.context!, t)
+  const repeated = '📚\n'.repeat(48000)
+  diff.render(repeated + 'x', repeated + 'y')
+  diff.actions.expand({ index: '1' })
+  const count = Number(state['model.diffCount'])
+  expect(count).toBeGreaterThan(1)
+  let result = ''
+  for (let i = 0; i < count; i++) {
+    diff.actions.diffPage({ index: String(i) })
+    const rows = state['model.diff'] as { text?: string }[]
+    expect(new TextEncoder().encode(JSON.stringify(rows)).length).toBeLessThanOrEqual(65536)
+    result += rows.map((r) => r.text ?? '').join('')
+  }
+  expect(result).toBe(repeated)
+  binding.onUnload()
+})
+
+it.each(['draft', 'revision', 'unsaved'])('resolves a newly referenced live image with %s context', async (scope) => {
+  const { binding, requests, perform, fill, drawImage } = await mount('wikiEditor', { code }, ({ path }) => {
+    if (path.endsWith('/edit-context')) return { data: {
+      ...context, revision: scope !== 'unsaved' ? revision : undefined,
+      draft: scope === 'draft' ? { ...draft, base_revision_id: revision.id } : undefined,
+    } }
+    if (path.endsWith('/images/' + asset)) return { data: png(800, 400) }
+    if (path === '/preview') return { data: imageDocument }
+  })
+  fill({ markdown: '![photo](wiki-asset://' + asset + ')' })
+  await perform('preview')
+  if (scope !== 'unsaved') await vi.waitFor(() => expect(drawImage).toHaveBeenCalledOnce())
+  expect(requests.filter((r) => r.path.includes('/images/')).map((r) => r.path)).toEqual(
+    scope === 'unsaved' ? [] : [(scope === 'draft' ? '/me/drafts/' + draft.id : endpoint + '/revisions/' + revision.id) + '/images/' + asset],
+  )
   binding.onUnload()
 })

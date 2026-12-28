@@ -393,9 +393,10 @@ async function checkFiles(context, runtime, view, origin) {
   await files.archive(ticket, 'east', 'bundle')
   assert.equal(shared, 1)
   assert.equal(writes.size, 0)
-  const image = await files.open(preview, 'image/png', 1, { inline: true })
-  assert.equal(image.image, 'temp')
-  assert.deepEqual(downloads, [origin + ticket, origin + preview])
+  const invalid = { status: 400, code: 'invalid' }
+  await assert.rejects(files.open(preview, 'image/png', 'preview.png'), invalid)
+  assert.deepEqual(downloads, [origin + ticket])
+  assert.equal(writes.size, 0)
 
   const base = new URL(origin)
   const protocol = base.protocol === 'https:' ? 'http:' : 'https:'
@@ -405,7 +406,6 @@ async function checkFiles(context, runtime, view, origin) {
     protocol + '//' + base.host,
     base.protocol + '//' + base.hostname + ':' + port,
   ]
-  const invalid = { status: 400, code: 'invalid' }
   const requests = []
   serve(wx, (_, url) => {
     requests.push(url.pathname)
@@ -422,12 +422,12 @@ async function checkFiles(context, runtime, view, origin) {
     preview + '?ticket=x',
     preview + '#fragment',
   ]) {
-    await assert.rejects(files.open(path, 'image/png', 1), invalid)
+    await assert.rejects(files.open(path, 'image/png', 'preview.png'), invalid)
     await assert.rejects(runtime.http.preview(path, signal), invalid)
   }
   const resource = '/api/v1/resources/a/files/b/download'
   for (const query of ['?wrong=x', '?ticket=x&ticket=y', '?ticket=x&extra=y']) {
-    await assert.rejects(files.open(resource + query, 'image/png', 1), invalid)
+    await assert.rejects(files.open(resource + query, 'image/png', 'file.png'), invalid)
   }
   for (const path of [
     archive,
@@ -441,7 +441,7 @@ async function checkFiles(context, runtime, view, origin) {
   ]) {
     await assert.rejects(files.archive(path, 'east', 'bundle'), invalid)
   }
-  assert.equal(downloads.length, 2)
+  assert.equal(downloads.length, 1)
   assert.deepEqual(requests, [])
   // The shared HTTP preview must also reach transport for a valid path.
   // Reject the JSON response as an unsupported file before constructing Blob.

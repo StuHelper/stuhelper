@@ -3,6 +3,8 @@ on:
   push:
     branches: ['**']
     paths:
+      - '.flutter-version'
+      - 'scripts/build-core-wasm.mjs'
       - 'apps/native/android/**'
       - 'apps/native/pubspec.*'
       - 'apps/native/ffigen.yaml'
@@ -19,6 +21,8 @@ on:
     tags: ['v*']
   pull_request:
     paths:
+      - '.flutter-version'
+      - 'scripts/build-core-wasm.mjs'
       - 'apps/native/android/**'
       - 'apps/native/pubspec.*'
       - 'apps/native/ffigen.yaml'

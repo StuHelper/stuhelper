@@ -137,7 +137,9 @@ type FileTransferInput struct {
 	Size            int64
 	Inline          bool
 	InPackage       bool
-	Principal       Principal
+	// PDFPage is one-based for a rasterized PDF preview and zero for a full file.
+	PDFPage   int
+	Principal Principal
 	// CancelTransfer interrupts the caller's transfer context, including a pending open.
 	CancelTransfer context.CancelFunc
 }
@@ -152,9 +154,13 @@ type FileTransferOutcome struct {
 type FileTransferResult struct {
 	// Empty preserves the authorized purpose. Hooks may only restrict delivery.
 	DeliveryPurpose DeliveryPurpose
-	Body            io.ReadSeekCloser
-	Size            int64
-	OnFinish        func(context.Context, FileTransferOutcome)
+	// Only PDF page previews may omit Body to retain the current source and size.
+	Body io.ReadSeekCloser
+	Size int64
+	// TransformPage runs on the rendered PNG in hook order, before the final
+	// access check. Return the input or a new PNG. An error prevents delivery.
+	TransformPage func(ctx context.Context, png []byte) ([]byte, error)
+	OnFinish      func(context.Context, FileTransferOutcome)
 }
 
 // FileTransferHook optionally transforms a member file stream before delivery

@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import '../../api/binary.gen.dart';
 import '../../core/ui.dart';
 
@@ -115,96 +113,35 @@ class ProfileAvatar extends StatelessWidget {
       '{username}',
       username,
     );
-    if (hosted != url && !url.startsWith('https://')) return fallback;
+    if (hosted != url && checkedWebUri(url) == null) return fallback;
     return ValueListenableBuilder(
       valueListenable: s.foreground,
       builder: (context, foreground, _) {
         if (!foreground || !TickerMode.valuesOf(context).enabled) {
           return fallback;
         }
-        return _AvatarImage(
+        return ScopedPreview(
           key: ValueKey((username, url, revision)),
-          scope: s.captureRead('', url, revision ?? username),
-          url: url,
-          hosted: url == hosted,
+          path: url,
+          school: '',
+          revision: revision ?? username,
+          mime: 'image/png',
+          externalAvatar: url != hosted,
           fallback: fallback,
+          display: (bytes, scope) => ClipOval(
+            child: ShScopedImage(
+              bytes: bytes,
+              scope: scope,
+              maxLongEdge: 256,
+              fit: BoxFit.cover,
+              width: 56,
+              height: 56,
+              loadingBuilder: (_) => fallback,
+              errorBuilder: (_, _) => fallback,
+            ),
+          ),
         );
       },
     );
   }
-}
-
-class _AvatarImage extends StatefulWidget {
-  const _AvatarImage({
-    required super.key,
-    required this.scope,
-    required this.url,
-    required this.hosted,
-    required this.fallback,
-  });
-
-  final ReadScope scope;
-  final String url;
-  final bool hosted;
-  final Widget fallback;
-
-  @override
-  State<_AvatarImage> createState() => _AvatarImageState();
-}
-
-class _AvatarImageState extends State<_AvatarImage> {
-  final request = PreviewCancellation();
-  late final session = context.session;
-  Future<Uint8List>? image;
-
-  @override
-  void initState() {
-    super.initState();
-    session.mediaChanges.addListener(release);
-    image = widget.hosted
-        ? session.http.preview(widget.url, 'image/png', cancellation: request)
-        : session.http.externalAvatar(widget.url, cancellation: request);
-  }
-
-  // A cache purge or denial drops both the bytes and the request. Do not
-  // trigger a second request for the same avatar from the denial listener.
-  void release() {
-    request.cancel();
-    if (mounted) setState(() => image = null);
-  }
-
-  @override
-  void dispose() {
-    session.mediaChanges.removeListener(release);
-    request.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext c) => FutureBuilder<Uint8List>(
-    key: ObjectKey(image),
-    future: image,
-    builder: (_, snapshot) {
-      final bytes = snapshot.data;
-      if (!request.active ||
-          bytes == null ||
-          bytes.isEmpty ||
-          bytes.length > 5 << 20 ||
-          !c.session.accepts(widget.scope)) {
-        return widget.fallback;
-      }
-      return ClipOval(
-        child: ShScopedImage(
-          bytes: bytes,
-          scope: widget.scope,
-          maxLongEdge: 256,
-          fit: BoxFit.cover,
-          width: 56,
-          height: 56,
-          loadingBuilder: (_) => widget.fallback,
-          errorBuilder: (_, _) => widget.fallback,
-        ),
-      );
-    },
-  );
 }

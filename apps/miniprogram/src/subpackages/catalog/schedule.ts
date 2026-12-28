@@ -230,6 +230,7 @@ Page(
         },
         async calendar() {
           if (!activeTerm() || !timetable) return
+          const exportSignal = AbortSignal.any([signal, http.binarySignal])
           const client = http.api(undefined, { requireNoStore: true })
           const { data, response } = await client.GET(
             '/api/v1/me/schedule/terms/{term_id}/calendar.ics',
@@ -237,21 +238,24 @@ Page(
               params: { path: { term_id: loadedTerm } },
               headers: { 'Cache-Control': 'no-store' },
               parseAs: 'arrayBuffer',
-              signal,
+              signal: exportSignal,
             },
           )
-          signal.throwIfAborted()
-          if (
-            !activeTerm() ||
-            response.status !== 200 ||
-            response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export' ||
-            response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !==
-              'text/calendar'
-          )
-            throw new HttpError(403, 'forbidden')
-          if (!data?.byteLength) throw new HttpError(400, 'invalid')
-          await v.files.share('StuHelper.ics', data)
-          v.done('schedule.exported')
+          try {
+            exportSignal.throwIfAborted()
+            if (
+              !activeTerm() ||
+              response.status !== 200 ||
+              response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export' ||
+              response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !==
+                'text/calendar'
+            )
+              throw new HttpError(403, 'forbidden')
+            if (!data?.byteLength) throw new HttpError(400, 'invalid')
+            if (await v.files.share('StuHelper.ics', data)) v.done('schedule.exported')
+          } finally {
+            if (data) new Uint8Array(data).fill(0)
+          }
         },
         pickSchool: ({ value }) => switchCampus('schedule', school, value),
         toggleTerms() {

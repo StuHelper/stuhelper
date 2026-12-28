@@ -1,3 +1,4 @@
+import { png } from '../../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import { instantiateWiki } from '../../../../../packages/client-core/test/wiki-wasm'
@@ -27,7 +28,7 @@ const document = {
     { index: 2, parent_index: 1, type: 'text', text: 'Top' },
     { index: 3, parent_index: 0, type: 'image', asset_id: asset },
   ],
-  images: [{ asset_id: asset, size_bytes: 5, mime_type: 'image/png', url }],
+  images: [{ asset_id: asset, size_bytes: png().byteLength, mime_type: 'image/png', url }],
   resolved_links: [],
 }
 
@@ -117,7 +118,7 @@ async function mount(load: () => Promise<unknown>, respond: (url: URL) => unknow
         'Cache-Control': 'no-store',
         'X-StuHelper-Delivery-Purpose': 'memory_only',
         ...(!event && header),
-      }, data: new ArrayBuffer(5),
+      }, data: png(2400, 1200),
     })
   }
   return {

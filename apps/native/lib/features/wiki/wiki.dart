@@ -46,7 +46,7 @@ List<DirectoryRow> directory(List<WikiEntry> pages) {
 Widget wiki(BuildContext c) {
   final school = c.school, api = c.session.api;
   if (!wikiSchool.hasMatch(school)) return box(Text(c.tr('wiki.unavailable')));
-  return _WikiScope(
+  return _wikiContent(
     (request) async {
       try {
         final (schools, tree) = await (
@@ -79,7 +79,7 @@ Widget wikiPage(BuildContext c) {
     return box(Text(c.tr('wiki.unavailable')));
   }
   final session = c.session;
-  return _WikiScope(
+  return _wikiContent(
     (operation) async {
       final request = session.captureRead(school, code, 'current');
       final page = await session.api.getSchoolWikiPage(
@@ -109,174 +109,24 @@ Widget wikiPage(BuildContext c) {
     ),
     key: ValueKey((school, code)),
     retainOnLocaleChange: true,
+    retainWhenCovered: true,
   );
 }
 
-// Drop the entire Load (including its completed future) on denial/background.
-// A rejected initial request can still supply its own error after the clear.
-class _WikiScope<T> extends StatefulWidget {
-  const _WikiScope(
-    this.load,
-    this.display, {
-    super.key,
-    this.retainOnLocaleChange = false,
-  });
-  // Editors and history hold locale-bound read scopes. Readers and directories
-  // can reproject their labels and replace only their protected images.
-  final bool retainOnLocaleChange;
-  final Future<T> Function(PreviewCancellation operation) load;
-  final Widget Function(T, VoidCallback) display;
-  @override
-  State<_WikiScope<T>> createState() => _WikiScopeState<T>();
-}
-
-class _WikiScopeState<T> extends State<_WikiScope<T>> {
-  late final session = context.session;
-  PreviewCancellation? pending;
-  bool readerReady = false;
-  late int generation;
-  int reloadKey = 0;
-  late int syncedCacheEpoch;
-  late int denialEpoch;
-  bool paused = false;
-  bool loading = false;
-  Object? denial;
-  @override
-  void initState() {
-    super.initState();
-    generation = session.sensitive.value;
-    syncedCacheEpoch = session.cacheEpoch;
-    denialEpoch = session.denialEpoch;
-    session.mediaChanges.addListener(clear);
-  }
-
-  void clear() => setState(() {
-    if (generation != session.sensitive.value) {
-      // Memory pressure clears both media and cache without denying access.
-      if (!session.foreground.value ||
-          (syncedCacheEpoch != session.cacheEpoch &&
-              denialEpoch == session.denialEpoch)) {
-        pending?.cancel();
-        paused = true;
-        denial = null;
-      }
-    } else if (!loading && syncedCacheEpoch != session.cacheEpoch) {
-      syncedCacheEpoch = session.cacheEpoch;
-      reloadKey++;
-    }
-  });
-
-  Future<T> load() async {
-    final attempt = generation;
-    loading = true;
-    pending?.cancel();
-    readerReady = false;
-    final operation = pending = PreviewCancellation();
-    bool active() => mounted && operation.active;
-    Future<T> read() {
-      syncedCacheEpoch = session.cacheEpoch;
-      return widget.load(operation);
-    }
-
-    try {
-      // Let an in-flight token refresh or challenge finish before re-reading.
-      final scope = (session.cacheEpoch, session.http.locale);
-      late T value;
-      try {
-        value = await read();
-      } on StateError {
-        if (!active() ||
-            generation != session.sensitive.value ||
-            scope == (session.cacheEpoch, session.http.locale)) {
-          rethrow;
-        }
-        value = await read();
-      }
-      if (!active()) throw StateError('Expired Wiki operation');
-      // Directory requests can finish on the rotated token without a second read.
-      syncedCacheEpoch = session.cacheEpoch;
-      readerReady = value is WikiDocument;
-      return value;
-    } catch (error) {
-      // The client clears sensitive widgets at response headers, before the
-      // decoded 403 reaches this future. Ignore late failures after a retry.
-      if (active() &&
-          statusOf(error) == 403 &&
-          !paused &&
-          generation == attempt &&
-          session.sensitive.value == attempt + 1) {
-        setState(() => denial = error);
-      }
-      rethrow;
-    } finally {
-      if (pending == operation) loading = false;
-    }
-  }
-
-  void retry() {
-    if (!mounted || !session.foreground.value || !session.member) return;
-    setState(() {
-      denial = null;
-      generation = session.sensitive.value;
-      syncedCacheEpoch = session.cacheEpoch;
-      denialEpoch = session.denialEpoch;
-      paused = false;
-    });
-  }
-
-  @override
-  void dispose() {
-    pending?.cancel();
-    session.mediaChanges.removeListener(clear);
-    super.dispose();
-  }
-
-  // An opaque overlay can cover the current page without changing the
-  // navigator's page stack. Keep only a completed reader in that case.
-  // Navigating to another page still retires the old document and reads.
-  bool get coveredReader {
-    if (!readerReady) return false;
-    final route = ModalRoute.of(context);
-    return route != null &&
-        !route.isCurrent &&
-        route.settings == Navigator.of(context).widget.pages.lastOrNull;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!TickerMode.valuesOf(context).enabled && !coveredReader) {
-      pending?.cancel();
-      readerReady = false;
-      return box(const SizedBox.shrink());
-    }
-    if (generation != session.sensitive.value) {
-      final error = denial;
-      return box(
-        StackList([
-          Text(
-            context.tr(
-              paused
-                  ? 'wiki.paused'
-                  : error == null
-                  ? 'error.forbidden'
-                  : problemKey(error),
-            ),
-          ),
-          if (error != null) ...extensionErrorActions(context, error, retry),
-          TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
-        ]),
-      );
-    }
-    return Load.sliver(
-      load,
-      widget.display,
-      key: ValueKey((
-        reloadKey,
-        widget.retainOnLocaleChange ? null : session.http.locale,
-      )),
-    );
-  }
-}
+Widget _wikiContent<T>(
+  Future<T> Function(PreviewCancellation) load,
+  Widget Function(T, VoidCallback) display, {
+  Key? key,
+  bool retainOnLocaleChange = false,
+  bool retainWhenCovered = false,
+}) => ScopedRouteContent.load(
+  load,
+  display,
+  key: key,
+  pausedMessage: 'wiki.paused',
+  retainOnLocaleChange: retainOnLocaleChange,
+  retainWhenCovered: retainWhenCovered,
+);
 
 class _Directory extends StatefulWidget {
   const _Directory(this.school, this.schools, this.tree);

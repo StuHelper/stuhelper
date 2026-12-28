@@ -111,6 +111,13 @@ class PushCoordinator implements bridge.PushEvents {
   bool _bound = false;
   bool get hasBinding => _bound;
   Future<void> _updates = Future.value();
+  Future<void> _lifecycle = Future.value();
+
+  Future<void> _enqueue(Future<void> Function() operation) {
+    final next = _lifecycle.then((_) => operation());
+    _lifecycle = next.catchError((Object _) {});
+    return next;
+  }
 
   void listen() => port.listen(this);
 
@@ -127,11 +134,10 @@ class PushCoordinator implements bridge.PushEvents {
     if (!await port.isSupported() || current != _generation) return;
     _started = true;
     try {
-      await port.initialize();
-      if (current != _generation) {
-        await _stopIfIdle();
-        return;
-      }
+      await _enqueue(() async {
+        if (current == _generation) await port.initialize();
+      });
+      if (current != _generation) return;
       final allowed = await port.requestPermission();
       if (current != _generation) {
         await _stopIfIdle();
@@ -149,10 +155,15 @@ class PushCoordinator implements bridge.PushEvents {
     }
   }
 
-  // A late initialization or permission prompt may reactivate the SDK.
-  // A later opt-in can already own the same port by the time it returns.
-  Future<void> _stopIfIdle() async {
-    if (!_started) await port.stop().catchError((Object _) {});
+  // An outstanding permission prompt can reactivate an idle SDK. Recheck
+  // ownership when this reaches the front of the native queue.
+  Future<void> _stopIfIdle() {
+    final current = _generation;
+    return _enqueue(() async {
+      if (!_started && current == _generation) {
+        await port.stop().catchError((Object _) {});
+      }
+    });
   }
 
   // Renew a 24-hour lease only while the active account still opts in.
@@ -220,15 +231,21 @@ class PushCoordinator implements bridge.PushEvents {
     // come from a bind, so it must never wait for that request to complete.
     Future<void> detach() async {
       if (!unbind) return;
-      if (reason == PushTermination.optOut) await _updates;
+      if (reason == PushTermination.optOut ||
+          reason == PushTermination.closeAccount) {
+        await _updates;
+      }
       await bindings.unbind(reason);
     }
 
     final detached = detach();
     _updates = detached.catchError((Object _) {});
     await Future.wait([
-      port.clearNotificationsAndBadge().catchError((Object _) {}),
-      if (stop) port.stop().catchError((Object _) {}),
+      // Enqueue cleanup synchronously, ahead of any subsequent opt-in.
+      _enqueue(() async {
+        if (stop) await port.stop().catchError((Object _) {});
+        await port.clearNotificationsAndBadge().catchError((Object _) {});
+      }),
       if (reason == PushTermination.optOut) detached else _updates,
     ]);
   }

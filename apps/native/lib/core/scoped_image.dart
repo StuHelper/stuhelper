@@ -48,11 +48,15 @@ class ScopedPreview extends StatefulWidget {
     required this.revision,
     required this.display,
     this.protectedContent,
+    this.fallback,
+    this.externalAvatar = false,
     super.key,
   });
   final String path, mime, school;
   final Object revision;
   final bool? protectedContent;
+  final Widget? fallback;
+  final bool externalAvatar;
   final Widget Function(Uint8List bytes, ReadScope scope) display;
   @override
   State<ScopedPreview> createState() => _ScopedPreviewState();
@@ -86,6 +90,7 @@ class _ScopedPreviewState extends State<ScopedPreview> {
     if (oldWidget.path != widget.path ||
         oldWidget.revision != widget.revision ||
         oldWidget.mime != widget.mime ||
+        oldWidget.externalAvatar != widget.externalAvatar ||
         oldWidget.school != widget.school) {
       reset();
     }
@@ -107,23 +112,27 @@ class _ScopedPreviewState extends State<ScopedPreview> {
     }
     final captured = scope;
     if (captured == null || !session.accepts(captured)) {
-      return TextButton(
-        onPressed: () => setState(reset),
-        child: Text(context.tr('common.retry')),
-      );
+      return widget.fallback ??
+          TextButton(
+            onPressed: () => setState(reset),
+            child: Text(context.tr('common.retry')),
+          );
     }
     return Load(
       key: ValueKey((captured, widget.mime)),
       protectedContent: widget.protectedContent,
+      fallback: widget.fallback,
       () {
         final token = request = PreviewCancellation();
         return session.scopedRead(
           captured,
-          () => session.http.preview(
-            widget.path,
-            widget.mime,
-            cancellation: token,
-          ),
+          () => widget.externalAvatar
+              ? session.http.externalAvatar(widget.path, cancellation: token)
+              : session.http.preview(
+                  widget.path,
+                  widget.mime,
+                  cancellation: token,
+                ),
           () => mounted && request == token && scope == captured,
         );
       },

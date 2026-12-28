@@ -186,7 +186,7 @@ Page(
           v.fill({ value: '' })
           return list()
         },
-        clear() {
+        async clear() {
           v.fill({
             category: '',
             field: '',
@@ -196,6 +196,7 @@ Page(
             directory: '',
             courseQuery: '',
           })
+          await assoc.change()
           return list()
         },
         selection,

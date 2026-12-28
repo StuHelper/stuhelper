@@ -1,5 +1,5 @@
-import { formatInstant, HttpError } from '@stuhelper/client-core'
-import { http, mutation } from '../../runtime/http'
+import { formatInstant } from '@stuhelper/client-core'
+import { http } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import type { View } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
@@ -48,22 +48,4 @@ export function versionRow(r: Schema['WikiVersion']) {
   }
 }
 
-// Keep only the most recent uncertain write of this kind for this view.
-export function retryable(signal: AbortSignal) {
-  let pending: { input: string; params: ReturnType<typeof mutation> } | undefined
-  signal.addEventListener('abort', () => { pending = undefined })
-  return async <T>(body: unknown, send: (params: ReturnType<typeof mutation>) => Promise<T>) => {
-    signal.throwIfAborted()
-    const input = JSON.stringify(body)
-    if (pending?.input !== input) pending = { input, params: mutation() }
-    try {
-      const result = await send(pending.params)
-      signal.throwIfAborted()
-      pending = undefined
-      return result
-    } catch (error) {
-      if (error instanceof HttpError && error.status >= 400 && error.status < 500) pending = undefined
-      throw error
-    }
-  }
-}
+export { retryable } from '../../runtime/http'

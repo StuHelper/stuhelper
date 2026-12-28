@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../core/ui.dart';
 import '../campus/visits.dart';
 import '../favorites/favorites.dart';
@@ -27,7 +29,7 @@ void openTarget(BuildContext c, String kind, String code, String school) {
   }
   final page = targetPage(kind);
   if (page == 'wikiPage' &&
-      (school.isEmpty || !RegExp(r'^[1-9]\d{9}$').hasMatch(code))) {
+      (school.isEmpty || !shortCodePattern.hasMatch(code))) {
     return;
   }
   if (page != null) {
@@ -188,36 +190,52 @@ Widget teacherHomepage(BuildContext c) {
     ]),
   );
   if (school.isEmpty) return chooseSchool();
-  return Load(() => api.listSchoolTeachers(school: school, id: id), (page, _) {
+  return Load(() => api.listSchoolTeachers(school: school, id: id), (
+    page,
+    reload,
+  ) {
     final teacher = page.items.where((t) => t.id == id).firstOrNull;
     if (teacher == null) {
       return StackList([Text(c.tr('error.not_found')), chooseSchool()]);
     }
     return StackList([
       Text(teacher.name),
-      _teacherHomepageCard(c, school, teacher.shortCode),
+      _TeacherHomepageCard(school, teacher.shortCode, reload),
     ]);
   });
 }
 
-Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
-  final api = c.session.api;
-  return ValueListenableBuilder(
-    valueListenable: c.session.foreground,
-    builder: (ctx, foreground, _) {
-      if (!foreground || !TickerMode.valuesOf(ctx).enabled) {
-        return const SizedBox.shrink();
-      }
-      final protect =
-          c
-              .findAncestorWidgetOfExactType<NativeRouteBody>()
-              ?.protectedContent ==
-          true;
-      Widget profileBody({required Widget child}) =>
-          protect ? ProtectedContentScope(child: child) : child;
-      var revealContacts = false;
-      return StatefulBuilder(
-        builder: (context, set) => Load(
+class _TeacherHomepageCard extends StatefulWidget {
+  _TeacherHomepageCard(this.school, this.shortCode, this.reloadPage)
+    : super(key: ValueKey((school, shortCode)));
+  final String school, shortCode;
+  final VoidCallback reloadPage;
+  @override
+  State<_TeacherHomepageCard> createState() => _TeacherHomepageCardState();
+}
+
+class _TeacherHomepageCardState extends State<_TeacherHomepageCard> {
+  bool revealContacts = false;
+
+  @override
+  Widget build(BuildContext c) {
+    final school = widget.school, shortCode = widget.shortCode;
+    final reloadPage = widget.reloadPage;
+    final api = c.session.api;
+    return ValueListenableBuilder(
+      valueListenable: c.session.foreground,
+      builder: (ctx, foreground, _) {
+        if (!foreground || !TickerMode.valuesOf(ctx).enabled) {
+          return const SizedBox.shrink();
+        }
+        final protect =
+            c
+                .findAncestorWidgetOfExactType<NativeRouteBody>()
+                ?.protectedContent ==
+            true;
+        Widget profileBody({required Widget child}) =>
+            protect ? ProtectedContentScope(child: child) : child;
+        return Load(
           protectedContent: false,
           key: ValueKey('hp:$school:$shortCode:$revealContacts'),
           () => api.getTeacherHomepage(
@@ -314,8 +332,9 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
                         _homepageLink(c, url, c.tr('teacherHomepage.source')),
                       if (hp.contactsAvailable)
                         TextButton(
-                          onPressed: () =>
-                              set(() => revealContacts = !hp.contactsRevealed),
+                          onPressed: () => setState(
+                            () => revealContacts = !hp.contactsRevealed,
+                          ),
                           child: Text(
                             c.tr(
                               hp.contactsRevealed
@@ -361,21 +380,26 @@ Widget _teacherHomepageCard(BuildContext c, String school, String shortCode) {
                       media.title ?? media.linkUrl,
                     ),
               ],
-              homepageActions(c, school, shortCode, hp, reload),
+              homepageActions(c, school, shortCode, hp, () {
+                // A picker pause can retire the card's Load. The page still
+                // owns its retry callback and can read a fresh teacher.
+                if (mounted) {
+                  reload();
+                } else {
+                  reloadPage();
+                }
+              }),
             ]);
           },
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  }
 }
 
 Widget _homepageLink(BuildContext c, String url, String title) {
-  final uri = Uri.tryParse(url);
-  if (uri == null ||
-      uri.scheme != 'https' ||
-      uri.host.isEmpty ||
-      uri.userInfo.isNotEmpty) {
+  final uri = checkedWebUri(url, allowFragment: true);
+  if (uri == null) {
     return SelectableText(url);
   }
   return Run(title, () => c.session.browser.open(uri));
@@ -400,13 +424,32 @@ Widget _courseOfferingsCard(
     },
     (data, reload) {
       if (data.offerings.isEmpty) return Text(c.tr('academic.offerings.empty'));
-      final enrolledTerms = data.enrollments
-          .where((e) => e.courseId == courseId)
-          .map((e) => e.termId)
-          .toSet();
+      void changed(String key) {
+        if (!c.mounted) return;
+        c.session.homeRefresh.value++;
+        c.toast(key);
+        reload();
+      }
+
       List<Widget> actions(TermOffering offering, [CourseClass? section]) {
-        if (enrolledTerms.contains(offering.termId)) {
-          return [Text(c.tr('academic.offerings.inSchedule'))];
+        final enrollment = data.enrollments
+            .where(
+              (e) =>
+                  e.courseId == courseId &&
+                  e.termId == offering.termId &&
+                  e.classId == section?.id,
+            )
+            .firstOrNull;
+        if (enrollment != null) {
+          return [
+            Text(c.tr('academic.offerings.inSchedule')),
+            if (!c.session.closing &&
+                enrollment.source == UserEnrollmentSource.manual)
+              Run(c.tr('academic.offerings.removeFromSchedule'), () async {
+                await api.deleteMyEnrollment(id: enrollment.id);
+                changed('academic.offerings.removed');
+              }),
+          ];
         }
         if (c.session.closing) return const [];
         return [
@@ -421,9 +464,7 @@ Widget _courseOfferingsCard(
                 teacherIds: section?.teachers.map((t) => t.id).toList(),
               ),
             );
-            if (!c.mounted) return;
-            c.toast('academic.offerings.added');
-            reload();
+            changed('academic.offerings.added');
           }, filled: true),
         ];
       }
@@ -464,12 +505,17 @@ Widget subject(BuildContext c) {
     return Load.sliver(
       () => api.getTeacherByShortCode(shortCode: code),
       protectedContent: false,
-      (data, _) => _Subject(
+      (data, reload) => _Subject(
         name: data.teacher.name,
         id: data.teacher.id,
         code: data.teacher.shortCode,
         school: data.school.slug,
         course: false,
+        homepage: _TeacherHomepageCard(
+          data.school.slug,
+          data.teacher.shortCode,
+          reload,
+        ),
         courses: data.courses,
         facts: [
           if (data.redirectedFrom != null) c.tr('catalog.redirect'),
@@ -498,21 +544,7 @@ Widget subject(BuildContext c) {
     );
   }
   return Load.sliver(
-    () async {
-      final data = await api.getCourseByShortCode(shortCode: code);
-      if (c.mounted && !c.session.closing) {
-        try {
-          await api.recordCourseVisit(
-            school: data.school.slug,
-            shortCode: data.course.shortCode,
-            idempotencyKey: nonce(),
-          );
-        } catch (e) {
-          if (c.mounted) c.toast(problemKey(e));
-        }
-      }
-      return data;
-    },
+    () => api.getCourseByShortCode(shortCode: code),
     protectedContent: false,
     (data, _) => _Subject(
       name: data.course.name,
@@ -572,6 +604,7 @@ class _Subject extends StatefulWidget {
     required this.facts,
     required this.links,
     this.courses = const [],
+    this.homepage,
   });
 
   final String name, id, code, school;
@@ -579,22 +612,45 @@ class _Subject extends StatefulWidget {
   final List<String> facts;
   final List<Widget> links;
   final List<Course> courses;
+  final Widget? homepage;
 
   @override
   State<_Subject> createState() => _SubjectState();
 }
 
 class _SubjectState extends State<_Subject> {
+  PreviewCancellation? visit;
+
   @override
   void initState() {
     super.initState();
+    final s = context.session;
     recordCampusVisit(
-      context.session,
+      s,
       school: widget.school,
       kind: widget.course ? 'course' : 'teacher',
       code: widget.code,
       title: widget.name,
     );
+    if (widget.course && s.member && !s.closing && s.foreground.value) {
+      final token = visit = PreviewCancellation();
+      NativeRouteBody.run(
+        context,
+        () => s.api.recordCourseVisit(
+          school: widget.school,
+          shortCode: widget.code,
+          idempotencyKey: nonce(),
+          cancelToken: token.cancelToken,
+          extra: const {bestEffortVisitExtraKey: true},
+        ),
+      ).ignore();
+    }
+  }
+
+  @override
+  void dispose() {
+    visit?.cancel();
+    super.dispose();
   }
 
   String tab = 'overview';
@@ -725,7 +781,7 @@ class _SubjectState extends State<_Subject> {
             ),
           ),
         if (tab == 'overview') ...[
-          if (!course) box(_teacherHomepageCard(c, school, code)),
+          if (widget.homepage case final homepage?) box(homepage),
           if (course && c.allowed('reviews'))
             box(teacherNotes(c, school, code)),
           if (c.allowed('reviews')) box(_summary(c, school, kind, id)),

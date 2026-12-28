@@ -30,7 +30,9 @@
       <t-cell wx:elif="{{model.post.linked_card.available}}" title="{{model.post.linked_card.title}}" description="{{model.post.linked_card.subtitle}}" arrow data-kind="{{model.post.linked_card.kind}}" data-code="{{model.post.linked_card.code}}" data-id="{{model.post.linked_card.id}}" data-school="{{model.post.school}}" bind:tap="link"/>
       <text class="muted" wx:elif="{{model.post.linked_card}}">{{msg['community.unavailable']}}</text>
       <t-cell wx:elif="{{model.post.linked_short_code}}" title="{{model.post.linked_title || model.post.linked_short_code}}" arrow data-kind="{{model.post.linked_kind}}" data-code="{{model.post.linked_short_code}}" data-id="{{model.post.linked_id}}" data-school="{{model.post.school}}" bind:tap="link"/>
-      <image wx:for="{{model.images}}" wx:key="*this" mode="widthFix" src="{{item}}"/>
+      <block wx:for="{{model.images[model.post.id]}}" wx:key="index">
+        <canvas wx:if="{{!item.failed}}" type="2d" id="post-image-{{item.index}}" style="width: 100%; height: {{item.height || 1}}px;"/>
+      </block>
       <t-button wx:if="{{model.imagesError}}" data-action="retryImages" bind:tap="act" size="small">{{msg['common.retry']}} · {{msg['community.image']}}</t-button>
       <t-button wx:if="{{model.metaError}}" data-action="retryMeta" bind:tap="act" size="small">{{msg['common.retry']}} · {{msg['community.title']}}</t-button>
       <view class="row" wx:if="{{model.post.mine}}">

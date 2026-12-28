@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../../core/ui.dart';
-import '../notifications/member_content.dart';
 import '../catalog/catalog.dart';
 
 Future<List<FavoriteFolder>> folders(ApiClient api) async {
@@ -31,15 +30,15 @@ Future<String?> _pickFolder(
   bool remove = false,
 }) {
   final session = c.session;
-  final generation = session.sensitive.value;
+  final generation = session.accountGeneration;
   return showModalBottomSheet<String>(
     context: c,
     useSafeArea: true,
     isScrollControlled: true,
     builder: (sheet) => ValueListenableBuilder(
       valueListenable: session.sensitive,
-      builder: (sheet, value, _) {
-        if (generation != value || !session.member) {
+      builder: (sheet, _, _) {
+        if (generation != session.accountGeneration || !session.member) {
           return const SizedBox.shrink();
         }
         return FractionallySizedBox(
@@ -115,13 +114,13 @@ Widget favorite(BuildContext c, String kind, String id) => Run(
   c.session.closing
       ? null
       : () async {
-          final s = c.session, generation = s.sensitive.value;
+          final s = c.session, generation = s.accountGeneration;
           bool current() =>
               c.mounted &&
               s.foreground.value &&
               s.member &&
               !s.closing &&
-              s.sensitive.value == generation &&
+              s.accountGeneration == generation &&
               s.capabilities.contains('favorites');
           final (list, state) = await (
             folders(s.api),
@@ -150,7 +149,7 @@ Widget favorite(BuildContext c, String kind, String id) => Run(
 );
 
 Widget favorites(BuildContext c) =>
-    const MemberContent('favorites', _Favorites());
+    const ScopedRouteContent<void>('favorites', _Favorites());
 
 class _Favorites extends StatefulWidget {
   const _Favorites();
@@ -160,7 +159,7 @@ class _Favorites extends StatefulWidget {
 
 class _FavoritesState extends State<_Favorites> {
   late final s = context.session;
-  late final generation = s.sensitive.value;
+  late final generation = s.accountGeneration;
   final selected = <String>{};
   final input = TextEditingController();
   String? destination;
@@ -172,7 +171,7 @@ class _FavoritesState extends State<_Favorites> {
   bool get active =>
       mounted &&
       s.foreground.value &&
-      s.sensitive.value == generation &&
+      s.accountGeneration == generation &&
       s.member &&
       s.capabilities.contains('favorites');
   bool get writable => active && !s.closing;
@@ -440,8 +439,8 @@ class _FavoritesState extends State<_Favorites> {
               item.available &&
               route != null &&
               c.allowed(route) &&
-              RegExp(r'^[1-9]\d{9}$').hasMatch(item.targetCode) &&
-              RegExp(r'^[a-z0-9][a-z0-9-]{1,47}$').hasMatch(item.schoolSlug);
+              shortCodePattern.hasMatch(item.targetCode) &&
+              schoolSlugPattern.hasMatch(item.schoolSlug);
           final title =
               item.titleSnapshot.isEmpty || (type == 'wiki' && !linked)
               ? c.tr('favorites.unavailable')

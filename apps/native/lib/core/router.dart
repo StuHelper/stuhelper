@@ -465,8 +465,16 @@ final routes = <String, AppRouteMeta>{
     permission: 'moderation.decide',
     view: (_) => const ModerationTriageScreen(),
   ),
-  'profile': const AppRouteMeta(titleKey: 'profile.title', view: profile),
-  'devices': const AppRouteMeta(titleKey: 'devices.title', view: devices),
+  'profile': const AppRouteMeta(
+    sensitive: true,
+    titleKey: 'profile.title',
+    view: profile,
+  ),
+  'devices': const AppRouteMeta(
+    sensitive: true,
+    titleKey: 'devices.title',
+    view: devices,
+  ),
   'settings': const AppRouteMeta(
     titleKey: 'nav.settings',
     member: false,

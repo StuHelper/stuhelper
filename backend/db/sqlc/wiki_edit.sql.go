@@ -476,10 +476,14 @@ WHERE s.slug=$1 AND a.purpose='wiki_image' AND a.module='wiki' AND a.state='acti
  AND ($2::text='' OR a.id=nullif($2,'')::uuid)
  AND ((
   (NOT EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.asset_id=a.id)
-   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id WHERE ri.asset_id=a.id))
+   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id
+    WHERE ri.asset_id=a.id AND r.page_id=i.page_id))
   AND (
-   EXISTS(SELECT FROM core.wiki_draft_images d JOIN core.wiki_drafts w ON d.draft_id=w.id
-    WHERE d.asset_id=a.id AND w.id=nullif($3::text,'')::uuid AND w.owner_id=nullif($4::text,'')::uuid AND w.expires_at>now())
+   EXISTS(SELECT FROM core.wiki_drafts w
+    WHERE w.id=nullif($3::text,'')::uuid AND w.owner_id=nullif($4::text,'')::uuid
+     AND w.expires_at>now() AND w.page_id=i.page_id AND (
+      EXISTS(SELECT FROM core.wiki_draft_images d WHERE d.draft_id=w.id AND d.asset_id=a.id)
+      OR EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.page_id=w.page_id AND ri.asset_id=a.id)))
    OR EXISTS(SELECT FROM core.wiki_submission_images j JOIN core.wiki_submissions v ON v.id=j.submission_id JOIN platform.moderation_tasks t ON t.id=v.task_id
     WHERE j.asset_id=a.id AND v.id=nullif($5::text,'')::uuid AND v.author_id=nullif($4::text,'')::uuid
     AND (t.state='waiting' OR t.updated_at>now()-interval '30 days'))
@@ -510,6 +514,8 @@ type WikiPrivateImagesRow struct {
 	Height    int32  `json:"height"`
 }
 
+// A draft preview can include unsaved references from the same page. Once
+// published, an image always needs a visible revision, even if saved locally.
 func (q *Queries) WikiPrivateImages(ctx context.Context, arg WikiPrivateImagesParams) ([]WikiPrivateImagesRow, error) {
 	rows, err := q.db.Query(ctx, wikiPrivateImages,
 		arg.School,

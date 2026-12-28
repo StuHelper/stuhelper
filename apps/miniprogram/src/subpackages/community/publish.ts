@@ -146,6 +146,7 @@ const editor = screen('publish', (v) => {
       try {
         const f = await v.pick(true)
         controller.signal.throwIfAborted()
+        if (!f) return
         if (!Number.isSafeInteger(f.size) || f.size < 1 || f.size > 10 * 1024 * 1024)
           return v.done('error.payload_too_large')
         if (!/\.(png|jpe?g|webp|gif)$/i.test(f.name)) return v.done('error.unsupported_media_type')
@@ -158,11 +159,7 @@ const editor = screen('publish', (v) => {
         if (id && !files.some((x) => x.id === id)) files.push({ id, name: f.name })
         project()
       } catch (error) {
-        if (
-          !controller.signal.aborted &&
-          !/cancel/i.test(String((error as { errMsg?: string })?.errMsg))
-        )
-          throw error
+        if (!controller.signal.aborted) throw error
       } finally {
         transfer = undefined
         if (!signal.aborted) v.set({ uploading: false, progress: 0 })
@@ -226,7 +223,7 @@ const editor = screen('publish', (v) => {
       if (data?.state === 'pending') {
         v.done('resources.pending')
         go('feed', { section: 'posts', mine: '1' })
-      } else if (!original && data?.short_code) go('post', { school, code: data.short_code }, true)
+      } else if (!original && data?.short_code) go('post', { school, code: data.short_code }, 'replace')
       else v.back()
     },
   }

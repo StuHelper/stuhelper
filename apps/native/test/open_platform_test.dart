@@ -300,6 +300,29 @@ void main() {
     },
   );
 
+  testWidgets(
+    'resolving the initial school preserves an in-flight OAuth decision',
+    (t) async {
+      final pending = Completer<ResponseBody>();
+      final f = _Platform(
+        (o) => o.method == 'GET' ? response(_preview) : pending.future,
+      );
+      await f.mount(t, path: _location());
+      final approve = _find('openPlatform.authorize.approve');
+      await t.ensureVisible(approve);
+      await t.tap(approve);
+      await t.pump(const Duration(milliseconds: 100));
+      final decision = f.calls.singleWhere((o) => o.method == 'POST');
+      f.session.http.changeSchool('east');
+      await t.pump();
+      expect(decision.cancelToken!.isCancelled, isFalse);
+      pending.complete(response({'redirect_to': _redirect()}));
+      await t.pumpAndSettle();
+      expect(f.calls, hasLength(2));
+      expect(f.browser.openedUris, [Uri.parse(_redirect())]);
+    },
+  );
+
   testWidgets('late OAuth response after leaving never invokes the browser', (
     t,
   ) async {
@@ -370,6 +393,9 @@ void main() {
       );
       expect(find.text('synthetic-test-value'), findsNothing);
       await _tap(t, 'openPlatform.developers.showSecret');
+      expect(find.text('synthetic-test-value'), findsOneWidget);
+      f.session.http.changeSchool('east');
+      await t.pumpAndSettle();
       expect(find.text('synthetic-test-value'), findsOneWidget);
       f.session.foreground.value = false;
       f.session.clearSensitive();
@@ -624,6 +650,10 @@ void main() {
       await f.mount(t, path: '/grants');
       await _tap(t, 'catalog:read');
       await _tap(t, 'openPlatform.authorizedApps.partial');
+      f.session.http.changeSchool('west');
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(deletes, isEmpty);
       await _tap(t, 'common.confirm');
       await _tap(t, 'common.retryOriginal');
       expect(deletes, hasLength(2));
@@ -798,8 +828,11 @@ void main() {
       await f.mount(t);
       await _tap(t, 'openPlatform.developers.rotateSecret');
       final confirm = _find('common.confirm');
+      final position = t.getCenter(confirm);
       await t.tap(confirm);
-      await t.tap(confirm);
+      // The first tap closes the dialog. Repeat at the same physical point.
+      expect(confirm.hitTestable(), findsNothing);
+      await t.tapAt(position);
       await t.pump(const Duration(milliseconds: 100));
       expect(f.calls.where((o) => o.method == 'POST'), hasLength(1));
       f.session.http.clear();

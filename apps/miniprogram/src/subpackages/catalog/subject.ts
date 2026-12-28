@@ -4,6 +4,7 @@ import { allowed, has } from '../../runtime/routes'
 import { t, ui } from '../../runtime/i18n'
 import { onClear, session, type Schema } from '../../runtime/session'
 import { screen, pagination, favorite } from '../../runtime/page'
+import { imageCanvas } from '../../runtime/image-canvas'
 import { api, mutation } from '../../runtime/http'
 import { projectStats, trends } from './ratings'
 import { reviewExpansion, reviewFacts } from './actions'
@@ -146,7 +147,26 @@ Page(
       await list()
     }
     let media: Schema['HomepageBodyMediaItem'][] = []
-    let photoSrc = ''
+    const portrait = imageCanvas(v, 'homepage-photo')
+    const bodyImage = imageCanvas(v, 'homepage-body')
+    let photoPath = ''
+    let rendered = false
+    function clearPhotos() {
+      portrait.clear()
+      bodyImage.clear()
+      photoPath = ''
+      v.set({ homepagePhoto: '', bodyImage: null })
+    }
+    async function showPhoto() {
+      if (!photoPath || !rendered) return
+      const current = generation
+      try {
+        const height = await portrait.show({ path: photoPath }, 0, { homepagePhoto: 1 })
+        if (generation === current && !v.signal.aborted) v.set({ homepagePhoto: height })
+      } catch {
+        if (generation === current && !v.signal.aborted) v.set({ homepagePhoto: '', reloadHomepage: true })
+      }
+    }
     let canReveal = false
     let generation = 0
     if (kind === 'teacher') {
@@ -157,8 +177,7 @@ Page(
         generation++
         canReveal = revealContacts = false
         media = []
-        photoSrc = ''
-        v.files.clear()
+        clearPhotos()
         v.set({
           homepage: null,
           homepagePhoto: '',
@@ -185,26 +204,9 @@ Page(
       if (current !== generation || v.signal.aborted || !session.foreground) return
       const hp = res.data
       const profile = hp?.page_visibility === 'visible' ? hp.profile : undefined
-      if (profile?.photo?.url && !photoSrc) {
-        const expected =
-          '/api/v1/schools/' +
-          encodeURIComponent(school) +
-          '/teachers/' +
-          encodeURIComponent(shortCode) +
-          '/homepage/photo'
-        if (profile.photo.url === expected) {
-          const opened = await v.files.open(expected, 'image/png', 1024, {
-            inline: true,
-            noStore: true,
-          })
-          if (current !== generation || v.signal.aborted || !session.foreground) return
-          photoSrc = opened.image ?? ''
-        }
-      }
-      if (!profile?.photo && photoSrc) {
-        v.files.release(photoSrc)
-        photoSrc = ''
-      }
+      clearPhotos()
+      const expected = '/api/v1/schools/' + school + '/teachers/' + shortCode + '/homepage/photo'
+      if (profile?.photo?.url === expected) photoPath = expected
       canReveal = !!(profile && hp?.contacts_available)
       revealContacts = !!(canReveal && hp?.contacts_revealed)
       const profileFacts = profile
@@ -257,7 +259,6 @@ Page(
                 : null,
             }
           : null,
-        homepagePhoto: photoSrc,
         profileFacts,
         profileSections,
         media: media.map(({ id, title, link_url, asset_url }) => ({
@@ -273,6 +274,7 @@ Page(
           : '',
         revealContacts,
       })
+      await showPhoto()
     }
     let offerings: (Schema['TermOffering'] & { enrolled: boolean })[] = []
     let taught: Schema['CourseItem'][] = []
@@ -363,6 +365,10 @@ Page(
       })
     }
     return {
+      rendered() {
+        rendered = true
+        void showPhoto()
+      },
       project() {
         if (summary) v.set({ ...projectStats(currentStats), trends: trends(summary) })
         if (feed()) v.set({ filters: filters() })
@@ -414,7 +420,16 @@ Page(
           encodeURIComponent(shortCode) +
           '/homepage/images/'
         if (item?.asset_url?.startsWith(expected) && item.kind === 'image') {
-          await v.files.open(item.asset_url, 'image/png', 1024, { noStore: true })
+          const current = generation
+          bodyImage.clear()
+          try {
+            const height = await bodyImage.show({ path: item.asset_url }, 0, { bodyImage: { id, height: 1 } })
+            if (current === generation && !v.signal.aborted) v.set({ bodyImage: { id, height } })
+          } catch (error) {
+            if (current !== generation || v.signal.aborted) return
+            v.set({ bodyImage: null })
+            throw error
+          }
         }
       },
       offerings() {
@@ -458,8 +473,8 @@ Page(
         summary = undefined
         media = []
         canReveal = false
-        if (photoSrc) v.files.release(photoSrc)
-        photoSrc = ''
+        rendered = false
+        clearPhotos()
         for (const field of Object.keys(selected)) delete selected[field]
         v.set({
           homepage: null,
@@ -518,14 +533,13 @@ Page(
             : undefined,
         ].filter(Boolean)
         if (kind === 'course' && !session.principal?.closure_effective_at) {
-          await api()
+          void api()
             .POST('/api/v1/schools/{school}/courses/{short_code}/visit', {
               params: { path: { school, short_code: shortCode }, ...mutation() },
               signal: v.signal,
             })
             .catch((error) => {
-              if (isTerminalDenial(error) || v.signal.aborted) throw error
-              console.warn('Course visit failed', error)
+              if (!isTerminalDenial(error) && !v.signal.aborted) console.warn('Course visit failed', error)
             })
         }
         v.set({

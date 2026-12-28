@@ -17,7 +17,8 @@
         <t-textarea wx:if="{{!flags.hidden}}" autosize value="{{form.value}}" placeholder="{{msg['teacherHomepage.fieldOverride']}}" data-field="value" bind:change="change"/>
         <t-button data-action="add" bind:tap="act" size="small">{{msg['teacherHomepage.addRule']}}</t-button>
         <t-cell wx:for="{{model.rules}}" wx:key="index" title="{{msg['teacherHomepage.fields.'+item.field.field]}} {{item.field.label}}" description="{{item.hidden?msg['teacherHomepage.fieldHide']:item.override.text}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
-        <t-button icon="camera" data-action="photo" bind:tap="act" size="small">{{msg['teacherHomepage.uploadPhoto']}}</t-button>
+        <t-button wx:if="{{model.uploading}}" size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
+        <t-button wx:else icon="camera" data-action="photo" bind:tap="act" size="small">{{msg['teacherHomepage.uploadPhoto']}}</t-button>
         <text wx:if="{{model.photo}}">{{msg['teacherHomepage.photoUploaded']}}</text>
       </block>
       <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['teacherHomepage.reason']}}" data-field="reason" bind:change="change"/>

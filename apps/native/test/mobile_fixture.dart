@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/main.dart';
+import 'package:stuhelper_native/platform/file_bridge.dart';
 
 import 'fixture.dart';
 import 'transport.dart';
@@ -71,6 +75,23 @@ Map<String, Object> sampleLesson(String date, String course, String location) =>
       ],
     };
 
+class PendingPicker implements FilePickerPort {
+  final result = Completer<PickedFile?>();
+  bool? requestedImage;
+
+  @override
+  Future<PickedFile?> pick({bool image = false}) {
+    requestedImage = image;
+    return result.future;
+  }
+
+  void select() => result.complete((
+    name: 'portrait.png',
+    size: 5,
+    bytes: Stream.value(Uint8List(5)),
+  ));
+}
+
 class MobileFixture {
   MobileFixture({
     this.guest = false,
@@ -81,6 +102,7 @@ class MobileFixture {
   });
   bool guest, moderator, closing, consent;
   String? school;
+  FilePickerPort? picker;
   String preferred = '';
   String dayState = 'available';
   int unread = 3;
@@ -374,6 +396,7 @@ class MobileFixture {
         sessionProvider.overrideWith(
           () => SessionController(
             vault: vault,
+            picker: picker,
             schoolStore: store,
             adapter: Transport(handle),
             browser: browser,

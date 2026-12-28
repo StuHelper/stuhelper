@@ -52,11 +52,9 @@ Component({
       const capsule = wx.getMenuButtonBoundingClientRect()
       const rightReserve = windowWidth - capsule.left + 8
       const height = Math.max(44, capsule.height + 2 * (capsule.top - statusBarHeight))
-      this.setData({
-        rightReserve,
-        height,
-        top: Math.max(statusBarHeight, capsule.top + (capsule.height - height) / 2),
-      })
+      const top = Math.max(statusBarHeight, capsule.top + (capsule.height - height) / 2)
+      this.setData({ rightReserve, height, top })
+      this.triggerEvent('measure', { height: top + height })
     },
     backToParent() {
       if (getCurrentPages().length > 1) wx.navigateBack()

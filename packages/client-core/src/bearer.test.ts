@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { deferred } from '../../test-utils/deferred'
 import { GuardChallengeCoordinator, HttpClient, type HttpClientOptions } from './http'
+import { isAllowedPreviewPath } from './index'
 import { createWechatTransport, type WechatRequestOptions } from './miniprogram'
 
 const session = '/api/v1/auth/session'
@@ -19,6 +20,33 @@ function setup(options: Partial<HttpClientOptions>) {
   })
   return { client, onAuthError }
 }
+
+it('uses the same preview paths for shared callers and the HTTP client', async () => {
+  const transport = vi.fn(async () => new Response('ok', { headers: { 'Content-Type': 'text/plain' } }))
+  const { client } = setup({ transport })
+  const signal = new AbortController().signal
+  for (const path of [
+    preview,
+    '/api/v1/admin/profiles/a-b/pending-avatar',
+    '/api/v1/admin/teacher-homepage/requests/a-b/photo',
+    '/api/v1/schools/east/teachers/1234567890/homepage/photo',
+    '/api/v1/schools/east/wiki/me/drafts/a/images/b',
+    '/api/v1/admin/community/posts/a/images/b/preview',
+  ]) {
+    expect(isAllowedPreviewPath(path)).toBe(true)
+    await expect(client.preview(path, signal)).resolves.toBeInstanceOf(Blob)
+  }
+  transport.mockClear()
+  for (const path of [
+    preview.replace('/preview', '/download'), preview + '?ticket=x', preview + '#fragment',
+    '/api/v1/admin/profiles/a%2Fb/pending-avatar', '/api/v1/admin/profiles/../pending-avatar',
+    'https://example.test' + preview,
+  ]) {
+    expect(isAllowedPreviewPath(path)).toBe(false)
+    await expect(client.preview(path, signal)).rejects.toMatchObject({ status: 400 })
+  }
+  expect(transport).not.toHaveBeenCalled()
+})
 
 it('shares a single rotation across JSON, audited reveal and preview; retries the same body once', async () => {
   const value = deferred<string>()
@@ -272,7 +300,7 @@ it('blocks missing, ambiguous or memory-only export authorization', async () => 
 })
 
 const sseHeaders = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'private, no-store' }
-function eventsFixture() {
+function eventsFixture(authMode: HttpClientOptions['authMode'] = 'bearer') {
   const start = deferred<WechatRequestOptions>()
   let chunk!: (res: { data: ArrayBuffer }) => void
   let headers!: (res: { header: Record<string, string>; statusCode?: number }) => void
@@ -287,7 +315,7 @@ function eventsFixture() {
       }
     },
   })
-  const { client } = setup({ transport })
+  const { client } = setup({ transport, authMode })
   const bytes: number[] = []
   const pending = client.api(undefined, {
     requireNoStore: true,
@@ -341,8 +369,8 @@ it.each([206, 307, 403])('ignores the stream marker on an actual %i response', a
   expect(f.bytes).toEqual([])
 })
 
-it('defers chunks until final status in hosts with no early status code', async () => {
-  const f = eventsFixture()
+it.each(['cookie', 'bearer'] as const)('defers %s chunks until final status in hosts with no early status code', async authMode => {
+  const f = eventsFixture(authMode)
   const task = await f.started
   f.start()
   f.send(65)
@@ -350,6 +378,7 @@ it('defers chunks until final status in hosts with no early status code', async 
   task.success({ statusCode: 200, header: sseHeaders, data: new ArrayBuffer(0) })
   await f.pending
   expect(f.bytes).toEqual([65])
+  task.fail({ errMsg: 'late' })
   f.send(66)
   expect(f.bytes).toEqual([65])
 })
@@ -363,7 +392,7 @@ it.each(['private', 'private, x=",no-store,"', 'no-store-later'])(
     f.start(200, header)
     f.send(42)
     task.success({ statusCode: 200, header, data: new ArrayBuffer(0) })
-    await expect(f.pending).rejects.toThrow()
+    await expect(f.pending).rejects.toThrow(new TypeError('Missing no-store response policy'))
     expect(f.bytes).toEqual([])
     const requests: Request[] = []
     const { client } = setup({ transport: async r => {
@@ -375,6 +404,20 @@ it.each(['private', 'private, x=",no-store,"', 'no-store-later'])(
     await expect(client.api(undefined, { requireNoStore: true }).GET(session)).rejects.toThrow()
     expect(requests.at(-1)?.headers.has('If-None-Match')).toBe(false)
     expect(client.cache.size).toBe(0)
+  },
+)
+
+it.each([['Location', '/redirect'], ['Content-Range', 'bytes 0-2/3'], ['Content-Type', 'text/plain']] as const)(
+  'refuses event streams with disallowed %s',
+  async (name, value) => {
+    const f = eventsFixture()
+    const task = await f.started
+    const header = { ...sseHeaders, [name]: value }
+    f.start(200, header)
+    f.send(42)
+    task.success({ statusCode: 200, header, data: new ArrayBuffer(0) })
+    await expect(f.pending).rejects.toMatchObject({ status: 403, code: 'forbidden' })
+    expect(f.bytes).toEqual([])
   },
 )
 
@@ -404,7 +447,7 @@ it.each([['memory_only',false],['public_cacheable',false],['explicit_export',tru
       parseAs: 'arrayBuffer',
     })
     if (permitted) await pending
-    else await expect(pending).rejects.toThrow()
+    else await expect(pending).rejects.toMatchObject({ status: 403, code: 'forbidden' })
     expect(written).toEqual(permitted ? [1,2] : [])
   },
 )

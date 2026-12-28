@@ -19,10 +19,7 @@ Uri? checkedExternal(String? raw) {
   if (uri.scheme == 'mailto' && !uri.hasAuthority && uri.path.isNotEmpty) {
     return uri;
   }
-  if ((uri.scheme == 'https' || uri.scheme == 'http') && uri.host.isNotEmpty) {
-    return uri;
-  }
-  return null;
+  return checkedWebUri(raw, allowHttp: true, allowFragment: true);
 }
 
 Future<void> _linkDialog(
@@ -125,7 +122,7 @@ class WikiContent {
     final link = links[node.shortCode];
     return link != null &&
             link.available &&
-            RegExp(r'^[1-9]\d{9}$').hasMatch(link.shortCode)
+            shortCodePattern.hasMatch(link.shortCode)
         ? link
         : null;
   }

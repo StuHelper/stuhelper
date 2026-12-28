@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import '../../core/ui.dart';
 import 'rating_display.dart';
 
@@ -13,6 +15,7 @@ class RatingRadar extends StatelessWidget {
 
   @override
   Widget build(BuildContext c) {
+    if (series.isEmpty) return const SizedBox.shrink();
     final colors = c.dark
         ? const [
             ShDarkTokens.accent,
@@ -78,7 +81,11 @@ class RatingRadar extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.circle, size: 10, color: colors[index]),
+                            Icon(
+                              Icons.circle,
+                              size: 10,
+                              color: colors[index % colors.length],
+                            ),
                             const SizedBox(width: 4),
                             Flexible(child: Text(entry.label)),
                           ],
@@ -95,8 +102,16 @@ class RatingRadar extends StatelessWidget {
 }
 
 class _RadarPainter extends CustomPainter {
-  const _RadarPainter(this.series, this.colors, this.grid);
-  final List<RadarSeries> series;
+  _RadarPainter(List<RadarSeries> series, this.colors, this.grid)
+    : scores = [
+        for (final row in series)
+          for (final axis in ratingDimensions) _score(row.values[axis]),
+      ];
+
+  static num _score(num? value) =>
+      value != null && value.isFinite ? value.clamp(0.0, 5.0) : 0.0;
+
+  final List<num> scores;
   final List<Color> colors;
   final Color grid;
 
@@ -122,9 +137,10 @@ class _RadarPainter extends CustomPainter {
       canvas.drawPath(polygon((_) => i + 1), stroke);
       canvas.drawPath(Path()..addPolygon([center, point(i, 5)], false), stroke);
     }
-    for (final (index, row) in series.indexed) {
-      final path = polygon((i) => row.values[ratingDimensions[i]]!);
-      final color = colors[index];
+    final axes = ratingDimensions.length;
+    for (var index = 0; index < scores.length ~/ axes; index++) {
+      final path = polygon((i) => scores[index * axes + i]);
+      final color = colors[index % colors.length];
       canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.15));
       canvas.drawPath(
         path,
@@ -137,5 +153,7 @@ class _RadarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RadarPainter old) =>
-      old.grid != grid || old.series != series || old.colors != colors;
+      old.grid != grid ||
+      !listEquals(old.colors, colors) ||
+      !listEquals(old.scores, scores);
 }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart' show RequestOptions, ResponseBody;
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderContainer;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/core/router.dart' show AppRouteMeta;
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/resources/resources.dart';
 
@@ -202,6 +203,163 @@ Future<void> press(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  for (final outcome in [
+    'resume',
+    'school',
+    'denial',
+    'logout',
+    'closing',
+    'account',
+    'grants',
+  ]) {
+    testWidgets('asset picker waits for the foreground recheck ($outcome)', (
+      t,
+    ) async {
+      final picker = PendingPicker();
+      final files = <String, String>{};
+      final f = _Fixture()..picker = picker;
+      await f.mount(
+        t,
+        extensions: [
+          StuHelperNativeExtension(
+            id: 'picker',
+            routes: {
+              'pick': AppRouteMeta(
+                titleKey: 'resources.files',
+                view: (_) => AssetPicker(files, school: 'west'),
+              ),
+            },
+          ),
+        ],
+      );
+      f.router(t).go('/pick');
+      await t.pumpAndSettle();
+      await press(t, find.text(text('resources.files')).last);
+      expect(picker.requestedImage, isFalse);
+      final s = f.session, generation = s.sensitive.value;
+      s.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pump();
+      expect(s.foreground.value, isFalse);
+      expect(s.sensitive.value, greaterThan(generation));
+      if (outcome == 'school') s.http.changeSchool('west');
+      if (outcome == 'logout') {
+        final logout = s.logout();
+        await t.pumpAndSettle();
+        await logout;
+      }
+      if (outcome == 'closing') f.closing = true;
+      if (outcome == 'account') f.account = 'two';
+      if (outcome == 'grants') f.moderator = true;
+      if (outcome != 'denial') picker.select();
+      await t.pump();
+      final uploads = f.calls.where((o) => o.path.endsWith('/media/uploads'));
+      expect(uploads, isEmpty);
+      s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      if (outcome == 'denial') {
+        f.summaryStatus = 403;
+        final denied = expectLater(
+          s.api.moderationSummary(),
+          throwsA(predicate<Object>((error) => statusOf(error) == 403)),
+        );
+        await t.pumpAndSettle();
+        await denied;
+        picker.select();
+        await t.pumpAndSettle();
+      }
+      if (outcome == 'resume') {
+        expect(s.foreground.value, isTrue);
+        expect(uploads.single.uri.queryParameters, {'school': 'west'});
+        expect(files, {'new-asset': 'portrait.png'});
+      } else {
+        expect(uploads, isEmpty);
+        expect(files, isEmpty);
+      }
+    });
+  }
+
+  for (final hide in [false, true]) {
+    testWidgets(
+      'teacher asset picker retains upload on rebuild and cancels on ${hide ? "cover" : "dispose"}',
+      (t) async {
+        final pending = Completer<ResponseBody>();
+        final files = <String, String>{};
+        final browser = TestBrowser();
+        final calls = <RequestOptions>[];
+        final container = ProviderContainer(
+          overrides: [
+            sessionProvider.overrideWith(
+              () => SessionController(
+                picker: _Picker(),
+                adapter: Transport((o) {
+                  if (o.path.endsWith('/session')) return response(principal());
+                  calls.add(o);
+                  return pending.future;
+                }),
+                schoolStore: MemorySchools(),
+                vault: MemoryVault(),
+                browser: browser,
+                receiver: browser,
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+        final s = container.read(sessionProvider.notifier);
+        s.http.access = 'test';
+        await t.runAsync(s.recheck);
+        s.http.changeSchool('east');
+        var visible = true;
+        late StateSetter update;
+        await journeys.mount(
+          t,
+          s,
+          'test',
+          view: (_) => StatefulBuilder(
+            builder: (c, set) {
+              update = set;
+              if (!visible && !hide) return const SizedBox.shrink();
+              return TickerMode(
+                enabled: visible,
+                child: AssetPicker(
+                  files,
+                  image: true,
+                  school: 'west',
+                  purpose: CreateUploadBodyPurpose.teacherHomepageImage,
+                ),
+              );
+            },
+          ),
+        );
+        await t.tap(find.text(text('community.image')));
+        await t.pump(const Duration(milliseconds: 100));
+        await t.pump(const Duration(milliseconds: 100));
+        final upload = calls.single;
+        expect(upload.uri.queryParameters, {'school': 'west'});
+        expect(upload.data, containsPair('purpose', 'teacher_homepage_image'));
+        update(() {});
+        await t.pump();
+        expect(find.byType(LinearProgressIndicator), findsOneWidget);
+        expect(upload.cancelToken?.isCancelled, isFalse);
+        update(() => visible = false);
+        await t.pump();
+        expect(upload.cancelToken?.isCancelled, isTrue);
+        pending.complete(
+          response({
+            'id': 'u',
+            'filename': 'new.txt',
+            'declared_size': 5,
+            'uploaded_bytes': 5,
+            'state': 'ready',
+            'asset_id': 'late',
+          }),
+        );
+        await t.pumpAndSettle();
+        expect(files, isEmpty);
+      },
+    );
+  }
+
   testWidgets(
     'course directories are scoped and batch selections clear with filters',
     (t) async {

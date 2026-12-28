@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image/png"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,7 +89,7 @@ func readyPool(ctx context.Context) (pdfium.Pool, error) {
 	}
 }
 
-func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(), error) {
+func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(...func()), error) {
 	instance, err := pool.GetInstanceWithContext(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -100,11 +101,20 @@ func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(), error
 		defer close(killed)
 		_ = instance.Kill()
 	})
-	release := func() {
-		if stop() {
-			_ = instance.Close()
-		} else {
+	release := func(cleanup ...func()) {
+		// Disarm Kill before calling back into the module. A context check
+		// alone can race a cancellation between the check and the guest call.
+		if !stop() {
 			<-killed
+			return
+		}
+		defer func() { _ = instance.Close() }()
+		if ctx.Err() == nil {
+			for _, fn := range cleanup {
+				if fn != nil {
+					fn()
+				}
+			}
 		}
 	}
 	return instance, release, nil
@@ -112,17 +122,24 @@ func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(), error
 
 // Render uses one-based page numbers. The caller admits the request before
 // opening the source, so concurrent transfers cannot queue large PDF buffers.
-func Render(ctx context.Context, data []byte, number int) (Page, error) {
+func Render(ctx context.Context, src io.ReadSeeker, size int64, number int) (Page, error) {
 	if err := ctx.Err(); err != nil {
 		return Page{}, err
 	}
 	if number < 1 || number > MaxPages {
 		return Page{}, ErrPage
 	}
-	if len(data) > MaxSourceBytes {
+	if size > MaxSourceBytes {
 		return Page{}, ErrTooLarge
 	}
-	if !bytes.HasPrefix(data, []byte("%PDF-")) {
+	var header [5]byte
+	if size < int64(len(header)) {
+		return Page{}, ErrUnsupported
+	}
+	if _, err := io.ReadFull(src, header[:]); err != nil {
+		return Page{}, err
+	}
+	if string(header[:]) != "%PDF-" {
 		return Page{}, ErrUnsupported
 	}
 	pool, err := readyPool(ctx)
@@ -133,7 +150,7 @@ func Render(ctx context.Context, data []byte, number int) (Page, error) {
 	// operation that handles untrusted data separately from that one-off cost.
 	ctx, cancel := context.WithTimeout(ctx, renderTimeout)
 	defer cancel()
-	page, err := render(ctx, pool, data, number)
+	page, err := render(ctx, pool, src, size, number)
 	if ctx.Err() != nil {
 		clear(page.PNG)
 		return Page{}, ctx.Err()
@@ -141,22 +158,29 @@ func Render(ctx context.Context, data []byte, number int) (Page, error) {
 	return page, err
 }
 
-func render(ctx context.Context, pool pdfium.Pool, data []byte, number int) (Page, error) {
+func render(ctx context.Context, pool pdfium.Pool, src io.ReadSeeker, size int64, number int) (Page, error) {
 	instance, release, err := worker(ctx, pool)
 	if err != nil {
 		return Page{}, err
 	}
-	defer release()
-	doc, err := instance.OpenDocument(&requests.OpenDocument{File: &data})
+	// Kill bypasses document cleanup. Detach the source from any reader
+	// registration left in go-pdfium after the last guest call has returned.
+	reader := &struct{ io.ReadSeeker }{src}
+	defer func() { reader.ReadSeeker = nil }()
+	var cleanup, closeDoc func()
+	defer func() { release(cleanup, closeDoc) }()
+	doc, err := instance.OpenDocument(&requests.OpenDocument{FileReader: reader, FileReaderSize: size})
 	if err != nil {
-		return Page{}, ErrUnsupported
+		return Page{}, renderError(err)
 	}
-	defer func() {
-		// The worker may already have been killed by cancellation.
+	closeDoc = func() {
 		_, _ = instance.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
-	}()
+	}
 	count, err := instance.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
-	if err != nil || count.PageCount < 1 {
+	if err != nil {
+		return Page{}, renderError(err)
+	}
+	if count.PageCount < 1 {
 		return Page{}, ErrUnsupported
 	}
 	if count.PageCount > MaxPages {
@@ -175,9 +199,9 @@ func render(ctx context.Context, pool pdfium.Pool, data []byte, number int) (Pag
 		RenderFlags: enums.FPDF_RENDER_FLAG_ANNOT | enums.FPDF_RENDER_FLAG_RENDER_LIMITEDIMAGECACHE,
 	})
 	if err != nil {
-		return Page{}, ErrUnsupported
+		return Page{}, renderError(err)
 	}
-	defer result.Cleanup()
+	cleanup = result.Cleanup
 	img := result.Result.RenderedImage
 	if size := img.Bounds().Size(); size.X < 1 || size.Y < 1 || size.X > maxEdge || size.Y > maxEdge {
 		return Page{}, ErrTooLarge
@@ -189,6 +213,32 @@ func render(ctx context.Context, pool pdfium.Pool, data []byte, number int) (Pag
 		return Page{}, err
 	}
 	return Page{PNG: buf.data.Bytes(), Pages: count.PageCount}, nil
+}
+
+// go-pdfium returns plain errors for failed guest malloc and bitmap allocation.
+func renderError(err error) error {
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "allocate memory") || strings.Contains(msg, "out of memory") ||
+		strings.Contains(msg, "image to render is too large") || strings.Contains(msg, "could not create bitmap") {
+		return ErrTooLarge
+	}
+	return ErrUnsupported
+}
+
+// CheckPNG reapplies the output limits after a page transform without
+// re-encoding the PNG or dropping its ancillary chunks.
+func CheckPNG(data []byte) error {
+	if len(data) > maxPNGBytes {
+		return ErrTooLarge
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return ErrUnsupported
+	}
+	if cfg.Width > maxEdge || cfg.Height > maxEdge {
+		return ErrTooLarge
+	}
+	return nil
 }
 
 type pngBuffer struct {

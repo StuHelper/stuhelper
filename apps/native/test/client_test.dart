@@ -613,6 +613,106 @@ void main() {
     expect(s.http.cacheSize, 0);
   });
 
+  for (final purpose in [
+    CreateUploadBodyPurpose.profileAvatar,
+    CreateUploadBodyPurpose.feedbackAttachment,
+  ]) {
+    test(
+      'account upload ${purpose.value} survives school resolution in every phase',
+      () async {
+        final calls = <String>[];
+        late SessionController session;
+        session = controller(
+          Transport((o) {
+            calls.add(o.method);
+            expect(o.uri.queryParameters.containsKey('school'), isFalse);
+            session.http.changeSchool(o.method == 'POST' ? 'east' : 'west');
+            expect(o.cancelToken!.isCancelled, isFalse);
+            final complete = o.method == 'PUT';
+            return response(
+              Upload(
+                id: 'upload',
+                declaredSize: 3,
+                filename: 'avatar.png',
+                uploadedBytes: complete ? 3 : 0,
+                state: complete ? 'ready' : 'active',
+                assetId: complete ? 'asset' : null,
+              ),
+            );
+          }),
+        );
+        final result = await session.http.inSchool(
+          0,
+          () => session.http.upload(
+            (size: 3, name: 'avatar.png', bytes: Stream.value(Uint8List(3))),
+            purpose,
+            schoolSlug: 'ignored',
+          ),
+        );
+        expect(result, 'asset');
+        expect(calls, ['POST', 'PUT']);
+      },
+    );
+  }
+
+  test(
+    'account endpoints keep their exact path scope across school changes',
+    () async {
+      late SessionController s;
+      s = controller(
+        Transport((o) {
+          s.http.changeSchool(s.http.school == 'east' ? 'west' : 'east');
+          return response(null, status: 204);
+        }),
+      );
+      final dio = s.http.createApiClient((dio) => dio);
+      for (final path in [
+        'oauth/authorize',
+        'me/oauth-grants/app',
+        'users/profile',
+        'feedback/tickets',
+        'me/review-drafts',
+        'me/review-drafts/id/publish',
+        'me/reviews/id',
+        'me/review-votes',
+        'me/resources',
+        'me/groups',
+      ]) {
+        await s.http.inSchool(
+          s.schoolEpoch,
+          () => dio.get<void>('/api/v1/$path'),
+        );
+      }
+      await expectLater(
+        dio.get<void>('/api/v1/me/groups-extra'),
+        throwsA(anything),
+      );
+    },
+  );
+
+  test('unread reads coalesce and cannot publish while backgrounded', () async {
+    final pending = Completer<ResponseBody>();
+    var reads = 0;
+    final s = controller(
+      Transport((o) {
+        if (o.path.endsWith('/session')) return response(principal());
+        reads++;
+        return pending.future;
+      }),
+    );
+    s.http.access = 'test';
+    await s.recheck();
+    s.capabilities = ['notifications'];
+    final first = s.refreshUnread(), second = s.refreshUnread();
+    expect(identical(first, second), isTrue);
+    s.foreground.value = false;
+    pending.complete(response(MobileFixture().count));
+    await Future.wait([first, second]);
+    expect(reads, 1);
+    expect(s.unreadSummary.value, isNull);
+    expect(s.unreadCount.value, isNull);
+  });
+
   test(
     'sequential chunks preserve offsets across arbitrary source blocks',
     () async {
@@ -652,6 +752,36 @@ void main() {
       ), CreateUploadBodyPurpose.resourceFile);
       expect(result, 'ready');
       expect(parts, [chunkBytes, 27]);
+    },
+  );
+
+  test(
+    'a late 304 cannot retry or refill cache after authorization is lost',
+    () async {
+      final sent = Completer<void>(), release = Completer<void>();
+      var calls = 0;
+      final s = controller(
+        Transport((o) async {
+          if (++calls == 2) {
+            expect(o.headers['If-None-Match'], '"old"');
+            sent.complete();
+            await release.future;
+            return response(null, status: 304);
+          }
+          return response(
+            const SearchPage(items: [], nextCursor: ''),
+            tag: '"old"',
+          );
+        }),
+      );
+      await s.api.searchCatalog(q: 'target');
+      final pending = s.api.searchCatalog(q: 'target');
+      await sent.future;
+      s.http.invalidateAuthorization();
+      release.complete();
+      await expectLater(pending, throwsStateError);
+      expect(calls, 2);
+      expect(s.http.cacheSize, 0);
     },
   );
 
@@ -711,54 +841,45 @@ void main() {
     );
   }
 
-  test(
-    '304 with Cache-Control: no-store evicts cache and refetches without stale data',
-    () async {
-      var calls = 0;
-      const emptyFacets = {
-        'departments': <Object>[],
-        'campuses': <Object>[],
-        'categories': <Object>[],
-        'natures': <Object>[],
-      };
-      final s = controller(
-        Transport((o) async {
-          calls++;
-          if (calls == 1) {
-            return response(
-              {
-                'items': <Object>[],
-                'facets': emptyFacets,
-                'total': 0,
-                'next_cursor': 'old-cursor',
-              },
-              tag: '"v1"',
-            );
-          }
-          if (calls == 2) {
-            expect(o.headers['If-None-Match'], '"v1"');
-            return response(null, status: 304, cache: 'no-store');
-          }
-          expect(o.headers['If-None-Match'], isNull);
-          return response(
-            {
-              'items': <Object>[],
-              'facets': emptyFacets,
-              'total': 0,
-              'next_cursor': 'fresh-cursor',
-            },
-            cache: 'no-store',
-          );
-        }),
-      );
-      final first = await s.api.listSchoolCourses(school: 'east');
-      expect(first.nextCursor, 'old-cursor');
-      expect(s.http.cacheSize, 1);
+  test('304 with Cache-Control: no-store evicts cache and refetches without stale data', () async {
+    var calls = 0;
+    const emptyFacets = {
+      'departments': <Object>[],
+      'campuses': <Object>[],
+      'categories': <Object>[],
+      'natures': <Object>[],
+    };
+    final s = controller(
+      Transport((o) async {
+        calls++;
+        if (calls == 1) {
+          return response({
+            'items': <Object>[],
+            'facets': emptyFacets,
+            'total': 0,
+            'next_cursor': 'old-cursor',
+          }, tag: '"v1"');
+        }
+        if (calls == 2) {
+          expect(o.headers['If-None-Match'], '"v1"');
+          return response(null, status: 304, cache: 'no-store');
+        }
+        expect(o.headers['If-None-Match'], isNull);
+        return response({
+          'items': <Object>[],
+          'facets': emptyFacets,
+          'total': 0,
+          'next_cursor': 'fresh-cursor',
+        }, cache: 'no-store');
+      }),
+    );
+    final first = await s.api.listSchoolCourses(school: 'east');
+    expect(first.nextCursor, 'old-cursor');
+    expect(s.http.cacheSize, 1);
 
-      final second = await s.api.listSchoolCourses(school: 'east');
-      expect(second.nextCursor, 'fresh-cursor');
-      expect(calls, 3);
-      expect(s.http.cacheSize, 0);
-    },
-  );
+    final second = await s.api.listSchoolCourses(school: 'east');
+    expect(second.nextCursor, 'fresh-cursor');
+    expect(calls, 3);
+    expect(s.http.cacheSize, 0);
+  });
 }

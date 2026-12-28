@@ -1,6 +1,6 @@
 import { allowsModeration, formatInstant, HttpError } from '@stuhelper/client-core'
 import { options, pagination, screen, type Binding } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { api, http, retryable } from '../../runtime/http'
 import { upload } from '../../runtime/files'
 import { t, ui } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
@@ -42,18 +42,12 @@ Page({
         active()
       const composing = () => active() && ((!id && creating) || canReply())
       const attachments: { id: string; name: string }[] = []
-      // A timeout may occur after the server commits. Only an edited draft gets a new key.
-      let attempt: { input: string; params: ReturnType<typeof mutation> } | undefined
-      function headers(message: object) {
-        const input = JSON.stringify([id, message])
-        if (attempt?.input !== input) attempt = { input, params: mutation() }
-        return attempt.params
-      }
+      const write = retryable(v.signal)
+      let draft = 0
       const rows: Schema['MemberFeedbackTicket'][] = []
       v.signal.addEventListener(
         'abort',
         () => {
-          attempt = undefined
           ticket = undefined
           attachments.length = rows.length = 0
         },
@@ -92,7 +86,7 @@ Page({
         } else if (!creating) v.set({ items: rows.map(display) })
       }
       function reset() {
-        attempt = undefined
+        draft++
         creating = false
         attachments.length = 0
         v.fill({ category: 'general', subject: '', body: '' })
@@ -154,18 +148,25 @@ Page({
             .flatMap((m) => m.attachments)
             .find((f) => f.id === attachment)
           if (!canDownload() || file?.status !== 'stored') return
-          const response = await api().GET(
+          const signal = AbortSignal.any([v.signal, http.binarySignal])
+          const { data, response } = await http.api(undefined, { requireNoStore: true }).GET(
             '/api/v1/admin/feedback/tickets/{id}/attachments/{att_id}',
             {
               params: { path: { id, att_id: file.id } },
               parseAs: 'arrayBuffer',
-              signal: v.signal,
+              headers: { 'Cache-Control': 'no-store' },
+              signal,
             },
           )
-          v.signal.throwIfAborted()
-          if (!canDownload()) return
-          const safeName = file.filename.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').slice(-100)
-          await v.files.share(safeName || 'attachment', response.data!)
+          try {
+            signal.throwIfAborted()
+            if (!canDownload() || response.status !== 200 || !data?.byteLength ||
+              response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export')
+              throw new HttpError(403, 'forbidden')
+            await v.files.share(file.filename, data)
+          } finally {
+            if (data) new Uint8Array(data).fill(0)
+          }
         },
         async attach({ mode }) {
           if (!composing() || attachments.length >= 5) return
@@ -188,11 +189,7 @@ Page({
               attachments.push({ id: asset, name: file.name })
             v.set({ attachments })
           } catch (err) {
-            if (
-              !controller.signal.aborted &&
-              !/cancel/i.test(String((err as { errMsg?: string })?.errMsg))
-            )
-              throw err
+            if (!controller.signal.aborted) throw err
           } finally {
             v.signal.removeEventListener('abort', cancel)
             v.memory.delete(uploadKey)
@@ -210,11 +207,11 @@ Page({
           if (!body || [...body].length > 20_000) return v.done('error.invalid')
           const message = { body, media_asset_ids: attachments.map((a) => a.id) }
           if (id) {
-            await api().POST('/api/v1/me/feedback/tickets/{id}/messages', {
+            await write([draft, id, message], (headers) => api().POST('/api/v1/me/feedback/tickets/{id}/messages', {
               signal: v.signal,
-              params: { path: { id }, ...headers(message) },
+              params: { path: { id }, ...headers },
               body: message,
-            })
+            }))
             reset()
             v.done('feedback.replied')
             await load()
@@ -223,11 +220,11 @@ Page({
             const subject = v.form.subject.trim()
             if (!category || !subject || [...subject].length > 200) return v.done('error.invalid')
             const request = { ...message, category, subject }
-            const { data } = await api().POST('/api/v1/feedback/tickets', {
+            const { data } = await write([draft, request], (params) => api().POST('/api/v1/feedback/tickets', {
               signal: v.signal,
-              params: headers(request),
+              params,
               body: request,
-            })
+            }))
             v.signal.throwIfAborted()
             ticket = data!
             id = ticket.id

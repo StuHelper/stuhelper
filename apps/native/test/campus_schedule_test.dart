@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stuhelper_native/core/class_day.dart';
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/campus/visits.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import 'fixture.dart';
 import 'mobile_fixture.dart';
@@ -42,7 +46,7 @@ const _enrollment = {
 class _Campus extends MobileFixture {
   _Campus({super.guest});
   bool removed = false;
-  bool refuse = false;
+  bool refuse = false, failDay = false;
 
   @override
   ResponseBody handle(RequestOptions o) {
@@ -52,6 +56,7 @@ class _Campus extends MobileFixture {
       return response(data, status: status, cache: 'no-store');
     }
 
+    if (failDay && path.endsWith('/next-class-day')) return ok({}, status: 503);
     if (path.endsWith('/terms')) return ok([_term]);
     if (path.endsWith('/schools/east')) {
       return ok({
@@ -191,6 +196,53 @@ Future<void> tap(WidgetTester t, Finder target) async {
 }
 
 void main() {
+  testWidgets(
+    'timetable initializes zones independently of a failed next class day',
+    (t) async {
+      final f = _Campus()..failDay = true;
+      await f.mount(t);
+      expect(tz.timeZoneDatabase.isInitialized, isFalse);
+      f.router(t).go('/schedule');
+      await t.pumpAndSettle();
+      expect(f.requests('/me/schedule'), hasLength(1));
+      expect(tz.timeZoneDatabase.isInitialized, isTrue);
+      expect(find.text('Course manual'), findsOneWidget);
+      final instant = DateTime.utc(2026, 6, 12);
+      expect(classLocalTime(instant, 'Asia/Shanghai').hour, 8);
+      for (final zone in ['', 'Invalid/Zone']) {
+        final value = classLocalTime(instant, zone);
+        expect(value, instant.toLocal());
+        expect(value.isUtc, isFalse);
+      }
+    },
+  );
+
+  testWidgets(
+    'covering a schedule keeps the selected week and loaded timetable',
+    (t) async {
+      final f = _Campus();
+      await f.open(t, '/schedule');
+      await tap(t, find.byTooltip(label(t, 'schedule.nextWeek')));
+      final router = f.router(t);
+      unawaited(router.push<void>('/settings'));
+      await t.pumpAndSettle();
+      router.pop();
+      await t.pumpAndSettle();
+      expect(find.text(label(t, 'schedule.week', {'week': 2})), findsOneWidget);
+      expect(f.requests('/me/schedule'), hasLength(1));
+    },
+  );
+
+  for (final branch in ['study', 'campus']) {
+    testWidgets('school selection keeps the $branch branch', (t) async {
+      final f = _Campus();
+      await f.open(t, '/$branch/schedule');
+      await tap(t, find.text('EAST University'));
+      await tap(t, find.text('WEST University'));
+      expect(f.router(t).state.uri.toString(), '/$branch/schedule?school=west');
+    });
+  }
+
   testWidgets(
     'session visits are bounded, school scoped and discarded on denial',
     (t) async {

@@ -52,6 +52,8 @@ Flutter 入口 `apps/native/lib/main.dart` 直接执行 `runApp(createStuHelperA
 
 禁止接入默认将全部 URL 落盘持久化的第三方全局图片缓存插件。
 
+服务端按页渲染 PDF 时，WASM 沙箱使用空的 `FSConfig`，无法读取宿主机字体。中日韩文字依赖 PDF 内嵌字体，未嵌入所需字体的页面可能出现空白字形。
+
 ### 作用域代际与不可变读取上下文（状态：`current`，Phase 1A）
 
 保留并明确五类独立失效信号，避免单字段承载多重语义：`sessionEpoch`（会话重建/换号/登出）、`cacheEpoch`（仅使 L1 与可复用缓存失效，不破坏正在进行的合法刷新或挑战）、`schoolEpoch`（切校）、`denialEpoch`（权限变更与业务拒绝）以及 `sensitiveGeneration`（受保护视图清理）。

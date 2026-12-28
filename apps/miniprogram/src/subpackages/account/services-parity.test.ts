@@ -562,7 +562,7 @@ it('allows an audited Wiki proposal decision only for the selected board and dro
     },
   })
   await flush()
-  expect(state.model).toMatchObject({ direct: false, changes: [{ kind: 'change' }] })
+  expect(state.model).toMatchObject({ direct: false, diff: [{ kind: 'change' }] })
   expect(JSON.stringify(state.model)).toContain('Old')
   expect(JSON.stringify(state.model)).toContain('New')
   await page.perform('select', { value: 'approve' })
@@ -576,7 +576,7 @@ it('allows an audited Wiki proposal decision only for the selected board and dro
   respond(post, { id: other })
   await approve
   expect(wx.navigateBack).toHaveBeenCalledOnce()
-  expect(state.model).toMatchObject({ task: null, changes: [], author: null })
+  expect(state.model).toMatchObject({ task: null, diff: [], author: null })
   page.onUnload()
 })
 
@@ -596,5 +596,61 @@ it('opens the exact saved item without silently changing its folder and can retu
   respond(list, { items: [favorite] })
   await all
   expect(requests.every((request) => request.method === 'GET')).toBe(true)
+  page.onUnload()
+})
+
+it.each(['private', 'memory_only', 'explicit_export'])('enforces no-store and export purpose before sharing feedback bytes (%s)', async (policy) => {
+  const { page, next } = await mount('feedback', { id }, { ...member, is_super_admin: true })
+  const share = vi.spyOn(page.context!.files, 'share').mockResolvedValue(true)
+  const message = { id, created_at: ticket.updated_at, attachments: [{ id: other, filename: 'report.pdf', status: 'stored' }] }
+  respond(await next('/tickets/' + id), { ...ticket, messages: [message] })
+  await flush()
+  const run = page.perform('download', { attachment: other })
+  const request = await next('/attachments/' + other)
+  expect(request.header['cache-control']).toBe('no-store')
+  request.success({
+    statusCode: 200, data: new Uint8Array([255, 0, 30]).buffer,
+    header: {
+      'Content-Type': 'application/pdf', 'Cache-Control': policy === 'private' ? 'private' : 'no-store',
+      'X-StuHelper-Delivery-Purpose': policy === 'memory_only' ? policy : 'explicit_export',
+    },
+  })
+  await run
+  if (policy === 'explicit_export') expect(share).toHaveBeenCalledWith('report.pdf', expect.any(ArrayBuffer))
+  else expect(share).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it('keeps the terminal 403 when loading notification preferences revokes the view', async () => {
+  const { page, state, next, t } = await mount('notifications')
+  respond(await next('/preferences'), pref)
+  respond(await next('/unread-count'), summary)
+  respond(await next('/notifications'), { items: [] })
+  await flush()
+  const result = page.handlers!.loadPreferences({})
+  const refused = expect(result).rejects.toMatchObject({ status: 403 })
+  respond(await next('/preferences', 1), { code: 'forbidden' }, 403)
+  await refused
+  expect(state.error).toBe(t('error.forbidden'))
+  expect(page.context).toBeUndefined()
+  respond(await next('/auth/session'), member)
+  page.onUnload()
+})
+
+it('refuses a favorites export with an explicit purpose but no no-store header', async () => {
+  const { page, next, state } = await mount('favorites')
+  respond(await next('/folders'), { items: folders })
+  respond(await next('/favorites/items'), { items: [favorite] })
+  await flush()
+  const share = vi.spyOn(page.context!.files, 'share').mockResolvedValue(true)
+  const result = page.perform('exportAll', { mode: 'file' })
+  const r = await next('/favorites/export')
+  r.success({
+    statusCode: 200, header: { 'Content-Type': 'application/json', 'Cache-Control': 'private' },
+    data: new TextEncoder().encode(JSON.stringify({ delivery_purpose: 'explicit_export', folders: [], items: [] })).buffer,
+  })
+  await result
+  expect(state.error).toBeTruthy()
+  expect(share).not.toHaveBeenCalled()
   page.onUnload()
 })

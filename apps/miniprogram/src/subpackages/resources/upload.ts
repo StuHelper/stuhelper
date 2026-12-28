@@ -1,6 +1,6 @@
 import { HttpError } from '@stuhelper/client-core'
 import { screen, options, type Binding } from '../../runtime/page'
-import { api, http, mutation } from '../../runtime/http'
+import { deterministic, retryable, api, http } from '../../runtime/http'
 import { uploadAsset, type LocalFile } from '../../runtime/files'
 import type { Schema } from '../../runtime/session'
 import { t } from '../../runtime/i18n'
@@ -17,8 +17,8 @@ import {
 } from './taxonomy'
 
 type Attachment = { id: string; name: string; sha: string; checked?: string; duplicate?: string }
-type Save = { body: Schema['Edit']; key: ReturnType<typeof mutation>; submit: boolean }
-type Submission = { revision: number; id: string; key: ReturnType<typeof mutation> }
+type Save = { body: Schema['Edit']; submit: boolean }
+type Submission = { revision: number; id: string }
 
 // File reuse is optional. The server's final digest always drives duplicate checks.
 let loader: Promise<typeof import('../core-wasm/loader')> | undefined
@@ -51,8 +51,9 @@ const editor = screen('upload', (v) => {
   const assoc = associations(v, true)
   const f = v.form
   let existing: Schema['Resource'] | undefined
-  let base: Pick<Schema['Receipt'], 'id' | 'revision'> | undefined
+  let base: Pick<Schema['Receipt'], 'id' | 'revision' | 'short_code'> | undefined
   let meta: Schema['Meta'] | undefined
+  const write = retryable(v.signal)
   let saving: Save | undefined
   let submitting: Submission | undefined
   let terms: Schema['Term'][] = []
@@ -177,13 +178,17 @@ const editor = screen('upload', (v) => {
       return v.done('error.invalid')
     const file = await v.pick()
     v.signal.throwIfAborted()
-    if (!file || !Number.isSafeInteger(file.size) || file.size <= 0) return v.done('error.invalid')
+    if (!file) return
+    if (!Number.isSafeInteger(file.size) || file.size <= 0) return v.done('error.invalid')
     if (file.size > meta.max_bytes) return v.done('error.payload_too_large')
     transfer = new AbortController()
     const signal = AbortSignal.any([v.signal, http.binarySignal, transfer.signal])
     v.set({ progress: 0, uploading: true })
     try {
-      const digest = await reusableDigest(file, signal)
+      const digest = await reusableDigest(file, signal).catch(() => {
+        signal.throwIfAborted()
+        return undefined
+      })
       signal.throwIfAborted()
       const result = await uploadAsset(
         file,
@@ -254,37 +259,36 @@ const editor = screen('upload', (v) => {
     if (!saving && !submitting) return
     try {
       if (saving) {
-        const { key, body, submit } = saving
-        const saved = base
-          ? await api().PUT('/api/v1/resources/{id}', {
-              params: { path: { id: base.id }, ...key },
-              body: { ...body, expected_revision: base.revision },
-              signal: v.signal,
-            })
-          : await api().POST('/api/v1/schools/{school}/resources', {
-              params: { path: { school }, ...key },
-              body,
-              signal: v.signal,
-            })
-        v.signal.throwIfAborted()
-        if (!saved.data?.id || !saved.data.revision) throw new HttpError(0, 'internal')
-        base = saved.data
+        const { body, submit } = saving
+        const saved = await write(['save', base?.id, base?.revision, body], async (key) => {
+          const result = base
+            ? await api().PUT('/api/v1/resources/{id}', {
+                params: { path: { id: base.id }, ...key },
+                body: { ...body, expected_revision: base.revision },
+                signal: v.signal,
+              })
+            : await api().POST('/api/v1/schools/{school}/resources', {
+                params: { path: { school }, ...key }, body, signal: v.signal,
+              })
+          if (!result.data?.id || !result.data.revision) throw new HttpError(0, 'internal')
+          return result.data
+        })
+        base = saved
         saving = undefined
-        if (submit) submitting = { id: base.id, revision: base.revision, key: mutation() }
+        if (submit) submitting = { id: base.id, revision: base.revision }
       }
       if (submitting) {
-        const { id, key, revision } = submitting
-        await api().POST('/api/v1/resources/{id}/submit', {
+        const { id, revision } = submitting
+        await write(['submit', id, revision], (key) => api().POST('/api/v1/resources/{id}/submit', {
           params: { path: { id }, ...key },
           body: { expected_revision: revision },
           signal: v.signal,
-        })
-        v.signal.throwIfAborted()
+        }))
         submitting = undefined
       }
     } catch (error) {
       v.signal.throwIfAborted()
-      if (error instanceof HttpError && error.status > 0 && error.status < 500) {
+      if (deterministic(error)) {
         saving = undefined
         submitting = undefined
       } else warn(true)
@@ -299,7 +303,7 @@ const editor = screen('upload', (v) => {
     const input = body()
     await checkDuplicates()
     v.signal.throwIfAborted()
-    saving = { body: input, key: mutation(), submit }
+    saving = { body: input, submit }
     return persist()
   }
   v.fill({
@@ -320,7 +324,17 @@ const editor = screen('upload', (v) => {
     load,
     project,
     choose,
-    conflict: loadOptions,
+    async conflict() {
+      if (base?.short_code) {
+        const fresh = await myResource(base.short_code, v.signal)
+        v.signal.throwIfAborted()
+        if (fresh.id !== base.id || fresh.school !== school || !resourceState(fresh).canEdit)
+          throw new HttpError(409, 'conflict')
+        existing = fresh
+        base = fresh
+      }
+      await loadOptions()
+    },
     search: assoc.search,
     cancelUpload() {
       transfer?.abort()
