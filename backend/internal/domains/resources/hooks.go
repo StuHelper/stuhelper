@@ -7,10 +7,19 @@ import (
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
+	"github.com/StuHelper/stuhelper/backend/internal/pdfpreview"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"go.uber.org/fx"
 )
+
+func (*Extension) Lifecycle(lc fx.Lifecycle) {
+	lc.Append(fx.Hook{OnStart: func(context.Context) error {
+		pdfpreview.Warm()
+		return nil
+	}})
+}
 
 func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewTargetsParams) error {
 	q := sqlc.New(tx)

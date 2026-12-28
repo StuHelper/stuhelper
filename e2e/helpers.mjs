@@ -44,12 +44,16 @@ export async function adminLanguage(page, lang) {
 
 export async function expandAdminMenu(page, ...groups) {
   const titles = page.locator('nav.admin-navigation .ant-menu-submenu-title')
+  const moving = page.locator('nav.admin-navigation .ant-motion-collapse')
   await expect(titles.first()).toBeVisible()
+  await expect(moving).toHaveCount(0)
   for (const title of await titles.all()) {
     if (groups.length && !groups.includes((await title.innerText()).trim())) continue
     if (await title.getAttribute('aria-expanded') === 'false') {
       await title.click()
       await expect(title).toHaveAttribute('aria-expanded', 'true')
+      // aria-expanded changes before the inline menu finishes moving later titles.
+      await expect(moving).toHaveCount(0)
     }
   }
 }

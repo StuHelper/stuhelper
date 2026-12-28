@@ -149,4 +149,12 @@ useActiveScroll(
 .admin-navigation :deep(.ant-menu-item-icon) {
   flex-shrink: 0;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  /* Ant's inline menu sets an !important transition that wins over the
+     global reduced-motion rule and moves subsequent titles mid-click. */
+  .admin-navigation :deep(.ant-menu .ant-motion-collapse) {
+    transition: none !important;
+  }
+}
 </style>

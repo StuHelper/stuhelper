@@ -58,8 +58,27 @@ jobs:
       - name: Link for Android API 24 and verify 16 KiB PT_LOAD segments
         run: |
           rustup target add aarch64-linux-android
-          sdkmanager "ndk;$NDK_VERSION"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$ANDROID_HOME" ]]; then
+            echo "::error::ANDROID_HOME is not set"
+            exit 1
+          fi
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
+          if [[ ! -d "$ANDROID_NDK_HOME" ]]; then
+            if ! sdkmanager=$(command -v sdkmanager); then
+              for candidate in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager; do
+                if [[ -f "$candidate" && -x "$candidate" ]]; then
+                  sdkmanager="$candidate"
+                  break
+                fi
+              done
+            fi
+            if [[ -z "$sdkmanager" ]]; then
+              echo "::error::sdkmanager not found in PATH or $ANDROID_HOME/cmdline-tools"
+              exit 1
+            fi
+            "$sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$NDK_VERSION"
+          fi
           export SDK_VERSION="$NDK_VERSION"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           cargo build --locked --release -p stuhelper-core-ffi --target aarch64-linux-android

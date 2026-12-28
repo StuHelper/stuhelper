@@ -22,7 +22,30 @@ import (
 // requests holding transformed PDFs would defeat the per-render memory cap.
 var pdfSlot sync.Mutex
 
-func (e *Extension) servePDFPage(ctx context.Context, a *app.API, opID string, i lookup, o object, number int) (response *huma.StreamResponse, err error) {
+const (
+	pdfStartupTimeout  = 2 * time.Minute
+	pdfTransferTimeout = 30 * time.Second
+)
+
+func (in PDFPageInput) waitForRenderer(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if pdfpreview.Warm() {
+		return pdfpreview.Wait(ctx)
+	}
+	// The server's write deadline also starts before the handler. Only the
+	// admitted cold request needs a separate window for trusted startup.
+	if in.controller != nil {
+		_ = in.controller.SetWriteDeadline(time.Now().Add(pdfStartupTimeout + pdfTransferTimeout))
+		defer func() { _ = in.controller.SetWriteDeadline(time.Now().Add(pdfTransferTimeout)) }()
+	}
+	ctx, cancel := context.WithTimeout(ctx, pdfStartupTimeout)
+	defer cancel()
+	return pdfpreview.Wait(ctx)
+}
+
+func (e *Extension) servePDFPage(ctx context.Context, a *app.API, opID string, i lookup, o object, in PDFPageInput) (response *huma.StreamResponse, err error) {
 	if o.MimeType != "application/pdf" {
 		return nil, pdfError(ctx, opID, pdfpreview.ErrUnsupported)
 	}
@@ -35,7 +58,11 @@ func (e *Extension) servePDFPage(ctx context.Context, a *app.API, opID string, i
 	// Bound rendering, never a client's writes or the lifetime of a response.
 	unlock := sync.OnceFunc(pdfSlot.Unlock)
 	defer unlock()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	if err := in.waitForRenderer(ctx); err != nil {
+		return nil, pdfError(ctx, opID, err)
+	}
+	number := in.PDFPage
+	ctx, cancel := context.WithTimeout(ctx, pdfTransferTimeout)
 	var res *app.FileTransferResult
 	complete := func(n int64, cause error) {
 		defer cancel()

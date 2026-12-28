@@ -16,6 +16,33 @@ import (
 	"github.com/klippa-app/go-pdfium/requests"
 )
 
+func TestColdPDFWaitCancellation(t *testing.T) {
+	e := &engine{ready: make(chan struct{})}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.readyPool(ctx)
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("canceled request kept waiting for PDF compilation")
+	}
+	e.err = errors.New("initialization failed")
+	close(e.ready)
+	if _, err := e.readyPool(t.Context()); err != e.err {
+		t.Fatalf("another waiter lost the initialization result: %v", err)
+	}
+	if _, err := e.readyPool(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("completed initialization masked cancellation: %v", err)
+	}
+}
+
 func TestRenderPDFPages(t *testing.T) {
 	data := testpdf.TwoPages("")
 	for _, tc := range []struct {
@@ -127,7 +154,7 @@ func TestPDFSandboxLimits(t *testing.T) {
 	if cfg.FSConfig == nil || cfg.Stdout != io.Discard || cfg.Stderr != io.Discard || cfg.MaxTotal != 1 || cfg.ReuseWorkers {
 		t.Fatal("unexpected sandbox configuration")
 	}
-	pool, err := readyPool(ctx)
+	pool, err := load().readyPool(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

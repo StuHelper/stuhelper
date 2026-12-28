@@ -29,24 +29,26 @@ type FileInput struct {
 type memberFile struct {
 	FileInput
 	Detail
-	PDFPage int `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
+	PDFPageInput
 }
 
-func (in *memberFile) Resolve(ctx huma.Context) []error {
-	return resolvePDFPage(ctx, in.PDFPage)
+type PDFPageInput struct {
+	PDFPage    int `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
+	controller *http.ResponseController
 }
 
 // An empty or ambiguous page selector must never fall back to the full file.
-func resolvePDFPage(ctx huma.Context, number int) []error {
+func (in *PDFPageInput) Resolve(ctx huma.Context) []error {
 	query, err := url.ParseQuery(ctx.URL().RawQuery)
 	if err != nil {
 		return []error{app.Invalid()}
 	}
 	if pages, ok := query["pdf_page"]; ok {
-		r, _ := humachi.Unwrap(ctx)
-		if len(pages) != 1 || number < 1 || len(r.Header.Values("Range")) != 0 {
+		r, w := humachi.Unwrap(ctx)
+		if len(pages) != 1 || in.PDFPage < 1 || len(r.Header.Values("Range")) != 0 {
 			return []error{app.Invalid()}
 		}
+		in.controller = http.NewResponseController(w)
 	}
 	return nil
 }
@@ -59,11 +61,7 @@ type memberDownloadFile struct {
 type AdminFile struct {
 	FileInput
 	Version string `path:"version_id" format:"uuid"`
-	PDFPage int    `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
-}
-
-func (in *AdminFile) Resolve(ctx huma.Context) []error {
-	return resolvePDFPage(ctx, in.PDFPage)
+	PDFPageInput
 }
 
 type packageInput struct {
@@ -333,7 +331,7 @@ func (e *Extension) prepareMember(ctx context.Context, cancel context.CancelFunc
 	return res, err
 }
 
-func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, pdfPage int) (*huma.StreamResponse, error) {
+func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, page PDFPageInput) (*huma.StreamResponse, error) {
 	o, err := e.single(ctx, a, opID, i)
 	if err != nil {
 		return nil, err
@@ -342,8 +340,8 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 	if inline && !attachment.Safe(o.MimeType) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
 	}
-	if inline && pdfPage != 0 {
-		return e.servePDFPage(ctx, a, opID, i, o, pdfPage)
+	if inline && page.PDFPage != 0 {
+		return e.servePDFPage(ctx, a, opID, i, o, page)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	if i.version == "" {
@@ -543,10 +541,10 @@ func (e *Extension) createPackage(ctx context.Context, a *app.API, i *packageInp
 
 func (e *Extension) transfers(a *app.API) {
 	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), write, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, 0)
+		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, PDFPageInput{})
 	})
 	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, i.PDFPage)
+		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, i.PDFPageInput)
 	})
 	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
 		_, err := e.single(ctx, a, "createResourceFileDownloadTicket", lookup{id: i.ID, code: i.Code, school: i.School})
@@ -561,13 +559,13 @@ func (e *Extension) transfers(a *app.API) {
 		return reply(downloadTicketResult{Path: dlPath + "?ticket=" + url.QueryEscape(tok)}, nil)
 	})
 	app.Register(a, streamOp(adminPath+"/versions/{version_id}/files/{file_id}/preview", "previewAdminResourceFile"), app.AdminPolicy("moderation.decide", app.ScopeResource), func(ctx context.Context, i *AdminFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewAdminResourceFile", lookup{id: i.ID, version: i.Version}, i.Range, i.PDFPage)
+		return e.serve(ctx, a, "previewAdminResourceFile", lookup{id: i.ID, version: i.Version}, i.Range, i.PDFPageInput)
 	})
 	app.Register(a, streamOp(adminPath+"/{id}/versions/{version_id}/files/{file_id}/preview", "previewManagedResourceFile"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *struct {
 		AdminFile
 		Resource string `path:"id" format:"uuid"`
 	}) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewManagedResourceFile", lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, i.PDFPage)
+		return e.serve(ctx, a, "previewManagedResourceFile", lookup{id: i.ID, version: i.Version, resource: i.Resource}, i.Range, i.PDFPageInput)
 	})
 	app.Register(a, op("POST", schoolPath+"/packages", "packageResources"), write, func(ctx context.Context, i *packageInput) (*out[packageResult], error) {
 		return reply(e.createPackage(ctx, a, i))

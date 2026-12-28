@@ -28,6 +28,9 @@ func TestPDFPageQuery(t *testing.T) {
 	a := app.NewAPI(app.Config{})
 	policy := app.RoutePolicy{Auth: app.Public, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Exempt}
 	app.Register(a, op("GET", "/parse/{short_code}/{file_id}", "parsePDFPage"), policy, func(ctx context.Context, in *memberFile) (*out[int], error) {
+		if (in.controller != nil) != (in.PDFPage > 0) {
+			t.Fatal("only a paged preview should receive the HTTP deadline controller")
+		}
 		return reply(in.PDFPage, nil)
 	})
 	for _, tc := range []struct {
@@ -97,12 +100,27 @@ func TestPDFPageAdmission(t *testing.T) {
 			pdfSlot.Lock()
 			defer pdfSlot.Unlock()
 		}
-		resp, err := e.servePDFPage(t.Context(), nil, "previewResourceFile", lookup{}, o, 1)
+		resp, err := e.servePDFPage(t.Context(), nil, "previewResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
 		var status huma.StatusError
 		if resp != nil || !errors.As(err, &status) || status.GetStatus() != tc.want {
 			t.Fatalf("%+v: %v", tc, err)
 		}
 	}
+}
+
+func TestPDFPageCanceledBeforeTransfer(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	o := object{}
+	o.MimeType, o.SizeBytes = "application/pdf", 10
+	resp, err := (&Extension{}).servePDFPage(ctx, nil, "previewResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
+	if resp != nil || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled request reached the transfer: %v", err)
+	}
+	if !pdfSlot.TryLock() {
+		t.Fatal("canceled wait retained the PDF slot")
+	}
+	pdfSlot.Unlock()
 }
 
 type pdfTransferBody struct {
@@ -113,7 +131,13 @@ type pdfTransferBody struct {
 
 func (r *pdfTransferBody) Close() error { r.closed++; return nil }
 
-func (r *pdfTransferBody) TransformFile(context.Context, app.FileTransferInput, func() (io.ReadCloser, error)) (*app.FileTransferResult, bool, error) {
+func (r *pdfTransferBody) TransformFile(ctx context.Context, _ app.FileTransferInput, _ func() (io.ReadCloser, error)) (*app.FileTransferResult, bool, error) {
+	if !pdfpreview.Warm() {
+		return nil, true, errors.New("transfer reserved before PDF initialization")
+	}
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 30*time.Second {
+		return nil, true, errors.New("unexpected PDF transfer budget")
+	}
 	return &app.FileTransferResult{
 		Body: r, Size: r.Size(),
 		OnFinish: func(_ context.Context, outcome app.FileTransferOutcome) { r.finished <- outcome },
@@ -144,14 +168,14 @@ func TestPDFPageAdmissionReleasedWithoutBody(t *testing.T) {
 	body := &pdfTransferBody{Reader: bytes.NewReader(testpdf.TwoPages("")), finished: make(chan app.FileTransferOutcome, 1)}
 	api.RegisterFileTransferHook(body)
 	policy := app.RoutePolicy{Auth: app.Public, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Exempt}
-	app.Register(api, op("GET", "/render", "renderWithoutStream"), policy, func(ctx context.Context, _ *struct{}) (*out[bool], error) {
-		resp, err := e.servePDFPage(ctx, api, "previewResourceFile", lookup{id: id}, o, 1)
+	app.Register(api, op("GET", "/render", "renderWithoutStream"), policy, func(ctx context.Context, in *PDFPageInput) (*out[bool], error) {
+		resp, err := e.servePDFPage(ctx, api, "previewResourceFile", lookup{id: id}, o, *in)
 		return reply(resp != nil, err)
 	})
 	w := httptest.NewRecorder()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	api.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/render", nil))
+	api.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/render?pdf_page=1", nil))
 	if w.Code != 200 || !bytes.Equal(bytes.TrimSpace(w.Body.Bytes()), []byte("true")) {
 		t.Fatal(w.Code, w.Body)
 	}

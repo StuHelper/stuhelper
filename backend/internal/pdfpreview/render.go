@@ -60,8 +60,8 @@ type engine struct {
 	err   error
 }
 
-// Lazily compile only the embedded code, once per process. A canceled first
-// request can leave immediately. No document or request context is captured.
+// Compile only the embedded code, once per process. No document or request
+// context is captured. The pool retains the compiled module in memory.
 // Workers (including their linear memory) are destroyed on every Close.
 var load = sync.OnceValue(func() *engine {
 	e := &engine{ready: make(chan struct{})}
@@ -79,12 +79,30 @@ var load = sync.OnceValue(func() *engine {
 	return e
 })
 
-func readyPool(ctx context.Context) (pdfium.Pool, error) {
-	e := load()
+// Warm starts compilation without blocking and reports whether it has finished.
+func Warm() bool {
+	select {
+	case <-load().ready:
+		return true
+	default:
+		return false
+	}
+}
+
+// Wait lets callers finish startup before reserving or reading a document.
+func Wait(ctx context.Context) error {
+	_, err := load().readyPool(ctx)
+	return err
+}
+
+func (e *engine) readyPool(ctx context.Context) (pdfium.Pool, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-e.ready:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return e.pool, e.err
 	}
 }
@@ -142,12 +160,11 @@ func Render(ctx context.Context, src io.ReadSeeker, size int64, number int) (Pag
 	if string(header[:]) != "%PDF-" {
 		return Page{}, ErrUnsupported
 	}
-	pool, err := readyPool(ctx)
+	pool, err := load().readyPool(ctx)
 	if err != nil {
 		return Page{}, err
 	}
-	// Cold compilation consumes the outer transfer budget. Bound every
-	// operation that handles untrusted data separately from that one-off cost.
+	// Bound every guest operation independently of one-time compilation.
 	ctx, cancel := context.WithTimeout(ctx, renderTimeout)
 	defer cancel()
 	page, err := render(ctx, pool, src, size, number)

@@ -461,7 +461,18 @@ async function checkAdminRoutes(page, locale, theme, mobile) {
   // collapsed domains. Start from a fresh overview without remembered filters.
   await page.goto(overview + '?school=east')
   if (mobile) await button(page, locale === 'zh-CN' ? '切换侧边栏' : 'Toggle sidebar').click()
+  // This matrix requests reduced motion. Opening a group must not animate
+  // the position of the next title, even if the pointer happens to hit it.
+  const menuTransitions = await page.evaluateHandle(() => {
+    const transitions = []
+    document.addEventListener('transitionrun', ({ target, propertyName }) => {
+      if (propertyName === 'height' && target.closest('nav.admin-navigation'))
+        transitions.push(target.id)
+    })
+    return transitions
+  })
   await expandAdminMenu(page)
+  expect(await menuTransitions.jsonValue()).toEqual([])
   const links = page.locator('nav.admin-navigation a:visible')
   await expect(links).toHaveCount(28)
   const routes = await links.evaluateAll((items) => items.map((a) => ({
