@@ -110,6 +110,7 @@ func (a *API) Permissions() []string {
 	for _, entry := range a.adapter.routes {
 		if entry.policy.Auth == Admin {
 			names = append(names, entry.policy.Permission)
+			names = append(names, entry.policy.AlternativePermissions...)
 		}
 	}
 	slices.Sort(names)

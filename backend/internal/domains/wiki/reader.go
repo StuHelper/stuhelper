@@ -92,10 +92,6 @@ func (r PublishedReader) ListPublishedWiki(ctx context.Context, scope app.Publis
 }
 
 func (r PublishedReader) CheckPublishedWiki(ctx context.Context, scope app.PublishedWikiScope, refs []app.WikiEvidenceRef) (bool, string, error) {
-	rows, fingerprint, err := r.manifest(ctx, scope)
-	if err != nil {
-		return false, "", err
-	}
 	pending := make(map[app.WikiEvidenceRef]struct{}, len(refs))
 	for _, ref := range refs {
 		// PostgreSQL returns lowercase UUIDs. Placement and hash stay exact.
@@ -103,6 +99,28 @@ func (r PublishedReader) CheckPublishedWiki(ctx context.Context, scope app.Publi
 		ref.RevisionID = strings.ToLower(ref.RevisionID)
 		ref.SectionID = strings.ToLower(ref.SectionID)
 		pending[ref] = struct{}{}
+	}
+	if scope.Fingerprint == "" {
+		if len(pending) == 0 {
+			return true, "", nil
+		}
+		arg := sqlc.VerifyWikiEvidenceParams{SchoolID: scope.SchoolID, Campus: scope.CampusSlug, Section: scope.SectionID, ParserVersion: parserVersion}
+		for ref := range pending {
+			arg.Pages = append(arg.Pages, ref.PageID)
+			arg.Revisions = append(arg.Revisions, ref.RevisionID)
+		}
+		rows, err := sqlc.New(r.Pool).VerifyWikiEvidence(ctx, arg)
+		if err != nil {
+			return false, "", err
+		}
+		for _, row := range rows {
+			delete(pending, evidenceRef(sqlc.PublishedWikiEntriesRow(row)))
+		}
+		return len(pending) == 0, "", nil
+	}
+	rows, fingerprint, err := r.manifest(ctx, scope)
+	if err != nil || fingerprint != scope.Fingerprint {
+		return false, fingerprint, err
 	}
 	for _, row := range rows {
 		if len(pending) == 0 {
@@ -117,18 +135,18 @@ func (r PublishedReader) LookupPublishedWiki(ctx context.Context, scope app.Publ
 	if len(refs) == 0 {
 		return nil, nil
 	}
-	args := sqlc.PublishedWikiEntriesParams{SchoolID: scope.SchoolID, Campus: scope.CampusSlug, Section: scope.SectionID, ParserVersion: parserVersion, WithBody: true}
+	args := sqlc.VerifyWikiEvidenceParams{SchoolID: scope.SchoolID, Campus: scope.CampusSlug, Section: scope.SectionID, ParserVersion: parserVersion, WithBody: true}
 	for _, ref := range refs {
 		args.Pages = append(args.Pages, ref.PageID)
 		args.Revisions = append(args.Revisions, ref.RevisionID)
 	}
-	rows, err := sqlc.New(r.Pool).PublishedWikiEntries(ctx, args)
+	rows, err := sqlc.New(r.Pool).VerifyWikiEvidence(ctx, args)
 	if err != nil {
 		return nil, err
 	}
 	pages := make([]app.PublishedWikiPage, 0, len(rows))
 	for _, row := range rows {
-		entry, err := publishedEntry(row)
+		entry, err := publishedEntry(sqlc.PublishedWikiEntriesRow(row))
 		if err != nil {
 			return nil, err
 		}

@@ -11,12 +11,14 @@ import (
 
 const wikiActivateImages = `-- name: WikiActivateImages :execrows
 WITH ready AS MATERIALIZED (
- SELECT id FROM core.media_assets WHERE id=ANY($1::text[]::uuid[]) AND owner_id=$2::text::uuid
+ SELECT id,staged_width,staged_height FROM core.media_assets WHERE id=ANY($1::text[]::uuid[]) AND owner_id=$2::text::uuid
  AND school_id=$3::text::uuid AND purpose='wiki_image' AND state='staging' ORDER BY id FOR UPDATE
 ), activated AS (
- UPDATE core.media_assets a SET state='active',module='wiki',target_id=$4::text::uuid,updated_at=now()
- FROM ready r WHERE r.id=a.id RETURNING a.id,a.target_id)
-INSERT INTO core.wiki_images(page_id,asset_id) SELECT target_id,id FROM activated ORDER BY id
+ UPDATE core.media_assets a SET state='active',module='wiki',target_id=$4::text::uuid,updated_at=now(),
+ staged_width=NULL,staged_height=NULL
+ FROM ready r WHERE r.id=a.id RETURNING a.id,a.target_id,r.staged_width,r.staged_height)
+INSERT INTO core.wiki_images(page_id,asset_id,width,height)
+SELECT target_id,id,staged_width,staged_height FROM activated ORDER BY id
 `
 
 type WikiActivateImagesParams struct {
@@ -59,6 +61,7 @@ func (q *Queries) WikiActiveSection(ctx context.Context, arg WikiActiveSectionPa
 const wikiAttachDraftImages = `-- name: WikiAttachDraftImages :exec
 INSERT INTO core.wiki_draft_images(page_id,draft_id,asset_id)
 SELECT $1::text::uuid,$2::text::uuid,unnest($3::text[]::uuid[])
+ON CONFLICT DO NOTHING
 `
 
 type WikiAttachDraftImagesParams struct {
@@ -89,8 +92,10 @@ func (q *Queries) WikiAttachSubmissionImages(ctx context.Context, arg WikiAttach
 }
 
 const wikiAvailableImages = `-- name: WikiAvailableImages :many
-SELECT a.id::text AS asset_id,a.state,a.filename,a.mime_type,a.size_bytes
+SELECT a.id::text AS asset_id,a.state,a.filename,a.mime_type,a.size_bytes,
+ coalesce(i.width,a.staged_width,0)::int AS width,coalesce(i.height,a.staged_height,0)::int AS height
 FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready'
+LEFT JOIN core.wiki_images i ON i.asset_id=a.id
 JOIN core.schools s ON s.id=a.school_id AND s.slug=$1
 WHERE a.id=ANY($2::text[]::uuid[]) AND a.purpose='wiki_image'
  AND a.mime_type IN ('image/png','image/jpeg') AND a.size_bytes BETWEEN 1 AND 20971520
@@ -120,6 +125,8 @@ type WikiAvailableImagesRow struct {
 	Filename  string `json:"filename"`
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
+	Width     int32  `json:"width"`
+	Height    int32  `json:"height"`
 }
 
 // Once published, an asset needs a visible revision even for its original author.
@@ -143,6 +150,8 @@ func (q *Queries) WikiAvailableImages(ctx context.Context, arg WikiAvailableImag
 			&i.Filename,
 			&i.MimeType,
 			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
 		); err != nil {
 			return nil, err
 		}
@@ -185,16 +194,17 @@ func (q *Queries) WikiCreatePage(ctx context.Context, arg WikiCreatePageParams) 
 }
 
 const wikiDeleteDraft = `-- name: WikiDeleteDraft :execrows
-DELETE FROM core.wiki_drafts WHERE id=$1::text::uuid AND owner_id=$2::text::uuid
+DELETE FROM core.wiki_drafts WHERE id=$1::text::uuid AND owner_id=$2::text::uuid AND revision=$3
 `
 
 type WikiDeleteDraftParams struct {
-	ID  string `json:"id"`
-	Uid string `json:"uid"`
+	ID       string `json:"id"`
+	Uid      string `json:"uid"`
+	Expected int32  `json:"expected"`
 }
 
 func (q *Queries) WikiDeleteDraft(ctx context.Context, arg WikiDeleteDraftParams) (int64, error) {
-	result, err := q.db.Exec(ctx, wikiDeleteDraft, arg.ID, arg.Uid)
+	result, err := q.db.Exec(ctx, wikiDeleteDraft, arg.ID, arg.Uid, arg.Expected)
 	if err != nil {
 		return 0, err
 	}
@@ -203,10 +213,16 @@ func (q *Queries) WikiDeleteDraft(ctx context.Context, arg WikiDeleteDraftParams
 
 const wikiDetachDraftImages = `-- name: WikiDetachDraftImages :execrows
 DELETE FROM core.wiki_draft_images WHERE draft_id=$1::text::uuid
+ AND NOT (asset_id=ANY(coalesce($2::text[]::uuid[], '{}')))
 `
 
-func (q *Queries) WikiDetachDraftImages(ctx context.Context, id string) (int64, error) {
-	result, err := q.db.Exec(ctx, wikiDetachDraftImages, id)
+type WikiDetachDraftImagesParams struct {
+	ID     string   `json:"id"`
+	Assets []string `json:"assets"`
+}
+
+func (q *Queries) WikiDetachDraftImages(ctx context.Context, arg WikiDetachDraftImagesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, wikiDetachDraftImages, arg.ID, arg.Assets)
 	if err != nil {
 		return 0, err
 	}
@@ -226,7 +242,15 @@ func (q *Queries) WikiDetachSubmissionImages(ctx context.Context, id string) (in
 }
 
 const wikiDraft = `-- name: WikiDraft :one
-SELECT (to_jsonb(d)-'owner_id'||jsonb_build_object('short_code',p.short_code,'page_revision',p.revision))::jsonb
+SELECT (to_jsonb(d)-'owner_id'||jsonb_build_object('short_code',p.short_code,'page_revision',p.revision,
+ 'images',(SELECT jsonb_agg(jsonb_build_object('asset_id',i.asset_id,'width',i.width,'height',i.height,
+          'filename',a.filename,'mime_type',a.mime_type,'size_bytes',a.size_bytes) ORDER BY i.asset_id)
+  FROM core.wiki_draft_images di JOIN core.wiki_images i USING(page_id,asset_id)
+  JOIN core.media_assets a ON a.id=i.asset_id AND a.state='active' AND a.target_id=i.page_id
+   AND a.purpose='wiki_image' AND a.module='wiki' AND a.school_id=p.school_id
+  JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
+  WHERE di.draft_id=d.id AND (NOT EXISTS(SELECT FROM core.wiki_revision_images r WHERE r.asset_id=i.asset_id)
+    OR EXISTS(SELECT FROM core.wiki_revision_images r JOIN core.visible_wiki_revisions v ON v.id=r.revision_id WHERE r.asset_id=i.asset_id)))))::jsonb
 FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
 WHERE d.owner_id=$1::text::uuid AND s.slug=$2 AND d.expires_at>clock_timestamp()
  AND ($3::text='' OR d.id=nullif($3,'')::uuid)
@@ -375,17 +399,18 @@ func (q *Queries) WikiMyReports(ctx context.Context, arg WikiMyReportsParams) ([
 
 const wikiMyWork = `-- name: WikiMyWork :many
 WITH mine AS (
- SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at
+ SELECT p.short_code,d.id AS draft_id,NULL::uuid AS submission_id,'' AS decision_action,0 AS priority,d.updated_at,d.revision AS draft_revision,d.title
  FROM core.wiki_drafts d JOIN core.wiki_pages p ON p.id=d.page_id JOIN core.schools s ON s.id=p.school_id
  WHERE d.owner_id=$1::text::uuid AND s.slug=$2 AND d.expires_at>now()
  UNION ALL
- SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at
+ SELECT p.short_code,NULL,a.id,coalesce(t.decision_action,''),CASE WHEN t.state='waiting' THEN 1 ELSE 2 END,t.updated_at,NULL,a.title
  FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id
  JOIN core.wiki_pages p ON p.id=a.page_id JOIN core.schools s ON s.id=p.school_id
  WHERE a.author_id=$1::text::uuid AND s.slug=$2
  AND (t.state='waiting' OR t.updated_at>now()-interval '30 days')
 )
-SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action)::jsonb
+SELECT jsonb_build_object('short_code',short_code,'draft_id',draft_id,'submission_id',submission_id,'decision_action',decision_action,
+ 'draft_revision',draft_revision,'title',title,'updated_at',updated_at)::jsonb
 FROM mine ORDER BY priority,updated_at DESC,short_code LIMIT 120
 `
 
@@ -394,7 +419,7 @@ type WikiMyWorkParams struct {
 	School string `json:"school"`
 }
 
-// Only personal identifiers. Keep every live draft and pending proposal,
+// Use only the author's own titles. Keep every live draft and pending proposal,
 // then the most recent retained decisions.
 func (q *Queries) WikiMyWork(ctx context.Context, arg WikiMyWorkParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, wikiMyWork, arg.Uid, arg.School)
@@ -441,7 +466,8 @@ func (q *Queries) WikiPendingCounts(ctx context.Context, arg WikiPendingCountsPa
 }
 
 const wikiPrivateImages = `-- name: WikiPrivateImages :many
-SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id
+SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
+ coalesce(i.width,0)::int AS width,coalesce(i.height,0)::int AS height
 FROM core.media_assets a JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
 JOIN core.wiki_images i ON i.asset_id=a.id AND i.page_id=a.target_id
 JOIN core.wiki_pages p ON p.id=i.page_id AND p.school_id=a.school_id
@@ -480,6 +506,8 @@ type WikiPrivateImagesRow struct {
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
 	BlobID    string `json:"blob_id"`
+	Width     int32  `json:"width"`
+	Height    int32  `json:"height"`
 }
 
 func (q *Queries) WikiPrivateImages(ctx context.Context, arg WikiPrivateImagesParams) ([]WikiPrivateImagesRow, error) {
@@ -504,6 +532,8 @@ func (q *Queries) WikiPrivateImages(ctx context.Context, arg WikiPrivateImagesPa
 			&i.MimeType,
 			&i.SizeBytes,
 			&i.BlobID,
+			&i.Width,
+			&i.Height,
 		); err != nil {
 			return nil, err
 		}

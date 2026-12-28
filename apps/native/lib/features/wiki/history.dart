@@ -148,7 +148,7 @@ class _HistoryState extends State<_History> {
         Tile(
           '${result.from.title} → ${result.to.title}',
           caption: result.addedLines != null && result.removedLines != null
-              ? '+${result.addedLines} −${result.removedLines}'
+              ? '\u2066+${result.addedLines} −${result.removedLines}\u2069'
               : '',
           menu: IconButton(
             tooltip: context.tr('common.close'),

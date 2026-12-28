@@ -4,10 +4,11 @@ import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { allowsModeration, HttpError, wikiGroup } from '@stuhelper/client-core'
-import { useRuntime, useErrorText, useScopedMutation } from '@stuhelper/vue-core'
+import { useRuntime, useErrorText, useFormat, useScopedMutation } from '@stuhelper/vue-core'
 import TextDiffView from '@stuhelper/vue-core/diff'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue'
+import { useLeaveGuard } from '../../shared/composables/leave'
 import { useToast } from '../../shared/ui/toast'
 import type { Schema } from '../../shared/school'
 import { useDirectory, useWorkspace } from './api'
@@ -20,6 +21,7 @@ const { t } = useI18n()
 const { http, principal, denialEpoch, client } = useRuntime()
 const router = useRouter()
 const toast = useToast()
+const format = useFormat()
 const errorText = useErrorText()
 const { tree, sections, label, campuses } = useDirectory()
 const work = useWorkspace(() => props.school)
@@ -33,14 +35,23 @@ const code = ref(props.code)
 const path = () => ({ school: props.school, short_code: code.value })
 const context = shallowRef<Schema['WikiEditContext']>()
 const draft = shallowRef<Schema['WikiDraft']>()
-const form = reactive({ title: '', slug: '', markdown: '', summary: '' })
+const emptyForm = { title: '', slug: '', markdown: '', summary: '' }
+const form = reactive({ ...emptyForm })
 const busy = ref(false)
 const uploading = ref(false)
 const review = ref(false)
 const conflict = ref(false)
 const staleDraft = ref(false)
 const editorVersion = ref(0)
-const deleting = ref(false)
+let saved = { ...form }
+const deleteTarget = computed(() => {
+  const d = draft.value
+  if (d) return { id: d.id, revision: d.revision, title: d.title, updated: d.updated_at }
+  const item = hasDraft.value
+  if (context.value || !item?.draft_id || !item.draft_revision) return undefined
+  return { id: item.draft_id, revision: item.draft_revision, title: item.title, updated: item.updated_at }
+})
+const deleting = shallowRef<typeof deleteTarget.value>()
 const failure = ref('')
 const lifetime = new AbortController()
 const { signal } = lifetime
@@ -50,6 +61,11 @@ const editable = computed(
   () =>
     !principal.value?.closure_effective_at &&
     (code.value ? context.value?.can_edit : mode.value && mode.value !== 'read_only'),
+)
+useLeaveGuard(() =>
+  editable.value && (Object.keys(saved) as (keyof typeof form)[]).some((key) => form[key] !== saved[key])
+    ? t('common.leaveUnsaved')
+    : '',
 )
 const direct = computed(() =>
   code.value
@@ -101,6 +117,9 @@ watch(
   denialEpoch,
   () => {
     context.value = draft.value = undefined
+    deleting.value = undefined
+    Object.assign(form, emptyForm)
+    saved = { ...form }
     failure.value = errorText('forbidden')
   },
   { flush: 'sync' },
@@ -137,6 +156,7 @@ async function load(keepText = false, afterWithdrawal = false) {
     markdown: latest.draft ? (latest.draft.markdown ?? '') : latest.markdown,
     summary: latest.draft?.summary ?? '',
   })
+  saved = { ...form }
   conflict.value = !!latest.draft && latest.draft.base_revision_id !== (latest.revision?.id ?? null)
   staleDraft.value = false
 }
@@ -157,7 +177,7 @@ async function run(fn: () => Promise<void>) {
         err = refreshError
       }
     }
-    staleDraft.value = err instanceof HttpError && err.code === 'wiki_draft_changed'
+    if (err instanceof HttpError && err.code === 'wiki_draft_changed') staleDraft.value = true
     failure.value = errorText(err)
   } finally {
     busy.value = false
@@ -165,8 +185,12 @@ async function run(fn: () => Promise<void>) {
 }
 if (code.value && !principal.value?.closure_effective_at) void run(() => load())
 function retry() {
-  if (work.error.value || !code.value || principal.value?.closure_effective_at) void work.refetch()
-  else void run(() => load())
+  if (code.value && !principal.value?.closure_effective_at && (staleDraft.value || !context.value))
+    return run(() => load())
+  return run(async () => {
+    const result = await work.refetch()
+    if (!result.error) staleDraft.value = false
+  })
 }
 const create = useScopedMutation<Schema['CreatePageInputBody'], Schema['WikiCreated']>(
   async (http, body, key) =>
@@ -236,6 +260,7 @@ async function persist() {
     Object.entries(form).every(([k, value]) => (current[k as keyof typeof form] ?? '') === value)
   ) {
     draft.value = current
+    saved = { ...form }
     return
   }
   const { data } = await http.api().PUT('/api/v1/schools/{school}/wiki/me/drafts/{id}', {
@@ -245,6 +270,7 @@ async function persist() {
   })
   signal.throwIfAborted()
   draft.value = data
+  saved = { ...form }
 }
 async function save() {
   await persist()
@@ -266,6 +292,7 @@ async function send() {
   signal.throwIfAborted()
   invalidate()
   draft.value = undefined
+  saved = { ...form }
   if (result.state === 'published') await router.replace(wikiPath(props.school, code.value))
   else {
     toast(t('academic.editor.pending'))
@@ -274,14 +301,16 @@ async function send() {
   }
 }
 async function remove() {
-  deleting.value = false
-  const id = draft.value?.id ?? hasDraft.value?.draft_id
-  if (!id) return
+  const target = deleting.value
+  deleting.value = undefined
+  if (!target) return
   await http.api().DELETE('/api/v1/schools/{school}/wiki/me/drafts/{id}', {
-    params: { path: { school: props.school, id } },
+    params: { path: { school: props.school, id: target.id } },
+    body: { expected_draft_revision: target.revision },
     signal,
   })
   signal.throwIfAborted()
+  saved = { ...form }
   invalidate()
   await router.replace(wikiPath(props.school, context.value?.revision ? code.value : undefined))
 }
@@ -300,8 +329,8 @@ async function remove() {
     </PageHeader>
     <p v-if="failure || work.error.value" role="alert">
       {{ failure || errorText(work.error.value) }}
-      <button type="button" class="btn" @click="retry">
-        {{ t('wiki.reload') }}
+      <button v-if="staleDraft || !mode || work.error.value" type="button" class="btn" :disabled="busy" @click="retry">
+        {{ t(staleDraft ? 'wiki.reload' : 'common.retry') }}
       </button>
     </p>
     <WikiProposal
@@ -343,7 +372,7 @@ async function remove() {
         /></label>
         <label class="field"
           >{{ t('wiki.slug')
-          }}<input v-model="form.slug" class="input" name="slug" maxlength="96" pattern="[a-z0-9][a-z0-9\-]*"
+          }}<input v-model="form.slug" class="input" name="slug" dir="ltr" placeholder="library-guide" maxlength="96" pattern="[a-z0-9][a-z0-9\-]*"
         /></label>
       </div>
       <div :class="{ merging: conflict }">
@@ -353,7 +382,7 @@ async function remove() {
             {{ context.revision?.title }} · {{ context.revision?.slug }} ·
             {{ t('wiki.' + context.protection) }}
           </p>
-          <TextDiffView :before="context.markdown" :after="form.markdown" />
+          <TextDiffView editing :before="context.markdown" :after="form.markdown" />
         </section>
         <WikiMarkdown
           :key="editorVersion"
@@ -382,24 +411,25 @@ async function remove() {
           {{ t('academic.editor.saveDraft') }}
         </button>
         <button type="submit" class="btn btn-primary" :disabled="!canSubmit">
-          {{ t(conflict ? 'common.retryOriginal' : direct && !review ? 'wiki.publish' : 'wiki.review') }}
+          {{ t(direct && !review ? 'wiki.publish' : 'wiki.review') }}
         </button>
       </div>
     </form>
     <button
-      v-if="draft || (!context && hasDraft)"
+      v-if="deleteTarget"
       type="button"
       class="btn btn-danger"
       :disabled="locked"
-      @click="deleting = true"
+      @click="deleting = deleteTarget"
     >
       {{ t('me.deleteDraft') }}
     </button>
     <ConfirmDialog
-      :open="deleting"
+      :open="!!deleting"
+      :message="deleting && t('wiki.deleteDraftConfirm', { title: deleting.title || code, time: format.dateTime(deleting.updated) })"
       :title="t('me.deleteDraft')"
       danger
-      @cancel="deleting = false"
+      @cancel="deleting = undefined"
       @confirm="run(remove)"
     />
   </div>

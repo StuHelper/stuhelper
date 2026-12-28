@@ -35,15 +35,16 @@ func (*Extension) RegisterPolicies(r *app.Registry) {
 }
 
 type Upload struct {
-	schoolID string
-	ID       string `json:"id"`
-	State    string `json:"state"`
-	Uploaded int64  `json:"uploaded_bytes"`
-	Size     int64  `json:"declared_size"`
-	Asset    string `json:"asset_id,omitempty"`
-	MIME     string `json:"detected_mime,omitempty"`
-	Filename string `json:"filename"`
-	SHA      string `json:"sha256,omitempty"`
+	width, height int32
+	schoolID      string
+	ID            string `json:"id"`
+	State         string `json:"state"`
+	Uploaded      int64  `json:"uploaded_bytes"`
+	Size          int64  `json:"declared_size"`
+	Asset         string `json:"asset_id,omitempty"`
+	MIME          string `json:"detected_mime,omitempty"`
+	Filename      string `json:"filename"`
+	SHA           string `json:"sha256,omitempty"`
 }
 type response struct{ Body Upload }
 type createUpload struct {
@@ -194,7 +195,7 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 						return u, err
 					}
 					defer func() { _ = reader.Close() }()
-					if err = validateWikiUpload(reader, u); err != nil {
+					if err = validateWikiUpload(reader, &u); err != nil {
 						return u, err
 					}
 				}
@@ -287,7 +288,7 @@ func (u *Upload) validateFile(f *os.File, limits attachment.Limits, purpose stri
 		return unsupported()
 	}
 	if purpose == "wiki_image" {
-		return validateWikiUpload(io.NewSectionReader(f, 0, u.Size), *u)
+		return validateWikiUpload(io.NewSectionReader(f, 0, u.Size), u)
 	}
 	return nil
 }
@@ -312,6 +313,7 @@ func allowsUpload(l attachment.Limits, u Upload, purpose string) bool {
 
 func attach(ctx context.Context, tx pgx.Tx, u *Upload, asset sqlc.CreateMediaAssetParams) error {
 	asset.Filename, asset.Mime = u.Filename, u.MIME
+	asset.Width, asset.Height = u.width, u.height
 	id, err := sqlc.New(tx).CreateMediaAsset(ctx, asset)
 	if err != nil {
 		return err
@@ -470,12 +472,13 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 	return u, err
 }
 
-func validateWikiUpload(reader io.Reader, u Upload) error {
+func validateWikiUpload(reader io.Reader, u *Upload) error {
 	info, err := attachment.ValidateStaticImageReader(reader, attachment.WikiStaticImageOptions)
 	ext := strings.ToLower(filepath.Ext(u.Filename))
 	if err != nil || info.ContentType != u.MIME || info.SizeBytes != u.Size || info.SHA256 != u.SHA ||
 		(info.Format == "png" && ext != ".png") || (info.Format == "jpeg" && ext != ".jpg" && ext != ".jpeg") {
 		return unsupported()
 	}
+	u.width, u.height = int32(info.Width), int32(info.Height)
 	return nil
 }

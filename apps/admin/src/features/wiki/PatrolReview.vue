@@ -10,7 +10,7 @@ import ReasonInput from '../../shared/ui/ReasonInput.vue'
 type Schema = components['schemas']
 const props = defineProps<{ school: string; item: Schema['WikiPendingPage'] }>()
 const emit = defineEmits<{ changed: [] }>()
-const { principal } = useRuntime()
+const { principal, client } = useRuntime()
 const { t } = useI18n()
 const errorText = useErrorText()
 const reason = ref('')
@@ -45,6 +45,8 @@ const check = useScopedMutation<Schema['CheckInputBody']>(async (http, body, key
     params: { path, header: { 'Idempotency-Key': key } },
     body,
   })
+  void client.invalidateQueries({ queryKey: ['admin-wiki-page'] })
+  void client.invalidateQueries({ queryKey: ['admin-wiki-tree'] })
 })
 const error = computed(() => diff.error.value || check.error.value)
 const disabled = computed(

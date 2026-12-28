@@ -14,6 +14,7 @@ WikiSubmission _$WikiSubmissionFromJson(Map<String, dynamic> json) {
       'decision_action',
       'id',
       'image_ids',
+      'images',
       'markdown',
       'page_id',
       'page_revision',
@@ -61,6 +62,9 @@ WikiSubmission _$WikiSubmissionFromJson(Map<String, dynamic> json) {
     imageIds: (json['image_ids'] as List<dynamic>?)
         ?.map((e) => e as String)
         .toList(),
+    images: (json['images'] as List<dynamic>?)
+        ?.map((e) => WikiPreviewImage.fromJson(e as Map<String, dynamic>))
+        .toList(),
     markdown: json['markdown'] as String?,
     pageId: json['page_id'] as String,
     pageRevision: WikiSubmission._read_pageRevision(json['page_revision']),
@@ -82,6 +86,7 @@ Map<String, dynamic> _$WikiSubmissionToJson(
   'decision_action': instance.decisionAction,
   'id': instance.id,
   'image_ids': ?instance.imageIds,
+  'images': ?instance.images?.map((e) => e.toJson()).toList(),
   'markdown': ?instance.markdown,
   'page_id': instance.pageId,
   'page_revision': ?WikiSubmission._write_pageRevision(instance.pageRevision),

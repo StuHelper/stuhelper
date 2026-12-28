@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { moderationCase } from '@stuhelper/client-core'
+import { moderationCase, wikiSectionName } from '@stuhelper/client-core'
 import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
 import { useDirectModeration } from './api'
@@ -15,11 +15,16 @@ const props = defineProps<{
   task?: Schema['TaskDetail']
 }>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const emit = defineEmits<{ preview: [file: { url: string; name: string }] }>()
 const details = computed(() =>
   props.task
-    ? moderationCase(props.task, 'page.moderation', (key) => (te(key) ? t(key) : undefined))
+    ? moderationCase(
+        props.task,
+        'page.moderation',
+        (key) => (te(key) ? t(key) : undefined),
+        wikiSectionName(props.task.preview.section, locale.value),
+      )
     : undefined,
 )
 const format = useFormat()

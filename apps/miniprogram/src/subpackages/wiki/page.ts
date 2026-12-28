@@ -22,11 +22,14 @@ Page({
       page = undefined
       history = []
     })
-    const backlinks = pagination(v, async (cursor) =>
-      (await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks', {
+    const backlinks = pagination(v, async (cursor) => {
+      const current = page
+      const { data } = await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/backlinks', {
         params: { path, query: { cursor } }, signal,
-      })).data!,
-    )
+      })
+      if (page !== current) throw new DOMException('Expired', 'AbortError')
+      return data!
+    })
     function project() {
       if (!page) return
       const school = session.schools.find((s) => s.slug === path.school)
@@ -58,7 +61,7 @@ Page({
         history = []
         body.clear()
         v.fill({ category: '', reason: '' })
-        v.set({ title: '', items: [], more: false, history: null, flag: false, favoriteReady: false })
+        v.set({ title: '', items: [], more: false, history: null, flag: false, favoriteReady: false, backlinksReady: false })
         requirePath(path.school, path.short_code || '')
         const result = (await api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}', {
           params: { path }, signal,
@@ -78,8 +81,11 @@ Page({
           })
         })
         signal.throwIfAborted()
-        await Promise.all([
-          backlinks(),
+        // Optional reads must not block navigation. The client handles terminal denials.
+        void Promise.allSettled([
+          backlinks().then(() => {
+            if (result === page) v.set({ backlinksReady: true })
+          }),
           has('favorites') && api().GET('/api/v1/favorites/items', {
             params: { query: { kind: 'wiki', target_ids: id } }, signal,
           }).then(({ data }) => {

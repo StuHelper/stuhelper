@@ -47,6 +47,7 @@ func TestPublishedWikiProjection(t *testing.T) {
 		v.CampusSlug != "" || v.PublishedAt.IsZero() || len(v.ContentHash) != 64 || v.ParserVersion < 1 {
 		t.Fatalf("incorrect metadata: %+v", v)
 	}
+	scope.Fingerprint = fingerprint
 	other := entries[1].WikiRevisionRef
 	if ok, got, err := reader.CheckPublishedWiki(ctx, scope, []WikiEvidenceRef{entries[1].WikiEvidenceRef, v.WikiEvidenceRef}); err != nil || !ok || got != fingerprint {
 		t.Fatal("batch verification disagrees with manifest", ok, got, err)
@@ -186,7 +187,7 @@ func TestPublishedWikiApplicableCampus(t *testing.T) {
 		{"main", []string{main.ShortCode, shared.ShortCode}},
 		{"south", []string{shared.ShortCode, other.ShortCode}},
 	}
-	_, fingerprint, err := reader.CheckPublishedWiki(ctx, school, nil)
+	_, fingerprint, err := reader.ListPublishedWiki(ctx, school)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestPublishedWikiApplicableCampus(t *testing.T) {
 			listed := slices.ContainsFunc(list, func(e PublishedWikiEntry) bool { return e.WikiEvidenceRef == v.WikiEvidenceRef })
 			found := slices.ContainsFunc(pages, func(p PublishedWikiPage) bool { return p.WikiEvidenceRef == v.WikiEvidenceRef })
 			valid, got, err := reader.CheckPublishedWiki(ctx, scope, []WikiEvidenceRef{v.WikiEvidenceRef})
-			if err != nil || listed != want || found != want || valid != want || got != fingerprint {
+			if err != nil || listed != want || found != want || valid != want || got != "" {
 				t.Fatalf("scope %q page %q: list=%t lookup=%t check=%t want=%t fingerprint=%s err=%v", tc.campus, v.CampusSlug, listed, found, valid, want, got, err)
 			}
 		}
@@ -245,7 +246,15 @@ func TestPublishedWikiScopeAndVerification(t *testing.T) {
 	check := func(scope PublishedWikiScope, want bool, refs ...WikiEvidenceRef) string {
 		t.Helper()
 		ok, got, err := reader.CheckPublishedWiki(ctx, scope, refs)
-		if err != nil || ok != want || got == "" {
+		if err != nil || ok != want || got != "" {
+			t.Fatal(ok, got, err, refs)
+		}
+		_, scope.Fingerprint, err = reader.ListPublishedWiki(ctx, scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, got, err = reader.CheckPublishedWiki(ctx, scope, refs)
+		if err != nil || ok != want || got != scope.Fingerprint {
 			t.Fatal(ok, got, err, refs)
 		}
 		return got
@@ -272,6 +281,11 @@ func TestPublishedWikiScopeAndVerification(t *testing.T) {
 	// A new eligible page outside the filter must invalidate the school's manifest.
 	f.extraWikiPage("added")
 	expanded := check(filter, true, ref)
+	stale := filter
+	stale.Fingerprint = renamed
+	if ok, got, err := reader.CheckPublishedWiki(ctx, stale, []WikiEvidenceRef{ref}); err != nil || ok || got != expanded {
+		t.Fatal("stale school fingerprint", ok, got, err)
+	}
 	if expanded == renamed {
 		t.Fatal("new publication missed")
 	}

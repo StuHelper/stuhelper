@@ -22,12 +22,17 @@ export type Target = {
   locked?: boolean
   post_id?: string
   section_id?: string
+  section_name?: string
+  short_code?: string
 }
 export type Module = 'reviews' | 'community' | 'resources' | 'groups' | 'wiki'
 
 export function wikiGroup(section?: string) {
   return section && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(section)
     ? 'wiki.' + section : undefined
+}
+export function wikiSectionName(section: Schema['ModerationSection'] | undefined, locale: string) {
+  return section && (section.names[locale] || section.names['zh-CN'] || section.slug)
 }
 export function queueGrant(g: Schema['Grant']) {
   return g.permission === 'moderation.decide' && (g.group_id === '*' ||
@@ -79,6 +84,7 @@ export function moderationCase(
   task: CaseSource,
   prefix: ModerationPrefix,
   translate: (key: string) => string | undefined,
+  section?: string,
 ) {
   const quick = prefix === 'quick'
   const category = (code: string) => {
@@ -108,7 +114,7 @@ export function moderationCase(
   return {
     module: translate(prefix + '.modules.' + task.module) ?? task.module,
     taskKind: translate(prefix + '.taskKind.' + task.content_kind) ?? task.content_kind,
-    scope: [task.school, task.campus, task.module === 'wiki' && task.group_id]
+    scope: [task.school, task.campus, task.module === 'wiki' && section]
       .filter(Boolean)
       .join(' · '),
     ticketNo: task.ticket_no,

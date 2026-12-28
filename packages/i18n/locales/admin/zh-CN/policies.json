@@ -33,5 +33,5 @@
   "policy.wiki.edit_mode.description": "设置本校成员能否编辑词条及是否需要先审核",
   "policies.read_only": "只读",
   "policies.review_required": "提交后审核",
-  "policies.trusted_publish": "可信编辑可直接发布"
+  "policies.trusted_publish": "获授权的编辑者可直接发布"
 }

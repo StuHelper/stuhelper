@@ -36,6 +36,10 @@ const scope = computed(() => ({
   module: props.module,
   group_id: props.module === 'wiki' ? wikiGroup(props.target.section_id) : undefined,
 }))
+const governance = computed(() => '/admin/wiki?' + new URLSearchParams({
+  school: props.target.school,
+  ...(props.target.short_code ? { code: props.target.short_code } : {}),
+}))
 const triage = computed(
   () =>
     '/admin/moderation/triage?' +
@@ -78,6 +82,7 @@ const actions = computed(() =>
 const needsReason = computed(() => !principal.value?.is_super_admin && !reason.value.trim())
 const needsCategory = computed(() => {
   if (spec.value?.kind === 'wiki_submit' && action.value === 'approve') return false
+  if (task.value?.module === 'wiki' && action.value === 'reject') return false
   if (selected.value && spec.value?.quick_approve && action.value === spec.value.quick_approve)
     return false
   return (
@@ -101,6 +106,8 @@ const mutation = useScopedMutation<Command | 'reveal'>(async (http, input, key) 
     return
   }
   await moderate(http, props.module, props.target, input, key)
+  if (active) toast(t('quick.saved'))
+  refreshContent()
 })
 const busy = mutation.isPending
 const canSubmit = computed(
@@ -119,11 +126,15 @@ function clear() {
   mutation.reset()
 }
 function close() {
+  if (busy.value) return
+  dismiss()
+}
+function dismiss() {
   clear()
   emit('close')
 }
 onBeforeUnmount(clear)
-watch([sessionEpoch, denialEpoch], close, { flush: 'sync' })
+watch([sessionEpoch, denialEpoch], dismiss, { flush: 'sync' })
 function reveal() {
   if (needsReason.value || busy.value) return
   confirmReveal.value = false
@@ -156,11 +167,7 @@ function submit() {
       category: category.value || undefined,
     },
     {
-      onSuccess() {
-        toast(t('quick.saved'))
-        close()
-        refreshContent()
-      },
+      onSuccess: dismiss,
       onError(err) {
         if (err instanceof HttpError && err.status === 409) {
           action.value = undefined
@@ -173,18 +180,18 @@ function submit() {
 }
 </script>
 <template>
-  <SideDrawer open :title="t('quick.title')" @close="close">
+  <SideDrawer open :closable="!busy" :mask-closable="!busy" :keyboard="!busy" :title="t('quick.title')" @close="close">
     <form class="stack quick-form" @submit.prevent="submit">
       <button
         v-if="rights.direct && module !== 'wiki'"
         type="button"
         class="btn"
-        :aria-pressed="!selected"
+        :disabled="busy" :aria-pressed="!selected"
         @click="selected = ''"
       >
         {{ t('quick.direct') }}
       </button>
-      <a v-if="module === 'wiki' && rights.direct" :href="'/admin/wiki?school=' + target.school">{{ t('wiki.title') }}</a>
+      <a v-if="module === 'wiki' && rights.direct" :href="governance">{{ t('wiki.title') }}</a>
       <template v-if="rights.decide">
         <p v-if="isFetching">{{ t('common.loading') }}</p>
         <p v-else-if="error" role="alert">
@@ -197,12 +204,13 @@ function submit() {
           :key="row.id"
           type="button"
           class="btn"
-          :aria-pressed="selected === row.id"
+          :disabled="busy" :aria-pressed="selected === row.id"
           @click="selected = row.id"
         >
-          {{ row.module === 'wiki' ? t('wiki.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
+          {{ row.module === 'wiki' ? t('quick.taskKind.' + row.content_kind) : t('quick.task') }} · <bdi>{{ row.ticket_no }}</bdi>
         </button>
         <div v-if="wikiTask.data.value" class="stack">
+          <p v-if="target.section_name">{{ t('quick.scope') }} · {{ target.section_name }}</p>
           <strong>{{ wikiTask.data.value.preview.title }}</strong>
           <p>{{ wikiTask.data.value.preview.body }}</p>
           <TextDiffView v-if="task?.content_kind === 'wiki_submit'" :before="wikiTask.data.value.preview.original_body ?? ''" :after="wikiTask.data.value.preview.proposed_body ?? ''" />

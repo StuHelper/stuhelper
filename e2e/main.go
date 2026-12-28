@@ -11,10 +11,13 @@ import (
 	"image"
 	"image/png"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"sync"
 
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
@@ -43,7 +46,7 @@ func run() error {
 		if !slices.Contains(files, "e2e/"+*spec) {
 			return fmt.Errorf("unknown spec %q", *spec)
 		}
-		return runSpec(*spec, *grep)
+		return runSpecs([]string{*spec}, *grep)
 	}
 	for _, required := range []string{
 		"auth-profile.spec.mjs",
@@ -65,39 +68,120 @@ func run() error {
 			return fmt.Errorf("missing %s", required)
 		}
 	}
+	// Start the long layout matrix first so it can overlap the shorter specs.
+	if i := slices.Index(files, "e2e/visual-layout-parity.spec.mjs"); i > 0 {
+		files[0], files[i] = files[i], files[0]
+	}
+	return runSpecs(files, "")
+}
+
+func runSpecs(files []string, grep string) error {
+	jobs := 3
+	if raw := os.Getenv("E2E_JOBS"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 {
+			return errors.New("E2E_JOBS must be a positive integer")
+		}
+		jobs = n
+	}
+	ctx := context.Background()
+	template, stop, err := testpg.Start(ctx)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	root, err := os.MkdirTemp("", "stuhelper-e2e-template-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	migrate := exec.Command("bin/server", "migrate")
+	migrate.Env = append(os.Environ(), "DATABASE_URL="+template.Owner, "STUHELPER_DEV_SEED=1",
+		"STUHELPER_STORAGE_ROOT="+root, "STUHELPER_ORIGINS=http://127.0.0.1")
+	migrate.Stderr = os.Stderr
+	if err := migrate.Run(); err != nil {
+		return err
+	}
+
+	if err := template.SealTemplate(ctx); err != nil {
+		return err
+	}
+	// Finish the extra build before reserving ports for any preview server.
 	for _, file := range files {
-		if err := runSpec(filepath.Base(file), ""); err != nil {
-			return fmt.Errorf("%s: %w", file, err)
+		if filepath.Base(file) == "visual-layout-parity.spec.mjs" {
+			build := exec.Command("node", "node_modules/vite/bin/vite.js", "build", "apps/admin", "--outDir", "dist/subpath")
+			build.Env = append(os.Environ(), "VITE_BASE=/admin/")
+			build.Stdout, build.Stderr = os.Stdout, os.Stderr
+			if err := build.Run(); err != nil {
+				return err
+			}
+			break
 		}
 	}
-	return nil
+
+	work := make(chan int, len(files))
+	for i := range files {
+		work <- i
+	}
+	close(work)
+	errs := make([]error, len(files))
+	var wg sync.WaitGroup
+	var assigned sync.Map
+	for range min(jobs, len(files)) {
+		wg.Go(func() {
+			for i := range work {
+				spec := filepath.Base(files[i])
+				if err := runSpec(template, root, spec, grep, &assigned); err != nil {
+					errs[i] = fmt.Errorf("%s: %w", spec, err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// Keep addresses unique across workers after the listeners are closed but
+// before Playwright starts the API and preview servers.
+func freeAddresses(assigned *sync.Map) ([3]string, error) {
+	var addresses [3]string
+	for i := 0; i < len(addresses); {
+		listener, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			return addresses, err
+		}
+		addr := listener.Addr().String()
+		_ = listener.Close()
+		if _, used := assigned.LoadOrStore(addr, true); !used {
+			addresses[i] = addr
+			i++
+		}
+	}
+	return addresses, nil
 }
 
 // Every spec owns its database, OIDC issuer, storage and server processes.
 // No consent, policies or pagination fixtures can leak between domains.
-func runSpec(spec, grep string) error {
+func runSpec(template testpg.Database, source, spec, grep string, assigned *sync.Map) error {
 	root, err := os.MkdirTemp("", "stuhelper-e2e-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.CopyFS(root, os.DirFS(source)); err != nil {
+		return err
+	}
 	env := append(os.Environ(), "STUHELPER_STORAGE_ROOT="+root)
 	ctx := context.Background()
-	d, stop, err := testpg.Start(ctx)
+	d, stop, err := template.Clone(ctx)
 	if err != nil {
 		return err
 	}
 	defer stop()
-	cmd := func(sub string) *exec.Cmd {
-		c := exec.Command("bin/server", sub)
-		c.Env = append(env, "DATABASE_URL="+d.Owner, "STUHELPER_DEV_SEED=1", "STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312", "STUHELPER_RUNTIME_ROLE="+d.Role)
-		c.Stderr = os.Stderr
-		return c
-	}
-	if err = cmd("migrate").Run(); err != nil {
-		return err
-	}
-	sql, err := cmd("print-grants").Output()
+	grants := exec.Command("bin/server", "print-grants")
+	grants.Env = append(env, "DATABASE_URL="+d.Owner, "STUHELPER_RUNTIME_ROLE="+d.Role)
+	grants.Stderr = os.Stderr
+	sql, err := grants.Output()
 	if err != nil {
 		return err
 	}
@@ -201,23 +285,38 @@ func runSpec(spec, grep string) error {
 			return err
 		}
 	}
-	secret := rand.Text()
-	provider, err := testoidc.Start(testoidc.Config{ClientID: "browser", Secret: secret, RedirectURL: callback, Subject: "student"})
+	addr, err := freeAddresses(assigned)
 	if err != nil {
 		return err
 	}
-	defer provider.Close()
+	web, admin := "http://"+addr[1], "http://"+addr[2]
+	callback := web + "/api/v1/auth/oidc/callback"
+	secret := rand.Text()
+	var issuer string
+	for {
+		provider, err := testoidc.Start(testoidc.Config{ClientID: "browser", Secret: secret, RedirectURL: callback, Subject: "student"})
+		if err != nil {
+			return err
+		}
+		if _, used := assigned.LoadOrStore(provider.Listener.Addr().String(), true); !used {
+			defer provider.Close()
+			issuer = provider.URL
+			break
+		}
+		provider.Close()
+	}
 	browserEnv := append(env, "DATABASE_URL="+d.Runtime,
-		"STUHELPER_OIDC_ISSUER="+provider.URL,
+		"STUHELPER_OIDC_ISSUER="+issuer,
 		"STUHELPER_OIDC_CLIENT_ID=browser",
 		"STUHELPER_OIDC_CLIENT_SECRET="+secret,
 		"STUHELPER_OIDC_REDIRECT_URL="+callback,
-		"STUHELPER_MOBILE_REDIRECT_URIS=http://127.0.0.1:4311/campus",
+		"STUHELPER_MOBILE_REDIRECT_URIS="+web+"/campus",
 		"STUHELPER_DEV_SEED=0",
 		"STUHELPER_RUNTIME_ROLE="+d.Role,
 		"STUHELPER_CURSOR_KEY="+rand.Text()+rand.Text(),
-		"STUHELPER_ORIGINS=http://127.0.0.1:4311,http://127.0.0.1:4312",
-		"STUHELPER_ADDR=127.0.0.1:4310", "API_TARGET=http://127.0.0.1:4310")
+		"STUHELPER_ORIGINS="+web+","+admin,
+		"E2E_WEB="+web, "E2E_ADMIN="+admin, "E2E_SPEC="+spec,
+		"STUHELPER_ADDR="+addr[0], "API_TARGET=http://"+addr[0])
 	if spec == "visual-layout-parity.spec.mjs" {
 		browserEnv = append(browserEnv, "STUHELPER_E2E_ADMIN_SUBPATH=1")
 	}
@@ -313,7 +412,7 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
  WHERE c.used_at IS NOT NULL AND c.purpose='oidc_mobile' AND c.client_kind='native'
  AND i.issuer=$1 AND i.subject='student' AND s.auth_kind='bearer' AND s.revoked_at IS NOT NULL
  AND s.device_label='E2E phone' AND NOT EXISTS(SELECT FROM identity.sessions active
- WHERE active.user_id=c.user_id AND active.auth_kind='bearer' AND active.revoked_at IS NULL))`, provider.URL).Scan(&complete)
+ WHERE active.user_id=c.user_id AND active.auth_kind='bearer' AND active.revoked_at IS NULL))`, issuer).Scan(&complete)
 		if err != nil {
 			return err
 		}
@@ -367,7 +466,7 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
      AND revoke_log.action='binding.delete' AND revoke_log.actor_id=$2::uuid AND revoke_log.reason='Revoke reader'
      AND grant_log.school='east' AND grant_log.campus='north' AND grant_log.module='reviews' AND grant_log.group_id='g2')),
  EXISTS(SELECT FROM identity.sessions WHERE user_id=$2::uuid AND revoked_at IS NOT NULL)`,
-			provider.URL, memberID).Scan(&profile, &policy, &access, &revoked)
+			issuer, memberID).Scan(&profile, &policy, &access, &revoked)
 		if err != nil {
 			return err
 		}
@@ -501,8 +600,6 @@ func queueNotificationTargets(ctx context.Context, runtime, root string) error {
 	})
 }
 
-const callback = "http://127.0.0.1:4311/api/v1/auth/oidc/callback"
-
 func seedWiki(ctx context.Context, runtime, root, actor string) error {
 	pool, err := app.Open(ctx, runtime)
 	if err != nil {
@@ -510,7 +607,7 @@ func seedWiki(ctx context.Context, runtime, root, actor string) error {
 	}
 	defer pool.Close()
 	api, err := app.New().Build(app.Config{
-		Origins: "http://127.0.0.1:4311", StorageRoot: root, CursorKey: rand.Text() + rand.Text(),
+		Origins: "http://127.0.0.1", StorageRoot: root, CursorKey: rand.Text() + rand.Text(),
 	}, pool)
 	if err != nil {
 		return err

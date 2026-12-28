@@ -52,6 +52,9 @@ const guard = new GuardChallengeCoordinator(async (res, ctx) => {
     const decision = handler ? await handler(res, ctx) : 'cancel'
     pending = decision === 'pending'
     return decision
+  } catch {
+    // Keep the original 403 on a failed challenge so the client clears the view.
+    return 'cancel'
   } finally {
     if (!pending) {
       challenges.delete(signal)
@@ -60,6 +63,9 @@ const guard = new GuardChallengeCoordinator(async (res, ctx) => {
     }
   }
 })
+export function resolveDownloadChallenge(response: Response) {
+  return guard.resolve(response, { signal: http.binarySignal, http })
+}
 export function cancelChallenge() {
   guard.reset()
 }

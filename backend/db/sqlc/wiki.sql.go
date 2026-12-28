@@ -121,10 +121,11 @@ func (q *Queries) RecordWikiImport(ctx context.Context, arg RecordWikiImportPara
 	return err
 }
 
-const revokeWikiChecks = `-- name: RevokeWikiChecks :exec
+const revokeWikiChecks = `-- name: RevokeWikiChecks :many
 UPDATE core.wiki_controls c SET checked_at=NULL,checked_from_revision_id=NULL
 FROM core.wiki_revisions r WHERE c.revision_id=r.id AND r.page_id=$1::text::uuid
  AND c.checked_from_revision_id=$2::text::uuid
+RETURNING c.revision_id::text
 `
 
 type RevokeWikiChecksParams struct {
@@ -132,9 +133,24 @@ type RevokeWikiChecksParams struct {
 	Revision string `json:"revision"`
 }
 
-func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksParams) error {
-	_, err := q.db.Exec(ctx, revokeWikiChecks, arg.Page, arg.Revision)
-	return err
+func (q *Queries) RevokeWikiChecks(ctx context.Context, arg RevokeWikiChecksParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, revokeWikiChecks, arg.Page, arg.Revision)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var c_revision_id string
+		if err := rows.Scan(&c_revision_id); err != nil {
+			return nil, err
+		}
+		items = append(items, c_revision_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const searchWiki = `-- name: SearchWiki :many
@@ -257,6 +273,7 @@ func (q *Queries) SuppressWikiRevision(ctx context.Context, arg SuppressWikiRevi
 
 const wikiAdminPage = `-- name: WikiAdminPage :one
 SELECT p.id::text AS id,p.short_code,s.slug AS school,p.section_id::text AS section_id,coalesce(c.slug,'')::text AS campus,
+ sec.slug AS section_slug,sec.names AS section_names,
  p.school_id::text AS school_id,coalesce(p.campus_id::text,'')::text AS campus_id,coalesce(p.creator_id::text,'')::text AS creator_id,
  coalesce(p.parent_id::text,'')::text AS parent_id,p.sort_order,
  (s.status='active' AND (p.campus_id IS NULL OR c.status='active') AND sec.status='active')::boolean AS location_active,
@@ -277,6 +294,8 @@ type WikiAdminPageRow struct {
 	School           string `json:"school"`
 	SectionID        string `json:"section_id"`
 	Campus           string `json:"campus"`
+	SectionSlug      string `json:"section_slug"`
+	SectionNames     []byte `json:"section_names"`
 	SchoolID         string `json:"school_id"`
 	CampusID         string `json:"campus_id"`
 	CreatorID        string `json:"creator_id"`
@@ -299,6 +318,8 @@ func (q *Queries) WikiAdminPage(ctx context.Context, arg WikiAdminPageParams) (W
 		&i.School,
 		&i.SectionID,
 		&i.Campus,
+		&i.SectionSlug,
+		&i.SectionNames,
 		&i.SchoolID,
 		&i.CampusID,
 		&i.CreatorID,
@@ -404,9 +425,11 @@ func (q *Queries) WikiHistory(ctx context.Context, page string) ([][]byte, error
 }
 
 const wikiImages = `-- name: WikiImages :many
-SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id
+SELECT a.id::text AS asset_id,a.filename,a.mime_type,a.size_bytes,a.blob_id::text AS blob_id,
+ coalesce(w.width,0)::int AS width,coalesce(w.height,0)::int AS height
 FROM core.visible_wiki_revisions r
 JOIN core.wiki_revision_images i ON i.page_id=r.page_id AND i.revision_id=r.id
+JOIN core.wiki_images w ON w.asset_id=i.asset_id AND w.page_id=i.page_id
 JOIN core.media_assets a ON a.id=i.asset_id AND a.school_id=r.school_id AND a.module='wiki'
  AND a.target_id=r.page_id AND a.purpose='wiki_image' AND a.state='active'
 JOIN core.media_blobs b ON b.id=a.blob_id AND b.state='ready' AND b.sha256=a.sha256
@@ -430,6 +453,8 @@ type WikiImagesRow struct {
 	MimeType  string `json:"mime_type"`
 	SizeBytes int64  `json:"size_bytes"`
 	BlobID    string `json:"blob_id"`
+	Width     int32  `json:"width"`
+	Height    int32  `json:"height"`
 }
 
 func (q *Queries) WikiImages(ctx context.Context, arg WikiImagesParams) ([]WikiImagesRow, error) {
@@ -452,6 +477,8 @@ func (q *Queries) WikiImages(ctx context.Context, arg WikiImagesParams) ([]WikiI
 			&i.MimeType,
 			&i.SizeBytes,
 			&i.BlobID,
+			&i.Width,
+			&i.Height,
 		); err != nil {
 			return nil, err
 		}
@@ -481,7 +508,8 @@ func (q *Queries) WikiImportControl(ctx context.Context, arg WikiImportControlPa
 
 const wikiImportImage = `-- name: WikiImportImage :exec
 WITH bound AS (
- INSERT INTO core.wiki_images(page_id,asset_id) VALUES ($2::text::uuid,$3::text::uuid) RETURNING page_id,asset_id)
+ INSERT INTO core.wiki_images(page_id,asset_id,width,height)
+ VALUES ($2::text::uuid,$3::text::uuid,$4::int,$5::int) RETURNING page_id,asset_id)
 INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id) SELECT page_id,$1::text::uuid,asset_id FROM bound
 `
 
@@ -489,10 +517,18 @@ type WikiImportImageParams struct {
 	Revision string `json:"revision"`
 	Page     string `json:"page"`
 	Asset    string `json:"asset"`
+	Width    int32  `json:"width"`
+	Height   int32  `json:"height"`
 }
 
 func (q *Queries) WikiImportImage(ctx context.Context, arg WikiImportImageParams) error {
-	_, err := q.db.Exec(ctx, wikiImportImage, arg.Revision, arg.Page, arg.Asset)
+	_, err := q.db.Exec(ctx, wikiImportImage,
+		arg.Revision,
+		arg.Page,
+		arg.Asset,
+		arg.Width,
+		arg.Height,
+	)
 	return err
 }
 

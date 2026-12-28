@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/rendering.dart' show RenderSliver;
+import 'package:flutter/rendering.dart' show RenderSliver, ScrollDirection;
 
 import '../../core/ui.dart';
 import '../favorites/favorites.dart' show folders;
@@ -77,7 +77,7 @@ Widget versionTile(BuildContext c, WikiVersion r, VoidCallback open) => Tile(
   caption: [
     if (r.summary.isNotEmpty) r.summary,
     if (r.addedLines != null && r.removedLines != null)
-      '+${r.addedLines} −${r.removedLines}',
+      '\u2066+${r.addedLines} −${r.removedLines}\u2069',
     r.author?.displayName.isNotEmpty == true
         ? r.author!.displayName
         : c.tr('academic.author.anonymous'),
@@ -375,10 +375,30 @@ class _WikiViewportState extends State<WikiViewport> {
   int seek = 0, seed = 0;
   String? target;
   Size? viewport;
+  ScrollNotificationObserverState? observer;
+
+  void onScroll(ScrollNotification event) {
+    if (event is UserScrollNotification &&
+        event.depth == 0 &&
+        event.metrics.axis == Axis.vertical &&
+        event.direction != ScrollDirection.idle) {
+      target = null;
+      seek++;
+    }
+  }
+
+  @override
+  void dispose() {
+    observer?.removeListener(onScroll);
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    observer?.removeListener(onScroll);
+    observer = ScrollNotificationObserver.maybeOf(context);
+    observer?.addListener(onScroll);
     final next = MediaQuery.sizeOf(context);
     if (viewport == null) {
       jump(widget.anchor);

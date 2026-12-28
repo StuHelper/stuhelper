@@ -32,7 +32,14 @@ function editor(v: View) {
   let draft: Draft | undefined
   let stale = false, conflict = false, blocked = false
   let lastDirect = false
-  const knownDraft = () => draft?.id || (!context && work?.items.find((i) => i.short_code === code && i.draft_id)?.draft_id)
+  function knownDraft() {
+    if (draft) return draft
+    if (context) return
+    const item = work?.items.find((i) => i.short_code === code && i.draft_id)
+    if (item?.draft_id && uuid.test(item.draft_id) && item.draft_revision &&
+      Number.isSafeInteger(item.draft_revision) && item.draft_revision > 0)
+      return { id: item.draft_id, revision: item.draft_revision }
+  }
   const mode = () => code ? context?.edit_mode : work?.edit_mode
   const editable = () => !closing() && (mode() === 'trusted_publish' || mode() === 'review_required') &&
     (code ? !!context?.can_edit : sections.length > 0)
@@ -342,9 +349,22 @@ function editor(v: View) {
     save: () => run(save),
     submit: () => run(send),
     async remove() {
-      const id = knownDraft()
-      if (stale || !id || !uuid.test(id)) return
-      await privateApi().DELETE('/api/v1/schools/{school}/wiki/me/drafts/{id}', { params: { path: { school, id } }, signal })
+      const target = knownDraft()
+      if (stale || !target) return
+      try {
+        await privateApi().DELETE('/api/v1/schools/{school}/wiki/me/drafts/{id}', {
+          params: { path: { school, id: target.id } }, signal,
+          body: { expected_draft_revision: target.revision },
+        })
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof HttpError && error.code === 'wiki_draft_changed') {
+          stale = true
+          source.reset()
+          project()
+        }
+        throw error
+      }
       signal.throwIfAborted()
       work = draft = undefined
       blocked = true

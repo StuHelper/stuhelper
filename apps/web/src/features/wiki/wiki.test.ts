@@ -9,6 +9,7 @@ import type { Schema } from '../../shared/school'
 import { wikiTree } from './api'
 import { wikiFeedback, wikiPath } from './paths'
 import WikiAstRenderer from './WikiAstRenderer.vue'
+import WikiImage from './WikiImage.vue'
 import WikiTreeNav from './WikiTreeNav.vue'
 
 // jsdom has no Worker. Only replace the message transport, using the real WASM.
@@ -111,7 +112,7 @@ function mount(content: () => ReturnType<typeof h>) {
   stop = () => app.unmount()
   return { host, rt }
 }
-function renderPage() {
+function renderPage(uploads?: Map<string, string>) {
   let count = 0
   const revoke = vi.fn()
   vi.stubGlobal('URL', class extends URL {
@@ -124,7 +125,7 @@ function renderPage() {
   })
   vi.stubGlobal('fetch', transport)
   const page = shallowRef(fixture())
-  return { ...mount(() => h(WikiAstRenderer, { page: page.value })), page, transport, revoke }
+  return { ...mount(() => h(WikiAstRenderer, { page: page.value, uploads })), page, transport, revoke }
 }
 
 it('renders every Wiki node via a fixed element set, including both link shapes and nested images', async () => {
@@ -164,6 +165,83 @@ it('renders every Wiki node via a fixed element set, including both link shapes 
   expect(host.querySelector('img[alt="label only"]')).toBeNull()
   expect(host.textContent).not.toContain('redacted')
   expect(host.querySelectorAll('[href^="javascript:"]')).toHaveLength(0)
+})
+
+function observeImages() {
+  const callbacks: (() => void)[] = []
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: (entries: { isIntersecting: boolean }[]) => void, options: IntersectionObserverInit) {
+      expect(options.rootMargin).toBe('300px')
+      callbacks.push(() => callback([{ isIntersecting: true }]))
+    }
+    observe() {}
+    disconnect() {}
+  })
+  return callbacks
+}
+
+it('reserves image space and fetches only near the viewport, even across a late callback after denial', async () => {
+  const callbacks = observeImages()
+  const { page, host, transport, revoke, rt } = renderPage()
+  page.value = { ...page.value, images: [{ ...page.value.images[0], width: 640, height: 360 }] }
+  await vi.waitFor(() => expect(callbacks).toHaveLength(2))
+  expect(host.querySelector<HTMLElement>('.wiki-body [role=status]')?.style.aspectRatio).toBe('640 / 360')
+  expect(transport).not.toHaveBeenCalled()
+  callbacks[0]()
+  await vi.waitFor(() => expect(host.querySelector('img')?.width).toBe(640))
+  expect(host.querySelector('img')?.height).toBe(360)
+  transport.mockResolvedValueOnce(new Response(null, { status: 403 }))
+  await expect(rt.http.api().GET('/api/v1/schools')).rejects.toMatchObject({ status: 403 })
+  callbacks[1]()
+  await nextTick()
+  expect(transport.mock.calls.filter(([req]) => req.url.endsWith(path))).toHaveLength(1)
+  expect(revoke).toHaveBeenCalledOnce()
+  expect(host.querySelector('img')).toBeNull()
+  const deferred = host.querySelector<HTMLElement>('.wiki-body > [role=status]')!
+  expect(deferred.textContent).toContain(messages.initial['zh-CN']['wiki.imageFailed'])
+  expect(deferred.textContent).not.toContain(messages.initial['zh-CN']['common.loading'])
+  expect(deferred.style.aspectRatio).toBe('')
+})
+
+it('only re-arms a deferred image for its new path after a session change', async () => {
+  const callbacks = observeImages()
+  const transport = vi.fn<(request: Request) => Promise<Response>>(async () => new Response(null, { status: 404 }))
+  vi.stubGlobal('fetch', transport)
+  const source = shallowRef(path)
+  const { host, rt } = mount(() => h(WikiImage, { path: source.value, alt: 'Map' }))
+  rt.clearSession(false)
+  await nextTick()
+  expect(host.textContent).toContain(messages.initial['zh-CN']['wiki.imageFailed'])
+  source.value = path.replace(revision, revision.replace('4567', '9999'))
+  await nextTick()
+  expect(host.textContent).toContain(messages.initial['zh-CN']['common.loading'])
+  callbacks[0]()
+  await nextTick()
+  expect(transport).not.toHaveBeenCalled()
+  callbacks[1]()
+  await vi.waitFor(() => expect(transport).toHaveBeenCalledOnce())
+  expect(new URL(transport.mock.calls[0][0].url).pathname).toBe(source.value)
+})
+
+it('omits zero image dimensions so the browser can use the intrinsic size', async () => {
+  const { host, page } = renderPage()
+  page.value = { ...page.value, images: [{ ...page.value.images[0], width: 0, height: 0 }] }
+  await vi.waitFor(() => expect(host.querySelector('img')).toBeTruthy())
+  expect(host.querySelector('img[width], img[height]')).toBeNull()
+})
+
+it('retains mounted preview images across text-only edits', async () => {
+  const { page, host, transport, revoke } = renderPage(new Map())
+  await vi.waitFor(() => expect(host.querySelectorAll('img')).toHaveLength(2))
+  const first = host.querySelector('img')
+  const next = fixture()
+  next.nodes[2].text = 'Changed heading'
+  page.value = next
+  await nextTick()
+  expect(host.querySelector('h1')?.textContent).toContain('Changed heading')
+  expect(host.querySelector('img')).toBe(first)
+  expect(revoke).not.toHaveBeenCalled()
+  expect(transport).toHaveBeenCalledTimes(2)
 })
 
 it('releases previews on revision changes, unmount and session loss, and rejects mismatched assets', async () => {

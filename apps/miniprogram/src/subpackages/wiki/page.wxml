@@ -38,7 +38,7 @@
     <block wx:if="{{model.title}}">
       <text class="title">{{msg['wiki.backlinks']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" arrow data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link"/>
-      <text wx:if="{{!busy && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
+      <text wx:if="{{model.backlinksReady && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
       <t-dialog visible="{{model.flag}}" title="{{msg['wiki.report']}}" confirm-btn="{{msg['common.submit']}}" cancel-btn="{{msg['common.cancel']}}" data-action="report" bind:confirm="act" bind:cancel="cancelReport">
         <view slot="content">
           <text>{{model.title}} · {{model.version}}</text>

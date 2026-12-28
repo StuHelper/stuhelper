@@ -35,6 +35,7 @@
       </view>
       <text wx:for="{{model.details.fields}}" wx:key="key" class="body">{{item.label}} · {{item.value}}</text>
       <t-button wx:for="{{model.task.preview.attachments}}" wx:key="filename" disabled="{{!item.preview_url}}" data-index="{{index}}" data-action="preview" bind:tap="act" variant="outline">{{item.filename}}</t-button>
+      <canvas wx:if="{{model.task.module === 'wiki' && model.task.preview.attachments.length}}" type="2d" id="task-image-0" style="width: 100%; height: {{model.previewHeight || 1}}px;"/>
     </view>
     <view class="card" wx:if="{{model.actions.length || model.reveal || model.author}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">

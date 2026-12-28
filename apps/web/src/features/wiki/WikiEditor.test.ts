@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, ref } from 'vue'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
+import { hasLeaveWarning } from '../../shared/composables/leave'
 import WikiEditor from './WikiEditor.vue'
 import WikiCodeMirror from './WikiCodeMirror.vue'
 import WikiMarkdown from './WikiMarkdown.vue'
@@ -62,8 +63,8 @@ it('keeps cleanup available without edit-context during account closure, even af
       return Response.json({
         edit_mode: 'review_required',
         items: [
-          { short_code: code, draft_id: 'draft' },
-          { short_code: code, submission_id: 'proposal' },
+          { short_code: code, draft_id: 'draft', draft_revision: 3, title: 'Private note', updated_at: '2026-01-01T00:00:00Z' },
+          { short_code: code, submission_id: 'proposal', title: 'Proposal', updated_at: '2026-01-01T00:00:00Z' },
         ],
       })
     if (path.endsWith('/withdraw')) {
@@ -82,6 +83,7 @@ it('keeps cleanup available without edit-context during account closure, even af
   const host = mount(() => h(WikiEditor, { school, code }), '2099-01-01T00:00:00Z')
   await vi.waitFor(() => expect(host.querySelector('[role=alert] button')).toBeTruthy())
   expect(paths.some((path) => path.endsWith('/edit-context'))).toBe(false)
+  expect(host.querySelector('[role=alert] button')?.textContent).toContain(messages.initial['zh-CN']['common.retry'])
   host.querySelector<HTMLButtonElement>('[role=alert] button')!.click()
   const withdraw = () => host.querySelector<HTMLButtonElement>('[data-testid=wiki-proposal] button')
   await vi.waitFor(() => expect(withdraw()).toBeTruthy())
@@ -135,6 +137,36 @@ it('keeps CodeMirror edits and externally loaded drafts in sync', async () => {
   value.value = 'updated draft'
   await nextTick()
   expect(host.querySelector('.cm-content')?.textContent).toBe('updated draft')
+})
+
+it('drops the unsaved warning when a 403 clears the editor', async () => {
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const path = new URL(request.url).pathname
+    if (path.endsWith('/edit-context'))
+      return Response.json({
+        edit_mode: 'review_required',
+        can_edit: true,
+        can_submit_review: true,
+        page_revision: 1,
+        markdown: 'Original',
+        revision: { title: 'Title', id: 'base' },
+      })
+    if (path.endsWith('/submissions')) return Response.json({ code: 'forbidden' }, { status: 403 })
+    if (path.endsWith('/workspace')) return Response.json({ items: [] })
+    if (path.endsWith('/tree')) return Response.json({ sections: [], pages: [] })
+    if (path.endsWith('/preview')) return Response.json({ images: [], resolved_links: [], nodes: [], toc: [] })
+    return Response.json([])
+  })
+  const host = mount(() => h(WikiEditor, { school, code }))
+  await vi.waitFor(() => expect(host.querySelector('textarea')).toBeTruthy())
+  const summary = host.querySelector<HTMLInputElement>('[name=summary]')!
+  summary.value = 'unsaved'
+  summary.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+  expect(hasLeaveWarning()).toBe(true)
+  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(host.querySelector('form')).toBeNull())
+  expect(hasLeaveWarning()).toBe(false)
 })
 
 it.each(['wiki_base_changed', 'wiki_page_changed'])(

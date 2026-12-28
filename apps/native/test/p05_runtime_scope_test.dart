@@ -681,13 +681,19 @@ void main() {
     'successful boxes and slivers are protected without covering global chrome or errors',
     (t) async {
       final f = MobileFixture();
-      var failed = false;
+      var failed = false, enabled = false;
       final ext = StuHelperNativeExtension(
         id: 'sample',
         overlayBuilder: (_, child) =>
             KeyedSubtree(key: const ValueKey('global'), child: child),
-        protectedContentBuilder: (_, child, {required sliver}) =>
-            KeyedSubtree(key: ValueKey('protected-$sliver'), child: child),
+        protectedContentBuilder:
+            (_, child, {required sliver, required active}) {
+              enabled = active;
+              return KeyedSubtree(
+                key: ValueKey('protected-$sliver'),
+                child: child,
+              );
+            },
         routes: {
           for (final sliver in [false, true])
             'detail$sliver': AppRouteMeta(
@@ -713,6 +719,8 @@ void main() {
         router.go('/me/detail$sliver');
         await t.pumpAndSettle();
         final local = find.byKey(ValueKey('protected-$sliver'));
+        expect(enabled, isTrue);
+        final element = t.element(local);
         expect(
           find.descendant(of: local, matching: find.text('body')),
           findsOneWidget,
@@ -722,11 +730,11 @@ void main() {
           findsNothing,
         );
         await tapKey(t, 'tab-campus');
-        expect(
-          find.byKey(ValueKey('protected-$sliver'), skipOffstage: false),
-          findsNothing,
-        );
+        expect(enabled, isFalse);
+        expect(element.mounted, isTrue);
         await tapKey(t, 'tab-me');
+        expect(enabled, isTrue);
+        expect(t.element(local), same(element));
         f.session.http.invalidateAuthorization();
         await t.pumpAndSettle();
         expect(local, findsNothing);

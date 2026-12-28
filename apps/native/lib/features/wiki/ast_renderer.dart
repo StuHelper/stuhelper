@@ -169,6 +169,8 @@ class WikiAstRenderer extends StatelessWidget {
     final c = context, theme = Theme.of(c), colors = theme.colorScheme;
     final styles = theme.textTheme;
     final nested = document.nested;
+    // Retained readers must drop private image bytes while offstage.
+    final showImages = TickerMode.valuesOf(context).enabled;
 
     InlineSpan inline(WikiNode n) {
       final children = nested(n);
@@ -193,7 +195,8 @@ class WikiAstRenderer extends StatelessWidget {
       );
       switch (n.type) {
         case WikiNodeType.image:
-          final image = document.images.render(n);
+          if (!showImages) return const TextSpan();
+          final image = document.images.render(n, c.session.http.locale);
           if (image == null) return TextSpan(text: n.alt ?? '');
           return WidgetSpan(child: image);
         case WikiNodeType.link:

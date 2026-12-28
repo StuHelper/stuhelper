@@ -26,6 +26,7 @@ type Run = {
   leave?: boolean
   unavailable?: boolean
   image?: string
+  ratio?: string
   alt?: string
 }
 type Cell = { index: number; align: string; runs: Run[] }
@@ -160,6 +161,7 @@ export async function article(page: Article, unavailable: string, signal?: Abort
           runs.push({
             index: node.index,
             image: binding.asset.asset_id,
+            ratio: asset.width && asset.height ? asset.width + ' / ' + asset.height : undefined,
             text: '',
             alt: node.alt ?? '',
             action,

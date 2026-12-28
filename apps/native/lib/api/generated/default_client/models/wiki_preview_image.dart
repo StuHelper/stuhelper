@@ -9,8 +9,10 @@ class WikiPreviewImage {
   const WikiPreviewImage({
     required this.assetId,
     required this.filename,
+    this.height,
     required this.mimeType,
     required this.sizeBytes,
+    this.width,
   });
 
   factory WikiPreviewImage.fromJson(Map<String, Object?> json) => _$WikiPreviewImageFromJson(json);
@@ -20,6 +22,14 @@ class WikiPreviewImage {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String filename;
+
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: WikiPreviewImage._read_height,
+    toJson: WikiPreviewImage._write_height,
+  )
+  final int? height;
 
   @JsonKey(name: "mime_type", required: true, disallowNullValue: true)
   final String mimeType;
@@ -33,9 +43,25 @@ class WikiPreviewImage {
   )
   final int sizeBytes;
 
+  @JsonKey(
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: WikiPreviewImage._read_width,
+    toJson: WikiPreviewImage._write_width,
+  )
+  final int? width;
+
+  static int? _read_height(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_height(int? value) => value;
+
   static int _read_sizeBytes(Object? value) => _readJsonInteger(value);
 
   static Object? _write_sizeBytes(int value) => value;
+
+  static int? _read_width(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_width(int? value) => value;
 
   Map<String, Object?> toJson() => _$WikiPreviewImageToJson(this);
 }

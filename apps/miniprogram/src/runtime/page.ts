@@ -265,18 +265,20 @@ const blank = () => ({
 // arrays/objects, and keep subsequent controls independent of the article body.
 function patchModel(page: Binding, patch: Data, ready?: () => void) {
   const encoder = new TextEncoder()
+  const context = page.context
+  const batches: Data[] = []
   let batch: Data = {}
   let size = 0
   function add(path: string, value: unknown) {
     const length = encoder.encode(JSON.stringify(value) ?? '').byteLength + path.length + 5
     if (size + length > 192000 && size) {
-      page.setData(batch)
+      batches.push(batch)
       batch = {}
       size = 0
     }
     if (length > 192000 && value && typeof value === 'object') {
       const array = Array.isArray(value)
-      page.setData({ [path]: array ? [] : {} })
+      batches.push({ [path]: array ? [] : {} })
       for (const [key, child] of Object.entries(value))
         add(array ? path + '[' + key + ']' : path + '.' + key, child)
     } else {
@@ -284,8 +286,20 @@ function patchModel(page: Binding, patch: Data, ready?: () => void) {
       size += length
     }
   }
-  for (const [key, value] of Object.entries(patch)) add('model.' + key, value)
-  page.setData(batch, ready)
+  const entries = Object.entries(patch)
+  for (const [key, value] of entries) {
+    // Dotted keys already refer to a field in the caller's model.
+    if (!key.includes('.') && page.model) page.model[key] = value
+    add('model.' + key, value)
+  }
+  if (size) batches.push(batch)
+  function send(index: number) {
+    if (page.context !== context || context?.signal.aborted) return
+    if (index && entries.some(([key, value]) => !key.includes('.') && page.model?.[key] !== value)) return
+    if (index === batches.length) return ready?.()
+    page.setData(batches[index], () => send(index + 1))
+  }
+  send(0)
 }
 
 function projectFailure(page: Binding) {
@@ -580,7 +594,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         this.query,
         (patch, ready) => {
           const { form, flags, ...data } = patch
-          Object.assign(model, data)
+          if (!options.incremental) Object.assign(model, data)
           if (form) this.setData({ form, flags }, ready)
           else if (options.incremental) patchModel(this, data, ready)
           else if (name === 'feed' && Object.hasOwn(data, 'images'))

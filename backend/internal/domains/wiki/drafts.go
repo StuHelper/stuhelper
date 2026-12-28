@@ -36,6 +36,12 @@ type createDraftInput struct {
 	PagePath
 	WikiKey
 }
+type deleteDraftInput struct {
+	WikiPrivatePath
+	Body struct {
+		Expected int32 `json:"expected_draft_revision" minimum:"1"`
+	}
+}
 type saveDraftInput struct {
 	WikiPrivatePath
 	Body struct {
@@ -294,7 +300,7 @@ func (r routes) saveDraft(ctx context.Context, in *saveDraftInput) (*output[Wiki
 		if n != 1 {
 			return changed("draft_changed")
 		}
-		removed, err := q.WikiDetachDraftImages(ctx, d.ID)
+		removed, err := q.WikiDetachDraftImages(ctx, sqlc.WikiDetachDraftImagesParams{ID: d.ID, Assets: doc.Assets})
 		if err != nil {
 			return err
 		}
@@ -311,14 +317,14 @@ func (r routes) saveDraft(ctx context.Context, in *saveDraftInput) (*output[Wiki
 	})
 	return reply(out, err)
 }
-func (r routes) deleteDraft(ctx context.Context, in *WikiPrivatePath) (*struct{}, error) {
+func (r routes) deleteDraft(ctx context.Context, in *deleteDraftInput) (*struct{}, error) {
 	err := pgx.BeginFunc(ctx, r.Pool(), func(tx pgx.Tx) error {
 		uid := app.Current(ctx).ID
 		if err := app.LockUserInTx(ctx, tx, uid, app.UserAllowClosing); err != nil {
 			return err
 		}
 		q := sqlc.New(tx)
-		d, err := myDraft(ctx, q, *in)
+		d, err := myDraft(ctx, q, in.WikiPrivatePath)
 		if err != nil {
 			return err
 		}
@@ -326,8 +332,12 @@ func (r routes) deleteDraft(ctx context.Context, in *WikiPrivatePath) (*struct{}
 		if err != nil {
 			return err
 		}
-		if _, err = q.WikiDeleteDraft(ctx, sqlc.WikiDeleteDraftParams{ID: d.ID, Uid: uid}); err != nil {
+		n, err := q.WikiDeleteDraft(ctx, sqlc.WikiDeleteDraftParams{ID: d.ID, Uid: uid, Expected: in.Body.Expected})
+		if err != nil {
 			return err
+		}
+		if n != 1 {
+			return changed("draft_changed")
 		}
 		if err = q.WikiDiscardShells(ctx, []string{p.ID}); err != nil {
 			return err

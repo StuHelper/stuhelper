@@ -1,3 +1,9 @@
+-- name: WikiModerationSections :many
+SELECT jsonb_build_object('id',w.id,'slug',w.slug,'names',w.names)::jsonb
+FROM core.wiki_sections w JOIN core.schools s ON s.id=w.school_id
+WHERE s.slug=sqlc.arg(school) AND ('*'=ANY(@groups::text[]) OR 'wiki.'||w.id::text=ANY(@groups::text[]))
+ORDER BY w.sort_order,w.id;
+
 -- name: WikiAdminSections :many
 SELECT (to_jsonb(w)-'school_id'||jsonb_build_object('page_count',count(p.id),'new_count',count(*) FILTER(WHERE p.state='new'),
  'published_count',count(*) FILTER(WHERE p.state='published'),'hidden_count',count(*) FILTER(WHERE p.state='hidden'),

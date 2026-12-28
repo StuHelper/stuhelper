@@ -272,7 +272,7 @@ it('creates the draft on a published page and reuses an uncertain submission key
 
 it('keeps personal cleanup available during account closure without loading edit context', async () => {
   const { binding, requests, perform, state } = await mount('wikiEditor', { code, proposal: proposal.id }, ({ path }) => {
-    if (path === '/me/workspace') return { data: { ...workspace, items: [item, { short_code: code, draft_id: draft.id }] } }
+    if (path === '/me/workspace') return { data: { ...workspace, items: [item, { short_code: code, draft_id: draft.id, draft_revision: 4 }] } }
     if (path.endsWith(proposal.id)) return { data: proposal }
     if (path.endsWith('/withdraw')) return { data: { id: proposal.id } }
     if (path.endsWith(draft.id)) return { status: 204, data: {} }
@@ -284,13 +284,14 @@ it('keeps personal cleanup available during account closure without loading edit
   expect(requests.filter((r) => r.method !== 'GET').map((r) => [r.method, r.path])).toEqual([
     ['POST', '/me/submissions/' + proposal.id + '/withdraw'], ['DELETE', '/me/drafts/' + draft.id],
   ])
+  expect(requests.find((r) => r.method === 'DELETE')?.body).toEqual({ expected_draft_revision: 4 })
   expect(requests.some((r) => r.path.endsWith('/edit-context'))).toBe(false)
   binding.onUnload()
 })
 
 it('reads more reports only at the requested school, and clears them on denial', async () => {
   const { binding, perform, state, clearViews, byPath } = await mount('wikiWorkspace', {}, ({ path, query }) => {
-    if (path === '/me/workspace') return { data: { ...workspace, items: [item, { short_code: code, draft_id: draft.id }] } }
+    if (path === '/me/workspace') return { data: { ...workspace, items: [item, { short_code: code, draft_id: draft.id, draft_revision: 4 }] } }
     if (path === '/me/reports') return { data: {
       items: [{ id: id(query.has('cursor') ? 2 : 1), title: 'Report', decision_action: 'hide' }],
       next_cursor: query.has('cursor') ? undefined : 'next+1',
@@ -527,7 +528,7 @@ it('honors cancellation and explicit confirmation on the rendered draft delete b
   tap()
   binding.accept()
   await vi.waitFor(() => expect(byPath('/me/drafts/' + draft.id)).toHaveLength(1))
-  expect(byPath('/me/drafts/' + draft.id)[0].method).toBe('DELETE')
+  expect(byPath('/me/drafts/' + draft.id)[0]).toMatchObject({ method: 'DELETE', body: { expected_draft_revision: 1 } })
   expect(state['model.draft']).toBe(false)
   binding.onUnload()
 })
@@ -563,5 +564,30 @@ it('retries an uncertain submission after a rebase without rewriting the draft o
   expect(sends).toHaveLength(2)
   expect(sends[1].body).toEqual(sends[0].body)
   expect(sends[1].key).toBe(sends[0].key)
+  binding.onUnload()
+})
+
+it('keeps stale draft text and requires a fresh read and confirmation after a delete conflict', async () => {
+  let revision = 3
+  const { binding, perform, byPath, state, fill } = await mount('wikiEditor', { code }, ({ path, method }) => {
+    if (path.endsWith('/edit-context')) return { data: { ...context, draft: { ...draft, revision } } }
+    if (method === 'DELETE') {
+      if (revision === 3) {
+        revision++
+        return { status: 409, data: { code: 'wiki_draft_changed' } }
+      }
+      return { status: 204, data: {} }
+    }
+  })
+  fill({ markdown: 'Local changes' })
+  await perform('remove')
+  expect(state['model.stale']).toBe(true)
+  expect(binding.context?.form.markdown).toBe('Local changes')
+  await perform('remove')
+  const writes = () => byPath('/me/drafts/' + draft.id).map((r) => r.body)
+  expect(writes()).toEqual([{ expected_draft_revision: 3 }])
+  await perform('reload')
+  await perform('remove')
+  expect(writes()).toEqual([{ expected_draft_revision: 3 }, { expected_draft_revision: 4 }])
   binding.onUnload()
 })

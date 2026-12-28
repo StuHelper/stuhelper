@@ -278,7 +278,7 @@ func (p *sourcePage) rewrite(s *snapshot, assets map[string]string) (string, doc
 		prev = d.end
 	}
 	b.WriteString(p.Markdown[prev:])
-	body := b.String()
+	body := normalizeLF(b.String())
 	doc, err := render(body)
 	return body, doc, err
 }

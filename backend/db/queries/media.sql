@@ -136,9 +136,9 @@ INSERT INTO core.media_uploads(id,owner_id,school_id,purpose,filename,declared_s
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid
     AND state IN ('ready','uploading')
  RETURNING *,CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END)
- INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state)
+ INSERT INTO core.media_assets(owner_id,school_id,blob_id,purpose,filename,mime_type,size_bytes,sha256,state,staged_width,staged_height)
     SELECT nullif(sqlc.arg(uid)::text,'')::uuid,nullif(sqlc.arg(school_id)::text,'')::uuid,id,sqlc.arg(purpose)::text,sqlc.arg(filename)::text,
-    sqlc.arg(mime)::text,size_bytes,sha256,'staging' FROM ref RETURNING id::text;
+    sqlc.arg(mime)::text,size_bytes,sha256,'staging',nullif(sqlc.arg(width)::int,0),nullif(sqlc.arg(height)::int,0) FROM ref RETURNING id::text;
 
 -- name: CreateSystemMediaAsset :one
 WITH ref AS (UPDATE core.media_blobs SET ref_count=ref_count+1,state='ready',updated_at=now() WHERE id=sqlc.arg(blob)::text::uuid

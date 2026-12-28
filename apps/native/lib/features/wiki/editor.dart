@@ -13,16 +13,30 @@ Widget wikiEditor(BuildContext c) {
       school: school,
       cancelToken: op.cancelToken,
     ),
-    (work, _) =>
-        _Editor(school, code, proposal, work, key: ValueKey(c.session.closing)),
+    (work, reload) => _Editor(
+      school,
+      code,
+      proposal,
+      work,
+      reload,
+      key: ValueKey(c.session.closing),
+    ),
     key: ValueKey((school, code, proposal)),
   );
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor(this.school, this.code, this.proposal, this.work, {super.key});
+  const _Editor(
+    this.school,
+    this.code,
+    this.proposal,
+    this.work,
+    this.reload, {
+    super.key,
+  });
   final String school, code, proposal;
   final WikiWorkspace work;
+  final VoidCallback reload;
   @override
   State<_Editor> createState() => _EditorState();
 }
@@ -70,9 +84,22 @@ class _EditorState extends State<_Editor> {
 
   Iterable<WikiWork> get mine =>
       widget.work.items.where((v) => v.shortCode == code);
-  String? get draftId =>
-      draft?.id ??
-      (edit == null ? mine.map((v) => v.draftId).nonNulls.firstOrNull : null);
+  ({String id, int revision})? get deleteTarget {
+    if (draft case final value?) {
+      return (id: value.id, revision: value.revision);
+    }
+    if (edit != null) return null;
+    final item = mine.where((v) => v.draftId != null).firstOrNull;
+    final id = item?.draftId, revision = item?.draftRevision;
+    if (id == null ||
+        !wikiId.hasMatch(id) ||
+        revision == null ||
+        revision < 1) {
+      return null;
+    }
+    return (id: id, revision: revision);
+  }
+
   String? get proposal {
     final items = mine.map((v) => v.submissionId).nonNulls;
     if (items.contains(widget.proposal)) return widget.proposal;
@@ -434,20 +461,20 @@ class _EditorState extends State<_Editor> {
   }
 
   Future<void> remove() async {
-    final id = draftId;
+    final target = deleteTarget;
     if (locked ||
-        id == null ||
-        !wikiId.hasMatch(id) ||
+        target == null ||
         !await confirm(context, 'me.deleteDraftConfirm') ||
         !active ||
         locked ||
-        id != draftId) {
+        target != deleteTarget) {
       return;
     }
     await run(() async {
       await api.deleteMyWikiDraft(
         school: school,
-        id: id,
+        id: target.id,
+        body: DeleteDraftInputBody(expectedDraftRevision: target.revision),
         cancelToken: action.cancelToken,
       );
       final published = edit?.revision != null;
@@ -680,7 +707,9 @@ class _EditorState extends State<_Editor> {
   }
 
   Future<void> retry() async {
-    if (retryWrite case final task?) {
+    if (session.closing) {
+      widget.reload();
+    } else if (retryWrite case final task?) {
       await run(task);
     } else if (refreshingConflict) {
       await run(() => load(keep: true));
@@ -698,7 +727,7 @@ class _EditorState extends State<_Editor> {
     final id = proposal,
         mode = edit?.editMode.value ?? widget.work.editMode.value;
     final retrying = retryWrite != null;
-    final hasDraft = wikiId.hasMatch(draftId ?? '');
+    final hasDraft = deleteTarget != null;
     final canReload =
         stale ||
         refreshingConflict ||

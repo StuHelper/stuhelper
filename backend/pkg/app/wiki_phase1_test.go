@@ -183,6 +183,9 @@ func TestWikiReadAndSearch(t *testing.T) {
 			gate.deny = ""
 		}
 	}
+	if p.Images[0].Width != 12 || p.Images[0].Height != 8 {
+		t.Fatal(p.Images)
+	}
 	img := strings.TrimPrefix(p.Images[0].URL, "/api/v1/")
 	stream := m.do("GET", img, "", 200)
 	if !bytes.Equal(stream.Body.Bytes(), f.in.Images["assets/map.png"].Data) || stream.Header().Get("Cache-Control") != "no-store" || stream.Header().Get("X-Content-Type-Options") != "nosniff" || !strings.Contains(stream.Header().Get("Content-Security-Policy"), "sandbox") {
@@ -426,4 +429,27 @@ func TestWikiSuppressionAndAuditedHistory(t *testing.T) {
 	if strings.Contains(m.do("GET", wikiBase+"tree", "", 200).Body.String(), p.ID) {
 		t.Fatal("removed parent exposed")
 	}
+}
+
+func TestWikiImportReusedParentDepth(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	for i := 1; i <= 4; i++ {
+		key := fmt.Sprintf("level%d", i)
+		parent := ""
+		if i > 1 {
+			parent = fmt.Sprintf("level%d", i-1)
+		}
+		f.in.Pages = append(f.in.Pages, WikiImportPage{SourceKey: key, ParentSourceKey: parent, SectionSlug: "life", Title: key, Summary: key, Markdown: "line\r\nnext\rlast"})
+	}
+	if _, err := ImportWikiSnapshot(t.Context(), f.root.api, f.in); err != nil {
+		t.Fatal(err)
+	}
+	f.count(4, "SELECT count(*) FROM core.wiki_revisions WHERE markdown=$1", "line\nnext\nlast")
+	f.exec("UPDATE core.wiki_pages SET parent_id=(SELECT page_id FROM core.wiki_revisions WHERE title='level4') WHERE id=$1", f.rootPage.ID)
+	f.in.Pages = append(f.in.Pages[:2], WikiImportPage{SourceKey: "deep", ParentSourceKey: "child", SectionSlug: "life", Title: "deep", Summary: "deep", Markdown: "deep"})
+	if _, err := ImportWikiSnapshot(t.Context(), f.root.api, f.in); err == nil {
+		t.Fatal("accepted a seventh level under a moved parent")
+	}
+	f.count(0, "SELECT count(*) FROM core.wiki_revisions WHERE title='deep'")
 }

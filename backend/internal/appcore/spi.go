@@ -66,6 +66,9 @@ type RoutePolicy struct {
 	AllowNoOrigin bool
 	// Member routes resolve school from {school}, or require EligibilitySchoolResolver.
 	EligibilityAction EligibilityAction
+	// AlternativePermissions only admit additional callers to a resource-scoped
+	// admin GET. The handler must recheck the matching grant for each resource.
+	AlternativePermissions []string
 }
 
 type Principal struct {
@@ -371,8 +374,9 @@ type OverviewProvider interface {
 }
 
 // PublishedWikiReader reads current, checked revisions. Missing or stale pairs
-// are omitted by Lookup. List and Check always fingerprint the whole school.
-// Check verifies every dependency, or only reads the fingerprint for an empty batch.
+// are omitted by Lookup. List fingerprints the whole school. Check verifies
+// only the exact dependencies and returns an empty fingerprint unless the
+// caller supplies a fingerprint, in which case it also checks the manifest.
 // All UUID fields use canonical lowercase text. UUID inputs are case-insensitive.
 type PublishedWikiReader interface {
 	ListPublishedWiki(ctx context.Context, scope PublishedWikiScope) (entries []PublishedWikiEntry, fingerprint string, err error)
@@ -386,6 +390,7 @@ type PublishedWikiReader interface {
 // (CampusSlug == ""), excluding other campuses. An empty SectionID covers all sections.
 type PublishedWikiScope struct {
 	SchoolID, CampusSlug, SectionID string
+	Fingerprint                     string // Optional expected school fingerprint for CheckPublishedWiki.
 }
 
 type WikiRevisionRef struct {
@@ -445,13 +450,14 @@ type UnverifiedRelatedPage struct {
 }
 
 type ContentLifecycleEvent struct {
-	Module     string
-	Action     string
-	SchoolID   string
-	TargetKind string
-	TargetID   string
-	AuthorID   string
-	RevisionID string // Wiki revision affected by the action, possibly historical.
+	Module              string
+	Action              string
+	SchoolID            string
+	TargetKind          string
+	TargetID            string
+	AuthorID            string
+	RevisionID          string   // Wiki revision affected by the action, possibly historical.
+	AffectedRevisionIDs []string // On suppression, includes the target and revisions whose checks were revoked.
 }
 
 // ContentEventObserver observes content publication/moderation transitions inside the write transaction.

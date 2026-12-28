@@ -4,6 +4,7 @@ import type { Schema } from '../../runtime/session'
 export function needsCategory(action: string, spec?: Schema['KindSpec'], module?: Module) {
   if (!spec && module === 'community') return false
   if (spec?.kind === 'wiki_submit' && action === 'approve') return false
+  if (spec?.module === 'wiki' && action === 'reject') return false
   if (spec?.quick_approve && action === spec.quick_approve) return false
   return (
     ['hide', 'reject', 'remove', 'archive'].includes(action) || (!!spec && action === 'approve')
@@ -27,6 +28,8 @@ export function validDecision(
       VIOLATION_CATEGORIES.some((code) => code === form.category))
   )
 }
+export const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+
 export function context(query: Record<string, string>) {
   if (!['groups', 'reviews', 'resources', 'community', 'wiki'].includes(query.module)) return
   let target: Target
@@ -37,7 +40,7 @@ export function context(query: Record<string, string>) {
   }
   if (
     !target ||
-    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(target.id) ||
+    !uuid.test(target.id) ||
     target.id !== query.target_id ||
     target.school !== query.school ||
     !/^[a-z0-9][a-z0-9-]{1,47}$/.test(target.school || '') ||

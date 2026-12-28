@@ -138,3 +138,51 @@ it('reads exactly 4 MiB then only the tail from the native filesystem', async ()
     ['tmp', undefined, size, 13],
   ])
 })
+
+it('merges DownloadTask challenge headers, rotates once and releases temporary files', async () => {
+  const unlink = vi.fn(), challenge = vi.fn(async (response: Response) => {
+    expect(response.headers.get('X-Guard-Challenge')).toBe('mode=member')
+    expect(response.headers.get('X-Guard-Reason')).toBe('download')
+    return 'retry' as const
+  })
+  const headers: string[] = []
+  type Bridge = import('@stuhelper/client-core/miniprogram').WechatFileBridge
+  vi.stubGlobal('wx', {
+    setStorageSync: vi.fn(),
+    removeStorageSync: vi.fn(),
+    getFileSystemManager: () => ({ unlink }),
+    openDocument: vi.fn(),
+    downloadFile(o: Parameters<Bridge['downloadFile']>[0]) {
+      const index = headers.length
+      headers.push(o.header.Authorization)
+      let emit: ((event: { header: Record<string, string> }) => void) | undefined
+      queueMicrotask(() => {
+        if (!index) emit?.({ header: { 'x-guard-challenge': 'mode=member' } })
+        o.success({
+          tempFilePath: 'temporary-' + index,
+          header: { 'X-Guard-Reason': 'download' },
+          statusCode: [403, 401, 200][index],
+        })
+        o.complete()
+      })
+      return { abort: vi.fn(), onHeadersReceived(fn: typeof emit) { emit = fn } }
+    },
+    request(o: WechatRequestOptions) {
+      send(o, 200, { access_token: 'new', refresh_token: 'next' })
+      return { abort: vi.fn() }
+    },
+  })
+  const { registerMiniProgramExtensions } = await import('./extensions')
+  registerMiniProgramExtensions([{ id: 'test', guardChallengeHandler: challenge }])
+  const { session } = await import('./session')
+  const { PreviewFiles } = await import('./files')
+  session.access = 'old'
+  session.refresh = 'initial'
+  const files = new PreviewFiles()
+  await files.open('/api/v1/admin/resources/versions/a/files/b/preview', 'application/pdf', 1)
+  expect(challenge).toHaveBeenCalledOnce()
+  expect(headers).toEqual(['Bearer old', 'Bearer old', 'Bearer new'])
+  expect(unlink).toHaveBeenCalledTimes(2)
+  files.clear()
+  expect(unlink).toHaveBeenCalledTimes(3)
+})

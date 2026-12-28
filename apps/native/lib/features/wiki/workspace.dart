@@ -190,7 +190,7 @@ class _ProposalState extends State<_Proposal> {
           box(
             Tile(
               [
-                c.tr('wiki.wiki_submit'),
+                c.tr('quick.taskKind.wiki_submit'),
                 item.ticketNo,
                 c.tr(_decision(item.decisionAction, item.state)),
               ].join(' · '),
@@ -200,7 +200,7 @@ class _ProposalState extends State<_Proposal> {
                 c.date(item.submittedAt),
               ].whereType<String>().join(' · '),
               menu: IconButton(
-                tooltip: c.tr('wiki.wiki_submit'),
+                tooltip: c.tr('quick.taskKind.wiki_submit'),
                 icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
                 onPressed: () => setState(() => expanded = !expanded),
               ),

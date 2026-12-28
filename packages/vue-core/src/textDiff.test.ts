@@ -40,11 +40,12 @@ let cleanup: (() => void) | undefined
 afterEach(() => {
   cleanup?.()
   cleanup = undefined
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
-function mount(before: string, after: string) {
+function mount(before: string, after: string, editing = false) {
   const value = ref(after)
-  const root = defineComponent(() => () => h(TextDiffView, { before, after: value.value }))
+  const root = defineComponent(() => () => h(TextDiffView, { before, after: value.value, editing }))
   const app = createShell(
     root,
     [{ path: '/', component: root, meta: { title: 'diff' } }],
@@ -66,6 +67,34 @@ it('folds and expands context and treats all input as text', () => {
   expect(details.querySelector('pre')?.textContent).toBe('shared\n'.repeat(9))
   expect(host.querySelector('script')).toBeNull()
   expect(host.querySelector('ins')?.textContent).toBe('<script>alert(1)</script>')
+})
+it('debounces edits and retains the previous result until the next worker reply', async () => {
+  vi.useFakeTimers()
+  const postMessage = vi.fn()
+  let reply!: (id: number, text: string) => void
+  vi.stubGlobal('Worker', class {
+    onmessage!: (event: { data: unknown }) => void
+    postMessage = postMessage
+    constructor() {
+      reply = (id, text) => this.onmessage({ data: { id, blocks: [{ kind: 'context', text }] } })
+    }
+    terminate() {}
+  })
+  const { host, value } = mount('base', 'first', true)
+  reply(1, 'first')
+  value.value = 'draft'
+  await nextTick()
+  vi.advanceTimersByTime(200)
+  value.value = 'final'
+  await nextTick()
+  vi.advanceTimersByTime(249)
+  expect(postMessage).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(1)
+  expect(postMessage).toHaveBeenLastCalledWith({ id: 2, before: 'base', after: 'final' })
+  expect(host.textContent).toBe('first')
+  reply(2, 'final')
+  await nextTick()
+  expect(host.textContent).toBe('final')
 })
 it('ignores late worker replies and terminates on disposal', async () => {
   const terminate = vi.fn()

@@ -6,16 +6,18 @@ import {
   HttpError,
   moderate,
   moderationCase,
+  wikiSectionName,
   type Module,
   type Action,
 } from '@stuhelper/client-core'
 import { api, http, mutation } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
+import { imageCanvas } from '../../runtime/image-canvas'
 import { access, session, type Schema } from '../../runtime/session'
 import { options, violations, type View } from '../../runtime/page'
 import { go } from '../../runtime/routes'
 import { compareText, type DiffBlock } from '@stuhelper/client-core/text-diff'
-import { context, needsCategory, validDecision, validReason } from './rules'
+import { context, needsCategory, uuid, validDecision, validReason } from './rules'
 
 export function queue(v: View, quick = false) {
   const user = session.principal
@@ -58,6 +60,17 @@ export function queue(v: View, quick = false) {
         group_id: module === 'wiki' ? group_id : undefined,
       })
   }
+  const sections = new Map<string, Map<string, Schema['ModerationSection']>>()
+  async function loadSections(school: string) {
+    if (!school || sections.has(school)) return
+    const result = await api().GET('/api/v1/admin/schools/{school}/wiki/moderation/sections', {
+      signal: v.signal, params: { path: { school } },
+    }).catch(() => undefined)
+    v.signal.throwIfAborted()
+    if (result?.data) sections.set(school, new Map(result.data.items.map((item) => ['wiki.' + item.id, item])))
+  }
+  const boardName = (school: string, group: string) =>
+    wikiSectionName(sections.get(school)?.get(group), ui.loadedLocale) || t('wiki.section')
   let rows: Schema['Task'][] = []
   let specs: Schema['KindSpec'][] = []
   let index = 0,
@@ -66,6 +79,7 @@ export function queue(v: View, quick = false) {
   let spec: Schema['KindSpec'] | undefined
   let actions: string[] = []
   let revealPath: string | undefined
+  const taskImage = imageCanvas(v, 'task-image')
   let diff: DiffBlock[] = []
   let diffPage = 0
   const expanded = new Set<number>()
@@ -107,11 +121,14 @@ export function queue(v: View, quick = false) {
       diffPages: Math.ceil(diff.length / pageSize),
     })
   }
+  function details(item: Schema['TaskDetail']) {
+    return moderationCase(item, 'quick', (key) => ui.msg[key], wikiSectionName(item.preview.section, ui.loadedLocale))
+  }
   function project() {
     v.set({
       categories: violations(),
       actions: options('quick.', actions),
-      details: task ? moderationCase(task, 'quick', (key) => ui.msg[key]) : null,
+      details: task ? details(task) : null,
     })
     if (diff.length) projectDiff()
   }
@@ -122,6 +139,7 @@ export function queue(v: View, quick = false) {
     task = spec = revealPath = undefined
     actions = []
     v.files.clear()
+    taskImage.clear()
     v.fill({ category: '', decision: '', reason: '' })
     v.set({
       task: null,
@@ -132,6 +150,7 @@ export function queue(v: View, quick = false) {
       actions: [],
       reveal: false,
       preview: null,
+      previewHeight: 0,
       destructive: false,
       empty: false,
     })
@@ -249,7 +268,7 @@ export function queue(v: View, quick = false) {
         preview: diff.length ? { ...preview, original_body: '', proposed_body: '' } : preview,
       },
       tickets: quick ? rows.map(({ id, ticket_no }) => ({ id, ticket_no })) : [],
-      details: moderationCase(item, 'quick', (key) => ui.msg[key]),
+      details: details(item),
       reveal: !!revealPath,
       actions: options('quick.', actions),
       first: index === 0,
@@ -287,6 +306,8 @@ export function queue(v: View, quick = false) {
     })
     v.signal.throwIfAborted()
     specs = data!.kinds
+    if (!quick && grants.some((g) => g.school === filter.school && g.module === 'wiki' && g.group_id !== '*'))
+      await loadSections(filter.school)
     v.set({
       waiting: data!.waiting,
       boards: [
@@ -297,14 +318,14 @@ export function queue(v: View, quick = false) {
               .filter((g) => g.school === filter.school && g.group_id.startsWith('wiki.'))
               .map((g) => g.group_id),
           ),
-          (value) => ({ value, label: value.slice(5) }),
+          (value) => ({ value, label: boardName(filter.school, value) }),
         ),
       ],
       scope: [
         filter.school || t('common.all'),
         filter.campus,
         filter.module && t('quick.modules.' + filter.module),
-        filter.group_id,
+        filter.group_id && boardName(filter.school, filter.group_id),
       ]
         .filter(Boolean)
         .join(' · '),
@@ -406,8 +427,36 @@ export function queue(v: View, quick = false) {
       v.set({ destructive: needsCategory(value, spec, source?.module) })
     },
     async preview({ index }: Record<string, string>) {
-      const file = task?.preview.attachments?.[Number(index)]
-      if (file?.preview_url) await v.preview(file.preview_url, file.mime_type, file.size_bytes)
+      const item = task
+      const file = item?.preview.attachments?.[Number(index)]
+      if (!item || !file?.preview_url || !current()) return
+      if (item.module !== 'wiki') return v.preview(file.preview_url, file.mime_type, file.size_bytes)
+      const { school, id } = item
+      const asset_id = file.preview_url.split('/').pop() ?? ''
+      if (
+        !uuid.test(asset_id) || !uuid.test(id) || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(school) ||
+        file.preview_url !== `/api/v1/admin/schools/${school}/wiki/tasks/${id}/images/${asset_id}` ||
+        !['image/png', 'image/jpeg'].includes(file.mime_type) ||
+        file.size_bytes <= 0 || file.size_bytes > 20 * 1024 * 1024
+      ) throw new HttpError(400, 'invalid')
+      taskImage.clear()
+      v.set({ previewHeight: 0 })
+      const signal = AbortSignal.any([v.signal, http.binarySignal])
+      const { data, response } = await http.api(undefined, { requireNoStore: true }).GET(
+        '/api/v1/admin/schools/{school}/wiki/tasks/{id}/images/{asset_id}',
+        {
+          params: { path: { school, id, asset_id } }, parseAs: 'arrayBuffer',
+          signal, headers: { 'Cache-Control': 'no-store' },
+        },
+      )
+      signal.throwIfAborted()
+      if (task !== item || !current()) return
+      if (response.status !== 200 || !data || data.byteLength !== file.size_bytes ||
+        response.headers.get('Content-Type')?.split(';')[0] !== file.mime_type ||
+        response.headers.get('X-StuHelper-Delivery-Purpose') !== 'memory_only')
+        throw new HttpError(403, 'forbidden')
+      const height = await taskImage.paint([0], signal, { type: file.mime_type, bytes: data }, 4 * 1024 * 1024)
+      if (current() && item === task && !signal.aborted) v.set({ previewHeight: height })
     },
     async reveal() {
       if (!current() || !revealPath || !validReason(user, v.form.reason))

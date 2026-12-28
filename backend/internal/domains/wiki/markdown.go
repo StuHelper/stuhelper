@@ -153,6 +153,13 @@ func (a anchors) unique(title string) string {
 		}
 	}
 	base := b.String()
+	if len(base) > 256 {
+		end := 256
+		for !utf8.RuneStart(base[end]) {
+			end--
+		}
+		base = strings.TrimRight(base[:end], "-")
+	}
 	if base == "" {
 		base = "section"
 	}

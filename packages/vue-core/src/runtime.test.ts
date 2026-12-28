@@ -933,7 +933,7 @@ it('lets extension routes override matching base paths while preserving other ro
     {
       extensions: [
         {
-          id: 'ee.web',
+          id: 'test.web',
           routes: [
             { path: '/', component: ExtHome, meta: { title: 'common.theme' } },
             { path: '/extra', component: ExtExtra, meta: { title: 'common.cancel' } },

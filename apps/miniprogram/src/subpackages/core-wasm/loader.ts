@@ -1,3 +1,4 @@
+import { HttpError } from '@stuhelper/client-core'
 import {
   createCoreWasmClient,
   type CoreWasmClient,
@@ -27,7 +28,7 @@ function getWxWasm(): WechatWasmNamespace {
     WXWebAssembly === null ||
     typeof WXWebAssembly.instantiate !== 'function'
   ) {
-    throw new Error('WXWebAssembly is unavailable in this WeChat runtime')
+    throw new HttpError(0, 'wechat_wasm_unavailable')
   }
   return WXWebAssembly
 }

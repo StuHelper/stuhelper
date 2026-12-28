@@ -151,3 +151,15 @@ func TestWikiLineStats(t *testing.T) {
 		t.Fatal("budget overflow must have null stats")
 	}
 }
+
+func TestLongHeadingAnchors(t *testing.T) {
+	ids := anchors{}
+	long := strings.Repeat("中", 22000)
+	base := strings.Repeat("中", 85)
+	if ids.unique(long) != base || ids.unique(long+"文") != base+"-2" {
+		t.Fatal("truncate on a UTF-8 boundary before resolving collisions")
+	}
+	if ids.unique(base+" more") != base+"-3" || ids.unique(strings.Repeat("-", 257)) != "section" {
+		t.Fatal("truncated separators must not trail the anchor")
+	}
+}

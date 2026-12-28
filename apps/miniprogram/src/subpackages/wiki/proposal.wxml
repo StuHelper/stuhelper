@@ -1,5 +1,5 @@
 <view class="card" wx:if="{{model.proposal}}">
-  <text class="title">{{msg['wiki.wiki_submit']}} · {{model.proposal.ticket_no}}</text>
+  <text class="title">{{msg['quick.taskKind.wiki_submit']}} · {{model.proposal.ticket_no}}</text>
   <text class="muted">{{msg[model.proposal.label]}} · {{model.proposalDate}}</text>
   <text class="strong">{{model.proposal.title}}</text>
   <text>{{model.proposal.summary}}</text>

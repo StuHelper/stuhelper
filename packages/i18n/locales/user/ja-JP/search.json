@@ -9,7 +9,7 @@
   "search.noMatch": "該当する内容はありません。",
   "search.open": "検索を開く",
   "search.placeholder": "学校、授業、教員、短縮コードを検索",
-  "search.placeholderShort": "授業・教員・学校を検索",
+  "search.placeholderShort": "授業・教員・学校・Wiki 記事を検索",
   "search.recent": "最近見たページ",
   "search.results": "検索結果",
   "search.searching": "検索しています…",

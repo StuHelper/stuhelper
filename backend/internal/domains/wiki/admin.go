@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -168,6 +169,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 		}
 		result = WikiVisibility{WikiImpact(counts), p.State, p.Revision + 1, p.AiHold}
 		revision := p.ActiveRevisionID
+		var affected []string
 		switch b.Action {
 		case "hide":
 			if p.State != "published" {
@@ -203,8 +205,11 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 			if n != 1 {
 				return result, app.Conflict()
 			}
-			if err = q.RevokeWikiChecks(ctx, sqlc.RevokeWikiChecksParams(arg)); err != nil {
+			if affected, err = q.RevokeWikiChecks(ctx, sqlc.RevokeWikiChecksParams(arg)); err != nil {
 				return result, err
+			}
+			if !slices.Contains(affected, revision) {
+				affected = append(affected, revision)
 			}
 			result.AIHold = true
 			if p.State == "published" && revision == p.ActiveRevisionID {
@@ -221,7 +226,7 @@ func (r routes) visibility(ctx context.Context, in *visibilityInput) (*output[Wi
 		if err = q.WikiVisibility(ctx, sqlc.WikiVisibilityParams{Page: p.ID, State: result.State, Hold: result.AIHold}); err != nil {
 			return result, err
 		}
-		if err = r.notifyRevision(ctx, tx, p, b.Action, revision); err != nil {
+		if err = r.notifyRevision(ctx, tx, p, b.Action, revision, affected...); err != nil {
 			return result, err
 		}
 		return result, app.InsertAudit(ctx, tx, uid, app.AuditEvent{Action: "wiki." + b.Action, Kind: "wiki_page", Target: p.ID, Scope: scope(p),

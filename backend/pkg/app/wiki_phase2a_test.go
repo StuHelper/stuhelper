@@ -92,6 +92,7 @@ func TestWiki2Edit(t *testing.T) {
 	if reuse.Asset == asset.Asset || reuse.Asset == "" {
 		t.Fatal(asset, reuse)
 	}
+	f.count(1, "SELECT count(*) FROM core.media_assets WHERE id=$1 AND staged_width=16 AND staged_height=12", reuse.Asset)
 	apng := bytes.Join([][]byte{data[:33], {0, 0, 0, 8, 'a', 'c', 'T', 'L', 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0}, data[33:]}, nil)
 	wikiUpload(m, apng, false, 415)
 	wikiUpload(m, testPNGBytes(t, 8193, 1, color.RGBA{A: 255}), false, 415)
@@ -99,7 +100,7 @@ func TestWiki2Edit(t *testing.T) {
 	preview := fmt.Sprintf(`{"short_code":%q,"markdown":%q}`, p.ShortCode, md)
 	a.do("POST", wikiBase+"preview", preview, 422)
 	pre := decode[wiki.WikiPreview](t, m.do("POST", wikiBase+"preview", preview, 200))
-	if len(pre.Images) != 1 || len(pre.Links) != 1 || !pre.Links[0].Available || len(pre.TOC) != 1 {
+	if len(pre.Images) != 1 || pre.Images[0].Width != 16 || pre.Images[0].Height != 12 || len(pre.Links) != 1 || !pre.Links[0].Available || len(pre.TOC) != 1 {
 		t.Fatal(pre)
 	}
 	m.do("POST", wikiBase+"preview", `{"markdown":"![x](https://example.org/x.png)"}`, 422)
@@ -108,7 +109,7 @@ func TestWiki2Edit(t *testing.T) {
 	if got := decode[Problem](t, m.do("PUT", mine, save, 409)); got.Code != "wiki_draft_changed" {
 		t.Fatal(got)
 	}
-	if got := get(); got.Draft == nil || got.Draft.Revision != 2 {
+	if got := get(); got.Draft == nil || got.Draft.Revision != 2 || len(got.Draft.Images) != 1 || got.Draft.Images[0].Width != 16 || got.Draft.Images[0].Height != 12 {
 		t.Fatal(got)
 	}
 	verify := func(c client, path string) {
@@ -263,15 +264,21 @@ func TestWiki2Governance(t *testing.T) {
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now()+interval '2 days' WHERE username='member'")
 	work := decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
 	if work.Mode != "read_only" ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Draft: d.ID}) ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID}) {
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Draft == d.ID && item.Title == d.Title && item.DraftRevision == d.Revision && item.Updated.Equal(d.Updated)
+		}) ||
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Submission == sub.SubmissionID && item.Title == "Wiki edit" && !item.Updated.IsZero() && item.DraftRevision == 0
+		}) {
 		t.Fatal(work)
 	}
-	m.do("DELETE", wikiBase+"me/drafts/"+d.ID, "", 204)
+	m.do("DELETE", wikiBase+"me/drafts/"+d.ID, fmt.Sprintf(`{"expected_draft_revision":%d}`, d.Revision), 204)
 	m.do("POST", wikiBase+"me/submissions/"+sub.SubmissionID+"/withdraw", "", 200)
 	work = decode[wiki.WikiWorkspace](t, m.do("GET", wikiBase+"me/workspace", "", 200))
 	if slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool { return item.Draft == d.ID }) ||
-		!slices.Contains(work.Items, wiki.WikiWork{ShortCode: p.ShortCode, Submission: sub.SubmissionID, Decision: "withdrawn"}) {
+		!slices.ContainsFunc(work.Items, func(item wiki.WikiWork) bool {
+			return item.ShortCode == p.ShortCode && item.Submission == sub.SubmissionID && item.Decision == "withdrawn"
+		}) {
 		t.Fatal(work)
 	}
 	f.count(1, `SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='failed' AND search_text='' AND payload='{}'`, sub.TaskID)
@@ -409,12 +416,23 @@ func TestWiki2PrivateImagesAndReplay(t *testing.T) {
 	}
 	f.count(0, `SELECT count(*) FROM platform.idempotency_replays WHERE response_body::text LIKE '%draft only%'`)
 	a.do("GET", wikiBase+"pages/"+first.Page.ShortCode+"/edit-context", "", 404)
-	m.do("DELETE", wikiBase+"me/drafts/"+first.Draft.ID, "", 204)
+	m.do("DELETE", wikiBase+"me/drafts/"+first.Draft.ID, `{"expected_draft_revision":1}`, 204)
 	keyed.do("POST", wikiBase+"pages", body, 404)
 	asset := wikiUpload(m, testPNGBytes(t, 17, 17, color.RGBA{B: 150, A: 255}), false, 200)
 	d := f.draft()
 	input := fmt.Sprintf(`{"expected_draft_revision":1,"markdown":"![map](wiki-asset://%s)"}`, asset.Asset)
-	m.do("PUT", wikiBase+"me/drafts/"+d.ID, input, 200)
+	mine := wikiBase + "me/drafts/" + d.ID
+	saved := decode[wiki.WikiDraft](t, m.do("PUT", mine, input, 200))
+	m.do("DELETE", mine, "{}", 422)
+	got := m.do("DELETE", mine, `{"expected_draft_revision":1}`, 409)
+	if !strings.Contains(got.Body.String(), "wiki_draft_changed") {
+		t.Fatal(got.Body.String())
+	}
+	if current := decode[wiki.WikiDraft](t, m.do("GET", mine, "", 200)); current.Revision != 2 || current.Markdown != saved.Markdown {
+		t.Fatal(current)
+	}
+	m.do("GET", mine+"/images/"+asset.Asset, "", 200)
+	f.count(1, "SELECT count(*) FROM core.wiki_draft_images WHERE draft_id=$1 AND asset_id=$2", d.ID, asset.Asset)
 	preview := func(c client, code string) {
 		t.Helper()
 		c.do("POST", wikiBase+"preview", fmt.Sprintf(`{"short_code":%q,"markdown":"![map](wiki-asset://%s)"}`, code, asset.Asset), 422)
@@ -472,5 +490,88 @@ func TestWikiWorkspaceIsolationAndMerge(t *testing.T) {
 	mine = decode[wiki.WikiWorkspace](t, f.member.do("GET", workspace, "", 200))
 	if len(mine.Items) != 1 || mine.Items[0].Submission != sub.SubmissionID {
 		t.Fatal(mine)
+	}
+}
+
+func TestWikiProposalAfterPatrol(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	f.mode("trusted_publish", 0)
+	trust := f.grantWiki("wiki.edit.trusted")
+	v := f.submit(f.member, f.change("current", 1, f.rootPage.Revision.ID))
+	f.root.do("DELETE", "admin/bindings/"+trust, "", 204)
+	sub := f.submit(f.member, f.change("proposed", 2, v.RevisionID))
+	f.root.do("POST", f.admin()+"/checks", fmt.Sprintf(`{"revision_id":%q,"expected_page_revision":2,"reason":"review"}`, v.RevisionID), 200)
+	loc := decode[wiki.WikiPlacement](t, f.root.do("GET", f.admin()+"/placement", "", 200))
+	f.root.do("POST", f.admin()+"/move", fmt.Sprintf(`{"section_id":%q,"campus_id":%q,"sort_order":10,"expected_page_revision":3}`, loc.Section, loc.Campus), 200)
+	f.root.do("POST", decisionPath(sub.TaskID), wikiApprove, 200)
+	f.count(1, "SELECT count(*) FROM core.visible_wiki_revisions WHERE page_id=$1 AND markdown='proposed'", f.rootPage.ID)
+}
+
+func TestWikiProposalAfterImageSuppression(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	p, admin := f.rootPage, f.root
+	first := f.submit(f.member, f.change("no image", 1, p.Revision.ID))
+	admin.do("POST", decisionPath(first.TaskID), wikiApprove, 200)
+	v2 := decode[wiki.WikiPage](t, f.member.do("GET", f.path(), "", 200))
+	asset := p.Images[0].AssetID
+	sub := f.submit(f.member, f.change("![map](wiki-asset://"+asset+")", 2, v2.Revision.ID))
+	f.count(1, "SELECT count(*) FROM core.wiki_submission_images WHERE submission_id=$1 AND asset_id=$2", sub.SubmissionID, asset)
+	admin.do("POST", f.admin()+"/visibility", fmt.Sprintf(`{"action":"suppress","revision_id":%q,"expected_page_revision":2}`, p.Revision.ID), 200)
+	if got := decode[Problem](t, admin.do("POST", decisionPath(sub.TaskID), wikiApprove, 409)); got.Code != "wiki_task_stale" {
+		t.Fatal(got)
+	}
+	f.count(2, "SELECT count(*) FROM core.wiki_revisions WHERE page_id=$1", p.ID)
+	f.count(1, "SELECT count(*) FROM core.wiki_pages WHERE id=$1 AND active_revision_id=$2 AND ai_hold AND revision=3", p.ID, v2.Revision.ID)
+	f.count(1, "SELECT count(*) FROM platform.moderation_tasks WHERE id=$1 AND state='waiting' AND search_text<>''", sub.TaskID)
+}
+
+func TestWikiProposalAfterProtection(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	p, admin := f.rootPage, f.root
+	reviewer, _ := addLocalUser(t, f.owner, admin.api, "reviewer", "Reviewer")
+	role := admin.createRole("wiki_decider", "moderation.decide")
+	admin.grant("reviewer", role, wikiScope("east", "main", "wiki."+p.Section.ID))
+	sub := f.submit(f.member, f.change("pending edit", 1, p.Revision.ID))
+	for i, level := range []string{"trusted", "reviewers"} {
+		admin.do("PUT", f.admin()+"/protection", fmt.Sprintf(`{"protection":%q,"expected_page_revision":%d}`, level, i+1), 200)
+		if got := decode[Problem](t, reviewer.do("POST", decisionPath(sub.TaskID), wikiApprove, 409)); got.Code != "wiki_task_stale" {
+			t.Fatal(got)
+		}
+		if level == "trusted" {
+			f.grantWiki("wiki.edit.trusted")
+		}
+	}
+	f.count(1, "SELECT count(*) FROM core.wiki_revisions WHERE page_id=$1", p.ID)
+	reviewer.do("POST", decisionPath(sub.TaskID), wikiDecision, 200)
+	f.grantWiki("wiki.moderate")
+	allowed := f.submit(f.member, f.change("eligible edit", 3, p.Revision.ID))
+	reviewer.do("POST", decisionPath(allowed.TaskID), wikiApprove, 200)
+}
+
+func TestWikiDraftImageDelta(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	d := f.draft()
+	path := wikiBase + "me/drafts/" + d.ID
+	f.member.do("PUT", path, fmt.Sprintf(`{"expected_draft_revision":1,"markdown":%q}`, d.Markdown+" edited"), 200)
+	f.count(0, "SELECT count(*) FROM platform.river_job WHERE kind='wiki_orphan_image_cleanup'")
+	f.member.do("PUT", path, `{"expected_draft_revision":2,"markdown":"plain"}`, 200)
+	f.count(1, "SELECT count(*) FROM platform.river_job WHERE kind='wiki_orphan_image_cleanup'")
+}
+
+func TestWikiDraftRequiresReadyImage(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	d := f.draft()
+	if len(d.Images) != 1 {
+		t.Fatal(d.Images)
+	}
+	f.exec("UPDATE core.media_blobs SET state='deleting' WHERE id=(SELECT blob_id FROM core.media_assets WHERE id=$1)", d.Images[0].AssetID)
+	got := decode[wiki.WikiDraft](t, f.member.do("GET", wikiBase+"me/drafts/"+d.ID, "", 200))
+	if len(got.Images) != 0 {
+		t.Fatal(got.Images)
 	}
 }

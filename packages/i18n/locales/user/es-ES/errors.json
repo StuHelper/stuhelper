@@ -4,6 +4,7 @@
   "error.csrf": "Error de verificación. Recarga la página.",
   "error.forbidden": "Acceso denegado",
   "error.guard_challenge": "Completa la verificación de seguridad",
+  "error.wechat_wasm_unavailable": "Esta versión de WeChat no puede mostrar las páginas del wiki. Actualiza WeChat e inténtalo de nuevo.",
   "error.internal": "Servicio no disponible",
   "error.invalid": "Revisa los datos",
   "error.network": "Error de conexión. Comprueba tu red y vuelve a intentarlo.",

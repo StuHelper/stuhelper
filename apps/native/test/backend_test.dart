@@ -107,7 +107,22 @@ Future<void> checkDraft(
     shortCode: code,
   );
   expect(context.draft?.markdown, edit.markdown);
-  await phone.api.deleteMyWikiDraft(school: 'east', id: draft.id);
+  final listed = work.items.singleWhere((item) => item.draftId == draft.id);
+  expect(listed.draftRevision, saved.revision);
+  Future<void> remove(int revision) => phone.api.deleteMyWikiDraft(
+    school: 'east',
+    id: draft.id,
+    body: DeleteDraftInputBody(expectedDraftRevision: revision),
+  );
+  await expectLater(
+    remove(draft.revision),
+    throwsA(
+      predicate<Object>(
+        (error) => problemKey(error) == 'error.wiki_draft_changed',
+      ),
+    ),
+  );
+  await remove(saved.revision);
   final remaining = await phone.api.getMyWikiWorkspace(school: 'east');
   expect(remaining.items.map((w) => w.draftId), isNot(contains(draft.id)));
 }

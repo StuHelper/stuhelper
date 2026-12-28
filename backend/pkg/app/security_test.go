@@ -184,6 +184,27 @@ func TestWritePolicy(t *testing.T) {
 	}
 }
 
+func TestAdminAlternativePermissionsRequireResourceRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method string
+		scope  appcore.ScopeMode
+		other  string
+	}{
+		{"GET", appcore.ScopeGlobal, "wiki.manage"},
+		{"GET", appcore.ScopeResource, " "},
+		{"POST", appcore.ScopeResource, "wiki.manage"},
+	} {
+		a := appcore.NewAPI(Config{})
+		p := appcore.AdminPolicy("moderation.decide", tc.scope)
+		p.AlternativePermissions = []string{tc.other}
+		Register(a, op(tc.method, "/admin", "admin"), p, echo)
+		if a.VerifyRoutes() == nil {
+			t.Fatal("invalid alternative permission policy accepted", tc)
+		}
+	}
+}
+
 func TestConfigSecurity(t *testing.T) {
 	t.Parallel()
 	cfg := Config{DatabaseURL: "postgres://localhost/test", RuntimeRole: "runtime", CursorKey: strings.Repeat("x", 32)}

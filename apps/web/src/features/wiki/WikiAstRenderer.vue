@@ -19,17 +19,28 @@ const { t } = useI18n()
 const emit = defineEmits<{ ready: [] }>()
 const structure = shallowRef<WikiStructureIndex | null>()
 const retry = ref(0)
+const preview = shallowRef<Body>()
 
 watch([
   () => props.page.nodes, () => props.page.school, () => props.page.short_code,
   () => props.page.revision.id, retry,
-], ([nodes], _, onCleanup) => {
-  structure.value = undefined
+], ([nodes, school, code, revision], [, oldSchool, oldCode, oldRevision], onCleanup) => {
+  // Only an in-place editor preview may retain its last indexed snapshot.
+  if (!props.uploads || school !== oldSchool || code !== oldCode || revision !== oldRevision) {
+    structure.value = undefined
+    preview.value = undefined
+  } else if (structure.value && preview.value?.nodes.length === nodes.length &&
+    preview.value.nodes.every((n, i) => n.index === nodes[i].index && n.parent_index === nodes[i].parent_index &&
+      n.type === nodes[i].type && n.level === nodes[i].level && n.anchor === nodes[i].anchor)) {
+    preview.value = props.page
+    return
+  }
   let active = true
   let worker: Worker | undefined
   const finish = (result: WikiStructureIndex | null) => {
     if (!active) return
     worker?.terminate()
+    if (props.uploads) preview.value = result ? props.page : undefined
     structure.value = result
     if (result) void nextTick(() => { if (active) emit('ready') })
   }
@@ -62,9 +73,9 @@ function external(raw?: string) {
 }
 
 function Content() {
-  const page = props.page
   const index = structure.value
   if (!index) return null
+  const page = preview.value ?? props.page
   const children = new Map<number, Node[]>()
   const links = new Map(page.resolved_links.map((item) => [item.short_code, item]))
   const images = new Map(page.images.map((item) => [item.asset_id, item]))
@@ -134,18 +145,19 @@ function Content() {
       case 'image': {
         const asset = images.get(node.asset_id ?? '')
         if (!asset) return node.alt
+        const size = { width: asset.width, height: asset.height }
         const local = props.uploads?.get(asset.asset_id)
-        if (local) return h('img', { src: local, alt: node.alt ?? '' })
+        if (local) return h('img', { ...size, src: local, alt: node.alt ?? '' })
         const privateId = props.submission || props.draft
         if (privateId && /^[a-f0-9-]{36}$/.test(privateId) && /^[a-f0-9-]{36}$/.test(asset.asset_id)) {
           const kind = props.submission ? 'submissions' : 'drafts'
-          return h(WikiImage, { path: '/api/v1/schools/' + page.school + '/wiki/me/' + kind + '/' + privateId +
+          return h(WikiImage, { ...size, path: '/api/v1/schools/' + page.school + '/wiki/me/' + kind + '/' + privateId +
             '/images/' + asset.asset_id, alt: node.alt ?? '' })
         }
         const expected = `/api/v1/schools/${page.school}/wiki/pages/${page.short_code}/revisions/${page.revision.id}/images/${node.asset_id}`
         const path = (!('url' in asset) || asset.url === expected) && /^\/api\/v1\/schools\/[a-z0-9-]+\/wiki\/pages\/[1-9]\d{9}\/revisions\/[a-f0-9-]{36}\/images\/[a-f0-9-]{36}$/.test(expected)
           ? expected : undefined
-        return h(WikiImage, { path, alt: node.alt ?? '' })
+        return h(WikiImage, { ...size, path, alt: node.alt ?? '' })
       }
     }
   }

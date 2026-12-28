@@ -188,6 +188,8 @@ void main() {
             {
               'short_code': code,
               'submission_id': proposal,
+              'title': 'Proposal',
+              'updated_at': now,
               'decision_action': withdrawn ? 'withdrawn' : '',
             },
         ],
@@ -494,10 +496,19 @@ void main() {
       api.overrides[workspace] = () => privateReply({
         ...work,
         'items': [
-          {'short_code': code, 'draft_id': draftId, 'decision_action': ''},
+          {
+            'short_code': code,
+            'draft_id': draftId,
+            'draft_revision': 4,
+            'decision_action': '',
+            'title': 'Draft',
+            'updated_at': now,
+          },
           {
             'short_code': code,
             'submission_id': proposal,
+            'title': 'Proposal',
+            'updated_at': now,
             'decision_action': '',
           },
         ],
@@ -524,6 +535,7 @@ void main() {
       await tap(tester, find.text(tr('me.deleteDraft')));
       await tap(tester, find.text(tr('common.confirm')));
       expect(api.at(myDraft).single.method, 'DELETE');
+      expect(api.at(myDraft).single.data, {'expected_draft_revision': 4});
       expect(api.at(editPath), isEmpty);
       expect(find.text(tr('wiki.new')), findsNothing);
     },
@@ -698,6 +710,8 @@ void main() {
           {
             'short_code': code,
             'submission_id': proposal,
+            'title': 'Proposal',
+            'updated_at': now,
             'decision_action': 'reject',
           },
         ],

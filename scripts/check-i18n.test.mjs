@@ -239,16 +239,16 @@ test('moderation keys follow exported task kinds, field aliases and closed value
   }
 })
 
-test('public notification labels are distinct from the 36 event keys', () => {
+test('public notification labels are distinct from the event keys', () => {
   const { notifications } = read('packages/i18n/dynamic-i18n-keys.gen.json')
   const keys = localeKeys(root + '/user/zh-CN')
   checkNotificationKeys(keys, notifications, 'zh-CN')
   assert(keys.has('notifications.ownerOnlyStatus'))
   const extra = 'notifications.system.extra'
   assert.throws(() => checkNotificationKeys(new Set([...keys, extra]), notifications, 'zh-CN'), /orphan/)
-  assert.throws(() => checkNotificationKeys(keys, [...notifications, extra], 'zh-CN'), /36/)
+  assert.throws(() => checkNotificationKeys(keys, [...notifications, extra], 'zh-CN'), /missing/)
   const duplicate = [...notifications.slice(1), notifications[1]]
-  assert.throws(() => checkNotificationKeys(keys, duplicate, 'zh-CN'), /36/)
+  assert.throws(() => checkNotificationKeys(keys, duplicate, 'zh-CN'), /distinct/)
 })
 
 test('static or dynamic references are required even for a key present in every locale', () => {

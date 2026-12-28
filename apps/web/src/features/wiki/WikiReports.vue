@@ -51,6 +51,7 @@ function submit() {
 }
 function close() {
   open.value = false
+  sent.value = false
   reason.value = category.value = ''
   send.reset()
 }

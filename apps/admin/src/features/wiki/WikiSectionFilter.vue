@@ -2,43 +2,33 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Select } from 'ant-design-vue'
-import { allowsModeration, queueGrant } from '@stuhelper/client-core'
-import { useRuntime, useScopedQuery } from '@stuhelper/vue-core'
+import { queueGrant, wikiSectionName } from '@stuhelper/client-core'
+import { useRuntime } from '@stuhelper/vue-core'
+import { useWikiSections } from './api'
 
-const props = defineProps<{ school: string; disabled?: boolean }>()
+const props = defineProps<{ school: string; campus?: string; disabled?: boolean }>()
 const group = defineModel<string>()
 const emit = defineEmits<{ change: [] }>()
 const { principal } = useRuntime()
 const { locale, t } = useI18n()
-const manage = computed(() =>
-  allowsModeration(principal.value, 'wiki.manage', { school: props.school, module: 'wiki' }),
-)
-const sections = useScopedQuery(
-  'wiki-filter-sections',
-  async (api) => {
-    const params = { path: { school: props.school } }
-    if (manage.value)
-      return (await api().GET('/api/v1/admin/schools/{school}/wiki/sections', { params })).data!.items
-    return (await api().GET('/api/v1/schools/{school}/wiki/sections', { params })).data!.items
-  },
-  () => [props.school, manage.value],
-  { recoverAfterDenial: () => false },
-)
+const sections = useWikiSections(() => props.school)
 const options = computed(() => {
   const grants =
     principal.value?.grants.filter(
       (g) =>
         queueGrant(g) &&
         (g.school === '*' || g.school === props.school) &&
+        (!props.campus || g.campus === '*' || g.campus === props.campus) &&
         (g.module === '*' || g.module === 'wiki'),
     ) ?? []
   const all = principal.value?.is_super_admin || grants.some((g) => g.group_id === '*')
   const names = new Map(
-    grants.filter((g) => g.group_id !== '*').map((g) => [g.group_id, g.group_id.slice(5)]),
+    grants.filter((g) => g.group_id !== '*').map((g) => [g.group_id, t('wiki.section')]),
   )
+  if (all && group.value?.startsWith('wiki.')) names.set(group.value, t('wiki.section'))
   for (const item of sections.data.value ?? []) {
     const key = 'wiki.' + item.id
-    if (all || names.has(key)) names.set(key, item.names[locale.value] || item.names['zh-CN'])
+    if (all || names.has(key)) names.set(key, wikiSectionName(item, locale.value) || t('wiki.section'))
   }
   return [
     { value: '', label: t('page.common.all') },

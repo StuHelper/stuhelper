@@ -26,6 +26,8 @@ type WikiPreview struct {
 	Images []WikiPreviewImage `json:"images" nullable:"false"`
 }
 type WikiPreviewImage struct {
+	Width    int32  `json:"width,omitempty"`
+	Height   int32  `json:"height,omitempty"`
 	AssetID  string `json:"asset_id" format:"uuid"`
 	Filename string `json:"filename"`
 	MIME     string `json:"mime_type"`
@@ -142,7 +144,7 @@ func (r routes) preview(ctx context.Context, in *previewInput) (*output[WikiPrev
 		}
 		out.Images = []WikiPreviewImage{}
 		for _, row := range rows {
-			out.Images = append(out.Images, WikiPreviewImage{row.AssetID, row.Filename, row.MimeType, row.SizeBytes})
+			out.Images = append(out.Images, WikiPreviewImage{row.Width, row.Height, row.AssetID, row.Filename, row.MimeType, row.SizeBytes})
 		}
 		return nil
 	})

@@ -3,7 +3,10 @@ import { useI18n } from 'vue-i18n'
 import { X } from 'lucide-vue-next'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 const { t: tr } = useI18n()
-defineProps<{ open: boolean; title: string; note?: string }>()
+withDefaults(defineProps<{
+  open: boolean; title: string; note?: string
+  closable?: boolean; maskClosable?: boolean; keyboard?: boolean
+}>(), { closable: true, maskClosable: true, keyboard: true })
 defineEmits<{ close: [] }>()
 </script>
 <template>
@@ -15,6 +18,8 @@ defineEmits<{ close: [] }>()
       <DialogOverlay class="d-drawer-overlay" />
       <DialogContent
         class="d-drawer"
+        @escape-key-down="!keyboard && $event.preventDefault()"
+        @interact-outside="!maskClosable && $event.preventDefault()"
         :aria-describedby="undefined"
       >
         <span
@@ -33,6 +38,7 @@ defineEmits<{ close: [] }>()
             </DialogDescription>
           </div>
           <button
+            :disabled="!closable"
             class="btn btn-icon"
             type="button"
             :aria-label="tr('browse.close')"

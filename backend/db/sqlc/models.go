@@ -274,20 +274,22 @@ type CoreGroupMember struct {
 }
 
 type CoreMediaAsset struct {
-	ID        pgtype.UUID        `json:"id"`
-	OwnerID   pgtype.UUID        `json:"owner_id"`
-	BlobID    pgtype.UUID        `json:"blob_id"`
-	Purpose   string             `json:"purpose"`
-	Filename  string             `json:"filename"`
-	MimeType  string             `json:"mime_type"`
-	SizeBytes int64              `json:"size_bytes"`
-	Sha256    string             `json:"sha256"`
-	State     string             `json:"state"`
-	Module    pgtype.Text        `json:"module"`
-	TargetID  pgtype.UUID        `json:"target_id"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-	SchoolID  pgtype.UUID        `json:"school_id"`
+	ID           pgtype.UUID        `json:"id"`
+	OwnerID      pgtype.UUID        `json:"owner_id"`
+	BlobID       pgtype.UUID        `json:"blob_id"`
+	Purpose      string             `json:"purpose"`
+	Filename     string             `json:"filename"`
+	MimeType     string             `json:"mime_type"`
+	SizeBytes    int64              `json:"size_bytes"`
+	Sha256       string             `json:"sha256"`
+	State        string             `json:"state"`
+	Module       pgtype.Text        `json:"module"`
+	TargetID     pgtype.UUID        `json:"target_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	SchoolID     pgtype.UUID        `json:"school_id"`
+	StagedWidth  pgtype.Int4        `json:"staged_width"`
+	StagedHeight pgtype.Int4        `json:"staged_height"`
 }
 
 type CoreMediaBlob struct {
@@ -1143,6 +1145,8 @@ type CoreWikiDraftImage struct {
 type CoreWikiImage struct {
 	AssetID pgtype.UUID `json:"asset_id"`
 	PageID  pgtype.UUID `json:"page_id"`
+	Width   pgtype.Int4 `json:"width"`
+	Height  pgtype.Int4 `json:"height"`
 }
 
 type CoreWikiImportItem struct {

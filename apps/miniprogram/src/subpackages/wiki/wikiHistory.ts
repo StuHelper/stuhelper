@@ -1,7 +1,7 @@
 import { HttpError } from '@stuhelper/client-core'
 import { screen } from '../../runtime/page'
 import type { Schema } from '../../runtime/session'
-import { privateApi, versionRow } from './common'
+import { lineChanges, privateApi, versionRow } from './common'
 import { comparison } from './comparison'
 import { requirePath, uuid } from './identifiers'
 import { cancelLink, reader } from './reader'
@@ -74,8 +74,7 @@ Page({
       comparisonView.render(data.from.markdown, data.to.markdown)
       v.set({
         comparing: true, before: data.from.title, after: data.to.title,
-        changes: data.added_lines != null && data.removed_lines != null
-          ? '+' + data.added_lines + ' −' + data.removed_lines : '',
+        changes: lineChanges(data),
       }, () => v.scroll.revealAnchor('wiki-comparison', -96))
     }
     return {

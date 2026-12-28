@@ -141,3 +141,37 @@ func TestCreatePreservesExistingRoleOnRollback(t *testing.T) {
 		t.Fatalf("after rollback database=%t original role=%t", databaseExists, rolePreserved)
 	}
 }
+
+func TestSealedTemplateClones(t *testing.T) {
+	template := New(t)
+	conn, err := pgx.Connect(t.Context(), template.Owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	if err = template.SealTemplate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err = conn.Ping(t.Context()); err == nil {
+		t.Fatal("template retained an open connection")
+	}
+	if c, err := pgx.Connect(t.Context(), template.Owner); err == nil {
+		_ = c.Close(t.Context())
+		t.Fatal("template accepted a new connection")
+	}
+	for range 4 {
+		t.Run("clone", func(t *testing.T) {
+			t.Parallel()
+			db, drop, err := template.Clone(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(drop)
+			c, err := pgx.Connect(t.Context(), db.Runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = c.Close(t.Context())
+		})
+	}
+}

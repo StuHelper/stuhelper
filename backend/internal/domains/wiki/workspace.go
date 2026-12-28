@@ -2,6 +2,7 @@ package wiki
 
 import (
 	"context"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -9,10 +10,13 @@ import (
 )
 
 type WikiWork struct {
-	ShortCode  string `json:"short_code"`
-	Draft      string `json:"draft_id,omitempty" format:"uuid"`
-	Submission string `json:"submission_id,omitempty" format:"uuid"`
-	Decision   string `json:"decision_action"`
+	ShortCode     string    `json:"short_code"`
+	Title         string    `json:"title"`
+	Updated       time.Time `json:"updated_at"`
+	DraftRevision int32     `json:"draft_revision,omitempty"`
+	Draft         string    `json:"draft_id,omitempty" format:"uuid"`
+	Submission    string    `json:"submission_id,omitempty" format:"uuid"`
+	Decision      string    `json:"decision_action"`
 }
 type WikiWorkspace struct {
 	Mode  string     `json:"edit_mode" enum:"read_only,review_required,trusted_publish"`

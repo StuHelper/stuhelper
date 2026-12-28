@@ -2,12 +2,84 @@ package app
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/wiki"
 )
+
+func TestWikiModerationSections(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	a, m := f.root, f.member
+	const path = "admin/" + wikiBase + "moderation/sections"
+	m.api.RegisterEligibilityHook(&wp04Gate{deny: "content.enter"})
+	m.do("GET", wikiBase+"sections", "", 403)
+	m.do("GET", path, "", 403)
+	check := func(want ...wiki.WikiSection) {
+		t.Helper()
+		w := m.do("GET", path, "", 200)
+		items := decode[struct{ Items []map[string]any }](t, w).Items
+		if w.Header().Get("Cache-Control") != "no-store" || len(items) != len(want) {
+			t.Fatal(w.Header(), items)
+		}
+		for i, section := range want {
+			names := make(map[string]any)
+			for locale, name := range section.Names {
+				names[locale] = name
+			}
+			if !reflect.DeepEqual(items[i], map[string]any{"id": section.ID, "slug": section.Slug, "names": names}) {
+				t.Fatal("unexpected section metadata", items[i])
+			}
+		}
+	}
+	binding := f.grantWiki("moderation.decide")
+	check(f.rootPage.Section)
+	m.do("GET", wikiSections, "", 403)
+	m.do("GET", "admin/schools/west/wiki/moderation/sections", "", 403)
+	a.do("DELETE", "admin/bindings/"+binding, "", 204)
+	other := a.createRole("other_wiki_reviewer", "moderation.decide")
+	a.grant("member", other, wikiScope("west", "*", "*"))
+	m.do("GET", path, "", 403)
+	moderator := f.grantWiki("wiki.moderate")
+	check(f.rootPage.Section)
+	a.do("DELETE", "admin/bindings/"+moderator, "", 204)
+	for _, permission := range []string{"wiki.manage", "wiki.moderate", "moderation.decide"} {
+		role := a.createRole("all_"+strings.ReplaceAll(permission, ".", "_"), permission)
+		binding := a.grant("member", role, wikiScope("east", "*", "*"))
+		check(f.child.Section, f.rootPage.Section)
+		a.do("DELETE", "admin/bindings/"+binding, "", 204)
+		m.do("GET", path, "", 403)
+	}
+}
+
+func TestWikiModerationPreviewKeepsOriginalSection(t *testing.T) {
+	t.Parallel()
+	f := wikiPages(t)
+	a, m, page := f.root, f.member, f.rootPage
+	sub := f.submit(a, f.change("proposed change", 1, page.Revision.ID))
+	f.grantWiki("moderation.decide")
+	m.api.RegisterEligibilityHook(&wp04Gate{deny: "content.enter"})
+	preview := func() moderation.Preview {
+		t.Helper()
+		v := decode[moderation.TaskDetail](t, m.do("GET", taskList+"/"+sub.TaskID, "", 200)).Preview
+		if v.Section == nil || v.Section.ID != page.Section.ID || v.Section.Slug != "guide" || v.Section.Names["en-US"] != "Guide" {
+			t.Fatal("missing or out-of-scope section", v.Section)
+		}
+		return v
+	}
+	if preview().ProposedBody != "proposed change" {
+		t.Fatal("missing waiting task preview")
+	}
+	m.do("POST", decisionPath(sub.TaskID), wikiDecision, 200)
+	a.do("POST", f.admin()+"/move", fmt.Sprintf(`{"section_id":%q,"sort_order":1,"expected_page_revision":1}`, f.child.Section.ID), 200)
+	a.do("PATCH", wikiSections+"/"+page.Section.ID, `{"expected_section_revision":1,"status":"archived"}`, 200)
+	if v := preview(); v.Title+v.Body+v.ShortCode+v.ProposedBody+v.OriginalBody != "" || len(v.Fields)+len(v.Attachments) != 0 {
+		t.Fatal("historical scope exposed page content")
+	}
+}
 
 func TestWiki2ImageTakedown(t *testing.T) {
 	for _, action := range []string{"suppress", "hide", "remove"} {
@@ -74,7 +146,7 @@ func TestWiki2ImageTakedown(t *testing.T) {
 				}
 			} else {
 				// A retained submission alone must not restore access either.
-				m.do("DELETE", mine, "", 204)
+				m.do("DELETE", mine, `{"expected_draft_revision":1}`, 204)
 				m.do("POST", wikiBase+"preview", preview, 422)
 				m.do("POST", f.path()+"/submissions", body, 422)
 			}

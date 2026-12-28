@@ -83,7 +83,7 @@ Page({
             params: { path, query: { campus: filters.campus } },
             signal,
           })
-          if (data!.sections) {
+          if (!filters.campus) {
             sections = data!.sections
             project()
           }
@@ -96,18 +96,17 @@ Page({
         async load() {
           if (!v.school) return v.set({ missingSchool: true })
           requirePath(v.school)
-          const [schools, group, work] = await Promise.all([
+          const [schools, work] = await Promise.all([
             api().GET('/api/v1/schools', { signal }),
-            api().GET('/api/v1/schools/{school}/wiki/sections', { params: { path }, signal }),
             workspace(v).catch(() => {
               signal.throwIfAborted()
               // Reading an article does not depend on the personal workspace.
               return undefined
             }),
+            browse(),
           ])
           signal.throwIfAborted()
           const school = schools.data?.find((s) => s.slug === path.school)
-          sections = group.data!.items
           campuses = school?.campuses ?? []
           project()
           v.set({
@@ -117,7 +116,6 @@ Page({
             create: sections.length > 0 && !session.principal?.closure_effective_at &&
               (work?.edit_mode === 'review_required' || work?.edit_mode === 'trusted_publish'),
           })
-          await browse()
         },
         project,
         browse,
@@ -132,7 +130,7 @@ Page({
     },
     { incremental: true },
   ),
-  submitSearch(this: Binding) {
-    void this.perform('browse')
+  browse(this: Binding) {
+    return this.perform('browse')
   },
 })

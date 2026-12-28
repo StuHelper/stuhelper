@@ -4,6 +4,7 @@
   "error.csrf": "인증에 실패했습니다. 새로 고침하세요",
   "error.forbidden": "접근이 거부되었습니다",
   "error.guard_challenge": "보안 확인을 완료하세요",
+  "error.wechat_wasm_unavailable": "현재 WeChat 버전에서는 위키 문서를 표시할 수 없습니다. WeChat을 업데이트한 후 다시 시도하세요.",
   "error.internal": "서비스를 이용할 수 없습니다",
   "error.invalid": "입력 내용을 확인하세요",
   "error.network": "연결하지 못했습니다. 네트워크를 확인하고 다시 시도하세요.",

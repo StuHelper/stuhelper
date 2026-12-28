@@ -112,8 +112,11 @@ const wikiBindRevisionImages = `-- name: WikiBindRevisionImages :execrows
 INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id)
 SELECT $1::text::uuid,$2::text::uuid,i.asset_id FROM core.wiki_images i
 WHERE i.page_id=$1::text::uuid AND i.asset_id=ANY($3::text[]::uuid[])
- AND ($4::text='' OR EXISTS(SELECT FROM core.wiki_submission_images si
- WHERE si.submission_id=nullif($4,'')::uuid AND si.asset_id=i.asset_id))
+ AND ($4::text='' OR (
+  EXISTS(SELECT FROM core.wiki_submission_images si
+   WHERE si.submission_id=nullif($4,'')::uuid AND si.asset_id=i.asset_id)
+  AND (NOT EXISTS(SELECT FROM core.wiki_revision_images ri WHERE ri.asset_id=i.asset_id)
+   OR EXISTS(SELECT FROM core.wiki_revision_images ri JOIN core.visible_wiki_revisions r ON r.id=ri.revision_id WHERE ri.asset_id=i.asset_id))))
  AND ($5::text='' OR EXISTS(SELECT FROM core.wiki_revision_images ri
  WHERE ri.revision_id=nullif($5,'')::uuid AND ri.asset_id=i.asset_id))
 `

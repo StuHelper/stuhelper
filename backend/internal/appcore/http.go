@@ -164,6 +164,9 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 			op.Extensions = map[string]any{}
 		}
 		op.Extensions["x-permission"] = p.Permission
+		if len(p.AlternativePermissions) > 0 {
+			op.Extensions["x-permission-alternatives"] = p.AlternativePermissions
+		}
 		op.Extensions["x-scope"] = map[ScopeMode]string{ScopeScoped: "scoped", ScopeGlobal: "global", ScopeResource: "resource"}[p.Scope]
 	}
 	callerDeclaredContent := op.RequestBody != nil && len(op.RequestBody.Content) > 0
@@ -281,6 +284,16 @@ func (a *API) VerifyRoutes() error {
 	for op, entry := range a.adapter.routes {
 		p := entry.policy
 		k := op.Method + " " + op.Path
+		if len(p.AlternativePermissions) > 0 {
+			if p.Auth != Admin || p.Scope != ScopeResource || op.Method != http.MethodGet || p.Cache != CacheNoStore {
+				return fmt.Errorf("%s requires a no-store resource admin GET for alternative permissions", k)
+			}
+			for _, permission := range p.AlternativePermissions {
+				if strings.TrimSpace(permission) == "" {
+					return fmt.Errorf("%s has an empty alternative permission", k)
+				}
+			}
+		}
 		if !cacheable(op.Method) && p.Cache != CacheNoStore {
 			return fmt.Errorf("%s must be no-store", k)
 		}
@@ -411,7 +424,10 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 			if err = s.loadGrants(r.Context(), a); err != nil {
 				return s, "", authReadError(r.Context(), "permissions", err)
 			}
-			if !slices.Contains(s.Permissions, p.Permission) || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
+			allowed := slices.Contains(s.Permissions, p.Permission) || slices.ContainsFunc(p.AlternativePermissions, func(permission string) bool {
+				return slices.Contains(s.Permissions, permission)
+			})
+			if !allowed || (p.Scope == ScopeGlobal && !s.Allows(p.Permission, GlobalScope)) {
 				return s, "", Forbidden()
 			}
 		}

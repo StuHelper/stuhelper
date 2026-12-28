@@ -248,6 +248,27 @@ func TransientError(ctx context.Context, op string, err error) *Problem {
 	return appcore.TransientError(ctx, op, err)
 }
 
+type UserWritePolicy = appcore.UserWritePolicy
+
+const (
+	UserActiveOnly   = appcore.UserActiveOnly
+	UserAllowClosing = appcore.UserAllowClosing
+)
+
+func SessionGrantsInTx(ctx context.Context, tx Tx) (Session, error) {
+	return appcore.SessionGrantsInTx(ctx, tx)
+}
+
+func LockUserInTx(ctx context.Context, tx Tx, uid string, policy UserWritePolicy) error {
+	return appcore.LockUserInTx(ctx, tx, uid, policy)
+}
+
+func UserReplay(ctx context.Context, opt ReplayOptions, policy UserWritePolicy) ReplayOptions {
+	return appcore.UserReplay(ctx, opt, policy)
+}
+
+func ReservedRole(code string) bool { return appcore.ReservedRole(code) }
+
 func AuthorizeInTx(ctx context.Context, tx Tx, permission string, scope Scope, reason string) (Session, error) {
 	return appcore.AuthorizeInTx(ctx, tx, permission, scope, reason)
 }

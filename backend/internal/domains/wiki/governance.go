@@ -19,6 +19,9 @@ const manage = "wiki.manage"
 func (r routes) registerGovernance() {
 	mod := app.AdminPolicy(moderate, app.ScopeResource)
 	structure := app.AdminPolicy(manage, app.ScopeResource)
+	labels := app.AdminPolicy("moderation.decide", app.ScopeResource)
+	labels.AlternativePermissions = []string{moderate, manage}
+	app.Register(r.API, app.Operation{Method: "GET", Path: adminBase + "/moderation/sections", OperationID: "listWikiModerationSections"}, labels, r.moderationSections)
 	app.Register(r.API, app.Operation{Method: "GET", Path: adminBase + "/patrol", OperationID: "listAdminWikiPatrol"}, app.AdminPolicy(moderate, app.ScopeScoped), r.patrol)
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminPath + "/checks", OperationID: "checkAdminWikiRevision"}, mod, r.check)
 	app.Register(r.API, app.Operation{Method: "POST", Path: adminPath + "/rollbacks", OperationID: "rollbackAdminWikiPage"}, mod, r.rollback)

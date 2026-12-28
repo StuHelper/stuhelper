@@ -31,9 +31,13 @@ export function workState(item: { decision_action: string; draft_id?: string; st
   }
 }
 
+export function lineChanges(r: { added_lines?: number | null; removed_lines?: number | null }) {
+  return r.added_lines != null && r.removed_lines != null
+    ? '\u2066+' + r.added_lines + ' −' + r.removed_lines + '\u2069' : ''
+}
+
 export function versionRow(r: Schema['WikiVersion']) {
-  const stats = r.added_lines != null && r.removed_lines != null
-    ? '+' + r.added_lines + ' −' + r.removed_lines : ''
+  const stats = lineChanges(r)
   return {
     id: r.id, title: r.title, summary: r.summary,
     label: t('wiki.version', { version: r.version_no }),

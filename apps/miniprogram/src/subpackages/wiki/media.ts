@@ -1,5 +1,6 @@
 import { readLocalFileBytes } from '../../runtime/files'
 import { http } from '../../runtime/http'
+import { imageCanvas } from '../../runtime/image-canvas'
 import { privateApi } from './common'
 import type { View } from '../../runtime/page'
 import type { ImageBinding } from './ast'
@@ -12,7 +13,7 @@ async function source(school: string, image: ImageBinding, signal: AbortSignal) 
   if (image.kind === 'staged') {
     const bytes = readLocalFileBytes(image.path, image.asset.size_bytes)
     if (bytes.byteLength !== image.asset.size_bytes) return
-    return 'data:' + image.asset.mime_type + ';base64,' + wx.arrayBufferToBase64(bytes)
+    return { type: image.asset.mime_type, bytes }
   }
   if (!uuid.test(image.id)) return
   const options = {
@@ -33,109 +34,86 @@ async function source(school: string, image: ImageBinding, signal: AbortSignal) 
     response.headers.get('X-StuHelper-Delivery-Purpose') !== 'memory_only' ||
     (image.kind !== 'proposal' && (type !== image.asset.mime_type || data.byteLength !== image.asset.size_bytes)))
     return
-  return 'data:' + type + ';base64,' + wx.arrayBufferToBase64(data)
+  return { type, bytes: data }
 }
 
-type Frame = { node: WechatMiniprogram.Canvas; width: number }
 type Status = { ready?: boolean; failed?: boolean; height?: number }
-function release(canvas: WechatMiniprogram.Canvas) {
-  canvas.width = canvas.height = 0
-}
 
 // Only one full source is decoded at a time. The server accepts static PNG/JPEG
 // up to 8192 px and 16 MP. Limit combined visible backing stores to 16 MiB.
 export function media(v: View, group: 'images' | 'proposalImages') {
   let active: AbortController | undefined
-  const canvases = new Set<WechatMiniprogram.Canvas>()
+  const canvas = imageCanvas(v, group)
   let status: Record<string, Status> = {}
   let ids = new Map<string, number[]>()
   let sources = new Map<string, ImageBinding>()
-  let queue = Promise.resolve()
+  let decode = Promise.resolve()
+  let enqueue: ((key: string) => void) | undefined
   let pixels = 0
 
   function clear() {
     active?.abort()
     active = undefined
-    canvases.forEach(release)
-    canvases.clear()
+    canvas.clear()
     status = {}
     ids = new Map()
     sources = new Map()
-    queue = Promise.resolve()
+    enqueue = undefined
+    decode = Promise.resolve()
   }
   v.signal.addEventListener('abort', clear)
 
-  function locate(index: number, signal: AbortSignal) {
-    return new Promise<Frame>((resolve, reject) => {
-      const timeout = setTimeout(() => finish(), 5000)
-      const cancel = () => finish()
-      function finish(frame?: Frame) {
-        clearTimeout(timeout)
-        signal.removeEventListener('abort', cancel)
-        if (frame?.node && frame.width > 0 && !signal.aborted) resolve(frame)
-        else reject()
-      }
-      signal.addEventListener('abort', cancel)
-      v.select().select('#' + group + '-' + index).fields({ node: true, size: true })
-        .exec(([frame]) => finish(frame))
-    })
+  function update(key: string, state: Status) {
+    status[key] = state
+    v.set({ [group + '.' + key]: state })
   }
 
-  async function paint(key: string, signal: AbortSignal) {
-    signal.throwIfAborted()
-    const binding = sources.get(key)
-    const slots = ids.get(key)
-    if (!binding || !slots?.length) return
-    const src = await source(v.school, binding, signal)
-    signal.throwIfAborted()
-    if (!src) throw new Error()
-    const first = await locate(slots[0], signal)
-    signal.throwIfAborted()
-    const image = first.node.createImage()
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => done(false), 15000)
-        const cancel = () => done(false)
-        function done(ok: boolean) {
-          clearTimeout(timeout)
-          signal.removeEventListener('abort', cancel)
-          image.onload = image.onerror = () => {}
-          if (ok) resolve()
-          else reject()
-        }
-        signal.addEventListener('abort', cancel)
-        image.onload = () => done(true)
-        image.onerror = cancel
-        image.src = src
-      })
+  // Each window owns its queue. Bound outstanding bytes as well as request
+  // count. Convert to base64 and decode only once the previous paint finishes.
+  function start(signal: AbortSignal) {
+    const queue = [...ids.keys()]
+    const budget = 20 * 1024 * 1024
+    let running = 0, reserved = 0
+    async function fetchImage(key: string, binding: ImageBinding) {
+      const data = await source(v.school, binding, signal)
       signal.throwIfAborted()
-      const { width, height } = image
-      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
-        Math.max(width, height) > 8192 || width * height > 2 ** 24) throw new Error()
-      const scale = Math.min(1, 1280 / Math.max(width, height), Math.sqrt(pixels / (width * height)))
-      for (const index of slots) {
-        const frame = index === slots[0] ? first : await locate(index, signal)
-        signal.throwIfAborted()
-        const canvas = frame.node
-        canvases.add(canvas)
-        canvas.width = Math.max(1, Math.floor(width * scale))
-        canvas.height = Math.max(1, Math.floor(height * scale))
-        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height)
-      }
-      status[key] = { ready: true, height: Math.max(1, Math.round(first.width * height / width)) }
-      v.set({ [group]: status })
-    } finally {
-      image.src = ''
+      if (!data) throw new Error()
+      const slots = ids.get(key)
+      if (!slots?.length) return
+      const job = decode.then(async () => {
+        const height = await canvas.paint(slots, signal, data, pixels)
+        if (!signal.aborted) update(key, { ready: true, height })
+      })
+      decode = job.catch(() => {})
+      await job
     }
-  }
-  function enqueue(id: string) {
-    if (!active || active.signal.aborted) return
-    const signal = AbortSignal.any([active.signal, http.binarySignal])
-    queue = queue.then(() => paint(id, signal)).catch(() => {
-      if (signal.aborted) return
-      status[id] = { failed: true }
-      v.set({ [group]: status })
-    })
+    function drain() {
+      while (!signal.aborted && running < 3 && queue.length) {
+        const id = queue[0]
+        const binding = sources.get(id)
+        if (!binding) {
+          queue.shift()
+          continue
+        }
+        const size = binding.kind === 'proposal' ? budget : binding.asset.size_bytes
+        if (reserved + size > budget) return
+        queue.shift()
+        reserved += size
+        running++
+        void fetchImage(id, binding).catch(() => {
+          if (!signal.aborted) update(id, { failed: true })
+        }).finally(() => {
+          reserved -= size
+          running--
+          drain()
+        })
+      }
+    }
+    enqueue = (id) => {
+      queue.push(id)
+      drain()
+    }
+    drain()
   }
   return {
     clear,
@@ -147,13 +125,13 @@ export function media(v: View, group: 'images' | 'proposalImages') {
       sources = bindings
       pixels = Math.floor(4 * 1024 * 1024 / Math.max(1, [...ids.values()].reduce((n, a) => n + a.length, 0)))
       v.set({ [group]: status }, () => {
-        if (current === active) for (const id of assets.keys()) enqueue(id)
+        if (current === active) start(AbortSignal.any([current.signal, http.binarySignal]))
       })
     },
     retry({ id }: Record<string, string>) {
       if (!status[id]?.failed || !ids.has(id)) return
-      status[id] = {}
-      v.set({ [group]: status }, () => enqueue(id))
+      update(id, {})
+      enqueue?.(id)
     },
   }
 }

@@ -6,7 +6,9 @@
         <text class="muted">{{run.alt ? run.alt + ' · ' : ''}}{{msg['wiki.imageFailed']}}</text>
         <t-button size="small" variant="outline" data-action="retryImage" data-id="{{run.image}}" bind:tap="act">{{msg['common.retry']}}</t-button>
       </view>
-      <t-loading wx:elif="{{!images[run.image].ready}}" text="{{msg['common.loading']}}"/>
+      <view wx:elif="{{!images[run.image].ready}}" class="illustration" style="{{run.ratio ? 'aspect-ratio:' + run.ratio : ''}}">
+        <t-loading text="{{msg['common.loading']}}"/>
+      </view>
     </block>
     <text wx:elif="{{run.action}}" class="{{run.style}}" data-confirm="{{run.leave ? 'common.leaveUnsaved' : ''}}" data-action="follow" data-index="{{run.action}}" bind:tap="act">{{run.text}}</text>
     <text wx:else class="{{run.style}}">{{run.unavailable ? msg['wiki.unavailable'] : run.text}}</text>

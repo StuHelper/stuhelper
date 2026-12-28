@@ -1,14 +1,24 @@
 // @vitest-environment jsdom
 import { defineComponent, h, nextTick, ref, type Component } from 'vue'
 import { afterEach, it, expect, vi } from 'vitest'
+import { RouterView } from 'vue-router'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/admin'
 import PatrolReview from './PatrolReview.vue'
+import Manage from './Manage.vue'
+import SectionsView from './SectionsView.vue'
+import WikiSectionFilter from './WikiSectionFilter.vue'
 import WikiStructure from './WikiStructure.vue'
 import WikiPlacement from './WikiPlacement.vue'
 
 vi.mock('ant-design-vue', async (original) => ({
   ...(await original<typeof import('ant-design-vue')>()),
+  Select: defineComponent({
+    props: ['options'],
+    setup(props) {
+      return () => h('select', props.options.map((item: { value: string }) => h('option', item.value)))
+    },
+  }),
   Modal: defineComponent({
     setup(_, { slots }) {
       return () => h('aside', slots.default?.())
@@ -18,10 +28,12 @@ vi.mock('ant-design-vue', async (original) => ({
 let stop: (() => void) | undefined
 afterEach(() => {
   stop?.()
+  history.replaceState({}, '', '/')
   document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
   vi.unstubAllGlobals()
 })
-function mount(view: Component) {
+let rt: ReturnType<typeof useRuntime>
+function mount(view: Component, grants: NonNullable<typeof rt.principal.value>['grants'] = []) {
   document.cookie = 'stuhelper_csrf=test; Path=/'
   vi.stubGlobal(
     'ResizeObserver',
@@ -32,7 +44,7 @@ function mount(view: Component) {
     },
   )
   const root = defineComponent(() => {
-    const rt = useRuntime()
+    rt = useRuntime()
     rt.confirmSession(
       {
         id: 'actor',
@@ -40,15 +52,16 @@ function mount(view: Component) {
         username: 'editor',
         is_super_admin: false,
         permissions: [],
-        grants: [],
+        grants,
         closure_effective_at: null,
         consent_required: false,
       },
       rt.csrf(),
     )
-    return () => h(view)
+    // Match AdminShell's keyed router view, including the remount on school changes.
+    return () => view === Manage || view === SectionsView ? h(RouterView, { key: rt.school.value }) : h(view)
   })
-  const app = createShell(root, [{ path: '/', component: root, meta: { title: 'wiki.title' } }], messages, {})
+  const app = createShell(root, [{ path: '/', component: view, meta: { title: 'wiki.title' } }], messages, {})
   const host = document.createElement('div')
   app.mount(host)
   stop = () => app.unmount()
@@ -89,9 +102,12 @@ it('prevents self-verification and requires a reason for an independent patrol',
   item.value = { ...item.value, own_revision: false }
   await nextTick()
   expect(submit.disabled).toBe(true)
+  const keys = ['admin-wiki-page', 'admin-wiki-tree']
+  for (const key of keys) rt.client.setQueryData([key], {})
   await fill(host, 'reason', 'reviewed')
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(requests.at(-1)?.method).toBe('POST'))
+  for (const key of keys) expect(rt.client.getQueryState([key])?.isInvalidated).toBe(true)
   expect(requests.at(-1)?.headers.get('Idempotency-Key')).toBeTruthy()
   expect(await requests.at(-1)!.json()).toEqual({
     expected_page_revision: 5,
@@ -173,4 +189,114 @@ it.each(['move', 'remove'])('shows the correct conflict message for %s', async (
   await vi.waitFor(() => expect(host.querySelector('[role=alert]')?.textContent).toBe(messages['zh-CN'][key]))
   expect(requests.some((path) => path.endsWith('/' + action))).toBe(true)
   if (action === 'remove') expect(requests.filter((path) => path.endsWith('/placement'))).toHaveLength(2)
+})
+
+const boards = ['north', 'south', '*'].map((campus, i) => ({
+  school: 'east', campus, module: 'wiki', permission: 'moderation.decide',
+  group_id: 'wiki.00000000-0000-4000-8000-00000000000' + i,
+}))
+
+it('limits section choices to grants covering the selected campus', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ items: [] }))
+  const campus = ref('south')
+  const host = mount(defineComponent(() => () => h(WikiSectionFilter, { school: 'east', campus: campus.value })), boards)
+  const choices = () => [...host.querySelectorAll('option')].map(o => o.textContent)
+  expect(choices()).toEqual(['', boards[1].group_id, boards[2].group_id])
+  campus.value = 'north'
+  await nextTick()
+  expect(choices()).toEqual(['', boards[0].group_id, boards[2].group_id])
+})
+
+it.each([
+  ['moderation', Manage, ''],
+  ['placement', SectionsView, '/placement'],
+] as const)('drops the old school code before the %s lookup, preserving other route state', async (_, view, suffix) => {
+  const paths: string[] = []
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const path = new URL(request.url).pathname
+    paths.push(path)
+    if (path.endsWith('/schools')) return Response.json([])
+    if (path.endsWith('/tree')) return Response.json({ sections: [], pages: [] })
+    if (path.endsWith('/sections')) return Response.json({ items: [] })
+    return Response.json(null)
+  })
+  const host = mount(view)
+  await rt.router.replace('/?school=east&code=1234567890&tab=pages#anchor')
+  await vi.waitFor(() => expect(paths).toContain('/api/v1/admin/schools/east/wiki/pages/1234567890' + suffix))
+  rt.school.value = 'west'
+  await vi.waitFor(() => {
+    expect(rt.router.currentRoute.value.query).toEqual({ school: 'west', tab: 'pages' })
+    expect(host.querySelector<HTMLInputElement>('[name=short_code]')?.value).toBe('')
+  })
+  expect(rt.router.currentRoute.value.hash).toBe('#anchor')
+  await rt.router.replace('/?school=west&code=2345678901')
+  await vi.waitFor(() => expect(paths).toContain('/api/v1/admin/schools/west/wiki/pages/2345678901' + suffix))
+  expect(paths.some(path => path.includes('/west/wiki/pages/1234567890'))).toBe(false)
+})
+
+async function mountManage(campus: string) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
+  const host = mount(Manage, [{ ...boards[0], campus, permission: 'wiki.moderate' }])
+  await rt.router.replace('/?school=east')
+  await vi.waitFor(() => expect(host.querySelector('[name=q]')).toBeTruthy())
+  return host
+}
+
+const hit = { id: 'new', title: 'New article', short_code: '1234567890', section_id: boards[0].group_id.slice(5) }
+
+it('shows school-wide search hits even if the directory fails or lacks the new article', async () => {
+  const other = { ...hit, id: 'other', title: 'Other section', section_id: boards[1].group_id.slice(5) }
+  vi.stubGlobal('fetch', async (req: Request) => req.url.includes('/search')
+    ? Response.json({ items: [hit, other] })
+    : Response.json({ code: 'internal' }, { status: 500 }))
+  const host = await mountManage('*')
+  await vi.waitFor(() => expect(host.querySelector('[role=alert]')).toBeTruthy())
+  await fill(host, 'q', 'article')
+  await vi.waitFor(() => expect(host.textContent).toContain(hit.title))
+  expect(host.querySelector('[role=alert]')).toBeNull()
+  expect(host.textContent).not.toContain(other.title)
+  rt.client.setQueriesData({ queryKey: ['admin-wiki-tree'] }, { pages: [], sections: [] })
+  await nextTick()
+  expect(host.textContent).toContain(hit.title)
+})
+
+it('waits for campus authorization and retries a failed directory during search', async () => {
+  let finish!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { finish = resolve })
+  const directory = vi.fn().mockReturnValueOnce(pending).mockImplementation(() =>
+    Response.json({ pages: [{ ...hit, campus: 'north' }], sections: [] }))
+  vi.stubGlobal('fetch', async (req: Request) => req.url.includes('/search')
+    ? Response.json({ items: [hit] }) : directory())
+  const host = await mountManage('north')
+  await fill(host, 'q', 'article')
+  await vi.waitFor(() => expect(rt.client.getQueryCache().find({
+    queryKey: ['admin-wiki-search'], exact: false, predicate: q => q.state.status === 'success',
+  })).toBeDefined())
+  await nextTick()
+  expect(host.querySelector('.ant-skeleton')).toBeTruthy()
+  expect(host.textContent).not.toContain(hit.title)
+  finish(Response.json({ code: 'internal' }, { status: 500 }))
+  await vi.waitFor(() => expect(host.querySelector('[role=alert] button')).toBeTruthy())
+  expect(host.textContent).not.toContain(hit.title)
+  host.querySelector<HTMLButtonElement>('[role=alert] button')!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain(hit.title))
+  expect(directory).toHaveBeenCalledTimes(2)
+})
+
+it('limits governance by campus and section in both tree and search, retaining direct lookup', async () => {
+  const pages = ['north', 'south'].map((campus, i) => ({
+    campus, title: campus, short_code: '123456789' + i, id: String(i), section_id: boards[0].group_id.slice(5),
+  }))
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (req.url.includes('/search')) return Response.json({ items: pages.map(p => ({ ...p, title: p.title + ' hit', campus: undefined })) })
+    return Response.json({ pages, sections: [] })
+  })
+  const host = await mountManage('north')
+  await vi.waitFor(() => expect(host.textContent).toContain('1234567890'))
+  expect(host.textContent).not.toContain('1234567891')
+  expect(host.querySelector('[name=short_code]')).toBeTruthy()
+  await fill(host, 'q', 'campus')
+  await vi.waitFor(() => expect(host.textContent).toContain('north hit'))
+  expect(host.textContent).not.toContain('south hit')
 })

@@ -1,5 +1,7 @@
+import { computed } from 'vue'
+import { onBeforeRouteUpdate, useRoute } from 'vue-router'
 import type { components, paths } from '@stuhelper/client-core'
-import { useScopedPages, useScopedQuery, useRuntime } from '@stuhelper/vue-core'
+import { useScopedPages, useScopedQuery, useRuntime, useSchoolScope } from '@stuhelper/vue-core'
 
 type Schema = components['schemas']
 export type WikiPage = Schema['AdminWikiPage']
@@ -7,6 +9,37 @@ export type Revision = Schema['WikiHistoryEntry']
 export type Restricted = Schema['WikiRestrictedHistory']
 export type Action = Schema['VisibilityInputBody']['action'] | 'history' | 'rollback' | 'protection'
 type Path = paths['/api/v1/admin/schools/{school}/wiki/pages/{short_code}']['get']['parameters']['path']
+
+// AdminShell remounts RouterView on a school change. Strip the old code
+// before navigation commits so the new view never sees it, even on first render.
+export function useWikiRouteCode() {
+  const school = useSchoolScope()
+  const route = useRoute()
+  onBeforeRouteUpdate((to, from) => {
+    if (school.value && from.query.school !== to.query.school && to.query.code !== undefined) {
+      return { path: to.path, query: { ...to.query, code: undefined }, hash: to.hash, replace: true }
+    }
+  })
+  return computed(() => {
+    const code = route.query.code
+    return school.value && typeof code === 'string' && /^[1-9]\d{9}$/.test(code) ? code : ''
+  })
+}
+
+export function useWikiSections(school: () => string) {
+  return useScopedQuery(
+    'wiki-filter-sections',
+    async (api) => {
+      if (!school()) return []
+      const { data } = await api().GET('/api/v1/admin/schools/{school}/wiki/moderation/sections', {
+        params: { path: { school: school() } },
+      })
+      return data!.items
+    },
+    school,
+    { recoverAfterDenial: () => false },
+  )
+}
 
 export function useWikiBrowse(school: () => string, query: () => string) {
   const tree = useScopedQuery(

@@ -2,6 +2,8 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'wiki_preview_image.dart';
+
 part 'wiki_submission.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
@@ -11,6 +13,7 @@ class WikiSubmission {
     required this.decisionAction,
     required this.id,
     this.imageIds,
+    this.images,
     this.markdown,
     required this.pageId,
     required this.pageRevision,
@@ -37,6 +40,9 @@ class WikiSubmission {
 
   @JsonKey(name: "image_ids", includeIfNull: false)
   final List<String>? imageIds;
+
+  @JsonKey(includeIfNull: false)
+  final List<WikiPreviewImage>? images;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? markdown;

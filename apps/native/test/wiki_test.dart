@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart' show ResponseBody, RequestOptions;
 import 'package:flutter_test/flutter_test.dart';
@@ -204,11 +205,23 @@ class ReaderApi {
         return response(principal());
       case '/api/v1/schools':
         return response([]);
-      case '$base/sections':
-        return response({'items': <Object>[]});
+      case '$base/me/workspace':
+        return response({
+          'items': <Object>[],
+          'edit_mode': 'read_only',
+        }, cache: 'no-store');
       case '$base/tree':
         return response({
-          'sections': <Object>[],
+          'sections': [
+            {
+              'id': 's',
+              'names': {'zh-CN': 'Main guide'},
+              'slug': 'guide',
+              'nav_group': '',
+              'sort_order': 1,
+              'page_count': 2,
+            },
+          ],
           'pages': [
             {
               ...entry,
@@ -442,6 +455,19 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(420, 800));
       await tester.pumpAndSettle();
       verify();
+      final position = Scrollable.of(tester.element(find.text('Section 150')))
+          .position;
+      final anchorOffset = position.pixels;
+      await tester.drag(
+        find.byType(CustomScrollView).first,
+        const Offset(0, -700),
+      );
+      await tester.pumpAndSettle();
+      final afterDrag = position.pixels;
+      expect(afterDrag, greaterThan(anchorOffset + 400));
+      await tester.binding.setSurfaceSize(const Size(800, 420));
+      await tester.pumpAndSettle();
+      expect(position.pixels, closeTo(afterDrag, 32));
       expect(api.requests.where((r) => r.uri.path == path), hasLength(1));
     },
   );
@@ -557,8 +583,41 @@ void main() {
 
   for (final (location, endpoint, title) in [
     ('/wikiPage?school=east&code=$code', path, 'Article'),
-    ('/wiki?school=east', '$base/sections', 'Tree page'),
+    ('/wiki?school=east', '$base/tree', 'Tree page'),
   ]) {
+    testWidgets(
+      'changing language preserves $endpoint after a 401 during initial load',
+      (tester) async {
+        final api = ReaderApi();
+        final router = await api.mount(tester, '/');
+        final session = tester.element(find.byType(MaterialApp)).session;
+        await session.vault.write('rotation');
+        api.overrides['/api/v1/auth/tokens/refresh'] = () =>
+            response(tokens('rotated'));
+        api.overrides[endpoint] = () {
+          api.overrides.remove(endpoint);
+          return response({}, status: 401);
+        };
+        router.go(location);
+        await tester.pumpAndSettle();
+        expect(session.http.access, 'rotated');
+        expect(find.text(title), findsOneWidget);
+        final reader = endpoint == path
+            ? tester.state(find.byType(WikiReader))
+            : null;
+        final reads = api.requests.where((o) => o.uri.path == endpoint).length;
+        session.language(const Locale('zh', 'CN'));
+        await tester.pumpAndSettle();
+        expect(
+          api.requests.where((o) => o.uri.path == endpoint),
+          hasLength(reads),
+        );
+        if (reader != null) {
+          expect(tester.state(find.byType(WikiReader)), same(reader));
+        }
+      },
+    );
+
     testWidgets(
       'first 403 on $endpoint preserves eligibility details and extension retry',
       (tester) async {
@@ -606,6 +665,22 @@ void main() {
       },
     );
 
+    testWidgets('memory pressure pauses $location until an explicit retry', (
+      tester,
+    ) async {
+      final api = ReaderApi();
+      await api.mount(tester, location);
+      final session = tester.element(find.text(title)).session;
+      session.didHaveMemoryPressure();
+      await tester.pumpAndSettle();
+      expect(find.text(title, skipOffstage: false), findsNothing);
+      expect(find.text(tr('wiki.paused')), findsOneWidget);
+      expect(find.text(tr('error.forbidden')), findsNothing);
+      expect(api.requests.where((o) => o.uri.path == endpoint), hasLength(1));
+      await tap(tester, find.text(tr('common.retry')));
+      expect(find.text(title), findsOneWidget);
+    });
+
     testWidgets(
       'backgrounding $location clears content without an automatic reload',
       (tester) async {
@@ -615,14 +690,90 @@ void main() {
         session.didChangeAppLifecycleState(AppLifecycleState.paused);
         await tester.pump();
         expect(find.text(title, skipOffstage: false), findsNothing);
-        expect(find.text(tr('error.forbidden')), findsOneWidget);
+        expect(find.text(tr('wiki.paused')), findsOneWidget);
+        expect(find.text(tr('error.forbidden')), findsNothing);
         session.didChangeAppLifecycleState(AppLifecycleState.resumed);
         await tester.pumpAndSettle();
         expect(find.text(tr('common.retry')), findsOneWidget);
         expect(api.requests.where((o) => o.uri.path == endpoint), hasLength(1));
+        expect(find.text(tr('wiki.paused')), findsOneWidget);
+        await tap(tester, find.text(tr('common.retry')));
+        expect(find.text(title), findsOneWidget);
       },
     );
   }
+
+  testWidgets(
+    'keeps a reader on language change and revalidates after session refresh',
+    (tester) async {
+      final api = ReaderApi();
+      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      api.overrides[path] = () => response(article(full: true));
+      api.overrides[imagePath] = () => binary();
+      await api.mount(tester, '/wikiPage?school=east&code=$code');
+      final session = tester.element(find.text('Article')).session;
+      final reader = tester.state(find.byType(WikiReader));
+      session.language(const Locale('zh', 'CN'));
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(WikiReader)), same(reader));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      expect(api.requests.where((o) => o.uri.path == path), hasLength(1));
+      await session.vault.write('rotation');
+      api.overrides['/api/v1/auth/tokens/refresh'] = () =>
+          response(tokens('rotated'));
+      var attempts = 0;
+      api.overrides['/api/v1/schools'] = () =>
+          ++attempts == 1 ? response({}, status: 401) : response([]);
+      final refresh = session.api.listSchools();
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      await refresh;
+      expect(find.text('Article'), findsOneWidget);
+      expect(api.requests.where((o) => o.uri.path == path), hasLength(2));
+    },
+  );
+
+  testWidgets('renders a local computation error as internal', (tester) async {
+    final s = controller(Transport((_) => response({})));
+    await tester.pumpWidget(
+      shell(
+        s,
+        Load(() async => throw StateError('local'), (_, _) => const SizedBox()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(tr('error.internal')), findsOneWidget);
+    expect(find.text(tr('error.network')), findsNothing);
+  });
+
+  testWidgets('uses section labels from a lazily built unfiltered directory', (
+    tester,
+  ) async {
+    final api = ReaderApi();
+    api.overrides['$base/tree'] = () => response({
+      'sections': [
+        {
+          'id': 's',
+          'names': {'zh-CN': 'Directory label'},
+          'slug': 'guide',
+          'nav_group': '',
+          'sort_order': 1,
+          'page_count': 100,
+        },
+      ],
+      'pages': [
+        for (var i = 0; i < 100; i++)
+          {...entry, 'id': 'page$i', 'title': 'Row $i', 'sort_order': i},
+      ],
+    });
+    await api.mount(tester, '/wiki?school=east');
+    expect(find.text('Directory label'), findsWidgets);
+    expect(find.text('Row 0'), findsOneWidget);
+    expect(find.text('Row 99', skipOffstage: false), findsNothing);
+    expect(api.requests.where((o) => o.uri.path == '$base/tree'), hasLength(1));
+    expect(api.requests.any((o) => o.uri.path == '$base/sections'), isFalse);
+  });
 
   testWidgets(
     'leaving before a Wiki response cancels its read and prevents a late ETag',
@@ -644,6 +795,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(session.http.cacheSize, size);
       expect(find.byType(WikiReader, skipOffstage: false), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'an opaque overlay retains the reader but releases private images',
+    (tester) async {
+      final api = ReaderApi();
+      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      api.overrides[path] = () => response(article(full: true));
+      api.overrides[imagePath] = () => binary();
+      await api.mount(tester, '/wikiPage?school=east&code=$code');
+      final reader = find.byType(WikiReader, skipOffstage: false);
+      final state = tester.state(reader);
+      final navigator = Navigator.of(tester.element(reader));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      final covered = navigator.push<void>(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.state(reader), same(state));
+      expect(find.byType(RevisionImage, skipOffstage: false), findsNothing);
+      expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      await covered;
+      expect(tester.state(reader), same(state));
+      expect(find.byType(ShScopedImage), findsNWidgets(2));
+      expect(api.requests.where((o) => o.uri.path == path), hasLength(1));
+      expect(api.requests.where((o) => o.uri.path == imagePath), hasLength(4));
     },
   );
 
@@ -705,6 +886,92 @@ void main() {
     },
   );
 
+  for (final (width, height, expected) in [
+    (40, 40, const Size(40, 40)),
+    (640, 320, const Size(280, 140)),
+  ]) {
+    testWidgets(
+      'bounds inline Wiki image ${width}x$height without enlarging it',
+      (tester) async {
+        final png = (await tester.runAsync(() async {
+          final sample = await createTestImage(
+            width: width,
+            height: height,
+            cache: false,
+          );
+          try {
+            final data = await sample.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            return data!.buffer.asUint8List();
+          } finally {
+            sample.dispose();
+          }
+        }))!;
+        final s = controller(
+          Transport(
+            (_) => ResponseBody.fromBytes(
+              png,
+              200,
+              headers: {
+                'content-type': ['image/png'],
+                'cache-control': ['no-store'],
+              },
+            ),
+          ),
+        );
+        final figure = WikiImage.fromJson({
+          ...image.toJson(),
+          'size_bytes': png.length,
+        });
+        await tester.pumpWidget(
+          shell(
+            s,
+            MediaQuery(
+              data: const MediaQueryData(devicePixelRatio: 1),
+              child: Center(
+                child: SizedBox(
+                  width: 280,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        WidgetSpan(child: RevisionImage(figure, 'Figure')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)),
+        );
+        await tester.pumpAndSettle();
+        final raw = find.byType(RawImage);
+        expect(tester.getSize(raw), expected);
+        final decoded = tester.widget<RawImage>(raw).image!;
+        expect(decoded.width, expected.width);
+        expect(decoded.height, expected.height);
+      },
+    );
+  }
+
+  testWidgets('a zero-width Wiki image skips decoding', (tester) async {
+    final s = controller(Transport((_) => binary()));
+    await tester.pumpWidget(
+      shell(
+        s,
+        Center(
+          child: SizedBox(width: 0, child: RevisionImage(image, 'Figure')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ShScopedImage), findsNothing);
+  });
+
   testWidgets('a failed decode releases its image and can be retried', (
     tester,
   ) async {
@@ -746,7 +1013,14 @@ void main() {
         }),
       );
       s.http.access = 'access';
-      await tester.pumpWidget(shell(s, RevisionImage(image, 'Figure')));
+      await tester.pumpWidget(
+        shell(
+          s,
+          Center(
+            child: SizedBox(width: 280, child: RevisionImage(image, 'Figure')),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tap(tester, find.text(tr('common.retry')));
       await tester.runAsync(
@@ -754,6 +1028,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(ShScopedImage), findsOneWidget);
+      expect(
+        tester.widget<ShScopedImage>(find.byType(ShScopedImage)).maxDecodeWidth,
+        280,
+      );
       expect(find.byType(RawImage), findsOneWidget);
       expect(s.http.cacheSize, 0);
       expect(PaintingBinding.instance.imageCache.currentSize, 0);
@@ -867,7 +1145,18 @@ void main() {
             tester.getTopLeft(find.text('Child')).dx,
             greaterThan(tester.getTopLeft(find.text('Tree page')).dx),
           );
+          // The directory and recent entries are both lazy slivers.
+          await tester.scrollUntilVisible(
+            find.text('Recently published'),
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
           expect(find.text('Recently published'), findsOneWidget);
+          await tester.scrollUntilVisible(
+            find.text('Tree page'),
+            -160,
+            scrollable: find.byType(Scrollable).first,
+          );
         }
         if (source == 'search') {
           await tester.enterText(find.byType(TextField), 'guide');
@@ -932,7 +1221,7 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.text(tr('wiki.history')));
       expect(find.textContaining('Updated'), findsOneWidget);
-      expect(find.textContaining('+4 −2'), findsOneWidget);
+      expect(find.textContaining('\u2066+4 −2\u2069'), findsOneWidget);
       expect(
         find.textContaining(tr('academic.author.anonymous')),
         findsOneWidget,
