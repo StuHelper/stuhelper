@@ -29,5 +29,8 @@
   "me.published": "Published",
   "me.resourceDrafts": "Manage resource drafts",
   "me.waiting": "Pending review: {count}",
-  "me.workbench": "Moderation"
+  "me.workbench": "Moderation",
+  "me.supportDeveloper": "Support and developers",
+  "me.notificationsLegal": "Notifications and legal",
+  "me.edit": "Edit"
 }

@@ -467,28 +467,28 @@ void main() {
       final router = f.router(t);
       router.go('/me/settings?school=east&tab=language');
       await t.pumpAndSettle();
-      expect(router.state.uri.toString(), '/me/settings?tab=language');
+      expect(router.state.uri.toString(), '/settings?tab=language');
       final c = t.element(find.byType(ShPageScaffold));
       expect(c.route('notifications', {'school': 'west'}), '/notifications');
       expect(
         c.route('subject', {'code': '1234567890'}),
-        '/me/subject?code=1234567890',
+        '/subject?code=1234567890',
       );
       expect(
         Uri.parse(c.route('review', {'school': 'west'}))
             .queryParameters['school'],
         'west',
       );
-      await tapKey(t, 'tab-campus');
+      expect(find.byKey(const ValueKey('tab-campus')), findsNothing);
+      unawaited(router.push<void>('/notifications'));
+      await t.pumpAndSettle();
       await f.session.chooseSchool('west');
       await t.pumpAndSettle();
-      await tapKey(t, 'tab-me');
-      expect(router.state.uri.toString(), '/me/settings?tab=language');
+      router.pop();
+      await t.pumpAndSettle();
+      expect(router.state.uri.toString(), '/settings?tab=language');
       expect(c.mounted, isTrue);
-      expect(
-        c.route('schedule', {'school': 'east'}),
-        '/me/schedule?school=west',
-      );
+      expect(c.route('schedule', {'school': 'east'}), '/schedule?school=west');
       expect(f.session.unreadCount.value, 3);
     },
   );
@@ -516,15 +516,15 @@ void main() {
       );
       await f.mount(t, extensions: [ext]);
       final router = f.router(t);
-      router.go('/me/listSample?school=east');
+      await tapKey(t, 'tab-me');
+      unawaited(router.push<void>('/listSample?school=east'));
       await t.pumpAndSettle();
-      await tapKey(t, 'tab-campus');
+      expect(find.byKey(const ValueKey('tab-campus')), findsNothing);
       unawaited(router.push<void>('/editSample?school=east'));
       await t.pumpAndSettle();
       final oldBuilds = builds.length;
       await f.session.chooseSchool('west');
       await t.pumpAndSettle();
-      await tapKey(t, 'tab-me');
       expect(router.state.uri.path, '/me');
       expect(disposed, containsAll(['listSample', 'editSample']));
       expect(builds.length, oldBuilds);
@@ -655,9 +655,12 @@ void main() {
     name.value = 'Example detail B';
     await t.pumpAndSettle();
     expectTitle(name.value);
-    await tapKey(t, 'tab-campus');
+    expect(find.byKey(const ValueKey('tab-campus')), findsNothing);
+    unawaited(router.push<void>('/settings'));
+    await t.pumpAndSettle();
     expect(find.text(name.value, skipOffstage: false), findsNothing);
-    await tapKey(t, 'tab-me');
+    router.pop();
+    await t.pumpAndSettle();
     expectTitle(name.value);
     failed = true;
     reload();
@@ -729,10 +732,13 @@ void main() {
           find.descendant(of: local, matching: find.byType(SliverAppBar)),
           findsNothing,
         );
-        await tapKey(t, 'tab-campus');
+        expect(find.byKey(const ValueKey('tab-campus')), findsNothing);
+        unawaited(router.push<void>('/settings'));
+        await t.pumpAndSettle();
         expect(enabled, isFalse);
         expect(element.mounted, isTrue);
-        await tapKey(t, 'tab-me');
+        router.pop();
+        await t.pumpAndSettle();
         expect(enabled, isTrue);
         expect(t.element(local), same(element));
         f.session.http.invalidateAuthorization();
@@ -786,7 +792,7 @@ void main() {
     await t.pumpAndSettle();
     release.complete();
     await t.pumpAndSettle();
-    expect(router.state.uri.path, '/me/settings');
+    expect(router.state.uri.path, '/settings');
     expect(f.calls.where((r) => r.path.endsWith('/sample')), isEmpty);
   });
 
@@ -973,19 +979,19 @@ void main() {
     final original = t.element(find.byType(ShPageScaffold));
     original.visit('schedule');
     await t.pumpAndSettle();
-    expect(router.state.uri.toString(), '/me/schedule?school=east');
+    expect(router.state.uri.toString(), '/schedule?school=east');
     final n = f.calls.length;
     await f.session.chooseSchool('west');
     await t.pumpAndSettle();
     expect(original.mounted, isTrue);
-    expect(router.state.uri.path, '/me/settings');
+    expect(router.state.uri.path, '/settings');
     expect(
       f.calls.skip(n).where((r) => r.uri.toString().contains('east')),
       isEmpty,
     );
     original.visit('schedule');
     await t.pumpAndSettle();
-    expect(router.state.uri.toString(), '/me/schedule?school=west');
+    expect(router.state.uri.toString(), '/schedule?school=west');
     expect(
       f.calls
           .lastWhere((r) => r.path.endsWith('/next-class-day'))

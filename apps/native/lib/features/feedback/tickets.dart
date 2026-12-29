@@ -366,7 +366,7 @@ class _MessageState extends State<_Message> {
               c.tr(create ? 'feedback.newTicket' : 'feedback.sendReply'),
             ),
             trailing: IconButton(
-              icon: const Icon(Icons.close),
+              icon: const ShIcon(ShIconName.x),
               tooltip: c.tr('common.cancel'),
               onPressed: sending ? null : () => Navigator.of(c).pop(),
             ),
@@ -388,7 +388,10 @@ class _MessageState extends State<_Message> {
               maxLength: 200,
               enabled: !sending,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(labelText: c.tr('feedback.subject')),
+              decoration: InputDecoration(
+                floatingLabelBehavior: FloatingLabelBehavior.auto,
+                labelText: c.tr('feedback.subject'),
+              ),
             ),
           ],
           TextFormField(
@@ -399,6 +402,7 @@ class _MessageState extends State<_Message> {
             enabled: !sending,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
+              floatingLabelBehavior: FloatingLabelBehavior.auto,
               labelText: c.tr(
                 create ? 'feedback.body' : 'feedback.replyPlaceholder',
               ),
@@ -409,7 +413,7 @@ class _MessageState extends State<_Message> {
               title: Text(entry.value),
               trailing: IconButton(
                 tooltip: c.tr('common.remove'),
-                icon: const Icon(Icons.close),
+                icon: const ShIcon(ShIconName.x),
                 onPressed: sending
                     ? null
                     : () => setState(() => files.remove(entry.key)),
@@ -453,17 +457,18 @@ bool canDownloadAttachment(Principal? user, FeedbackAttachment file) =>
 Widget _attachment(BuildContext c, String ticketId, FeedbackAttachment file) {
   final allowed = canDownloadAttachment(c.session.user, file);
   return ListTile(
-    leading: const Icon(Icons.attach_file),
+    leading: const ShIcon(ShIconName.fileText),
     title: Text(file.filename),
     subtitle: Text(
       [
         file.mimeType,
-        '${file.sizeBytes} B',
+        '\u2066${formatBytes(file.sizeBytes)}\u2069',
         if (file.status == FeedbackAttachmentStatus.rejected)
           c.tr('feedback.attachmentRejected')
         else if (!allowed)
           c.tr('feedback.attachmentUnavailable'),
       ].join(' · '),
+      style: const TextStyle(fontFeatures: tabular),
     ),
     trailing: !allowed
         ? null

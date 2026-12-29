@@ -31,7 +31,7 @@ class _Community extends MobileFixture {
       writes.add(o);
       return response(receipt);
     }
-    if (path.endsWith('/groups/$code') || path.endsWith('/me/groups')) {
+    if (path.endsWith('/groups/$code') || path.endsWith('/groups')) {
       final group = {
         'id': 'g',
         'name': groupName,
@@ -52,7 +52,7 @@ class _Community extends MobileFixture {
         'created_at': sampleTime,
         'updated_at': sampleTime,
       };
-      if (path.endsWith('/me/groups')) {
+      if (path.endsWith('/groups')) {
         calls.add(o);
         return response({
           'items': [group],
@@ -184,6 +184,67 @@ Future<void> tapLabel(WidgetTester t, String key) async {
 }
 
 void main() {
+  testWidgets(
+    'group directory and member results use the shared V3 row and keep filters',
+    (t) async {
+      final f = _Community();
+      await f.open(t, 'groups');
+      final row = find.ancestor(
+        of: find.text('Club'),
+        matching: find.byType(ShGroupItem),
+      );
+      void checkRow() {
+        expect(t.widget<ShGroupItem>(row).indent, 61);
+        final tile = find.descendant(
+          of: row,
+          matching: find.byType(ShIconTile),
+        );
+        expect(t.widget<ShIconTile>(tile).size, 40);
+        expect(
+          find.descendant(of: tile, matching: shIcon(ShIconName.usersRound)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.text('\u20663 / 100\u2069')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: shIcon(ShIconName.chevronRight)),
+          findsOneWidget,
+        );
+      }
+
+      checkRow();
+      expect(find.text(label('groups.new')), findsOneWidget);
+      expect(find.text(label('groups.joinByInvite')), findsOneWidget);
+      await t.tap(find.byType(ShFilterButton));
+      await t.pumpAndSettle();
+      await tapLabel(t, 'groups.kind');
+      await tapLabel(t, 'groups.kinds.project');
+      await tapLabel(t, 'common.applyFilters');
+      expect(
+        f.calls
+            .lastWhere((r) => r.path.endsWith('/groups'))
+            .uri
+            .queryParameters['kind'],
+        'project',
+      );
+      await tapLabel(t, 'groups.tabs.mine');
+      checkRow();
+      expect(
+        find.ancestor(of: row, matching: find.byType(ProtectedContentScope)),
+        findsOneWidget,
+      );
+      expect(find.byType(ShSearchField), findsNothing);
+      await tapLabel(t, 'groups.tabs.directory');
+      expect(t.widget<ShFilterButton>(find.byType(ShFilterButton)).count, 1);
+      expect(
+        find.ancestor(of: row, matching: find.byType(ProtectedContentScope)),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('only the member group list is in the protected sliver', (
     t,
   ) async {
@@ -264,7 +325,9 @@ void main() {
         requests.single.uri.queryParameters,
         containsPair('linked_id', 'course-0'),
       );
+      await tapLabel(t, 'common.filters');
       await tapLabel(t, 'common.clearFilters');
+      await tapLabel(t, 'common.applyFilters');
       expect(requests.last.uri.queryParameters, isNot(contains('linked_kind')));
     },
   );

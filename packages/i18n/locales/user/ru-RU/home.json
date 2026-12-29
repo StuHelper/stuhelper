@@ -21,5 +21,6 @@
   "notFound.description": "Возможно, адрес указан неверно или функция пока недоступна.",
   "notFound.disabled": "Эта функция не включена",
   "notFound.home": "На главную",
-  "notFound.title": "Эта страница недоступна"
+  "notFound.title": "Эта страница недоступна",
+  "home.finished": "Завершено"
 }

@@ -1,6 +1,6 @@
 .block { display: flex; flex-direction: row; align-items: flex-start; min-width: 0; }
 .content { min-width: 0; flex: 1; word-break: break-word; }
-.marker { color: var(--accent); margin-inline-end: 12rpx; font-weight: 600; }
+.marker { color: var(--accent); margin-inline-end: 12rpx; font-weight: 500; }
 .strong, .th { font-weight: bold; }
 .emphasis { font-style: italic; }
 .strikethrough { text-decoration: line-through; }
@@ -14,7 +14,8 @@
 .tr { display: flex; flex-direction: row; width: max-content; }
 .td { width: 300rpx; padding: 12rpx; border: 1rpx solid var(--separator); }
 .illustration { display: block; width: 100%; margin-block: 14rpx; }
-.h1, .h2, .h3, .h4, .h5, .h6 { line-height: 1.35; font-weight: 700; margin-block-start: 18rpx; }
+.h1, .h2, .h3, .h4, .h5, .h6 { line-height: 1.35; font-weight: 500; margin-block-start: 18rpx; }
+.h1, .h2, .h3, .h4 { font-weight: 600; }
 .h1 { font-size: 46rpx; }
 .h2 { font-size: 42rpx; }
 .h3 { font-size: 38rpx; }

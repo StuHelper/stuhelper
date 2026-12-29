@@ -423,6 +423,43 @@ it('scopes campus and kind filters to the school directory and sends campus ids 
   })
 })
 
+it('rolls back feed filters when a challenge interrupts a target search and resumes paging', async () => {
+  const { beginChallenge } = await import('../../runtime/tab-host')
+  let finish: () => void
+  const { page, state, requests, model, fill } = await mount(
+    'feed',
+    ({ path }) => {
+      if (path.endsWith('/meta')) return [200, meta]
+      if (path.endsWith('/courses')) {
+        finish = beginChallenge()
+        return [200, { items: [{ id: 'c', name: 'Late result' }] }]
+      }
+      return [200, { items: [], next_cursor: 'next' }]
+    },
+    { school: 'west', channel: 'market' },
+  )
+  const reads = () => requests.filter((r) => r.path.endsWith('/posts'))
+  await page.perform('filters')
+  await page.perform('campus', { value: 'main' })
+  await page.perform('filter', { channel: 'course' })
+  await page.perform('linkKind', { value: 'course' })
+  fill({ targetQuery: 'Math' })
+  expect(state.panel).toBe('options')
+  expect(reads()).toHaveLength(1)
+  await page.perform('searchTargets')
+  expect(state.panel).toBe('challenge')
+  expect(state.form).toMatchObject({ channel: 'market', campus: '', linkedKind: '', targetQuery: '' })
+  expect(model()).toMatchObject({ filterCount: 0, targets: [], searched: false })
+  finish!()
+  expect(state.panel).toBe('none')
+  await page.perform('filter', { channel: 'team' })
+  expect(reads()).toHaveLength(2)
+  expect(reads().at(-1)!.query.get('channel')).toBe('team')
+  await page.perform('more')
+  expect(reads()).toHaveLength(3)
+  expect(Object.fromEntries(reads().at(-1)!.query)).toEqual({ channel: 'team', cursor: 'next' })
+})
+
 it('filters the feed using the linked target id, clears filters and forwards school-bound shortcuts', async () => {
   const { page, requests, model, fill } = await mount(
     'feed',
@@ -434,6 +471,8 @@ it('filters the feed using the linked target id, clears filters and forwards sch
     },
     { school: 'west', section: 'posts', channel: 'market' },
   )
+  const postReads = () => requests.filter((r) => r.method === 'GET' && r.path.endsWith('/posts'))
+  await page.perform('filters')
   await page.perform('zone', { value: 'square' })
   await page.perform('filter', { channel: 'course' })
   await page.perform('campus', { value: 'main' })
@@ -441,7 +480,10 @@ it('filters the feed using the linked target id, clears filters and forwards sch
   await page.perform('linkKind', { value: 'course' })
   await page.perform('searchTargets')
   await page.perform('chooseTarget', { id: 'course' })
-  expect(Object.fromEntries(requests.at(-1)!.query)).toMatchObject({
+  expect(postReads()).toHaveLength(1)
+  await page.perform('applyFilters')
+  expect(requests.at(-1)!.query.get('target_ids')).toBe('p')
+  expect(Object.fromEntries(postReads().at(-1)!.query)).toMatchObject({
     campus: 'main',
     zone: 'square',
     channel: 'course',
@@ -449,20 +491,20 @@ it('filters the feed using the linked target id, clears filters and forwards sch
     linked_id: 'course',
   })
   fill({ q: 'stale' })
-  const before = requests.length
+  const before = postReads().length
   await page.submitSearch({
     currentTarget: { dataset: { submit: 'filter', field: 'q' } },
     detail: { value: ' Book ' },
   } as unknown as Parameters<typeof page.submitSearch>[0])
-  expect(requests).toHaveLength(before + 1)
-  expect(Object.fromEntries(requests.at(-1)!.query)).toMatchObject({
+  expect(postReads()).toHaveLength(before + 1)
+  expect(Object.fromEntries(postReads().at(-1)!.query)).toMatchObject({
     q: 'Book', campus: 'main', zone: 'square', channel: 'course', linked_id: 'course',
   })
   await page.perform('like', { id: 'p' })
   expect(requests.some((r) => r.method === 'PUT' && r.path.endsWith('/like'))).toBe(true)
   await page.perform('clear')
   expect(model().items).toHaveLength(1)
-  expect(requests.at(-1)!.query.has('linked_id')).toBe(false)
+  expect(postReads().at(-1)!.query.has('linked_id')).toBe(false)
 })
 
 it('allows an owner to remove a missing linked target instead of blocking the editor', async () => {

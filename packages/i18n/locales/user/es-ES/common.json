@@ -48,5 +48,12 @@
   "common.delete": "Eliminar",
   "common.remove": "Quitar",
   "capability.overview": "Resumen",
-  "common.taskReceipt": "Conserva el número de referencia anterior. Te enviaremos el resultado por mensaje."
+  "common.taskReceipt": "Conserva el número de referencia anterior. Te enviaremos el resultado por mensaje.",
+  "common.justNow": "Ahora mismo",
+  "common.minutesAgo": "Hace {count} min",
+  "common.hoursAgo": "Hace {count} h",
+  "common.yesterday": "Ayer",
+  "common.applyFilters": "Aplicar filtros",
+  "common.showPassword": "Mostrar contraseña",
+  "common.hidePassword": "Ocultar contraseña"
 }

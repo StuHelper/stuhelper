@@ -81,10 +81,13 @@ class RatingRadar extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.circle,
-                              size: 10,
-                              color: colors[index % colors.length],
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors[index % colors.length],
+                              ),
                             ),
                             const SizedBox(width: 4),
                             Flexible(child: Text(entry.label)),

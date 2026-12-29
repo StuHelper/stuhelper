@@ -365,7 +365,7 @@ class _ShScopedImageState extends State<ShScopedImage> {
 
   Widget _buildError(BuildContext context, Object error) =>
       widget.errorBuilder?.call(context, error) ??
-      const Icon(Icons.broken_image_outlined);
+      const ShIcon(ShIconName.image);
 
   @override
   Widget build(BuildContext context) {

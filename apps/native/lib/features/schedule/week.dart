@@ -147,7 +147,7 @@ class _WeekGrid extends StatelessWidget {
               Text(
                 title,
                 style: TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   color: current ? c.accent : null,
                 ),
               ),
@@ -200,7 +200,7 @@ class _WeekGrid extends StatelessWidget {
               children: [
                 Text(
                   item.courseName,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
                 Text(location),
                 Text(c.tr('schedule.periodsRange', range)),

@@ -474,6 +474,7 @@ class _EditorState extends State<_Editor> {
     minLines: multiline ? 2 : 1,
     maxLines: multiline ? 5 : 1,
     decoration: InputDecoration(
+      floatingLabelBehavior: FloatingLabelBehavior.auto,
       labelText: context.tr(key),
       border: const OutlineInputBorder(),
     ),
@@ -555,7 +556,10 @@ class _EditorState extends State<_Editor> {
                   keyboardType: attr.type == AttributeFieldType.integer
                       ? const TextInputType.numberWithOptions(signed: true)
                       : TextInputType.text,
-                  decoration: InputDecoration(labelText: _name(c, attr.names)),
+                  decoration: InputDecoration(
+                    floatingLabelBehavior: FloatingLabelBehavior.auto,
+                    labelText: _name(c, attr.names),
+                  ),
                   onChanged: (v) => edit(() => attrs[attr.key] = v),
                 ),
             textInput(
@@ -611,7 +615,7 @@ class _EditorState extends State<_Editor> {
                 trailing: IconButton(
                   onPressed: () => edit(() => files.remove(file)),
                   tooltip: c.tr('common.remove'),
-                  icon: const Icon(Icons.close),
+                  icon: const ShIcon(ShIconName.x),
                 ),
               ),
             if (missing)
@@ -634,7 +638,7 @@ class _EditorState extends State<_Editor> {
                   subtitle: Text(
                     c.tr('consent.version', {'version': agreement.version}),
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: const ShIcon(ShIconName.chevronRight),
                   onTap: () => c.visit('legalReading', {
                     'slug': agreement.slug,
                     'version': agreement.version,

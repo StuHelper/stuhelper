@@ -1,7 +1,7 @@
 import { finishAuthentication } from '../runtime/boot'
 import { screen } from '../runtime/page'
 import { api, recheck, logout } from '../runtime/http'
-import { t } from '../runtime/i18n'
+import { t, ui } from '../runtime/i18n'
 import { session } from '../runtime/session'
 import { allowed, go, meta, slotEntries } from '../runtime/routes'
 
@@ -14,6 +14,13 @@ Page(
     const services = () => session.principal?.consent_required
       ? slotEntries('home.services').filter((entry) => meta(entry.value)?.consentExempt === true)
       : []
+    function scope() {
+      const pending = documents.filter((d) => !d.accepted)
+      return pending.length ? pending : documents
+    }
+    function title(d: (typeof documents)[number]) {
+      return d.title?.trim() || t('consent.documents.' + d.document_key)
+    }
     function project() {
       set({ services: services(), choosing, schools })
     }
@@ -56,13 +63,16 @@ Page(
       set({
         documents: documents.map((d) => ({
           document_key: d.document_key,
-          title: d.title || t('consent.documents.' + d.document_key),
+          title: title(d),
           version: t('consent.version', { version: d.version }),
           accepted: d.accepted,
         })),
         version: t('consent.version', { version: data!.version }),
         accepted: data!.accepted,
-        agreement: t('consent.agree', { name: t('consent.documents.terms') }),
+        agreement: t('consent.agree', {
+          name: scope().map((d) => title(d) + ' (' + t('consent.version', { version: d.version }) + ')')
+            .join(['zh-CN', 'ja-JP'].includes(ui.loadedLocale) ? '\u3001' : ', '),
+        }),
       })
     }
     return {
@@ -73,13 +83,7 @@ Page(
       dismiss,
       async agree() {
         if (!flags.agree || !documents.length || !session.principal?.consent_required) return
-        const pending = documents
-          .filter((d) => !d.accepted)
-          .map((d) => ({ document_key: d.document_key, version: d.version }))
-        const payload =
-          pending.length > 0
-            ? pending
-            : documents.map((d) => ({ document_key: d.document_key, version: d.version }))
+        const payload = scope().map(({ document_key, version }) => ({ document_key, version }))
         await api().POST('/api/v1/auth/consents', { body: { documents: payload }, signal })
         signal.throwIfAborted()
         await recheck()

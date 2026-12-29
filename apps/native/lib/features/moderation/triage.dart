@@ -20,7 +20,7 @@ Widget? moderationMenu(BuildContext c, Object model, VoidCallback reload) {
   }
   return IconButton(
     tooltip: c.tr('quick.title'),
-    icon: const Icon(Icons.more_horiz),
+    icon: const ShIcon(ShIconName.ellipsis),
     onPressed: () async {
       await showModalBottomSheet<void>(
         context: c,
@@ -480,7 +480,7 @@ class _TriageState extends State<ModerationTriageScreen> {
           IconButton(
             tooltip: c.tr('common.refresh'),
             onPressed: loading ? null : load,
-            icon: const Icon(Icons.refresh),
+            icon: const ShIcon(ShIconName.refreshCw),
           ),
         ],
       ),
@@ -647,6 +647,7 @@ class _TriageState extends State<ModerationTriageScreen> {
                 maxLines: 8,
                 maxLength: 500,
                 decoration: InputDecoration(
+                  floatingLabelBehavior: FloatingLabelBehavior.auto,
                   labelText: c.tr('quick.reason'),
                   border: const OutlineInputBorder(),
                 ),

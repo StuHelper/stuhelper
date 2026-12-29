@@ -5,7 +5,6 @@
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
     "t-form": "tdesign-miniprogram/form/form",
     "t-form-item": "tdesign-miniprogram/form-item/form-item",
-    "t-icon": "tdesign-miniprogram/icon/icon",
     "t-input": "tdesign-miniprogram/input/input",
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-radio-group": "tdesign-miniprogram/radio-group/radio-group"

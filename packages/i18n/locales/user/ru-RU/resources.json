@@ -66,5 +66,6 @@
   "resources.batchDownload": "Скачать несколько файлов",
   "resources.preview": "Предпросмотр",
   "resources.previousPage": "Предыдущая страница",
-  "resources.pageNumber": "Номер страницы"
+  "resources.pageNumber": "Номер страницы",
+  "resources.fileCount": "Файлов: {count}"
 }

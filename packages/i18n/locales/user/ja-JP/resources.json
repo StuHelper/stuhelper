@@ -66,5 +66,6 @@
   "resources.batchDownload": "一括ダウンロード",
   "resources.preview": "プレビュー",
   "resources.previousPage": "前のページ",
-  "resources.pageNumber": "ページ番号"
+  "resources.pageNumber": "ページ番号",
+  "resources.fileCount": "ファイル {count} 件"
 }

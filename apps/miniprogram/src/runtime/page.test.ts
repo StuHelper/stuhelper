@@ -650,21 +650,34 @@ it('reloads the current terms after a consent conflict and requires a new select
         {
           version,
           accepted: false,
-          documents: [{ document_key: 'terms', title: 'Terms', version, accepted: false }],
+          documents: [
+            { document_key: 'terms', title: 'Terms', version, accepted: false },
+            { document_key: 'privacy', title: '', version: 'p2', accepted: version !== 'v1' },
+            { document_key: 'notice', title: 'Already read', version: 'n1', accepted: true },
+          ],
         },
       ]
     },
     '',
     { query: {}, consent: true },
   )
+  const { t } = await import('./i18n')
+  const terms = 'Terms (' + t('consent.version', { version: 'v1' }) + ')'
+  const privacy = t('consent.documents.privacy') + ' (' + t('consent.version', { version: 'p2' }) + ')'
+  expect(state.model).toMatchObject({ agreement: t('consent.agree', { name: terms + '\u3001' + privacy }) })
   change('agree', true)
   await page.perform('agree')
-  const { t } = await import('./i18n')
   expect(state.error).toBe(t('error.conflict'))
   expect(state.model).toMatchObject({ version: t('consent.version', { version: 'v2' }) })
   expect(state.flags).toMatchObject({ agree: false })
   await page.perform('agree')
-  expect(submissions).toEqual([{ documents: [{ document_key: 'terms', version: 'v1' }] }])
+  expect(submissions).toEqual([{ documents: [
+    { document_key: 'terms', version: 'v1' },
+    { document_key: 'privacy', version: 'p2' },
+  ] }])
+  expect(state.model).toMatchObject({
+    agreement: t('consent.agree', { name: 'Terms (' + t('consent.version', { version: 'v2' }) + ')' }),
+  })
   page.onUnload()
 })
 
@@ -1221,7 +1234,12 @@ it('keeps completed lessons, distinguishes unavailable schedules and uses the se
     (o) => (o.url.includes('next-class-day') ? [200, day] : [200, { items: [] }]),
     'member',
   )
-  const { classDays } = await import('../pages/discover')
+  const { classDays, courseTone } = await import('../pages/discover')
+  const tones = new Set(Array.from({ length: 10 }, (_, i) => courseTone('123456789' + i)))
+  expect(tones).toEqual(new Set([1, 2, 3, 4, 5, 6, 7, 8]))
+  const live = classDays({ ...day, today_items: [{ ...lesson, course_short_code: '1234567891' }, lesson] },
+    Date.parse('2026-12-22T02:15:00Z'))
+  expect(live[0].items[1]).toMatchObject({ tone: courseTone(lesson.course_short_code), ongoing: true })
   const days = classDays(day, Date.parse('2026-12-22T04:00:00Z'))
   expect(days[0].items[0]).toMatchObject({
     clock: '10:00',
@@ -1276,6 +1294,7 @@ it('does not turn group-only grants into a workbench and wipes a loaded waiting 
 it('uses the physical right capsule inset in both directions and measures it after resize', async () => {
   const register = vi.fn()
   vi.stubGlobal('Component', register)
+  vi.stubGlobal('getCurrentPages', () => [])
   let windowWidth = 375
   vi.stubGlobal('wx', {
     getWindowInfo: () => ({ windowWidth, statusBarHeight: 24 }),
@@ -1286,12 +1305,12 @@ it('uses the physical right capsule inset in both directions and measures it aft
   const setData = vi.fn()
   const nav = { ...methods, setData, triggerEvent: vi.fn(), data: { dir: 'ltr' } }
   lifetimes.attached.call(nav)
-  expect(setData).toHaveBeenCalledWith({ height: 44, top: 24, rightReserve: 102 })
+  expect(setData).toHaveBeenCalledWith({ height: 44, top: 24, rightReserve: 106 })
   expect(nav.triggerEvent).toHaveBeenCalledWith('measure', { height: 68 })
   nav.data.dir = 'rtl'
   windowWidth = 430
   pageLifetimes.resize.call(nav)
-  expect(setData).toHaveBeenLastCalledWith({ height: 44, top: 24, rightReserve: 157 })
+  expect(setData).toHaveBeenLastCalledWith({ height: 44, top: 24, rightReserve: 161 })
 })
 
 it('shows four real tabs plus one independent create action and sends re-taps to the current root', async () => {

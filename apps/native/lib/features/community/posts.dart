@@ -29,6 +29,7 @@ Widget _linkedCardWidget(
   BuildContext c,
   CommunityLinkedCard card, {
   required String school,
+  bool compact = false,
 }) {
   for (final ext in c.extensions) {
     final builder = ext.communityLinkBuilders[card.kind];
@@ -37,33 +38,68 @@ Widget _linkedCardWidget(
   final targetCode = (card.code != null && card.code!.isNotEmpty)
       ? card.code!
       : card.id;
-  return Tile(
-    card.title,
-    caption: card.subtitle ?? '',
-    onTap: card.available && targetCode.isNotEmpty
-        ? () {
-            final params = <String, String>{
-              if (school.isNotEmpty) 'school': school,
-              'code': targetCode,
-            };
-            final target = switch (card.kind) {
-              'course' ||
-              'teacher' => ('subject', {'kind': card.kind, ...params}),
-              'resource' => ('resource', params),
-              'post' => ('post', params),
-              'group' => ('group', params),
-              _ => null,
-            };
-            if (target != null) c.visit(target.$1, target.$2);
-          }
-        : null,
+  return Material(
+    color: compact ? c.soft : c.tokens.surfaceSunken,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    clipBehavior: Clip.antiAlias,
+    // An unavailable embedded link must not activate the surrounding post.
+    child: GestureDetector(
+      excludeFromSemantics: true,
+      onTap: () {},
+      child: ShCompactRow(
+        compact
+            ? switch (card.kind) {
+                'course' => c.tr('mobile.courseLink', {'name': card.title}),
+                'resource' => c.tr('mobile.resourceLink', {'name': card.title}),
+                _ => card.title,
+              }
+            : card.title,
+        mini: compact,
+        inline: true,
+        caption: card.subtitle ?? '',
+        icon: compact
+            ? null
+            : switch (card.kind) {
+                'teacher' => ShIconName.userRound,
+                'course' => ShIconName.bookOpen,
+                'post' => ShIconName.messagesSquare,
+                'group' => ShIconName.usersRound,
+                _ => ShIconName.fileText,
+              },
+        onTap: card.available && targetCode.isNotEmpty
+            ? () {
+                final params = <String, String>{
+                  if (school.isNotEmpty) 'school': school,
+                  'code': targetCode,
+                };
+                final target = switch (card.kind) {
+                  'course' ||
+                  'teacher' => ('subject', {'kind': card.kind, ...params}),
+                  'resource' => ('resource', params),
+                  'post' => ('post', params),
+                  'group' => ('group', params),
+                  _ => null,
+                };
+                if (target != null) c.visit(target.$1, target.$2);
+              }
+            : null,
+      ),
+    ),
   );
 }
+
+String? channelLabel(BuildContext c, String channel) =>
+    _channels(c, null, '')[channel];
+
+Widget squareFeed(Widget tabs) => _Feed(tabs: tabs);
+Widget campusFeed() => const _Feed(campusMode: true);
 
 Widget feed(BuildContext c) => const _Feed();
 
 class _Feed extends StatefulWidget {
-  const _Feed();
+  const _Feed({this.tabs, this.campusMode = false});
+  final bool campusMode;
+  final Widget? tabs;
   @override
   State<_Feed> createState() => _FeedState();
 }
@@ -78,17 +114,8 @@ class _FeedState extends State<_Feed> {
     id: context.param('linked_id'),
     name: '',
   );
-  String query = '';
-  bool filters = false;
+  late String query = context.param('q');
   int reset = 0;
-
-  void clear() {
-    setState(() {
-      channel = campus = zone = query = '';
-      link = _none;
-      reset++;
-    });
-  }
 
   @override
   Widget build(BuildContext c) {
@@ -96,6 +123,7 @@ class _FeedState extends State<_Feed> {
     return Load.sliver(
       () => c.session.api.communityMeta(school: school),
       (meta, retry) => content(c, meta),
+      statusHeader: widget.tabs == null ? null : ShSquareHeader(widget.tabs!),
       key: ValueKey(school),
     );
   }
@@ -109,13 +137,88 @@ class _FeedState extends State<_Feed> {
         ? link.kind
         : null;
     final id = kind != null && link.id.isNotEmpty ? link.id : null;
-    final filtered = [
-      validZone,
-      selected,
-      campus,
-      query,
-      link.kind,
-    ].any((v) => v.isNotEmpty);
+    final filtered =
+        [
+          validZone,
+          campus,
+          query,
+          kind ?? '',
+        ].where((v) => v.isNotEmpty).length +
+        (mine ? 1 : 0);
+    Future<void> filter() async {
+      var my = mine,
+          area = validZone,
+          place = campus,
+          target = link,
+          search = query;
+      var rev = 0;
+      final apply = await ShFilterSheet.open(
+        c,
+        reset: () {
+          my = false;
+          area = place = search = '';
+          target = _none;
+          rev++;
+        },
+        builder: (sheet, set) => Column(
+          children: [
+            Input(
+              c.tr('common.search'),
+              (v) => search = v,
+              initial: search,
+              key: ValueKey(rev),
+            ),
+            CheckboxListTile(
+              value: my,
+              title: Text(c.tr('community.mine')),
+              onChanged: (value) => set(() {
+                my = value == true;
+                place = '';
+                target = _none;
+              }),
+            ),
+            ShSelectRow(
+              c.tr('community.zone'),
+              area,
+              {
+                '': c.tr('common.all'),
+                for (final z in _coreChannels.keys) z: c.tr('community.$z'),
+              },
+              (v) => set(() {
+                area = v;
+                if (!_kinds(c, meta, area).contains(target.kind)) {
+                  target = _none;
+                }
+              }),
+            ),
+            if (!my && campuses.isNotEmpty)
+              ShSelectRow(c.tr('catalog.campus'), place, {
+                '': c.tr('common.all'),
+                for (final item in campuses) item.slug: item.name,
+              }, (v) => set(() => place = v)),
+            if (!my)
+              _LinkedTarget(
+                school,
+                meta,
+                area,
+                target,
+                (v) => set(() => target = v),
+              ),
+          ],
+        ),
+      );
+      if (!mounted || !apply) return;
+      setState(() {
+        if (area != zone || rev > 0) channel = '';
+        mine = my;
+        zone = area;
+        campus = place;
+        link = target;
+        query = search.trim();
+        reset++;
+      });
+    }
+
     final listing = Pages<CommunityPost>(
       (cursor) async {
         final page = mine
@@ -161,48 +264,108 @@ class _FeedState extends State<_Feed> {
           if (mounted) refresh();
         }
 
+        if ((widget.tabs != null || widget.campusMode) && !mine && live) {
+          return ShXhsNoteCard(
+            p,
+            key: ValueKey((p.id, p.revision)),
+            channel: labels[p.channel],
+            open: open,
+            refresh: refresh,
+            comments: () => open(comments: true),
+          );
+        }
         final linked = _linkedCard(p);
-        final author = Text(
-          _author(c, p.anonymous, p.anonymousLabel, p.author),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: c.secondary, fontSize: ShSharedTokens.textSm),
-        );
-        final tile = ShCard(
+        final author = _author(c, p.anonymous, p.anonymousLabel, p.author);
+        final location = campuses
+            .where((e) => e.slug == p.campus)
+            .firstOrNull
+            ?.name;
+        final images = [
+          if (live)
+            for (final image in p.images.take(3))
+              if (image.mimeType.startsWith('image/') &&
+                  isPreviewableMime(image.mimeType) &&
+                  image.sizeBytes <= previewLimit)
+                _PostImage(
+                  p.shortCode,
+                  image,
+                  school: p.school,
+                  revision: p.revision,
+                  key: ValueKey(image.mediaAssetId),
+                ),
+        ];
+        return ShFeedRow(
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
             children: [
               Row(
+                spacing: 8,
                 children: [
+                  ShAvatar(author, size: 28),
                   Expanded(
-                    child: !p.anonymous && p.author?.username.isNotEmpty == true
-                        ? TextButton(
-                            onPressed: () => c.visit('publicProfile', {
-                              'username': p.author!.username,
-                            }),
-                            child: author,
-                          )
-                        : author,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        InkWell(
+                          onTap:
+                              !p.anonymous &&
+                                  p.author?.username.isNotEmpty == true
+                              ? () => c.visit('publicProfile', {
+                                  'username': p.author!.username,
+                                })
+                              : null,
+                          child: Text(
+                            author,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          [
+                            relativeTime(c, p.publishedAt ?? p.createdAt),
+                            ?location,
+                          ].join(' · '),
+                          style: Theme.of(c).textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
+                            color: c.tokens.label3,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   if (p.locked)
-                    Icon(
-                      Icons.lock_outline,
-                      size: 16,
-                      semanticLabel: c.tr('community.locked'),
+                    Semantics(
+                      label: c.tr('community.locked'),
+                      child: const ShIcon(ShIconName.lock, size: 16),
                     ),
                   if (p.pinned)
-                    Icon(Icons.push_pin_outlined, color: c.accent, size: 16),
-                  ?moderationMenu(c, p, refresh),
+                    ShIcon(ShIconName.mapPin, color: c.accent, size: 16),
+                  if (labels[p.channel] case final label?)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(c).width * .3,
+                      ),
+                      child: ShMicroTag('#$label'),
+                    ),
                 ],
               ),
-              Text(
-                p.title,
-                style: const TextStyle(
-                  fontSize: ShSharedTokens.textTitle,
-                  fontWeight: FontWeight.w700,
+              if (p.title.isNotEmpty)
+                ShContentText(
+                  p.title,
+                  style: Theme.of(c).textTheme.titleMedium
+                      ?.copyWith(fontSize: 15.5, height: 1.38),
                 ),
+              ShContentText(
+                p.body,
+                maxLines: 4,
+                style: Theme.of(c).textTheme.bodyMedium
+                    ?.copyWith(color: c.tokens.inkBody, height: 1.55),
               ),
-              Text(p.body, maxLines: 5, overflow: TextOverflow.ellipsis),
               if (p.mine) Text(c.tr('resources.${p.state.value}')),
               if (p.unavailableReason != null)
                 Text(c.tr('community.unavailable')),
@@ -217,61 +380,63 @@ class _FeedState extends State<_Feed> {
                     ?aid.timeHint,
                   ].join(' · '),
                 ),
-              if (live)
-                for (final image in p.images.take(3))
-                  if (image.mimeType.startsWith('image/') &&
-                      isPreviewableMime(image.mimeType) &&
-                      image.sizeBytes <= previewLimit)
-                    _PostImage(
-                      p.shortCode,
-                      image,
-                      school: p.school,
-                      revision: p.revision,
-                      key: ValueKey(image.mediaAssetId),
-                    ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  if (labels[p.channel] case final label?)
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: ShSharedTokens.textSm,
-                        color: c.accent,
+              if (images.length == 1)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 210),
+                  child: AspectRatio(aspectRatio: 1.6, child: images.single),
+                )
+              else if (images.isNotEmpty)
+                Row(
+                  spacing: 6,
+                  children: [
+                    for (final image in images)
+                      Expanded(
+                        child: AspectRatio(aspectRatio: 1, child: image),
                       ),
-                    ),
-                  if (available) ...[
-                    Run(
-                      '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
-                      () => _like(c, p, refresh),
-                    ),
-                    if (c.allowed('favorites')) favorite(c, 'post', p.id),
                   ],
-                  if (live)
-                    TextButton.icon(
-                      onPressed: () => open(comments: true),
-                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                      label: Text(
-                        '${c.tr('community.comments')} ${p.commentCount}',
-                      ),
+                ),
+              if (linked != null)
+                _linkedCardWidget(c, linked, school: p.school),
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        if (available)
+                          Run(
+                            c.tr('community.like'),
+                            () => _like(c, p, refresh),
+                            icon: ShIconName.heart,
+                            solid: p.liked,
+                            count: p.likeCount,
+                            color: p.liked ? c.tokens.badgeFill : null,
+                          ),
+                        if (live)
+                          Run(
+                            c.tr('community.comments'),
+                            () => open(comments: true),
+                            icon: ShIconName.messageCircle,
+                            count: p.commentCount,
+                          ),
+                        if (available && c.allowed('favorites'))
+                          favorite(c, 'post', p.id, compact: true),
+                      ],
                     ),
+                  ),
+                  ?moderationMenu(c, p, refresh),
                 ],
               ),
             ],
           ),
+          band: true,
           onTap: () => open(),
         );
-        if (linked == null) return tile;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            tile,
-            _linkedCardWidget(c, linked, school: p.school),
-          ],
-        );
       },
+      masonry: (widget.tabs == null && !widget.campusMode) || mine
+          ? null
+          : (p) => p is CommunityPostObject ? ShXhsNoteCard.estimate(p) : 80,
       key: ValueKey((
         mine,
         school,
@@ -284,97 +449,42 @@ class _FeedState extends State<_Feed> {
         reset,
       )),
     );
+    final channels = ShFilterChipBar(
+      {'': c.tr('common.all'), ...labels},
+      selected,
+      (v) => setState(() => channel = v),
+      flat: widget.tabs != null || widget.campusMode,
+    );
     return slivers([
-      box(
-        ShPillBar(
-          {'': c.tr('common.all'), ...labels},
-          selected,
-          (v) => setState(() => channel = v),
-        ),
-      ),
-      box(
-        SwitchListTile(
-          dense: true,
-          title: Text(c.tr('community.mine')),
-          value: mine,
-          onChanged: (v) {
-            clear();
-            setState(() => mine = v);
-          },
-        ),
-      ),
-      box(
-        Row(
-          children: [
-            Expanded(
-              child: ShSearchField(
-                key: ValueKey(reset),
-                initial: query,
-                onSubmit: (v) => setState(() => query = v),
-              ),
-            ),
-            IconButton(
-              onPressed: () => setState(() => filters = !filters),
-              tooltip: c.tr('common.filters'),
-              icon: Icon(filters ? Icons.filter_list_off : Icons.filter_list),
-            ),
-            if (meta.postsEnabled && c.allowed('publish'))
-              IconButton(
-                tooltip: c.tr('community.new'),
-                icon: const Icon(Icons.edit_outlined),
-                onPressed: () async {
-                  await c.push<void>(
-                    c.route('publish', {
-                      'school': school,
-                      if (validZone.isNotEmpty) 'zone': validZone,
-                      if (selected.isNotEmpty) 'channel': selected,
-                      if (campus.isNotEmpty) 'campus': campus,
-                    }),
-                  );
-                  if (mounted) setState(() => reset++);
-                },
-              ),
-          ],
-        ),
-      ),
-      if (filters)
+      if (widget.campusMode)
+        PinnedHeaderSliver(
+          child: Material(color: c.surface, child: channels),
+        )
+      else if (widget.tabs != null)
+        PinnedHeaderSliver(
+          child: ShSquareHeader(
+            widget.tabs!,
+            filter: filter,
+            count: filtered,
+            channels: channels,
+          ),
+        )
+      else ...[
         box(
-          StackList([
-            Choice(
-              c.tr('community.zone'),
-              validZone,
-              {
-                '': c.tr('common.all'),
-                for (final z in _coreChannels.keys) z: c.tr('community.$z'),
-              },
-              (v) => setState(() {
-                zone = v;
-                channel = '';
-                if (!_kinds(c, meta, zone).contains(link.kind)) link = _none;
-              }),
-            ),
-            if (!mine && campuses.isNotEmpty)
-              Choice(c.tr('catalog.campus'), campus, {
-                '': c.tr('common.all'),
-                for (final item in campuses) item.slug: item.name,
-              }, (v) => setState(() => campus = v)),
-            if (!mine)
-              _LinkedTarget(
-                school,
-                meta,
-                validZone,
-                link,
-                (v) => setState(() => link = v),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  c.tr('community.zone'),
+                  style: Theme.of(c).textTheme.titleMedium,
+                ),
               ),
-          ]),
-        ),
-      if (filtered)
-        box(
-          TextButton(
-            onPressed: clear,
-            child: Text(c.tr('common.clearFilters')),
+              Flexible(child: ShFilterButton(filtered, filter)),
+            ],
           ),
         ),
+        box(channels),
+      ],
       if (mine) ProtectedContentScope.sliver(child: listing) else listing,
     ]);
   }
@@ -388,12 +498,13 @@ class _PostImage extends StatelessWidget {
     required this.school,
     required this.revision,
     this.compact = true,
+    this.cover = false,
   });
   final String school;
   final int revision;
   final String code;
   final CommunityImage image;
-  final bool compact;
+  final bool compact, cover;
   @override
   Widget build(BuildContext c) => ScopedPreview(
     protectedContent: false,
@@ -402,14 +513,21 @@ class _PostImage extends StatelessWidget {
     school: school,
     revision: revision,
     display: (bytes, scope) => compact
-        ? ClipRRect(
-            borderRadius: BorderRadius.circular(ShSharedTokens.radiusXs),
+        ? Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: cover
+                ? const BoxDecoration()
+                : BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(width: .5, color: c.tokens.separator),
+                  ),
             child: ShScopedImage(
               scope: scope,
               bytes: bytes,
               purpose: DeliveryPurpose.memoryOnly,
               fit: BoxFit.cover,
-              height: 168,
+              height: double.infinity,
+              width: double.infinity,
               maxLongEdge: shMainstreamThumbnailLongEdgePx,
             ),
           )
@@ -725,8 +843,12 @@ class _PostDetailState extends State<_PostDetail> {
                     publicName(c, p.author!.username),
                   if (public && !session.closing) ...[
                     Run(
-                      '${p.liked ? '♥' : '♡'} ${c.tr('community.like')} ${p.likeCount}',
+                      c.tr('community.like'),
                       () => _like(c, p, reload),
+                      icon: ShIconName.heart,
+                      solid: p.liked,
+                      count: p.likeCount,
+                      color: p.liked ? c.tokens.badgeFill : null,
                     ),
                     if (c.allowed('favorites')) favorite(c, 'post', p.id),
                     if (!p.mine) flag(null),
@@ -808,6 +930,319 @@ class _PostDetailState extends State<_PostDetail> {
         ]);
         return public ? details : ProtectedContentScope.sliver(child: details);
       },
+    );
+  }
+}
+
+class ShXhsNoteCard extends StatefulWidget {
+  const ShXhsNoteCard(
+    this.post, {
+    super.key,
+    required this.open,
+    this.channel,
+    this.refresh,
+    this.comments,
+    this.mini = false,
+  });
+  final CommunityPostObject post;
+  final VoidCallback open;
+  final VoidCallback? refresh;
+  final Future<void> Function()? comments;
+  final String? channel;
+  final bool mini;
+
+  static double estimate(CommunityPostObject p) =>
+      (p.images.isEmpty ? ShGradients.coverHeight(p.id) : 155) +
+      (p.title.characters.length > 12 ? 77 : 60) +
+      (_linkedCard(p) == null ? 0 : 22);
+
+  @override
+  State<ShXhsNoteCard> createState() => _ShXhsNoteCardState();
+}
+
+class _ShXhsNoteCardState extends State<ShXhsNoteCard> {
+  bool expanded = false;
+  @override
+  Widget build(BuildContext c) {
+    final p = widget.post,
+        mini = widget.mini,
+        refresh = widget.refresh,
+        comments = widget.comments;
+    if (p.unavailableReason != null ||
+        p.state != CommunityPostObjectState.published) {
+      return ShEmptyState(c.tr('community.unavailable'));
+    }
+    final author = _author(c, p.anonymous, p.anonymousLabel, p.author);
+    final target = _linkedCard(p);
+    final image = p.images
+        .where(
+          (f) =>
+              f.mimeType.startsWith('image/') &&
+              isPreviewableMime(f.mimeType) &&
+              f.sizeBytes <= previewLimit,
+        )
+        .firstOrNull;
+    final tag = widget.channel ?? channelLabel(c, p.channel);
+    final highlight = p.body.trim().isEmpty ? p.title : p.body;
+    Widget chip(String text) => Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        color: Colors.black.withValues(alpha: image == null ? .24 : .42),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          fontSize: 10.5,
+          height: 1.2,
+          color: Colors.white,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+    final cover = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (image != null)
+          ProtectedContentScope(
+            child: _PostImage(
+              p.shortCode,
+              image,
+              school: p.school,
+              revision: p.revision,
+              cover: true,
+              key: ValueKey(image.mediaAssetId),
+            ),
+          )
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: ShGradients.cover(p.channel)),
+          ),
+        Padding(
+          padding: EdgeInsets.all(mini ? 6 : 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                spacing: 4,
+                children: [
+                  if (tag != null) Flexible(child: chip(tag)),
+                  if (p.pinned)
+                    const ShIcon(
+                      ShIconName.mapPin,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                  if (p.locked)
+                    const ShIcon(
+                      ShIconName.lock,
+                      size: 12,
+                      color: Colors.white,
+                    ),
+                  const Spacer(),
+                  if (image != null)
+                    Flexible(
+                      child: chip(
+                        c.tr('mobile.photos', {'count': p.images.length}),
+                      ),
+                    )
+                  else if (p.tags.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        '#${p.tags.first}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (image == null)
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.bottomStart,
+                    child: ShContentText(
+                      highlight,
+                      maxLines: mini ? 1 : 2,
+                      style: TextStyle(
+                        fontSize: mini ? 12 : 13.5,
+                        color: Colors.white,
+                        height: 1.3,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final likeColor = p.liked ? c.tokens.badgeFill : c.tokens.label3;
+    return ShCard(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (mini || image == null)
+            SizedBox(
+              height: mini ? 64 : ShGradients.coverHeight(p.id),
+              child: cover,
+            )
+          else
+            AspectRatio(aspectRatio: 1.18, child: cover),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [
+                ShContentText(
+                  p.title.isEmpty ? p.body : p.title,
+                  maxLines: 2,
+                  style: TextStyle(
+                    color: c.tokens.label,
+                    fontSize: 13,
+                    height: 1.35,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (!mini && target != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _linkedCardWidget(
+                      c,
+                      target,
+                      school: p.school,
+                      compact: true,
+                    ),
+                  ),
+                if (!mini)
+                  if (p.mutualAid case final aid?)
+                    Text(
+                      [
+                        if (aid.status != null)
+                          c.tr('community.${aid.status!.value}'),
+                        ?aid.location,
+                        ?aid.timeHint,
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(c).textTheme.labelSmall,
+                    ),
+                Row(
+                  spacing: 4,
+                  children: [
+                    ShAvatar(
+                      author,
+                      size: 16,
+                      gradient: ShGradients.avatar(author),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap:
+                            !p.anonymous &&
+                                p.author?.username.isNotEmpty == true
+                            ? () => c.visit('publicProfile', {
+                                'username': p.author!.username,
+                              })
+                            : null,
+                        child: Text(
+                          author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: c.tokens.label3,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (!mini && refresh != null)
+                      IconButton(
+                        tooltip: MaterialLocalizations.of(c).moreButtonTooltip,
+                        onPressed: () => setState(() => expanded = !expanded),
+                        style: IconButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size.square(22),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: ShIcon(
+                          ShIconName.ellipsis,
+                          size: 14,
+                          color: c.tokens.label3,
+                        ),
+                      ),
+                    if (refresh != null && !c.session.closing)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(c).width * .19,
+                        ),
+                        child: Run(
+                          c.tr('community.like'),
+                          () => _like(c, p, refresh),
+                          icon: ShIconName.heart,
+                          solid: p.liked,
+                          color: likeColor,
+                          count: p.likeCount,
+                          compact: true,
+                        ),
+                      )
+                    else ...[
+                      ShIcon(
+                        ShIconName.heart,
+                        size: 12,
+                        filled: p.liked,
+                        color: likeColor,
+                      ),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(c).width * .16,
+                        ),
+                        child: Text(
+                          '${p.likeCount}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: likeColor,
+                            fontFeatures: tabular,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (expanded && !mini && refresh != null)
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (comments != null)
+                        Run(
+                          c.tr('community.comments'),
+                          comments,
+                          icon: ShIconName.messageCircle,
+                          count: p.commentCount,
+                          compact: true,
+                        ),
+                      if (!c.session.closing && c.allowed('favorites'))
+                        favorite(c, 'post', p.id, compact: true),
+                      ?moderationMenu(c, p, refresh),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      radius: 7,
+      gap: 0,
+      inset: 0,
+      onTap: widget.open,
     );
   }
 }

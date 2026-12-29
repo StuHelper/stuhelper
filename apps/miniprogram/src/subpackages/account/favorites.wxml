@@ -9,7 +9,7 @@
         <t-button size="small" data-action="filter" data-field="kind" data-value="" bind:tap="act">{{msg['common.all']}}</t-button>
       </view>
       <view class="row">
-        <t-icon name="download"/><text class="strong grow">{{msg['favorites.export']}}</text>
+        <sh-icon name="download" size="{{15}}"/><text class="strong grow">{{msg['favorites.export']}}</text>
         <t-button size="small" data-action="exportAll" data-mode="copy" bind:tap="act">{{msg['openPlatform.common.copy']}}</t-button>
         <t-button size="small" data-action="exportAll" data-mode="file" bind:tap="act">{{msg['mp.exportFile']}}</t-button>
       </view>
@@ -43,7 +43,7 @@
         <view class="row">
           <t-button size="small" data-action="filter" data-field="sort" data-value="newest" theme="{{form.sort==='newest'?'primary':'default'}}" bind:tap="act">{{msg['favorites.newest']}}</t-button>
           <t-button size="small" data-action="filter" data-field="sort" data-value="name" theme="{{form.sort==='name'?'primary':'default'}}" bind:tap="act">{{msg['resources.name']}}</t-button>
-          <t-button size="small" data-action="list" bind:tap="act" icon="search">{{msg['common.search']}}</t-button>
+          <t-button size="small" data-action="list" bind:tap="act"><view class="inline-meta"><sh-icon name="search" size="{{16}}"/>{{msg['common.search']}}</view></t-button>
         </view>
       </view>
       <view style="top: {{navbarHeight}}px;" class="card row selection" wx:if="{{model.selected && !model.moving}}">

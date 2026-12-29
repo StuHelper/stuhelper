@@ -48,5 +48,12 @@
   "common.delete": "حذف",
   "common.remove": "إزالة",
   "capability.overview": "نظرة عامة",
-  "common.taskReceipt": "احتفظ بالرقم المرجعي أعلاه. سنرسل إليك نتيجة المراجعة في رسالة."
+  "common.taskReceipt": "احتفظ بالرقم المرجعي أعلاه. سنرسل إليك نتيجة المراجعة في رسالة.",
+  "common.justNow": "الآن",
+  "common.minutesAgo": "قبل {count} د",
+  "common.hoursAgo": "قبل {count} س",
+  "common.yesterday": "أمس",
+  "common.applyFilters": "تطبيق الفلاتر",
+  "common.showPassword": "إظهار كلمة المرور",
+  "common.hidePassword": "إخفاء كلمة المرور"
 }

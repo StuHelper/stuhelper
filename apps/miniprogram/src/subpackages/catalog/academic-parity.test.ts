@@ -261,6 +261,38 @@ it('applies school, campus and type to search, keeps cursor bound to submitted q
   await page.perform('clear')
   expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toEqual({ q: 'other' })
 })
+it('discards only uncommitted catalog filters on challenge and resumes paging and category changes', async () => {
+  const { page, requests, state, model } = await mount('catalog', ({ url }) =>
+    url.pathname.endsWith('/east')
+      ? [200, { campuses: [], departments: [{ id: 'd', name: 'Dept' }], categories: [], natures: [] }]
+      : [200, { items: [], facets: { departments: [] }, next_cursor: 'next' }],
+  )
+  const { beginChallenge } = await import('../../runtime/tab-host')
+  await page.perform('filters')
+  await page.perform('filter', { field: 'department_id', value: 'd' })
+  await page.perform('applyFilters')
+  await page.perform('filters')
+  await page.perform('clearFilters')
+  expect(state.panel).toBe('options')
+  expect(model().filters).toMatchObject([{ field: 'department_id', active: '' }])
+  const before = requests.length
+  const finish = beginChallenge()
+  expect(state.panel).toBe('challenge')
+  expect(model()).toMatchObject({ filters: [], filterCount: 1 })
+  finish()
+  expect(state.panel).toBe('none')
+  await page.perform('more')
+  expect(requests).toHaveLength(before + 1)
+  expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toMatchObject({
+    cursor: 'next', department_id: 'd',
+  })
+  await page.perform('category', { value: 'teacher' })
+  expect(requests.at(-1)!.url.pathname).toMatch(/teachers$/)
+  expect(requests.at(-1)!.url.searchParams.has('department_id')).toBe(false)
+  await page.perform('more')
+  expect(requests.at(-1)!.url.searchParams.get('cursor')).toBe('next')
+})
+
 it('uses directory structure lazily and resets the cursor for taxonomy filters', async () => {
   const { page, requests } = await mount('catalog', ({ url }) =>
     url.pathname.endsWith('/east')
@@ -279,12 +311,53 @@ it('uses directory structure lazily and resets the cursor for taxonomy filters',
   await page.perform('filters')
   await page.perform('filter', { field: 'department_id', value: 'd' })
   await page.perform('filter', { field: 'category_id', value: 'cat' })
+  expect(requests.at(-1)!.url.pathname).toMatch(/east$/)
+  await page.perform('applyFilters')
   expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toMatchObject({
     department_id: 'd',
     category_id: 'cat',
   })
   expect(requests.at(-1)!.url.searchParams.has('cursor')).toBe(false)
 })
+it('uses the active category filters and sort for resource and review cards', async () => {
+  const { page, model, requests, t } = await mount('catalog', ({ url }) => {
+    if (url.pathname.endsWith('/meta')) return [200, { categories: [
+      { id: 'notes', status: 'active', names: { 'zh-CN': 'Notes' } },
+    ] }]
+    if (url.pathname.endsWith('/resources')) return [200, { items: [{
+      id: 'doc', course_name: 'Algebra', version: {
+        title: 'Notes', files: [{ display_name: 'Notes.PDF', size_bytes: 15728640 }],
+      },
+    }] }]
+    return [200, { items: [{
+      id: 'review', body: 'Readable', signed: false, author: { display_name: 'Hidden' },
+      ratings: { recommendation: 5, quality: 4, grading: 3, difficulty: 2, workload: 1 },
+    }] }]
+  }, { tab: 'resource' })
+  expect(model().items).toMatchObject([{ ext: 'PDF', fileTone: 'pdf', size: '15.0 MB' }])
+  await page.perform('filters')
+  await page.perform('filter', { field: 'category_id', value: 'notes' })
+  await page.perform('applyFilters')
+  await page.perform('sort', { value: 'title' })
+  expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toMatchObject({
+    category_id: 'notes', sort: 'title',
+  })
+  await page.perform('category', { value: 'review' })
+  await page.perform('filters')
+  await page.perform('filter', { field: 'kind', value: 'mentor' })
+  await page.perform('applyFilters')
+  await page.perform('sort', { value: 'votes' })
+  expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toMatchObject({
+    kind: 'mentor', sort: 'votes',
+  })
+  expect(model().items).toMatchObject([{
+    author: t('academic.author.anonymous'), recommendation: 5,
+    dimensions: expect.arrayContaining([{ key: 'quality', level: 4 }]),
+  }])
+  expect(JSON.stringify(model().items)).not.toContain('Hidden')
+  page.onUnload()
+})
+
 it('saves a reply draft under the real thread with no duplicate submission', async () => {
   const root = {
     id: 'r',

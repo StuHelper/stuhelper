@@ -29,5 +29,8 @@
   "me.published": "المنشورات",
   "me.resourceDrafts": "إدارة مسودات المواد",
   "me.waiting": "بانتظار المراجعة: {count}",
-  "me.workbench": "لوحة المراجعة"
+  "me.workbench": "لوحة المراجعة",
+  "me.supportDeveloper": "الدعم والمطوّرون",
+  "me.notificationsLegal": "الإشعارات والشروط القانونية",
+  "me.edit": "تعديل"
 }

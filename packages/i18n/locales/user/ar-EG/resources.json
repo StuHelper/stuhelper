@@ -66,5 +66,6 @@
   "resources.batchDownload": "تنزيل دفعة واحدة",
   "resources.preview": "معاينة",
   "resources.previousPage": "الصفحة السابقة",
-  "resources.pageNumber": "رقم الصفحة"
+  "resources.pageNumber": "رقم الصفحة",
+  "resources.fileCount": "الملفات: {count}"
 }

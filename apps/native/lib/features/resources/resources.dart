@@ -135,7 +135,7 @@ class _AssetPickerState extends State<AssetPicker> {
         title: Text(entry.value),
         trailing: IconButton(
           onPressed: () => setState(() => widget.files.remove(entry.key)),
-          icon: const Icon(Icons.close),
+          icon: const ShIcon(ShIconName.x),
         ),
       ),
     if (_progress != null) ...[
@@ -187,7 +187,11 @@ Future<List<ResourceFile>?> choosePackageFiles(
                     return CheckboxListTile(
                       value: checked,
                       title: Text(f.displayName),
-                      subtitle: Text('${f.sizeBytes} B'),
+                      subtitle: Text(
+                        formatBytes(f.sizeBytes),
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(fontFeatures: tabular),
+                      ),
                       onChanged: !checked && !fitsPackage([...selected, f])
                           ? null
                           : (on) => set(() {

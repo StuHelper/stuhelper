@@ -1,11 +1,12 @@
 import { screen, favorite, options } from '../runtime/page'
 import { postPhotos } from '../runtime/image-canvas'
-import { communityCard } from '../runtime/extensions'
-import { api, mutation } from '../runtime/http'
+import { note, toggleLike } from './notes'
+import { api } from '../runtime/http'
 import { publishSession, session, type Schema } from '../runtime/session'
 import { has, slotEntries } from '../runtime/routes'
-import { t, ui } from '../runtime/i18n'
-import { formatInstant } from '@stuhelper/client-core'
+import { t } from '../runtime/i18n'
+import { isTerminalDenial } from '@stuhelper/client-core'
+import { avatarTone, columns } from '../runtime/gradients'
 import { channels, targetPicker, zones } from './feed.targets'
 
 type Post = Schema['CommunityPost']
@@ -42,46 +43,50 @@ Page(
       const { signal } = v
       const path = { school: v.school }
       const sections = () => [
-        ...(has('community') ? [{ value: 'posts', name: t('search.kinds.post') }] : []),
+        ...(has('community') ? [{ value: 'posts', name: t('mobile.discoverPosts') }] : []),
         ...(has('groups') || slotEntries('groups.directory').length
           ? [{ value: 'groups', name: t('groups.title') }]
           : []),
       ]
+      const saved = new Set<string>()
       let specs: Schema['CommunityChannelSpec'][] = []
       let items: (Post | Group)[] = [],
         next: string | undefined,
         queryText = ''
+      let draft: Record<string, string> | undefined
+      async function changed() {
+        if (draft) return project()
+        await list()
+      }
       const picker = targetPicker(
         v,
         () => specs,
-        () => list(),
+        changed,
       )
       const campuses = session.schools.find((s) => s.slug === v.school)?.campuses ?? []
       function project() {
         const all = { value: '', label: t('common.all') }
         const choices = channels(specs, v.form.zone)
+        const projected = items.map((item) => 'body' in item ? {
+          ...note(item),
+          favorited: saved.has(item.id),
+          campusName: campuses.find((c) => c.slug === item.campus)?.name,
+        } : { ...item, avatar: avatarTone(item.id), height: 0 })
         v.set({
           sections: sections(),
+          filterCount: v.form.channel === 'mine' ? 1 :
+            [v.form.campus, v.form.zone, v.form.linkedKind].filter(Boolean).length,
           directory: slotEntries('groups.directory'),
           extra: slotEntries('square.sections'),
           zones: [all, ...options('community.', zones)],
           campuses: [all, ...campuses.map((c) => ({ value: c.slug, label: c.name }))],
           channels: [
             { value: 'all', label: all.label },
-            { value: 'mine', label: t('community.mine') },
             ...choices,
           ],
           channelLabels: Object.fromEntries(choices.map((c) => [c.value, c.label])),
-          items: items.map((item) =>
-            'body' in item
-              ? {
-                  ...item,
-                  linked_card: communityCard(item),
-                  author: item.anonymous ? null : item.author,
-                  date: item.created_at ? formatInstant(item.created_at, ui.loadedLocale) : '',
-                }
-              : item,
-          ),
+          items: projected,
+          columns: columns(projected),
           more: !!next,
         })
         picker.project()
@@ -107,6 +112,7 @@ Page(
       async function list(more = false) {
         const { section, channel, linkedKind, linkedId, campus } = v.form
         if (!more) {
+          saved.clear()
           photos.clear()
           items = []
           next = undefined
@@ -154,12 +160,35 @@ Page(
         const rows = page.items.map((item) =>
           'body' in item ? { ...item, body: item.body.slice(0, 320) } : item,
         )
+        const ids = rows.filter((row) => 'body' in row && row.state === 'published' &&
+          !row.unavailable_reason).map((row) => row.id)
+        if (ids.length && has('favorites')) {
+          try {
+            const { data } = await api().GET('/api/v1/favorites/items', {
+              params: { query: { kind: 'post', target_ids: ids.join(','), limit: 100 } },
+              signal,
+            })
+            signal.throwIfAborted()
+            for (const row of data!.items) saved.add(row.target_id)
+          } catch (error) {
+            if (signal.aborted || isTerminalDenial(error))
+              throw error
+          }
+        }
         items = [...items, ...rows]
         next = page.next_cursor
         project()
         if (rendered) mount(rows)
       }
+      function discardFilters() {
+        if (!draft) return
+        picker.reset()
+        v.fill(draft)
+        draft = undefined
+        project()
+      }
       async function load() {
+        v.drawer(false)
         rendered = false
         const section =
           sections().find((s) => s.value === (v.query.section || v.form.section))?.value ??
@@ -198,44 +227,54 @@ Page(
         },
         project,
         ...picker.actions,
-        more: () => list(true),
+        more: () => draft ? undefined : list(true),
+        filters() {
+          draft ??= { ...v.form }
+          v.drawer(true, discardFilters)
+        },
+        closeFilters() {
+          v.drawer(false)
+        },
+        applyFilters() {
+          if (!draft) return
+          draft = undefined
+          v.drawer(false)
+          return list()
+        },
         filter({ section, channel }) {
           v.fill({ section: section || v.form.section, channel: channel || v.form.channel })
           if (channel === 'mine') {
             picker.reset()
             v.fill({ zone: '', campus: '' })
           }
-          return list()
+          return changed()
         },
         zone({ value }) {
           v.fill({ zone: value, channel: 'all' })
           if (!picker.allowed(v.form.linkedKind)) picker.reset()
-          return list()
+          return changed()
         },
         campus({ value }) {
           v.fill({ campus: value })
-          return list()
+          return changed()
         },
         clear() {
           picker.reset()
           v.fill({ zone: '', campus: '', channel: 'all', q: '' })
-          return list()
+          return changed()
         },
         async like({ id }) {
           const post = interactive(id)
           if (!post) return
-          const params = { path: { short_code: post.short_code }, ...mutation() }
-          if (post.liked)
-            await api().DELETE('/api/v1/community/posts/{short_code}/like', { params, signal })
-          else await api().PUT('/api/v1/community/posts/{short_code}/like', { params, signal })
-          signal.throwIfAborted()
-          post.like_count = Math.max(0, post.like_count + (post.liked ? -1 : 1))
-          post.liked = !post.liked
+          await toggleLike(post, signal)
           project()
         },
         async favorite({ id }) {
           if (!interactive(id) || !has('favorites')) return
           await favorite(v, 'post', id)
+          signal.throwIfAborted()
+          saved.add(id)
+          project()
         },
       }
     },

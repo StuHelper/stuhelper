@@ -1,4 +1,4 @@
 .product-name {
   font-size: var(--text-headline);
-  font-weight: 750;
+  font-weight: 600;
 }

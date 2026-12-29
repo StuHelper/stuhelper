@@ -1,31 +1,50 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
-  <view class="stack" wx:if="{{active}}">
+  <view class="login-hero">
+    <sh-navbar hero dir="{{dir}}" back language="{{model.language}}" data-action="chooseLanguage" bind:action="act"/>
+    <view class="column brand">
+      <view class="emblem"><sh-icon name="bookOpen" size="{{28}}" filled="{{true}}"/></view>
+      <text class="headline">{{msg['mobile.loginWelcome']}}</text>
+      <text class="hero-meta">{{msg['mobile.tagline']}}</text>
+    </view>
+  </view>
+  <view class="stack login-sheet" wx:if="{{active}}">
     <include src="../components/status.wxml"/>
-    <view class="hero">
-      <view class="line"><view class="tile"><t-icon name="book-open" size="22px"/></view><text class="headline">{{msg['brand.name']}}</text></view>
-      <text class="muted">{{msg['shell.footer']}}</text>
-    </view>
-    <view class="card" wx:if="{{ready && model.wechat}}">
-      <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="bind" label="{{msg['mp.bind']}}"><t-input value="{{form.bind}}" maxlength="{{256}}" data-field="bind" bind:change="change"/></t-form-item>
+    <view class="column provider" wx:if="{{ready && model.wechat}}">
+      <t-button data-action="wechat" bind:tap="act" loading="{{busy}}" disabled="{{busy}}" block theme="primary"><view class="inline-meta"><sh-icon name="shieldCheck" size="{{18}}"/>{{msg['capability.auth.wechat_mp']}}</view></t-button>
+      <view class="inline-meta link" data-action="toggleBind" bindtap="act" aria-role="button" aria-expanded="{{model.bindOpen}}">{{msg['mp.bind']}}<sh-icon name="chevronDown" class="{{model.bindOpen?'flipped':''}}" size="{{15}}"/></view>
+      <block wx:if="{{model.bindOpen}}">
+        <t-input layout="vertical" label="{{msg['mp.bind']}}" value="{{form.bind}}" maxlength="{{256}}" data-field="bind" bind:change="change"/>
         <text class="muted">{{msg['devices.hint']}}</text>
-        <t-button data-action="wechat" bind:tap="act" disabled="{{busy}}" block theme="primary">{{msg['capability.auth.wechat_mp']}}</t-button>
-      </t-form>
-    </view>
-    <view wx:if="{{ready && model.local}}" class="card">
-      <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" bind:change="change"/></t-form-item>
-        <t-form-item name="password" label="{{msg['auth.password']}}"><t-input value="{{form.password}}" data-field="password" bind:change="change" type="password"/></t-form-item>
-        <t-button data-action="local" bind:tap="act" disabled="{{busy}}" block theme="primary">{{msg['capability.auth.local']}}</t-button>
-      </t-form>
+      </block>
     </view>
     <block wx:if="{{ready}}">
-      <t-button wx:for="{{model.entries}}" wx:key="value" data-route="{{item.value}}" bind:tap="link" variant="outline">{{item.name}}</t-button>
+      <t-button wx:for="{{model.entries}}" wx:key="value" data-route="{{item.value}}" bind:tap="link" block variant="outline"><view class="inline-meta"><sh-icon name="link2" size="{{18}}"/>{{item.name}}</view></t-button>
     </block>
+    <view wx:if="{{ready && model.local}}" class="column credentials">
+      <view class="line divider"><view class="hairline grow"/><text>{{msg['mobile.credentials']}}</text><view class="hairline grow"/></view>
+      <view class="line field">
+        <sh-icon name="user" size="{{18}}"/>
+        <t-input class="grow" borderless="{{true}}" value="{{form.username}}" data-field="username" bind:change="change" placeholder="{{msg['auth.username']}}" aria-label="{{msg['auth.username']}}" maxlength="{{-1}}"/>
+      </view>
+      <view class="line field">
+        <sh-icon name="lock" size="{{18}}"/>
+        <t-input class="grow" borderless="{{true}}" value="{{form.password}}" type="{{model.showPassword?'text':'password'}}" data-field="password" bind:change="change" placeholder="{{msg['auth.password']}}" aria-label="{{msg['auth.password']}}" maxlength="{{-1}}"/>
+        <view class="reveal" aria-role="button" aria-label="{{msg[model.showPassword?'common.hidePassword':'common.showPassword']}}" data-action="togglePassword" bindtap="act"><sh-icon name="{{model.showPassword?'eye':'eyeOff'}}" size="{{18}}"/></view>
+      </view>
+      <t-button data-action="local" bind:tap="act" disabled="{{busy}}" block theme="default">{{msg['auth.login']}}</t-button>
+    </view>
     <text wx:if="{{ready && !error && !model.local && !model.wechat && !model.entries.length}}">{{msg['notFound.disabled']}}</text>
-    <t-button data-route="settings" bind:tap="link" size="small" variant="outline">{{msg['common.language']}}</t-button>
+    <view class="drawer" wx:if="{{model.choosing}}">
+      <view class="grow" data-action="dismissLanguage" bindtap="act"/>
+      <scroll-view scroll-y class="sheet-scroll"><view class="sheet">
+        <view class="sheet-grip"/>
+        <view class="between"><text class="title">{{msg['common.language']}}</text><text class="link" data-action="dismissLanguage" bindtap="act">{{msg['common.cancel']}}</text></view>
+        <view class="group">
+          <view class="list-row {{item.value===model.locale?'accent':''}}" wx:for="{{model.languages}}" wx:key="value" data-action="language" data-value="{{item.value}}" bindtap="act"><text class="grow">{{item.name}}</text><sh-icon wx:if="{{item.value===model.locale}}" name="check" size="{{15}}"/></view>
+        </view>
+      </view></scroll-view>
+    </view>
     <include src="../components/feedback.wxml"/>
   </view>
 </view>

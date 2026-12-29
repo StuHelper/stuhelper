@@ -1,42 +1,57 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
-  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
+  <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}" bind:measure="measureNavbar"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="row">
-      <t-button wx:if="{{!closing && model.uploadEnabled}}" icon="upload" data-route="upload" bind:tap="link" size="small" variant="outline" data-id="{{form.course}}" data-directory="{{form.directory}}">{{msg['resources.new']}}</t-button>
-      <t-button data-action="{{model.mine?'all':'mine'}}" bind:tap="act" size="small">{{msg[model.mine?'common.all':'resources.mine']}}</t-button>
+    <view class="pinned"><t-sticky offset-top="{{navbarHeight}}" z-index="{{12}}">
+      <view class="column resource-head chrome">
+      <view class="line" wx:if="{{!model.mine}}">
+        <view class="grow"><t-search left-icon="" shape="round" placeholder="{{msg['browse.searchResourcesHint']}}" maxlength="150" value="{{form.q}}" data-field="q" data-submit="filter" bind:submit="submitSearch" bind:change="change"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search></view>
+        <view class="chip filter-trigger" data-action="toggleFilters" bindtap="act"><sh-icon name="slidersHorizontal" size="{{15}}"/><text class="clip">{{msg['common.filters']}}</text><text class="numbers" wx:if="{{model.filterCount}}">{{model.filterCount}}</text></view>
+      </view>
+      <scroll-view class="strip" scroll-x show-scrollbar="{{false}}">
+        <view class="strip-row u-tabs underline-tabs">
+          <view class="tab {{!model.mine?'selected':''}}" data-action="all" bindtap="act">{{msg['common.all']}}<view class="tab-mark" wx:if="{{!model.mine}}"/></view>
+          <view class="tab {{model.mine?'selected':''}}" data-action="mine" bindtap="act">{{msg['resources.mine']}}<view class="tab-mark" wx:if="{{model.mine}}"/></view>
+          <view wx:if="{{!closing && model.uploadEnabled}}" class="inline-meta link" data-route="upload" bindtap="link" data-id="{{form.course}}" data-directory="{{form.directory}}"><sh-icon name="cloudUpload" size="{{15}}"/>{{msg['resources.new']}}</view>
+          <text wx:if="{{!model.mine}}" class="inline-meta link" data-action="batch" bindtap="act">{{msg[model.selecting?'common.cancel':'resources.batchDownload']}}</text>
+        </view>
+      </scroll-view>
     </view>
+      </t-sticky></view>
     <block wx:if="{{!model.mine}}">
-      <t-input layout="vertical" label="{{msg['common.search']}}" placeholder="{{msg['browse.searchResourcesHint']}}" maxlength="150" value="{{form.q}}" data-field="q" bind:change="change"/>
-      <view class="row">
-        <t-button data-field="filters" data-action="toggleFilters" bind:tap="act" size="small" variant="outline">{{msg['common.filters']}}</t-button>
-        <t-button data-action="clear" bind:tap="act" size="small" variant="text">{{msg['common.clearFilters']}}</t-button>
-        <t-button data-action="filter" bind:tap="act" size="small" theme="primary">{{msg['common.search']}}</t-button>
+      <view class="drawer" wx:if="{{model.filters}}">
+        <view class="grow" data-action="toggleFilters" bindtap="act"/>
+        <scroll-view scroll-y class="sheet-scroll">
+          <view class="sheet">
+            <view class="sheet-grip"/>
+            <view class="between"><text class="title">{{msg['common.filters']}}</text><text class="link" data-action="toggleFilters" bindtap="act">{{msg['common.cancel']}}</text></view>
+            <text class="strong">{{msg['browse.sort']}}</text>
+            <t-radio-group value="{{form.sort}}" options="{{model.sorts}}" data-field="sort" data-action="filter" bind:change="change"/>
+            <text class="strong">{{msg['resources.category']}}</text>
+            <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="category"/>
+            <block wx:if="{{model.fields.length>1}}">
+              <text class="strong">{{msg['common.filters']}}</text>
+              <t-radio-group value="{{form.field}}" options="{{model.fields}}" data-field="field" data-action="field" bind:change="change"/>
+              <t-radio-group wx:if="{{model.choices.length}}" value="{{form.value}}" options="{{model.choices}}" data-field="value" data-action="filter" bind:change="change"/>
+              <t-input layout="vertical" wx:elif="{{model.activeField}}" label="{{model.activeField}}" maxlength="200" value="{{form.value}}" data-field="value" bind:change="change"/>
+            </block>
+            <t-input layout="vertical" label="{{msg['academic.course']}}" value="{{form.courseQuery}}" data-field="courseQuery" bind:change="change"/>
+            <t-button size="small" data-action="search" bind:tap="act">{{msg['browse.searchCourses']}}</t-button>
+            <t-radio-group options="{{model.courses}}" value="{{form.course}}" data-field="course" data-action="course" bind:change="change"/>
+            <block wx:if="{{form.course}}">
+              <text class="strong">{{msg['resources.directory']}}</text>
+              <t-radio-group options="{{model.directories}}" value="{{form.directory}}" data-field="directory" data-action="filter" bind:change="change"/>
+            </block>
+            <view class="between">
+              <text class="link" data-action="clear" bindtap="act">{{msg['common.clearFilters']}}</text>
+              <t-button data-action="applyFilters" bind:tap="act" theme="primary">{{msg['common.applyFilters']}}</t-button>
+            </view>
+          </view>
+        </scroll-view>
       </view>
-      <view class="card" wx:if="{{model.filters}}">
-        <text class="strong">{{msg['browse.sort']}}</text>
-        <t-radio-group value="{{form.sort}}" options="{{model.sorts}}" data-field="sort" data-action="filter" bind:change="change"/>
-        <text class="strong">{{msg['resources.category']}}</text>
-        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="category"/>
-        <block wx:if="{{model.fields.length>1}}">
-          <text class="strong">{{msg['common.filters']}}</text>
-          <t-radio-group value="{{form.field}}" options="{{model.fields}}" data-field="field" data-action="field" bind:change="change"/>
-          <t-radio-group wx:if="{{model.choices.length}}" value="{{form.value}}" options="{{model.choices}}" data-field="value" data-action="filter" bind:change="change"/>
-          <t-input layout="vertical" wx:elif="{{model.activeField}}" label="{{model.activeField}}" maxlength="200" value="{{form.value}}" data-field="value" bind:change="change"/>
-        </block>
-        <t-input layout="vertical" label="{{msg['academic.course']}}" value="{{form.courseQuery}}" data-field="courseQuery" bind:change="change"/>
-        <t-button size="small" data-action="search" bind:tap="act">{{msg['browse.searchCourses']}}</t-button>
-        <t-radio-group options="{{model.courses}}" value="{{form.course}}" data-field="course" data-action="course" bind:change="change"/>
-        <block wx:if="{{form.course}}">
-          <text class="strong">{{msg['resources.directory']}}</text>
-          <t-radio-group options="{{model.directories}}" value="{{form.directory}}" data-field="directory" data-action="filter" bind:change="change"/>
-        </block>
-        <t-button data-action="filter" bind:tap="act" size="small" theme="primary">{{msg['common.search']}}</t-button>
-      </view>
-      <text wx:if="{{form.course}}" class="tag">{{model.courseName}}</text>
-      <view class="row">
-        <t-button size="small" data-action="batch" bind:tap="act">{{msg[model.selecting?'common.cancel':'resources.batchDownload']}}</t-button>
+      <text wx:if="{{form.course}}" class="micro-tag neutral">{{model.courseName}}</text>
+      <view class="row" wx:if="{{model.count}}">
         <t-button wx:if="{{model.count}}" disabled="{{busy || model.over}}" theme="primary" size="small" data-action="zip" bind:tap="act">{{msg['resources.zip']}} ({{model.count}}/50)</t-button>
       </view>
       <text wx:if="{{model.over}}" class="notice">{{msg['resources.selectBatches']}}</text>
@@ -44,17 +59,23 @@
     <text wx:if="{{ready && !model.items.length && !busy && !error}}" class="muted">{{msg['common.empty']}}</text>
     <block wx:for="{{model.items}}" wx:key="id">
       <text class="strong" wx:if="{{item.group}}">{{item.group}}</text>
-      <view class="card">
-        <view class="row"><view class="tile"><t-icon name="file"/></view><text class="muted grow">{{item.course_name}} · {{item.uploader || msg['common.unknown']}}</text><sh-mod-action module="resources" target="{{item}}"/></view>
-        <text class="title">{{item.version.title}}</text>
-        <text class="clamp">{{item.version.description}}</text>
-        <view class="row">
+      <view class="card resource-row">
+        <view class="line">
+          <view class="file-thumb file-{{item.fileTone}}"><text wx:if="{{item.ext}}">{{item.ext}}</text><sh-icon wx:else name="fileText" size="{{15}}"/></view>
+          <view class="column grow" data-route="resource" bindtap="link" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{model.mine?'1':'0'}}">
+            <text class="title clamp">{{item.version.title}}</text>
+            <view class="row muted"><text wx:if="{{item.course_name}}">{{item.course_name}}</text><text class="numbers">{{item.size}}</text><text>{{item.count}}</text><text wx:if="{{item.uploader}}">{{item.uploader}}</text></view>
+          </view>
+          <sh-mod-action module="resources" target="{{item}}"/>
+        </view>
+        <text wx:if="{{item.version.description}}" class="clamp">{{item.version.description}}</text>
+        <view class="row" wx:if="{{model.mine || item.version.tags.length}}">
           <text wx:if="{{model.mine}}" class="tag info">{{msg[item.stateKey]}} · {{item.version.version_no}}</text>
-          <text wx:for="{{item.version.tags}}" wx:key="*this" class="tag">{{item}}</text>
+          <text wx:for="{{item.version.tags}}" wx:key="*this" class="micro-tag neutral">{{item}}</text>
         </view>
         <text wx:if="{{model.mine && item.version.decision_reason}}">{{item.version.decision_reason}}</text>
         <view class="line" wx:for="{{item.version.files}}" wx:for-item="file" wx:key="id">
-          <text class="grow">{{file.display_name}} · {{file.size_bytes}} B</text>
+          <text class="grow">{{file.display_name}} · <text class="numbers">{{file.size}}</text></text>
           <t-switch wx:if="{{model.selecting && item.canDownload && !item.locked}}" aria-label="{{file.display_name}}" data-field="{{file.id}}" data-action="selection" value="{{flags[file.id]}}" bind:change="change"/>
         </view>
         <view class="row">

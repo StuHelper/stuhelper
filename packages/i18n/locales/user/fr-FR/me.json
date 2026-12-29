@@ -29,5 +29,8 @@
   "me.published": "Publications",
   "me.resourceDrafts": "Gérer les brouillons de ressources",
   "me.waiting": "À vérifier : {count}",
-  "me.workbench": "Espace de modération"
+  "me.workbench": "Espace de modération",
+  "me.supportDeveloper": "Assistance et développement",
+  "me.notificationsLegal": "Notifications et mentions légales",
+  "me.edit": "Modifier"
 }

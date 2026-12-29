@@ -27,8 +27,8 @@
     </view>
     <t-button wx:if="{{model.resource.mine && model.resource.state==='published' && !model.canDownload}}" data-route="resource" data-code="{{model.resource.short_code}}" data-school="{{model.resource.school}}" bind:tap="link" size="small">{{msg['resources.published']}}</t-button>
     <view class="card" wx:for="{{model.files}}" wx:key="id">
-      <view class="line"><view class="tile orange"><t-icon name="file"/></view><text class="strong grow">{{item.display_name}}</text></view>
-      <text class="muted">{{item.mime_type}} · {{item.size_bytes}} B</text>
+      <view class="line"><view class="file-thumb file-{{item.fileTone}}"><text wx:if="{{item.ext}}">{{item.ext}}</text><sh-icon wx:else name="fileText" size="{{15}}"/></view><text class="strong grow">{{item.display_name}}</text></view>
+      <text class="muted">{{item.mime_type}} · <text class="numbers">{{item.size}}</text></text>
       <t-switch wx:if="{{model.canDownload && !model.locked && model.files.length>1}}" value="{{flags[item.id]}}" data-field="{{item.id}}" data-action="selection" bind:change="change"/>
       <block wx:if="{{model.canDownload && !model.locked}}">
         <view class="row">

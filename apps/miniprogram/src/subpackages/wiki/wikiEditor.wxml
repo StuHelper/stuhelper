@@ -29,7 +29,7 @@
           <t-button size="small" variant="outline" data-action="chooseParent" bind:tap="act">{{model.parentName || msg['common.notSpecified']}}</t-button>
         </view>
         <block wx:if="{{model.choosingParent}}">
-          <t-search value="{{form.parentQuery}}" placeholder="{{msg['wiki.search']}}" data-field="parentQuery" data-action="filterParent" bind:change="change"/>
+          <t-search left-icon="" value="{{form.parentQuery}}" placeholder="{{msg['wiki.search']}}" data-field="parentQuery" data-action="filterParent" bind:change="change"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
           <view class="row">
             <t-button size="small" data-action="setParent" data-id="" bind:tap="act">{{msg['common.notSpecified']}}</t-button>
             <t-button size="small" data-action="closeParent" bind:tap="act">{{msg['common.cancel']}}</t-button>

@@ -1,8 +1,16 @@
-<t-loading style="direction: {{dir}};" wx:if="{{busy}}" theme="circular" text="{{msg['common.loading']}}"/>
-<view class="card error" wx:if="{{error}}">
+<view wx:if="{{home && loading}}" class="card" aria-label="{{msg['common.loading']}}">
+  <view class="skeleton"/><view class="skeleton"/><view class="skeleton"/>
+</view>
+<t-loading style="direction: {{dir}};" wx:elif="{{busy && !home}}" theme="circular" text="{{msg['common.loading']}}"/>
+<view wx:if="{{error && errorAction}}" class="card error gate">
+  <view class="icon-tile blue"><sh-icon name="shieldCheck" size="{{20}}"/></view>
+  <text class="gate-title">{{error}}</text>
+  <t-button block theme="primary" bind:tap="runErrorAction">{{errorAction.label}}</t-button>
+  <t-button size="small" variant="text" bind:tap="retry"><view class="inline-meta muted"><sh-icon name="refreshCw" size="{{15}}"/>{{msg['common.retry']}}</view></t-button>
+</view>
+<view class="card error" wx:elif="{{error}}">
   <text>{{error}}</text>
   <view class="row">
-    <t-button wx:if="{{errorAction}}" size="small" theme="primary" bind:tap="runErrorAction">{{errorAction.label}}</t-button>
     <t-button size="small" variant="outline" bind:tap="retry">{{msg['common.retry']}}</t-button>
   </view>
 </view>

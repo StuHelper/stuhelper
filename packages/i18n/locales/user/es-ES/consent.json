@@ -8,5 +8,7 @@
   "consent.submit": "Aceptar y continuar",
   "consent.title": "Condiciones de uso",
   "consent.version": "Versión {version}",
-  "consent.documents.privacy": "Política de privacidad"
+  "consent.documents.privacy": "Política de privacidad",
+  "consent.accepted": "Aceptado",
+  "consent.pending": "Pendiente"
 }

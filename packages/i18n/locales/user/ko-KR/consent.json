@@ -8,5 +8,7 @@
   "consent.submit": "동의하고 계속",
   "consent.title": "이용약관",
   "consent.version": "버전 {version}",
-  "consent.documents.privacy": "개인정보 처리방침"
+  "consent.documents.privacy": "개인정보 처리방침",
+  "consent.accepted": "동의함",
+  "consent.pending": "동의 필요"
 }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/scoped_image.dart';
+import '../theme/icons.gen.dart';
 import '../core/session_controller.dart' show ReadScope;
 
 class MemoryPreview extends StatefulWidget {
@@ -33,7 +34,7 @@ class _MemoryPreviewState extends State<MemoryPreview> {
         scope: widget.scope,
         purpose: DeliveryPurpose.memoryOnly,
         maxLongEdge: shMainstreamInlineLongEdgePx,
-        errorBuilder: (_, _) => const Icon(Icons.broken_image),
+        errorBuilder: (_, _) => const ShIcon(ShIconName.image),
       );
     }
     return Text(

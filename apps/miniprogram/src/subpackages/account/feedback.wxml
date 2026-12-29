@@ -6,7 +6,7 @@
     <block wx:if="{{ready}}">
     <block wx:if="{{!model.ticket && !model.creating}}">
       <text class="muted">{{msg['feedback.description']}}</text>
-      <t-button wx:if="{{!closing}}" icon="add" theme="primary" data-action="create" bind:tap="act">{{msg['feedback.newTicket']}}</t-button>
+      <t-button wx:if="{{!closing}}" theme="primary" data-action="create" bind:tap="act"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['feedback.newTicket']}}</view></t-button>
       <text wx:if="{{!busy && !model.items.length}}">{{msg['feedback.empty']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.subject}}" description="{{item.ticket_no}} · {{msg['feedback.categories.'+item.category]}} · {{item.updated}}" note="{{msg['feedback.states.'+item.state]}}" arrow data-route="feedback" data-id="{{item.id}}" bind:tap="link"/>
     </block>
@@ -25,7 +25,7 @@
           <text class="tag {{item.direction==='outbound'?'info':''}}">{{item.direction==='outbound'?msg['feedback.staffReply']:msg['feedback.yourMessage']}} · {{item.created}}</text>
           <text class="body" user-select>{{item.body}}</text>
           <view wx:for="{{item.attachments}}" wx:key="id" class="row">
-            <text>{{item.filename}} · {{item.size_bytes}} B · {{item.status==='rejected'?msg['feedback.attachmentRejected']:(model.canDownload?'':msg['feedback.attachmentUnavailable'])}}</text>
+            <text>{{item.filename}} · {{item.size}} · {{item.status==='rejected'?msg['feedback.attachmentRejected']:(model.canDownload?'':msg['feedback.attachmentUnavailable'])}}</text>
             <t-button wx:if="{{model.canDownload && item.status==='stored'}}" size="small" data-action="download" data-attachment="{{item.id}}" bind:tap="act">{{msg['resources.download']}}</t-button>
           </view>
         </view>

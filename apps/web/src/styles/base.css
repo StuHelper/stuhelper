@@ -7,6 +7,15 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 :root[data-theme="light"] { color-scheme: light; }
 
+/* Web panels need a visible edge on the shared flat mobile surfaces. */
+:root, :root[data-theme="light"] {
+  --shadow-card: 0 0 0 0.5px var(--separator), 0 1px 2px rgb(17 19 24 / 4%);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --shadow-card: 0 0 0 0.5px var(--separator); }
+}
+:root[data-theme="dark"] { --shadow-card: 0 0 0 0.5px var(--separator); }
+
 /* Each product area has its own accent; everything else is shared. */
 [data-product="api"] {
   /* White text on the purple button keeps 4.5:1 at rest, on hover and under the 8% highlight. */

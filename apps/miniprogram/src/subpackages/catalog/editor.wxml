@@ -30,7 +30,7 @@
             <t-tab-panel value="course" label="{{msg['nav.courses']}}"/>
             <t-tab-panel value="teacher" label="{{msg['nav.teachers']}}"/>
           </t-tabs>
-          <t-search shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" data-submit="pick" bind:submit="submitSearch"/>
+          <t-search left-icon="" shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" data-submit="pick" bind:submit="submitSearch"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
         </view>
         <block wx:if="{{form.pickKind==='course' && !form.q}}">
           <t-button wx:if="{{!model.showRecent}}" variant="text" size="small" data-action="recent" bind:tap="act">{{msg['academic.launcher.recent']}}</t-button>
@@ -43,7 +43,7 @@
         <view class="group">
           <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-route="editor" data-kind="{{form.pickKind}}" data-id="{{item.id}}" bindtap="link" hover-class="pressed">
             <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.course_code || item.title}}</text></view>
-            <t-icon name="edit" class="link"/>
+            <sh-icon name="penLine" class="link" size="{{15}}"/>
           </view>
         </view>
         <text wx:if="{{!busy && !model.items.length}}" class="empty">{{msg['search.noMatch']}}</text>

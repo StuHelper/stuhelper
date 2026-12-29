@@ -423,11 +423,14 @@ it('prevents ticket ownership and school-specific grants from enabling the globa
     direction: 'inbound',
     created_at: ticket.updated_at,
     body: 'body',
-    attachments: [{ id: other, filename: 'receipt.pdf', status: 'stored' }],
+    attachments: [{ id: other, filename: 'receipt.pdf', size_bytes: 1536, status: 'stored' }],
   }
   respond(await next('/tickets/' + id), { ...ticket, messages: [message] })
   await flush()
-  expect(state.model).toMatchObject({ canDownload: false, canReply: true })
+  expect(state.model).toMatchObject({
+    canDownload: false, canReply: true,
+    ticket: { messages: [{ attachments: [{ size: '1.5 KB' }] }] },
+  })
   await page.perform('download', { attachment: other })
   expect(requests).toHaveLength(1)
   page.context!.fill({ body: 'reply' })

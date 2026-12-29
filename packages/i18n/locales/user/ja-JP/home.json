@@ -21,5 +21,6 @@
   "notFound.description": "アドレスが正しくないか、機能がまだ公開されていません。",
   "notFound.disabled": "この機能は有効になっていません",
   "notFound.home": "ホームへ戻る",
-  "notFound.title": "このページは利用できません"
+  "notFound.title": "このページは利用できません",
+  "home.finished": "終了"
 }

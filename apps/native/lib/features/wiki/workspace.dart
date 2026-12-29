@@ -5,7 +5,7 @@ Widget _newButton(BuildContext c, String school, WikiWorkspace work) {
     return const SizedBox.shrink();
   }
   return FilledButton.icon(
-    icon: const Icon(Icons.add),
+    icon: const ShIcon(ShIconName.plus),
     onPressed: () => c.visit('wikiEditor', {'school': school}),
     label: Text(c.tr('wiki.new')),
   );
@@ -105,7 +105,7 @@ Widget wikiWorkspace(BuildContext c) {
             Text(c.tr('wiki.${work.editMode.value}')),
             IconButton(
               tooltip: c.tr('common.refresh'),
-              icon: const Icon(Icons.refresh),
+              icon: const ShIcon(ShIconName.refreshCw),
               onPressed: reload,
             ),
             if (!c.session.closing &&
@@ -201,7 +201,10 @@ class _ProposalState extends State<_Proposal> {
               ].whereType<String>().join(' · '),
               menu: IconButton(
                 tooltip: c.tr('quick.taskKind.wiki_submit'),
-                icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                icon: RotatedBox(
+                  quarterTurns: expanded ? 2 : 0,
+                  child: const ShIcon(ShIconName.chevronDown),
+                ),
                 onPressed: () => setState(() => expanded = !expanded),
               ),
               onTap: () => setState(() => expanded = !expanded),

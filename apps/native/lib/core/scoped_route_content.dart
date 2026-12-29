@@ -210,21 +210,20 @@ class _ScopedRouteContentState<T> extends State<ScopedRouteContent<T>> {
         denialEpoch != session.denialEpoch ||
         generation != currentGeneration) {
       final error = denial;
-      return wrap(
-        StackList([
-          Text(
-            context.tr(
-              paused
-                  ? widget.pausedMessage!
-                  : error == null
-                  ? 'error.forbidden'
-                  : problemKey(error),
-            ),
+      final fallback = StackList([
+        Text(
+          context.tr(
+            paused
+                ? widget.pausedMessage!
+                : error == null
+                ? 'error.forbidden'
+                : problemKey(error),
           ),
-          if (error != null) ...extensionErrorActions(context, error, retry),
-          TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
-        ]),
-      );
+        ),
+        if (error != null) ...extensionErrorActions(context, error, retry),
+        TextButton(onPressed: retry, child: Text(context.tr('common.retry'))),
+      ]);
+      return wrap(paused ? fallback : scopedDenial(context, fallback));
     }
     final key = ValueKey((generation, reloadKey, session.closing));
     if (widget.load != null) {

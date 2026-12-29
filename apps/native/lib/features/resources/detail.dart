@@ -321,7 +321,8 @@ class _ResourceState extends State<ResourceScreen> {
             for (final file in v.files)
               Tile(
                 file.displayName,
-                caption: '${file.mimeType} · ${file.sizeBytes} B',
+                caption:
+                    '${file.mimeType} · \u2066${formatBytes(file.sizeBytes)}\u2069',
               ),
         ]);
       },
@@ -352,7 +353,8 @@ class _FilesState extends State<_Files> {
         }, (value) => setState(() => index = value)),
       Tile(
         file.displayName,
-        caption: '${file.mimeType} · ${file.sizeBytes} B',
+        caption:
+            '${file.mimeType} · \u2066${formatBytes(file.sizeBytes)}\u2069',
         actions: [
           if (isPreviewableMime(file.mimeType) &&
               file.sizeBytes > 0 &&

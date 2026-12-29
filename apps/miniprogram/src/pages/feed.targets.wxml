@@ -9,7 +9,7 @@
     <t-button data-action="linkKind" data-value="" size="small" bind:tap="act">{{msg['common.remove']}}</t-button>
   </view>
   <view class="row" wx:if="{{model.canSearch}}">
-    <view class="grow"><t-search shape="round" value="{{form.targetQuery}}" placeholder="{{msg['common.searchOptions']}}" data-field="targetQuery" bind:change="change"/></view>
+    <view class="grow"><t-search left-icon="" shape="round" value="{{form.targetQuery}}" placeholder="{{msg['common.searchOptions']}}" data-field="targetQuery" bind:change="change"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search></view>
     <t-button data-action="searchTargets" size="small" bind:tap="act">{{msg['common.search']}}</t-button>
   </view>
   <view wx:for="{{model.targets}}" wx:key="id" class="list-row" data-action="chooseTarget" data-id="{{item.id}}" bindtap="act" hover-class="pressed">{{item.name}}</view>

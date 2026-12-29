@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -154,6 +155,7 @@ void main() {
       'groups.directory',
       'compose.actions',
       'schedule.actions',
+      'me.summary',
       'profile.identity',
       'profile.services',
       'settings.sections',
@@ -212,18 +214,25 @@ void main() {
       final epoch = s.sessionEpoch;
       expect(f.calls.where((o) => o.path.endsWith('/profile/me')), isEmpty);
       await tap(t, find.text('A · 302'));
-      expect(f.router(t).state.uri.path, '/campus/subject');
-      expect(f.router(t).state.uri.queryParameters['code'], '1234567890');
+      final router = f.router(t);
+      Future<void> back(String route, String root) async {
+        expect(router.state.uri.path, route);
+        expect(find.byType(StatefulNavigationShell), findsNothing);
+        router.pop();
+        await t.pumpAndSettle();
+        expect(router.state.uri.path, root);
+      }
+
+      expect(router.state.uri.queryParameters['code'], '1234567890');
+      await back('/subject', '/campus');
       await tapKey(t, 'tab-study');
       await tap(t, find.text('Linear Algebra').first);
-      expect(f.router(t).state.uri.path, '/study/subject');
+      await back('/subject', '/study');
       await tapKey(t, 'tab-square');
       await tap(t, find.text('Study group'));
-      expect(f.router(t).state.uri.path, '/square/post');
+      await back('/post', '/square');
       await tapKey(t, 'tab-study');
-      expect(f.router(t).state.uri.path, '/study/subject');
-      await tapKey(t, 'tab-study');
-      expect(f.router(t).state.uri.path, '/study');
+      expect(router.state.uri.path, '/study');
       await t.drag(find.byType(CustomScrollView), const Offset(0, -460));
       await t.pumpAndSettle();
       final scroll = t
@@ -234,6 +243,8 @@ void main() {
       expect(scroll.offset, 0);
       s.remember('schedule', {'school': 'east'}, scoped: true);
       expect(s.http.cacheSize, greaterThan(0));
+      unawaited(router.push<void>('/subject?school=east&code=1234567890'));
+      await t.pumpAndSettle();
       await s.chooseSchool('west');
       expect(s.http.cacheSize, 0);
       expect(s.pendingIntent, isNull);
@@ -276,7 +287,7 @@ void main() {
       f.session.navigation.value++;
       await t.pumpAndSettle();
       expect(picker, findsNothing);
-      await tap(t, find.byIcon(Icons.compare_arrows));
+      await tap(t, shIcon(ShIconName.arrowLeftRight));
       expect(f.session.pendingIntent?.route, 'compare');
       await dismiss();
       f.router(t).go('/groups');
@@ -293,7 +304,7 @@ void main() {
         expect(f.session.pendingIntent?.route, route);
         await dismiss();
       }
-      await tap(t, find.byIcon(Icons.groups_outlined));
+      await tap(t, shIcon(ShIconName.usersRound));
       expect(picker, findsOneWidget);
       await tap(t, find.text('WEST University'));
       expect(f.router(t).state.uri.toString(), '/groups?school=west');
@@ -345,7 +356,14 @@ void main() {
   ) async {
     final f = MobileFixture(guest: true);
     await f.mount(t);
-    await tap(t, find.byIcon(Icons.notifications_none_outlined));
+    await tap(t, find.text(label('mobile.allTools')));
+    await tap(
+      t,
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: shIcon(ShIconName.inbox),
+      ),
+    );
     expect(f.session.pendingIntent?.route, 'notifications');
     f.router(t).pop();
     await t.pumpAndSettle();
@@ -377,16 +395,19 @@ void main() {
       await f.mount(t);
       final s = f.session;
       expect(s.unreadCount.value, 3);
-      expect(find.byType(ShBadge), findsNWidgets(2));
+      expect(find.byType(ShBadge), findsOneWidget);
       expect(
         f.calls.where((r) => r.path.endsWith('unread-count')),
         hasLength(1),
       );
       for (final name in ['study', 'square', 'me']) {
         await tapKey(t, 'tab-$name');
-        expect(find.byType(ShBadge), findsNWidgets(2));
+        expect(
+          find.byType(ShBadge),
+          name == 'study' ? findsNothing : findsOneWidget,
+        );
       }
-      await tap(t, find.byIcon(Icons.notifications_none_outlined));
+      await tap(t, shIcon(ShIconName.bell));
       expect(find.byKey(const ValueKey('tab-me')), findsNothing);
       await tap(t, find.textContaining('Campus Notes'));
       expect(s.unreadCount.value, 0);
@@ -415,7 +436,7 @@ void main() {
         ..capabilities.remove('notifications');
       await f.mount(t);
       expect(find.byKey(const ValueKey('compose')), findsNothing);
-      expect(find.byIcon(Icons.notifications_none_outlined), findsNothing);
+      expect(shIcon(ShIconName.bell), findsNothing);
       expect(f.calls.where((o) => o.path.contains('/notifications')), isEmpty);
       final widths = roots
           .map((k) => t.getSize(find.byKey(ValueKey('tab-$k'))).width)
@@ -434,7 +455,7 @@ void main() {
       await f.mount(t);
       final s = f.session;
       await tapKey(t, 'tab-me');
-      final summary = find.byIcon(Icons.fact_check_outlined);
+      final summary = shIcon(ShIconName.clipboardCheck);
       String caption() => t
           .widget<ShCompactRow>(
             find.ancestor(of: summary, matching: find.byType(ShCompactRow)),
@@ -512,7 +533,7 @@ void main() {
       await t.testTextInput.receiveAction(TextInputAction.search);
       await t.pumpAndSettle();
       await tapKey(t, 'compose');
-      await tap(t, find.byIcon(Icons.rate_review_outlined));
+      await tap(t, shIcon(ShIconName.penLine));
       expect(f.router(t).state.uri.path, '/editor');
       expect(find.byKey(const ValueKey('tab-study')), findsNothing);
       expect(find.text('Linear Algebra'), findsWidgets);
@@ -522,7 +543,7 @@ void main() {
       await t.enterText(find.byType(TextField), '1234567890');
       await t.testTextInput.receiveAction(TextInputAction.search);
       await t.pumpAndSettle();
-      expect(f.router(t).state.uri.path, '/study/subject');
+      expect(f.router(t).state.uri.path, '/subject');
       expect(f.router(t).state.uri.queryParameters['code'], '1234567890');
     },
   );
@@ -564,16 +585,16 @@ void main() {
       );
       await f.mount(t, extensions: [extension]);
       await tapKey(t, 'tab-me');
-      expect(find.byIcon(Icons.shield_outlined), findsNothing);
+      expect(shIcon(ShIconName.shield), findsNothing);
       await tapKey(t, 'compose');
       expect(
         find.descendant(
           of: find.byType(BottomSheet),
-          matching: find.byType(ShCompactRow),
+          matching: find.byType(ShMatteCard),
         ),
         findsNWidgets(4),
       );
-      await tap(t, find.byIcon(Icons.link));
+      await tap(t, shIcon(ShIconName.link2));
       expect(find.text('Mode select'), findsOneWidget);
       expect(find.byKey(const ValueKey('tab-me')), findsNothing);
       f.router(t).pop();
@@ -583,16 +604,19 @@ void main() {
   );
 
   testWidgets(
-    'square shows a generic search hint and offers clear only with input',
+    'square exposes one global search and offers clear only with input',
     (t) async {
       final f = MobileFixture();
       await f.mount(t);
       await tapKey(t, 'tab-square');
+      expect(find.byType(ShSearchField), findsNothing);
+      await tap(t, find.byTooltip(label('common.search')));
+      expect(f.router(t).state.uri.path, '/search');
       final input = find.byType(TextField);
       final clear = find.byTooltip(label('common.clearSearch'));
       expect(
         t.widget<TextField>(input).decoration?.hintText,
-        label('common.search'),
+        label('search.placeholderShort'),
       );
       expect(clear, findsNothing);
       await t.enterText(input, 'Notes');
@@ -628,12 +652,14 @@ void main() {
       final f = MobileFixture(guest: true);
       await f.mount(t);
       await tapKey(t, 'tab-me');
-      await tap(t, find.byIcon(Icons.settings_outlined));
+      await tap(t, shIcon(ShIconName.settings));
       expect(find.text(label('consent.documents.privacy')), findsOneWidget);
-      final languages = t.widget<Choice<Locale>>(find.byType(Choice<Locale>));
+      final languages = t.widget<ShSelectRow<Locale>>(
+        find.byType(ShSelectRow<Locale>),
+      );
       expect(languages.options.keys, dictionaries.keys);
       expect(languages.options[const Locale('en', 'US')], 'English');
-      expect(find.byType(Choice<ThemeMode>), findsOneWidget);
+      expect(find.byType(ShSelectRow<ThemeMode>), findsOneWidget);
       expect(find.text(label('auth.login')), findsOneWidget);
       expect(find.text(label('openPlatform.developers.title')), findsNothing);
       expect(
@@ -974,8 +1000,15 @@ void main() {
               : null,
         );
         if (!fromInbox) {
+          await tap(tester, find.byType(ShFilterButton));
           await tap(tester, find.text(label('community.mine')));
-          await tap(tester, find.text(label('common.loadMore')));
+          await tap(tester, find.text(label('common.applyFilters')));
+          expect(
+            requests
+                .where((u) => u.path == '/api/v1/me/posts')
+                .map((u) => u.queryParameters['cursor']),
+            [null, 'next'],
+          );
           requests.clear();
         }
         await tap(tester, find.text(fromInbox ? 'Notice' : 'Owned post'));
@@ -1416,7 +1449,6 @@ void main() {
     );
     await mount(tester, session, 'reviewVotes');
     expect(find.text('R1'), findsOneWidget);
-    await tap(tester, find.text(label('common.loadMore')));
     expect(find.text('R2'), findsOneWidget);
     expect(find.text(label('common.loadMore')), findsNothing);
   });

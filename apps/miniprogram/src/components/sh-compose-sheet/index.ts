@@ -28,6 +28,7 @@ Component({
     openedId: 0,
     actions: [] as ReturnType<typeof creationActions>,
     title: '',
+    scope: '',
     resume: '',
     cancel: '',
   },
@@ -67,8 +68,13 @@ Component({
     },
     async load(this: Sheet & { setData(data: object): void }) {
       this.setData({
-        actions: creationActions(),
-        title: t('nav.create'),
+        actions: creationActions().map((action, index) => ({
+          ...action,
+          hint: ['publish', 'editor', 'upload'].includes(action.value) ? t('mobile.compose.' + action.value) : ('subtitle' in action ? action.subtitle : ''),
+          tone: ['blue', 'orange', 'green', 'purple', 'cyan', 'pink'][index % 6],
+        })),
+        title: t('mobile.composeTitle'),
+        scope: session.schools.find((s) => s.slug === session.school)?.name || t('home.chooseSchool'),
         cancel: t('common.cancel'),
       })
       if (!allowed('editor') || session.principal?.consent_required) return
@@ -91,7 +97,7 @@ Component({
           targetKind: draft.target_kind,
           targetAvailable: available,
           draftContext: t('academic.draft.context', {
-            school: school?.name || draft.school,
+            school: school?.name || t('common.unknown'),
             target: target || t('academic.draft.targetUnavailable'),
           }),
           resume: available ? t('me.continueEditing') : t('me.reviewTabs.drafts'),

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
+import portalMarkup from './portal.wxml?raw'
 import type { Binding, screen } from '../../runtime/page'
 
 const loaders = {
@@ -88,6 +89,7 @@ async function mount(
   name: keyof typeof loaders,
   {
     guest = false,
+    section = '',
     caps = ['catalog'],
     hold = '',
     deny = '',
@@ -165,7 +167,7 @@ async function mount(
       done?.()
     },
   })
-  page.onLoad({ school: 'west', url: 'https://invalid.example/' })
+  page.onLoad({ school: 'west', section, url: 'https://invalid.example/' })
   page.onShow()
   await vi.waitFor(
     () => {
@@ -184,7 +186,7 @@ afterEach(() => {
 
 it('exposes a guest portal without fetching school data and only copies known product URLs', async () => {
   const home = await mount('discover', { guest: true })
-  expect(home.model()).toHaveProperty('portal', true)
+  expect(home.model().links).toEqual(expect.arrayContaining([expect.objectContaining({ value: 'campusDirectory' })]))
   expect(home.calls).toHaveLength(0)
   home.page.onUnload()
   const { page, model, calls } = await mount('portal', { guest: true })
@@ -320,7 +322,7 @@ it('keeps disabled and denied pages inert and clears late class choices in the b
 })
 
 it('limits successful course and teacher visits to this visible school session', async () => {
-  const { page, model, clearViews } = await mount('discover')
+  const { page, model, clearViews } = await mount('portal', { section: 'tools' })
   const { recordCampusVisit } = await import('../../pages/discover-visits')
   for (let n = 0; n < 7; n++) {
     recordCampusVisit({
@@ -376,15 +378,19 @@ it('keeps the school date across DST and clamps dates outside the academic term'
 })
 
 it('keeps quick links available without fetching the portal or department directory on launch', async () => {
-  const { calls, model } = await mount('discover', {
-    caps: ['catalog', 'groups', 'search', 'favorites', 'wiki', 'reviews'],
-  })
+  const caps = ['catalog', 'groups', 'search', 'favorites', 'wiki', 'reviews']
+  const { calls, model, page } = await mount('discover', { caps })
   expect(calls.map((r) => r.url.pathname).sort()).toEqual([
     '/api/v1/me/next-class-day',
     '/api/v1/schools/west/courses',
   ])
   expect(model().links).toHaveLength(4)
-  expect(model().additional).toEqual(
+  page.onUnload()
+  const portal = await mount('portal', { caps, section: 'tools' })
+  expect(portal.calls).toHaveLength(0)
+  expect(portalMarkup).toMatch(/wx:for="{{model.tools}}".*data-route="{{item.value}}".*bindtap="link"/)
+  expect(portalMarkup).toContain('wx:for="{{model.visits}}"')
+  expect(portal.model().tools).toEqual(
     expect.arrayContaining([expect.objectContaining({ value: 'favorites' })]),
   )
 })

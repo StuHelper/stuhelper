@@ -29,5 +29,8 @@
   "me.published": "게시물",
   "me.resourceDrafts": "자료 초안 관리",
   "me.waiting": "검토 대기 {count}건",
-  "me.workbench": "검토 관리"
+  "me.workbench": "검토 관리",
+  "me.supportDeveloper": "지원 및 개발자",
+  "me.notificationsLegal": "알림 및 약관",
+  "me.edit": "수정"
 }

@@ -1,22 +1,12 @@
-.study-head {
-  background: var(--surface);
-  margin: calc(-1 * var(--space-page)) calc(-1 * var(--space-page)) 0;
-  padding: var(--space-page);
-  gap: 4px;
-}
-.teacher {
-  align-items: center;
-  text-align: center;
-}
-.teacher:nth-child(4n + 2) .avatar,
-.teacher:nth-child(4n + 3) .avatar {
-  background: linear-gradient(135deg, var(--c-green), var(--c-blue));
-}
-.file {
-  font-size: var(--text-xs);
-  width: var(--control-main);
-  height: var(--control-main);
-}
-.list-row .column {
-  gap: 4px;
-}
+.chrome .sort-row { min-height: 32px; padding-bottom: 4px; }
+.sort-row .strip-row { gap: 5px; }
+.sort-row .chip { font-size: 12px; padding: 3px 9px; background: transparent; }
+.sort-row .chip.selected { background: var(--fill); color: var(--label); font-weight: 500; }
+.code { font-family: var(--mono); }
+.rating { max-width: 35%; text-align: end; flex: none; align-items: flex-end; }
+.rating .micro-tag { align-self: flex-end; }
+.review { gap: 7px; }
+.review .avatar { width: 24px; height: 24px; font-size: 11px; }
+.review-body { -webkit-line-clamp: 3; line-height: var(--leading-body); color: var(--ink-body); }
+.review-foot { color: var(--label-3); }
+.review .row { gap: 5px; }

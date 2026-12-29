@@ -182,7 +182,7 @@ Widget homepageActions(
                         ].join(' · '),
                       ),
                       trailing: IconButton(
-                        icon: const Icon(Icons.close),
+                        icon: const ShIcon(ShIconName.x),
                         tooltip: sheet.tr('teacherHomepage.removeRule'),
                         onPressed: () => set(() => rules.remove(rule.field)),
                       ),

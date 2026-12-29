@@ -553,7 +553,14 @@ void main() {
         find.textContaining(_label('openPlatform.deliveryStates.delivered')),
         findsOneWidget,
       );
-      await _tap(t, 'common.loadMore');
+      expect(
+        f.calls.any(
+          (o) =>
+              o.uri.path.endsWith('/deliveries') &&
+              o.uri.queryParameters['cursor'] == 'second',
+        ),
+        isTrue,
+      );
       expect(find.textContaining('timed_out'), findsOneWidget);
       await _tap(t, 'common.back');
       await _tap(t, 'openPlatform.webhooks.delete');

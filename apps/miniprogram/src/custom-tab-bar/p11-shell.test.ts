@@ -98,7 +98,6 @@ it.each(roots)('only accepts the bound %s host before and after a child page', a
     hidden: true,
     themeClass: 'dark',
     dir: 'rtl',
-    unread: 115,
   })
   for (const [patch] of bar.instance.setData.mock.calls) {
     expect(patch).not.toHaveProperty('current')
@@ -112,14 +111,15 @@ it.each(roots)('only accepts the bound %s host before and after a child page', a
   expect(bar.state.hidden).toBe(false)
 })
 
-it('centers creation with one optional tab and drops a stale badge on invalidation', async () => {
+it('centers creation with one optional tab and leaves unread counts on the navbar only', async () => {
   const { session, publishSession } = await import('../runtime/session')
   const bar = await component(() => import('./index'))
   session.capabilities = ['catalog', 'reviews']
   session.unreadStatus = 'ready'
   session.unreadCount = 3
   bar.attach()
-  expect(bar.state.unread).toBe(3)
+  expect(dock).not.toContain('unread')
+  expect(dock).toContain('filled="{{current===item.value}}"')
   expect(bar.state.items).toMatchObject([
     { value: 'discover' },
     { value: 'catalog' },
@@ -129,7 +129,7 @@ it('centers creation with one optional tab and drops a stale badge on invalidati
   session.unreadStatus = 'unknown'
   session.capabilities = ['community']
   publishSession()
-  expect(bar.state.unread).toBe(0)
+  expect(bar.state).not.toHaveProperty('unread')
   expect(bar.state.items).toMatchObject([
     { value: 'discover', wide: true },
     { value: 'create' },
@@ -137,6 +137,29 @@ it('centers creation with one optional tab and drops a stale badge on invalidati
     { value: 'me' },
   ])
   bar.detach()
+})
+
+it('discards a drawer once on sheet replacement, release, or a blocked opening', async () => {
+  const { bindTabHost, releaseTabHost, showSheet, beginChallenge } = await import('../runtime/tab-host')
+  const owner = { setData: vi.fn(), compose: vi.fn(), retap: vi.fn(), chooseSchool: vi.fn() }
+  bindTabHost(owner, 'feed')
+  for (const sheet of ['compose', 'school'] as const) {
+    const dismiss = vi.fn()
+    showSheet(owner, 'options', dismiss)
+    showSheet(owner, sheet)
+    expect(dismiss).toHaveBeenCalledOnce()
+    expect(owner.setData.mock.lastCall![0].panel).toBe(sheet)
+  }
+  const finish = beginChallenge()
+  const blocked = vi.fn()
+  showSheet(owner, 'options', blocked)
+  expect(blocked).toHaveBeenCalledOnce()
+  expect(owner.setData.mock.lastCall![0].panel).toBe('challenge')
+  finish()
+  const release = vi.fn()
+  showSheet(owner, 'options', release)
+  releaseTabHost(owner)
+  expect(release).toHaveBeenCalledOnce()
 })
 
 it('waits for both popup leave events across replacement and challenge, even on late attach', async () => {
@@ -243,6 +266,7 @@ it.each(['Algebra', ''])(
 
 it('registers and wires both popups on exactly the four roots', () => {
   expect(Object.keys(app.usingComponents).sort()).toEqual([
+    'sh-icon',
     'sh-mod-action',
     'sh-navbar',
     'sh-page-overlay',
@@ -265,17 +289,20 @@ it('registers and wires both popups on exactly the four roots', () => {
     expect(markup).toContain('<scroll-view scroll-y')
   }
   expect(styles).toMatch(
-    /\.sheet-popup,\s*\.sheet-content\s*{[^}]*border-radius: var\(--radius-lg\) var\(--radius-lg\) 0 0;[^}]*overflow: hidden;/,
+    /\.sheet-popup,\s*\.sheet-content\s*{[^}]*border-radius: 18px 18px 0 0;[^}]*overflow: hidden;/,
   )
 })
 
 it('reserves one generated dock height plus the inset on roots and only the inset on children', () => {
-  expect(dock).toContain('hidden="{{hidden}}"')
+  expect(dock).toContain('aria-hidden="{{hidden}}"')
   expect(dock).toContain('sh-tabbar {{themeClass}} {{dir}}')
-  expect(tokens).toContain('--dock-height: 56px')
+  expect(tokens).toContain('--dock-height: 44px')
+  expect(tokens).toContain('--compose-width: 40px')
+  expect(tokens).toContain('--compose-height: 28px')
+  expect(tokens).toContain('--compose-radius: 8px')
   expect(tokens).toContain('--compose-size: 40px')
   expect(tokens).toContain('--safe-bottom: env(safe-area-inset-bottom, 0px)')
-  expect(styles).toContain('--dock-space: calc(var(--dock-height) + var(--safe-bottom))')
+  expect(styles).toContain('--dock-space: calc(var(--dock-height) + max(4px, var(--safe-bottom) - 16px))')
   expect(styles).toMatch(
     /\.sh-page\.root > \.stack\s*{\s*padding-bottom: calc\(var\(--dock-space\) \+ var\(--space-section\)\)/,
   )
@@ -283,12 +310,13 @@ it('reserves one generated dock height plus the inset on roots and only the inse
     /\.sh-page > \.stack\s*{[^}]*padding-bottom: calc\(var\(--space-section\) \+ var\(--safe-bottom\)\)/,
   )
   expect(dockStyles).toMatch(
-    /\.sh-tabbar\s*{[^}]*height: var\(--dock-space\);[^}]*background: var\(--surface\)/,
+    /\.sh-tabbar\s*{[^}]*height: var\(--dock-space\);[^}]*background: rgba\(255,255,255,0.96\)/,
   )
   expect(dockStyles).toContain('height: var(--dock-height)')
-  expect(dockStyles).not.toMatch(/safe-bottom|safe-area|border-top:/)
+  expect(dockStyles).not.toMatch(/safe-bottom|safe-area/)
+  expect(dockStyles).toContain('border-top: 0.5px solid rgba(60,60,67,0.12)')
   expect(dockStyles).toMatch(
-    /\.create\s*{[^}]*width: var\(--compose-size\);[^}]*height: var\(--compose-size\);[^}]*background: var\(--button-fill\)/,
+    /\.create\s*{[^}]*width: var\(--compose-width\);[^}]*height: var\(--compose-height\);[^}]*border-radius: var\(--compose-radius\);[^}]*background: var\(--c-blue\)/,
   )
 })
 
@@ -310,4 +338,96 @@ it('provides typed navbar defaults, directional controls and physical right clea
   expect(styles).toMatch(
     /\.inline-meta\s*{[^}]*display: inline-flex;[^}]*align-items: center;[^}]*gap: 4px;/,
   )
+})
+
+it('renders all curated icons as local SVG masks, including filled tabs and explicit colors', async () => {
+  const { shIcons, shIconSvg } = await import('../runtime/sh-icons.gen')
+  const icon = await component(() => import('../components/sh-icon/index'))
+  expect(icon.state).toMatchObject({ size: 20, color: '', filled: false })
+  const markup = (await import('../components/sh-icon/index.wxml?raw')).default
+  expect(markup).toContain("background-color: {{color || 'currentColor'}}")
+  const css = (await import('../components/sh-icon/index.wxss?raw')).default
+  const declarations = css.split('\n').map((line) => line.trim())
+  for (const prefix of ['-webkit-', '']) {
+    expect(declarations).toContain(prefix + 'mask-repeat: no-repeat;')
+    expect(declarations).toContain(prefix + 'mask-position: center;')
+  }
+  const names = Object.keys(shIcons) as Array<keyof typeof shIcons>
+  expect(names).toHaveLength(67)
+  expect(names).toContain('menu')
+  for (const name of ['house', 'bookOpen', 'messagesSquare', 'userRound', 'heart', 'bookmark', 'thumbsUp', 'star'] as const) {
+    expect(shIconSvg(name, true)).not.toBe(shIconSvg(name, false))
+  }
+  expect(shIcons.keyRound).toContain('fill="black"')
+  const update = icon.observers['name, filled']
+  for (const name of names) {
+    for (const filled of [false, true]) {
+      update.call(icon.instance, name, filled)
+      const svg = shIconSvg(name, filled)
+      expect(svg).toContain('width="24" height="24"')
+      expect(svg).not.toContain('currentColor')
+      expect(icon.state.mask).toBe(
+        "url('data:image/svg+xml;base64," + Buffer.from(svg).toString('base64') + "')",
+      )
+    }
+  }
+})
+
+it('never paints an unmasked square before a name is set or after an unknown name', async () => {
+  const icon = await component(() => import('../components/sh-icon/index'))
+  const markup = (await import('../components/sh-icon/index.wxml?raw')).default
+  expect(icon.state.mask).toBe('none')
+  expect(markup).toMatch(/<view [^>]*wx:if="{{mask !== 'none'}}"[^>]*background-color:/)
+  const update = icon.observers['name, filled']
+  for (const unknown of ['', 'missing', 'constructor', '__proto__']) {
+    update.call(icon.instance, 'house', true)
+    expect(icon.state.mask).not.toBe('none')
+    update.call(icon.instance, unknown, true)
+    expect(icon.state.mask).toBe('none')
+  }
+})
+
+it('mirrors only directional glyphs in RTL and keeps list arrows on a single transform', async () => {
+  const icon = await component(() => import('../components/sh-icon/index'))
+  const markup = (await import('../components/sh-icon/index.wxml?raw')).default
+  const css = (await import('../components/sh-icon/index.wxss?raw')).default
+  const settings = (await import('../subpackages/account/settings.wxml?raw')).default
+  expect(icon.state.dir).toBe('inherit')
+  expect(markup).toContain("directional && dir === 'rtl' ? 'mirrored' : ''")
+  expect(css).toContain('.mirrored { transform: scaleX(-1); }')
+  expect(navbar).toContain(`dir="{{dir}}" name="{{atRoot?'house':'chevronLeft'}}"`)
+  expect(settings).toContain('dir="{{dir}}" name="logOut"')
+  expect(settings).not.toMatch(/<sh-icon class="arrow"[^>]* dir=/)
+  for (const name of ['logOut', 'chevronLeft', 'chevronRight', 'house', 'chevronDown']) {
+    icon.observers['name, filled'].call(icon.instance, name, false)
+    expect(icon.state.directional).toBe(['logOut', 'chevronLeft', 'chevronRight'].includes(name))
+  }
+})
+
+it('builds the sidebar on open from permitted slots, with no remote summary fetch', async () => {
+  Object.assign(wx, { getWindowInfo: () => ({ statusBarHeight: 24 }) })
+  const { session } = await import('../runtime/session')
+  const { registerMiniProgramExtensions } = await import('../runtime/extensions')
+  session.capabilities = ['catalog', 'favorites', 'feedback']
+  registerMiniProgramExtensions([{
+    id: 'test',
+    routes: {
+      tool: { path: '/subpackages/sample/tool', title: 'nav.home' },
+      locked: { path: '/subpackages/sample/locked', title: 'nav.me', member: true },
+    },
+    entries: [
+      { slot: 'home.services', route: 'tool', order: 10, icon: 'school' },
+      { slot: 'profile.services', route: 'locked', order: 20, icon: 'card' },
+    ],
+  }])
+  const drawer = await component(() => import('../components/sh-sidebar/index'))
+  drawer.state.visible = true
+  drawer.observers.visible.call(drawer.instance, true)
+  expect(drawer.state.top).toBe(66)
+  expect(drawer.state.groups[0].rows.map((r: { value: string }) => r.value)).toEqual(['tool'])
+  expect(drawer.state.actions.map((r: { value: string }) => r.value)).toEqual(['schedule', 'feedback', 'settings'])
+  expect(request).not.toHaveBeenCalled()
+  drawer.instance.open({ currentTarget: { dataset: { route: 'settings', params: { section: 'locale' } } } })
+  expect(drawer.instance.triggerEvent).toHaveBeenCalledWith('close')
+  expect(wx.navigateTo).toHaveBeenCalledWith({ url: expect.stringContaining('settings?section=locale') })
 })

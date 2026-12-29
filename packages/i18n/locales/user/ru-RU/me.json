@@ -29,5 +29,8 @@
   "me.published": "Публикации",
   "me.resourceDrafts": "Управление черновиками материалов",
   "me.waiting": "Ждут проверки: {count}",
-  "me.workbench": "Модерация"
+  "me.workbench": "Модерация",
+  "me.supportDeveloper": "Поддержка и разработка",
+  "me.notificationsLegal": "Уведомления и условия",
+  "me.edit": "Изменить"
 }

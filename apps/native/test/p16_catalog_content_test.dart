@@ -616,6 +616,8 @@ void main() {
       final f = _Content()..sampleCount = count;
       await f.open(t, _subject);
       expect(find.byType(ShErrorCard), findsNothing);
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -420));
+      await t.pumpAndSettle();
       final bars = t.widgetList<LinearProgressIndicator>(
         find.byType(LinearProgressIndicator),
       );
@@ -800,12 +802,13 @@ void main() {
         _underProtection(find.textContaining('Review body')),
         findsOneWidget,
       );
-      expect(_underProtection(find.textContaining('4/5')), findsOneWidget);
+      expect(_underProtection(find.textContaining('4/5')), findsNWidgets(5));
+      expect(find.textContaining('4/5'), findsNWidgets(5));
       expect(find.byType(ShErrorCard), findsOneWidget);
       expect(_underProtection(find.byType(ShErrorCard)), findsNothing);
       expect(_underProtection(find.byType(SliverAppBar)), findsNothing);
       expect(
-        _underProtection(find.text(_text(t, 'academic.review.reply'))),
+        _underProtection(find.byTooltip(_text(t, 'academic.review.reply'))),
         findsNothing,
       );
       f.failed = null;
@@ -1039,7 +1042,13 @@ void main() {
         _underProtection(find.textContaining('Review body')),
         findsNothing,
       );
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await t.pumpAndSettle();
       expect(find.textContaining('Review body'), findsNWidgets(2));
+      expect(
+        _underProtection(find.textContaining('Review body')),
+        findsNothing,
+      );
       await _tap(t, find.text(_text(t, 'schedule.enroll')));
       expect(find.text('Spring').hitTestable(), findsOneWidget);
       expect(f.requests('/offerings'), hasLength(1));

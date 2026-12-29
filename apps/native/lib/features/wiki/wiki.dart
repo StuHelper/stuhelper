@@ -168,7 +168,7 @@ class _DirectoryState extends State<_Directory> {
         return Padding(
           padding: EdgeInsetsDirectional.only(start: row.depth * 16.0),
           child: ListTile(
-            leading: const Icon(Icons.article_outlined),
+            leading: const ShIcon(ShIconName.fileText),
             title: Text(row.page.title),
             subtitle: label == null ? null : Text(label),
             onTap: () => visit(row.page.shortCode),
@@ -214,7 +214,7 @@ class _DirectoryState extends State<_Directory> {
             children: [
               TextButton.icon(
                 onPressed: () => c.visit('wikiWorkspace', {'school': school}),
-                icon: const Icon(Icons.edit_note),
+                icon: const ShIcon(ShIconName.penLine),
                 label: Text(c.tr('wiki.mine')),
               ),
               TextButton(
@@ -237,12 +237,13 @@ class _DirectoryState extends State<_Directory> {
           TextFormField(
             controller: field,
             decoration: InputDecoration(
+              floatingLabelBehavior: FloatingLabelBehavior.auto,
               labelText: c.tr('wiki.search'),
               counterText: '',
               suffixIcon: query.isEmpty
                   ? null
                   : IconButton(
-                      icon: const Icon(Icons.clear),
+                      icon: const ShIcon(ShIconName.x),
                       tooltip: c.tr('common.clearSearch'),
                       onPressed: () {
                         field.clear();

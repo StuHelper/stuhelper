@@ -1,28 +1,19 @@
-.lesson {
-  border-inline-start: 3px solid var(--c-blue);
-  padding: var(--space-item) var(--space-card);
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  gap: var(--space-section);
-}
-.lesson:nth-child(3n) {
-  border-inline-start-color: var(--c-purple);
-}
-.lesson:nth-child(3n + 1) {
-  border-inline-start-color: var(--c-orange);
-}
-.lesson .column {
-  gap: 2px;
-}
-.lesson .numbers {
-  width: 4em;
-}
-.lesson.finished {
-  background: var(--fill);
-  color: var(--label-2);
-  border-inline-start-color: var(--separator);
-}
-.services {
-  align-items: flex-start;
-  padding-block: var(--space-item);
-}
+.sh-page > .campus-pane { --space-page: 10px; padding-top: 7px; gap: 8px; }
+.school-pill { font-weight: 500; background: var(--surface); padding: 4px 9px; max-width: 60%; border-radius: var(--pill); font-size: 11.5px; }
+.guest-hero .headline { font-size: 20px; font-weight: 600; }
+.guest-hero .row .glass-pill { min-height: 32px; }
+.timeline { gap: 5px; padding: 9px 11px; }
+.days .strip-row { gap: 2px; background: var(--fill); border-radius: var(--pill); min-width: 0; }
+.days .tab { min-height: 23px; font-size: 11.5px; padding-inline: 9px; flex: none; }
+.days .tab.selected { border: none; border-radius: var(--pill); background: var(--surface); box-shadow: var(--shadow-card); }
+.timeline .empty { align-items: center; }
+.timeline .numbers { width: 46px; flex: none; font-weight: 500; }
+.timeline .caption { font-weight: 400; }
+.timeline .micro-tag { max-width: 42%; }
+.live-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--success); }
+.finished { opacity: 0.72; }
+.summary { gap: 0; }
+.summary .xhs-feed-grid { margin: 0; padding: 0; }
+.rating { max-width: 35%; align-items: flex-end; }
+.rating .micro-tag { align-self: flex-end; }
+.campus-pane > .pinned { margin-top: -7px; margin-bottom: -8px; }

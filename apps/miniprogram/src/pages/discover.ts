@@ -1,10 +1,18 @@
-import { HttpError, isTerminalDenial } from '@stuhelper/client-core'
+import { isTerminalDenial, wechatErrorCode } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
-import { enabled, has, slotEntries } from '../runtime/routes'
+import { enabled, has, homeServices } from '../runtime/routes'
 import { session, type Schema } from '../runtime/session'
 import { t, ui } from '../runtime/i18n'
-import { campusVisits } from './discover-visits'
+import { resourceSummary, reviewSummary } from '../runtime/shared-display'
+import { columns, hash31 } from '../runtime/gradients'
+import { postPhotos } from '../runtime/image-canvas'
+import { note, toggleLike, type VisiblePost } from './notes'
+import { channels } from './feed.targets'
+
+export function courseTone(code: string) {
+  return (hash31(code) & 7) + 1
+}
 
 export function classDays(day: Schema['NextClassDay'], now = Date.now()) {
   if (day.state === 'unavailable' || !day.time_zone) return []
@@ -17,6 +25,8 @@ export function classDays(day: Schema['NextClassDay'], now = Date.now()) {
   const rows = (items: Schema['NextLesson'][]) =>
     items.map((lesson) => ({
       ...lesson,
+      tone: courseTone(lesson.course_short_code || lesson.course_id),
+      periods: t('schedule.periodsRange', { start: lesson.start_period, end: lesson.end_period }),
       clock: clock.format(Date.parse(lesson.starts_at)),
       end: clock.format(Date.parse(lesson.ends_at)),
       teachers: lesson.teachers.map((teacher) => teacher.name).join(' · '),
@@ -37,26 +47,22 @@ export function classDays(day: Schema['NextClassDay'], now = Date.now()) {
   return days
 }
 
-function publicModel() {
-  const links = [
-    ...slotEntries('home.services'),
-    ...(enabled('recent') ? [{ value: 'recent', name: t('search.recent'), icon: 'history' }] : []),
-    ...(enabled('compare') ? [{ value: 'compare', name: t('mp.compare'), icon: 'chart-bar' }] : []),
-    ...(enabled('wiki') ? [{ value: 'wiki', name: t('wiki.title'), icon: 'book-open' }] : []),
-    ...(enabled('groups')
-      ? [{ value: 'groups', name: t('groups.viewAll'), icon: 'usergroup' }]
-      : []),
-    ...(enabled('search') ? [{ value: 'search', name: t('browse.popular'), icon: 'search' }] : []),
-    ...(enabled('favorites')
-      ? [{ value: 'favorites', name: t('browse.favorites'), icon: 'star' }]
-      : []),
-    ...(has('community') ? [{ value: 'feed', name: t('community.title'), icon: 'chat' }] : []),
+// The 403 handler rebuilds this model before resolving the extension action.
+// Read the localized banner title and CTA from screen's errorAction in the template.
+function publicModel(dayData?: Schema['NextClassDay']) {
+  const capabilities = [
+    ...(session.principal && enabled('schedule') ? [{ key: 'schedule', icon: 'calendarDays' }] : []),
+    ...(has('catalog') ? [{ key: 'courses', icon: session.principal ? 'star' : 'graduationCap' }] : []),
+    ...(has('resources') ? [{ key: 'resources', icon: 'fileText' }] : []),
+    ...(has('community') ? [{ key: 'square', icon: 'messagesSquare' }] : []),
   ]
   return {
-    links: links.slice(0, 4),
-    additional: links.slice(4),
-    portal: enabled('portal'),
-    directory: enabled('campusDirectory'),
+    links: homeServices().slice(0, 4),
+    capabilities: capabilities.map((row, i) => ({ ...row, tone: ['blue', 'orange', 'green', 'purple'][i] })),
+    date: new Intl.DateTimeFormat(ui.loadedLocale, {
+      month: 'short', day: 'numeric', weekday: 'short',
+      timeZone: dayData?.today_date ? 'UTC' : dayData?.time_zone || 'Asia/Shanghai',
+    }).format(dayData?.today_date ? Date.parse(dayData.today_date) : Date.now()),
   }
 }
 
@@ -65,27 +71,22 @@ function publicModel() {
 function priority(error: unknown) {
   if (isTerminalDenial(error) && error.status === 403) {
     const meta = error.meta
-    return meta?.eligibilityMissing?.some((value) => value.trim()) ||
-      meta?.readingSlug?.trim() ||
-      meta?.entitlementFeature?.trim()
-      ? 0
-      : 1
+    if (meta?.eligibilityMissing?.length || meta?.readingSlug || meta?.entitlementFeature) return 0
   }
-  if (error instanceof HttpError && error.status === 0 && error.code === 'network') return 3
-  if (error instanceof Error && error.name === 'AbortError') return 4
-  return 2
+  return isTerminalDenial(error) ? 1 : 2
 }
 
 const initial = () => ({
+  form: { explore: '', channel: 'all' },
   model: {
     links: [],
-    additional: [],
-    visits: [],
+    capabilities: [],
     days: [],
     day: 0,
     state: '',
     courses: [],
-    posts: [],
+    resources: [],
+    items: [], columns: [], images: {},
   },
 })
 
@@ -98,84 +99,168 @@ Page(
       let dayData: Schema['NextClassDay'] | undefined
       let selectedDay = 0
       function project() {
-        const hour = new Date().getHours()
-        const greeting =
-          hour < 6
-            ? 'browse.lateNight'
-            : hour < 12
-              ? 'browse.goodMorning'
-              : hour < 18
-                ? 'browse.goodAfternoon'
-                : 'browse.goodEvening'
         v.set({
-          ...publicModel(),
-          visits: campusVisits(v.school),
-          greeting: t(greeting, {
-            name: session.principal?.display_name || t('browse.studentFallback'),
-          }),
+          ...publicModel(dayData),
           ...(dayData ? { days: classDays(dayData), day: selectedDay, state: dayData.state } : {}),
         })
       }
+      // Keep the live indicator current while the same root remains on screen.
+      const timer = setInterval(() => {
+        if (dayData && !signal.aborted) v.set({ days: classDays(dayData) })
+      }, 60000)
+      signal.addEventListener('abort', () => clearInterval(timer), { once: true })
       async function schedule() {
         const { data } = await api().GET('/api/v1/me/next-class-day', {
           params: { query: { school: v.school } },
           signal,
         })
-        const days = classDays(data!)
-        const selected = days.findIndex((d) => d.date === data!.date)
         dayData = data
-        selectedDay = Math.max(0, selected)
-        v.set({ days, day: selectedDay, state: data!.state })
+        selectedDay = 0
+        project()
       }
-      async function recent() {
+      async function courses() {
         const { data } = await api().GET('/api/v1/schools/{school}/courses', {
-          params: { ...params, query: { limit: 3, sort: 'recent' } },
+          params: { ...params, query: { limit: 3, sort: has('reviews') ? 'reviews' : 'recent' } },
           signal,
         })
         v.set({
-          courses: data!.items.map(({ id, name, course_code, short_code }) => ({
-            id,
-            name,
-            course_code,
-            short_code,
-          })),
+          courses: data!.items.map((course) => {
+            const { id, name, course_code, short_code, credits, teachers } = course
+            return {
+              ...reviewSummary(course),
+              id,
+              name,
+              course_code,
+              details: [
+                course_code,
+                credits != null ? t('academic.subject.credits', { credits }) : '',
+                teachers?.map((teacher) => teacher.name).join(' · '),
+              ].filter(Boolean).join(' · '),
+              short_code,
+            }
+          }),
         })
       }
-      async function square() {
-        const { data } = await api().GET('/api/v1/schools/{school}/community/posts', {
-          params: { ...params, query: { limit: 2 } },
+      async function resources() {
+        const { data } = await api().GET('/api/v1/schools/{school}/resources', {
+          params: { ...params, query: { limit: 2, sort: 'recent' } },
           signal,
         })
+        v.set({ resources: data!.items.map(resourceSummary) })
+      }
+      const photos = postPhotos(v, true)
+      let posts: VisiblePost[] = []
+      let cursor: string | undefined
+      let specs: Schema['CommunityChannelSpec'][] | undefined
+      let rendered = false
+      function projectPosts() {
+        const labels = channels(specs ?? [], '')
+        const items = posts.map(note)
         v.set({
-          posts: data!.items
-            .filter((p) => 'body' in p)
-            .map(({ id, short_code, title, body, comment_count }) => ({
-              id,
-              short_code,
-              title: title || body.slice(0, 120),
-              comment_count,
-            })),
+          items,
+          columns: columns(items, !v.form.explore),
+          channels: [{ value: 'all', label: t('common.all') }, ...labels],
+          channelLabels: Object.fromEntries(labels.map((c) => [c.value, c.label])),
+          more: !!v.form.explore && !!cursor,
         })
+      }
+      async function square(more = false) {
+        if (!more) {
+          photos.clear()
+          posts = []
+          cursor = undefined
+          projectPosts()
+        }
+        if (!available('posts')) return
+        if (v.form.explore && !specs) {
+          const meta = await api().GET('/api/v1/schools/{school}/community/meta', { params, signal })
+          signal.throwIfAborted()
+          specs = meta.data!.extension_channels
+        }
+        const channel = v.form.explore ? channels(specs ?? [], '').find((c) => c.value === v.form.channel)?.value : undefined
+        const { data } = await api().GET('/api/v1/schools/{school}/community/posts', {
+          params: { ...params, query: { limit: v.form.explore ? 20 : 2, channel, cursor } },
+          signal,
+        })
+        signal.throwIfAborted()
+        const rows = data!.items.filter((post) => 'body' in post)
+        posts.push(...rows)
+        cursor = data!.next_cursor
+        projectPosts()
+        if (rendered) photos.mount(rows)
+      }
+      const sections = { schedule, courses, resources, posts: square }
+      type Section = keyof typeof sections
+      function available(name: Section) {
+        if (!session.principal || !v.school) return false
+        if (name === 'schedule') return enabled('schedule')
+        return has(name === 'courses' ? 'catalog' : name === 'posts' ? 'community' : 'resources')
+      }
+      async function readSection(name: Section) {
+        if (!available(name)) return
+        const key = name + 'Error'
+        v.set({ [key]: '' })
+        try {
+          await sections[name]()
+        } catch (error) {
+          if (signal.aborted || isTerminalDenial(error)) throw error
+          v.set({ [key]: t('error.' + wechatErrorCode(error)) })
+        }
       }
       return {
-        project,
+        project() {
+          project()
+          projectPosts()
+        },
         async load() {
           dayData = undefined
-          project()
-          if (!session.principal || !v.school) return
-          const sections = []
-          if (enabled('schedule')) sections.push(schedule())
-          if (has('catalog')) sections.push(recent())
-          if (has('community')) sections.push(square())
-          const results = await Promise.allSettled(sections)
-          let failure: PromiseRejectedResult | undefined
-          for (const result of results) {
-            if (result.status !== 'rejected') continue
-            const error: unknown = result.reason
-            if (signal.aborted && error instanceof Error && error.name === 'AbortError') continue
-            if (!failure || priority(error) < priority(failure.reason)) failure = result
+          rendered = false
+          specs = undefined
+          if (!available('posts')) {
+            posts = []
+            cursor = undefined
+            photos.clear()
+            projectPosts()
           }
-          if (failure) throw failure.reason
+          v.set({
+            days: [], state: '', courses: [], resources: [],
+            scheduleError: '', coursesError: '', resourcesError: '', postsError: '',
+          })
+          project()
+          const names = Object.keys(sections) as Section[]
+          const results = await Promise.allSettled(names.map(readSection))
+          const failures = results.filter((result) => result.status === 'rejected')
+          failures.sort((a, b) => priority(a.reason) - priority(b.reason))
+          if (failures.length) throw failures[0].reason
+        },
+        rendered() {
+          rendered = true
+          photos.mount(posts)
+        },
+        async mode({ value }) {
+          const explore = value === 'explore' && has('community') ? '1' : ''
+          if (explore === v.form.explore) return
+          v.fill({ explore, channel: 'all' })
+          v.scroll.scrollToTop()
+          await readSection('posts')
+        },
+        async channel({ value }) {
+          if (!v.form.explore || value === v.form.channel) return
+          v.fill({ channel: value })
+          await readSection('posts')
+        },
+        more() {
+          if (v.form.explore && cursor) return square(true)
+        },
+        async like({ id }) {
+          if (!available('posts') || session.principal?.closure_effective_at) return
+          const post = posts.find((row) => row.id === id && row.state === 'published' && !row.unavailable_reason)
+          if (!post) return
+          await toggleLike(post, signal)
+          projectPosts()
+        },
+        retrySection({ section }) {
+          if (Object.hasOwn(sections, section)) return readSection(section as Section)
         },
         day({ index }) {
           if (!dayData || !/^[0-2]$/.test(index) || !classDays(dayData)[Number(index)]) return

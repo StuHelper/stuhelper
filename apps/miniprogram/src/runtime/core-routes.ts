@@ -1,6 +1,6 @@
 import type { RouteMeta } from '@stuhelper/client-core'
 export const routes = {
-  portal: { title: 'nav.products', root: 'catalog' },
+  portal: { title: 'nav.products', root: 'catalog', sensitive: true },
   campusDirectory: {
     title: 'nav.campusSections',
     root: 'catalog',
@@ -47,10 +47,10 @@ export const routes = {
     member: true,
     capability: 'open_platform',
   },
-  discover: { title: 'nav.home', menu: true, icon: 'home' },
-  catalog: { title: 'nav.study', menu: true, icon: 'book-open' },
-  feed: { title: 'community.square', menu: true, icon: 'chat' },
-  me: { title: 'nav.me', menu: true, icon: 'user' },
+  discover: { title: 'nav.home', menu: true, icon: 'house' },
+  catalog: { title: 'nav.study', menu: true, icon: 'bookOpen' },
+  feed: { title: 'community.square', menu: true, icon: 'messagesSquare' },
+  me: { title: 'nav.me', menu: true, icon: 'userRound' },
   auth: { title: 'auth.login' },
   consent: { sensitive: true, consentExempt: true, title: 'consent.title', member: true },
   legalReading: { sensitive: true, consentExempt: true, title: 'legal.title', root: 'account', capability: 'legal' },

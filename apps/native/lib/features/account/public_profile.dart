@@ -104,10 +104,7 @@ class ProfileAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final s = c.session;
-    final fallback = CircleAvatar(
-      radius: 28,
-      child: Text(name.characters.firstOrNull ?? '?'),
-    );
+    final fallback = ShAvatar(name.isEmpty ? '?' : name, size: 56);
     if (!usernamePattern.hasMatch(username) || url.isEmpty) return fallback;
     final hosted = BinaryEndpoint.getUserAvatar.template.replaceFirst(
       '{username}',
@@ -128,8 +125,10 @@ class ProfileAvatar extends StatelessWidget {
           mime: 'image/png',
           externalAvatar: url != hosted,
           fallback: fallback,
-          display: (bytes, scope) => ClipOval(
-            child: ShScopedImage(
+          display: (bytes, scope) => ShAvatar(
+            name,
+            size: 56,
+            photo: ShScopedImage(
               bytes: bytes,
               scope: scope,
               maxLongEdge: 256,

@@ -77,276 +77,270 @@ void main() {
     expect(loaded, same(dictionaries[const Locale('en', 'US')]));
   });
 
-  test(
-    'createApiClient, extraHeaders, single-flight challenge, mode serialization, binary endpoints, problemMeta and deep links',
-    () async {
-      final browser = _StreamBrowser();
-      addTearDown(browser.close);
-      final vault = MemoryVault();
-      var activePass = '';
-      var challengeCalls = 0;
-      var clearedCount = 0;
-      var cancelChallenge = false;
-      final seenModes = <String>[];
-      final seenHeaders = <Map<String, Object?>>[];
-      final deepLinks = <Uri>[];
-      Uint8List? uploadedBytes;
-      String? uploadedType;
-      String? uploadedKey;
+  test('createApiClient, extraHeaders, single-flight challenge, mode serialization, binary endpoints, problemMeta and deep links', () async {
+    final browser = _StreamBrowser();
+    addTearDown(browser.close);
+    final vault = MemoryVault();
+    var activePass = '';
+    var challengeCalls = 0;
+    var clearedCount = 0;
+    var cancelChallenge = false;
+    final seenModes = <String>[];
+    final seenHeaders = <Map<String, Object?>>[];
+    final deepLinks = <Uri>[];
+    Uint8List? uploadedBytes;
+    String? uploadedType;
+    String? uploadedKey;
 
-      final adapter = Transport((o) async {
-        seenHeaders.add(Map<String, Object?>.from(o.headers));
-        if (o.path.endsWith('/capabilities')) {
-          return response({'enabled': ['ext.sample'], 'version': 'test'});
-        }
-        if (o.path.endsWith('/tokens')) return response(tokens('access-1'));
-        if (o.path.endsWith('/refresh')) return response(tokens('access-2'));
-        if (o.path.endsWith('/session')) return response(principal());
-        if (o.path == '/api/v1/ext/items/img-1/preview') {
-          return ResponseBody.fromBytes([0x89, 0x50, 0x4e, 0x47], 200);
-        }
-        if (o.path == '/api/v1/ext/items/upload') {
-          uploadedBytes = o.data as Uint8List;
-          uploadedType = o.contentType;
-          uploadedKey = o.headers['Idempotency-Key'] as String?;
-          return response({'asset_id': 'ext-asset-1'});
-        }
-        if (o.path == '/api/v1/ext/public-op') {
-          if (o.headers['X-Ext-Pass'] != 'pub-pass') {
-            return ResponseBody.fromString(
-              '{"code":"challenge_required"}',
-              403,
-              headers: {
-                Headers.contentTypeHeader: ['application/json'],
-                'x-guard-challenge': ['required; mode=public'],
-              },
-            );
-          }
-          return response({'ok': true});
-        }
-        if (o.path == '/api/v1/ext/custom') {
-          if (o.headers['X-Ext-Pass'] != 'mem-pass') {
-            return ResponseBody.fromString(
-              '{"code":"challenge_required"}',
-              403,
-              headers: {
-                Headers.contentTypeHeader: ['application/json'],
-                'x-guard-challenge': ['required; mode=member'],
-                'x-eligibility-missing': ['step_a, step_b'],
-                'x-entitlement-feature': ['unlock_item'],
-                'x-reading-slug': ['guide-doc'],
-              },
-            );
-          }
-          return response({'value': 42}, tag: '"ext-v1"');
-        }
-        if (o.path == '/api/v1/ext/forbidden') {
+    final adapter = Transport((o) async {
+      seenHeaders.add(Map<String, Object?>.from(o.headers));
+      if (o.path.endsWith('/capabilities')) {
+        return response({
+          'enabled': ['ext.sample'],
+          'version': 'test',
+        });
+      }
+      if (o.path.endsWith('/tokens')) return response(tokens('access-1'));
+      if (o.path.endsWith('/refresh')) return response(tokens('access-2'));
+      if (o.path.endsWith('/session')) return response(principal());
+      if (o.path == '/api/v1/ext/items/img-1/preview') {
+        return ResponseBody.fromBytes([0x89, 0x50, 0x4e, 0x47], 200);
+      }
+      if (o.path == '/api/v1/ext/items/upload') {
+        uploadedBytes = o.data as Uint8List;
+        uploadedType = o.contentType;
+        uploadedKey = o.headers['Idempotency-Key'] as String?;
+        return response({'asset_id': 'ext-asset-1'});
+      }
+      if (o.path == '/api/v1/ext/public-op') {
+        if (o.headers['X-Ext-Pass'] != 'pub-pass') {
           return ResponseBody.fromString(
-            '{"code":"eligibility_required"}',
+            '{"code":"challenge_required"}',
             403,
             headers: {
               Headers.contentTypeHeader: ['application/json'],
+              'x-guard-challenge': ['required; mode=public'],
+            },
+          );
+        }
+        return response({'ok': true});
+      }
+      if (o.path == '/api/v1/ext/custom') {
+        if (o.headers['X-Ext-Pass'] != 'mem-pass') {
+          return ResponseBody.fromString(
+            '{"code":"challenge_required"}',
+            403,
+            headers: {
+              Headers.contentTypeHeader: ['application/json'],
+              'x-guard-challenge': ['required; mode=member'],
               'x-eligibility-missing': ['step_a, step_b'],
               'x-entitlement-feature': ['unlock_item'],
               'x-reading-slug': ['guide-doc'],
             },
           );
         }
-        return response([]);
-      });
+        return response({'value': 42}, tag: '"ext-v1"');
+      }
+      if (o.path == '/api/v1/ext/forbidden') {
+        return ResponseBody.fromString(
+          '{"code":"eligibility_required"}',
+          403,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+            'x-eligibility-missing': ['step_a, step_b'],
+            'x-entitlement-feature': ['unlock_item'],
+            'x-reading-slug': ['guide-doc'],
+          },
+        );
+      }
+      return response([]);
+    });
 
-      final ext = StuHelperNativeExtension(
-        id: 'ext-sample',
-        binaryEndpoints: const [
-          NativeBinaryEndpointSpec(
-            method: 'GET',
-            template: '/api/v1/ext/items/{id}/preview',
+    final ext = StuHelperNativeExtension(
+      id: 'ext-sample',
+      binaryEndpoints: const [
+        NativeBinaryEndpointSpec(
+          method: 'GET',
+          template: '/api/v1/ext/items/{id}/preview',
+        ),
+        NativeBinaryEndpointSpec(
+          method: 'POST',
+          template: '/api/v1/ext/items/upload',
+        ),
+      ],
+      extraHeaders: () => {
+        if (activePass.isNotEmpty) 'X-Ext-Pass': activePass,
+        'X-Ext-Client': 'native',
+        'Authorization': 'Bearer spoofed',
+        'Accept-Language': 'fr-FR',
+        'X-CSRF-Token': 'spoofed-csrf',
+        'x-csrf-token': 'spoofed-csrf-lower',
+      },
+      onChallenge: (error, dio) async {
+        challengeCalls++;
+        final hdr = error.response?.headers.value('x-guard-challenge') ?? '';
+        final mode = hdr.contains('mode=public') ? 'public' : 'member';
+        seenModes.add(mode);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        if (cancelChallenge) return false;
+        activePass = mode == 'public' ? 'pub-pass' : 'mem-pass';
+        return true;
+      },
+      onSessionCleared: () {
+        clearedCount++;
+        activePass = '';
+      },
+      onDeepLink: (uri, session) async {
+        deepLinks.add(uri);
+        return uri.host == 'ext';
+      },
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        extensionsProvider.overrideWithValue([ext]),
+        sessionProvider.overrideWith(
+          () => SessionController(
+            vault: vault,
+            browser: browser,
+            receiver: browser,
+            adapter: adapter,
           ),
-          NativeBinaryEndpointSpec(
-            method: 'POST',
-            template: '/api/v1/ext/items/upload',
-          ),
-        ],
-        extraHeaders: () => {
-          if (activePass.isNotEmpty) 'X-Ext-Pass': activePass,
-          'X-Ext-Client': 'native',
-          'Authorization': 'Bearer spoofed',
-          'Accept-Language': 'fr-FR',
-          'X-CSRF-Token': 'spoofed-csrf',
-          'x-csrf-token': 'spoofed-csrf-lower',
-        },
-        onChallenge: (error, dio) async {
-          challengeCalls++;
-          final hdr = error.response?.headers.value('x-guard-challenge') ?? '';
-          final mode = hdr.contains('mode=public') ? 'public' : 'member';
-          seenModes.add(mode);
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          if (cancelChallenge) return false;
-          activePass = mode == 'public' ? 'pub-pass' : 'mem-pass';
-          return true;
-        },
-        onSessionCleared: () {
-          clearedCount++;
-          activePass = '';
-        },
-        onDeepLink: (uri, session) async {
-          deepLinks.add(uri);
-          return uri.host == 'ext';
-        },
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final s = container.read(sessionProvider.notifier);
+    await s.start();
+    await s.local('demo', 'secret');
+    final extApi = s.http.createApiClient(_ExtApiClient.new);
+
+    // Single-flight challenge coalesces concurrent member requests without bumping denialEpoch.
+    final beforeDenial = s.denialEpoch;
+    final results = await Future.wait([
+      extApi.fetchCustom(),
+      extApi.fetchCustom(),
+    ]);
+    expect(results, [
+      {'value': 42},
+      {'value': 42},
+    ]);
+    expect(challengeCalls, 1);
+    expect(s.denialEpoch, beforeDenial);
+    expect(s.http.cacheSize, 1);
+    // Built-in headers were never overwritten by extraHeaders.
+    expect(seenHeaders.last['Authorization'], 'Bearer access-1');
+    expect(seenHeaders.last['Accept-Language'], 'zh-CN');
+    expect(seenHeaders.last['X-Ext-Client'], 'native');
+    expect(seenHeaders.last['X-Ext-Pass'], 'mem-pass');
+    for (final hdrs in seenHeaders) {
+      expect(
+        hdrs.keys.map((k) => k.toLowerCase()),
+        isNot(contains('x-csrf-token')),
       );
+    }
 
-      final container = ProviderContainer(
-        overrides: [
-          extensionsProvider.overrideWithValue([ext]),
-          sessionProvider.overrideWith(
-            () => SessionController(
-              vault: vault,
-              browser: browser,
-              receiver: browser,
-              adapter: adapter,
-            ),
-          ),
-        ],
+    // Public and member challenges serialize cleanly without coalescing across modes.
+    activePass = '';
+    seenModes.clear();
+    await Future.wait([
+      s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/public-op')),
+      extApi.fetchCustom(),
+    ]);
+    expect(seenModes, unorderedEquals(['public', 'member']));
+
+    // Extra binary GET preview and POST uploadBinary enforce strict whitelist.
+    final previewBytes = await s.http.preview(
+      '/api/v1/ext/items/img-1/preview',
+      'image/png',
+    );
+    expect(previewBytes, [0x89, 0x50, 0x4e, 0x47]);
+    for (final badPreview in [
+      '/api/v1/ext/items/%2e%2e/items/img-1/preview',
+      '/api/v1/ext/items/./img-1/preview',
+      '/api/v1/ext/items/img-1/preview/.',
+      '/api/v1/ext/items/img-1/%70review',
+      '/api/v1/admin/resources/versions/v/files/f/%70review',
+    ]) {
+      await expectLater(
+        s.http.preview(badPreview, 'image/png'),
+        throwsFormatException,
       );
-      addTearDown(container.dispose);
-
-      final s = container.read(sessionProvider.notifier);
-      await s.start();
-      await s.local('demo', 'secret');
-      final extApi = s.http.createApiClient(_ExtApiClient.new);
-
-      // Single-flight challenge coalesces concurrent member requests without bumping denialEpoch.
-      final beforeDenial = s.denialEpoch;
-      final results = await Future.wait([
-        extApi.fetchCustom(),
-        extApi.fetchCustom(),
-      ]);
-      expect(results, [
-        {'value': 42},
-        {'value': 42},
-      ]);
-      expect(challengeCalls, 1);
-      expect(s.denialEpoch, beforeDenial);
-      expect(s.http.cacheSize, 1);
-      // Built-in headers were never overwritten by extraHeaders.
-      expect(seenHeaders.last['Authorization'], 'Bearer access-1');
-      expect(seenHeaders.last['Accept-Language'], 'zh-CN');
-      expect(seenHeaders.last['X-Ext-Client'], 'native');
-      expect(seenHeaders.last['X-Ext-Pass'], 'mem-pass');
-      for (final hdrs in seenHeaders) {
-        expect(
-          hdrs.keys.map((k) => k.toLowerCase()),
-          isNot(contains('x-csrf-token')),
-        );
-      }
-
-      // Public and member challenges serialize cleanly without coalescing across modes.
-      activePass = '';
-      seenModes.clear();
-      await Future.wait([
-        s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/public-op')),
-        extApi.fetchCustom(),
-      ]);
-      expect(seenModes, unorderedEquals(['public', 'member']));
-
-      // Extra binary GET preview and POST uploadBinary enforce strict whitelist.
-      final previewBytes = await s.http.preview(
-        '/api/v1/ext/items/img-1/preview',
-        'image/png',
+    }
+    final raw = Uint8List.fromList([10, 20, 30, 40]);
+    final uploaded = await s.http.uploadBinary(
+      '/api/v1/ext/items/upload',
+      raw,
+      'image/jpeg',
+      idempotencyKey: 'idem-1',
+    );
+    expect(uploaded, {'asset_id': 'ext-asset-1'});
+    expect(uploadedBytes, raw);
+    expect(uploadedType, 'image/jpeg');
+    expect(uploadedKey, 'idem-1');
+    for (final badPath in [
+      '/api/v1/ext/items/other',
+      '/api/v1/ext/items/upload?x=1',
+      '/api/v1/ext/items/../upload',
+      '/api/v1/ext/items/%2e%2e/items/upload',
+      '/api/v1/ext/items/./upload',
+      '/api/v1/ext/items/upload/.',
+      '/api/v1/ext/items/u%70load',
+      'https://evil.example/api/v1/ext/items/upload',
+      '/api/v1/ext/items/img-1/preview',
+    ]) {
+      await expectLater(
+        s.http.uploadBinary(badPath, raw, 'image/jpeg'),
+        throwsFormatException,
       );
-      expect(previewBytes, [0x89, 0x50, 0x4e, 0x47]);
-      for (final badPreview in [
-        '/api/v1/ext/items/%2e%2e/items/img-1/preview',
-        '/api/v1/ext/items/./img-1/preview',
-        '/api/v1/ext/items/img-1/preview/.',
-        '/api/v1/ext/items/img-1/%70review',
-        '/api/v1/admin/resources/versions/v/files/f/%70review',
-      ]) {
-        await expectLater(
-          s.http.preview(badPreview, 'image/png'),
-          throwsFormatException,
-        );
-      }
-      final raw = Uint8List.fromList([10, 20, 30, 40]);
-      final uploaded = await s.http.uploadBinary(
-        '/api/v1/ext/items/upload',
-        raw,
-        'image/jpeg',
-        idempotencyKey: 'idem-1',
+    }
+
+    // Local denial invalidates sensitive data without ending the session.
+    final clearedBefore403 = clearedCount;
+    DioException? captured;
+    try {
+      await s.http.createApiClient(
+        (d) => d.get<Object?>('/api/v1/ext/forbidden'),
       );
-      expect(uploaded, {'asset_id': 'ext-asset-1'});
-      expect(uploadedBytes, raw);
-      expect(uploadedType, 'image/jpeg');
-      expect(uploadedKey, 'idem-1');
-      for (final badPath in [
-        '/api/v1/ext/items/other',
-        '/api/v1/ext/items/upload?x=1',
-        '/api/v1/ext/items/../upload',
-        '/api/v1/ext/items/%2e%2e/items/upload',
-        '/api/v1/ext/items/./upload',
-        '/api/v1/ext/items/upload/.',
-        '/api/v1/ext/items/u%70load',
-        'https://evil.example/api/v1/ext/items/upload',
-        '/api/v1/ext/items/img-1/preview',
-      ]) {
-        await expectLater(
-          s.http.uploadBinary(badPath, raw, 'image/jpeg'),
-          throwsFormatException,
-        );
-      }
+    } on DioException catch (e) {
+      captured = e;
+    }
+    expect(captured, isNotNull);
+    final meta = problemMeta(captured);
+    expect(meta, isNotNull);
+    expect(meta!.eligibilityMissing, ['step_a', 'step_b']);
+    expect(meta.entitlementFeature, 'unlock_item');
+    expect(meta.readingSlug, 'guide-doc');
+    expect(clearedCount, clearedBefore403);
 
-      // Local denial invalidates sensitive data without ending the session.
-      final clearedBefore403 = clearedCount;
-      DioException? captured;
-      try {
-        await s.http.createApiClient(
-          (d) => d.get<Object?>('/api/v1/ext/forbidden'),
-        );
-      } on DioException catch (e) {
-        captured = e;
-      }
-      expect(captured, isNotNull);
-      final meta = problemMeta(captured);
-      expect(meta, isNotNull);
-      expect(meta!.eligibilityMissing, ['step_a', 'step_b']);
-      expect(meta.entitlementFeature, 'unlock_item');
-      expect(meta.readingSlug, 'guide-doc');
-      expect(clearedCount, clearedBefore403);
+    // Cancelled challenge becomes an ordinary denial.
+    activePass = '';
+    cancelChallenge = true;
+    final beforeCancelDenial = s.denialEpoch;
+    await expectLater(extApi.fetchCustom(), throwsA(isA<DioException>()));
+    expect(s.denialEpoch, greaterThan(beforeCancelDenial));
 
-      // Cancelled challenge becomes an ordinary denial.
-      activePass = '';
-      cancelChallenge = true;
-      final beforeCancelDenial = s.denialEpoch;
-      await expectLater(extApi.fetchCustom(), throwsA(isA<DioException>()));
-      expect(s.denialEpoch, greaterThan(beforeCancelDenial));
+    // Deep links: OIDC callback is never forwarded to extensions; non-OIDC links are dispatched.
+    browser.emit(Uri.parse('$defaultCallback?code=secret&state=bad'));
+    browser.emit(Uri.parse('org.stuhelper.app://ext/action?code=99'));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(deepLinks, [Uri.parse('org.stuhelper.app://ext/action?code=99')]);
 
-      // Deep links: OIDC callback is never forwarded to extensions; non-OIDC links are dispatched.
-      browser.emit(Uri.parse('$defaultCallback?code=secret&state=bad'));
-      browser.emit(Uri.parse('org.stuhelper.app://ext/action?code=99'));
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      expect(deepLinks, [Uri.parse('org.stuhelper.app://ext/action?code=99')]);
-
-      // Background invalidates sensitive content but preserves global handlers.
-      final beforePause = clearedCount;
-      s.didChangeAppLifecycleState(AppLifecycleState.paused);
-      expect(clearedCount, beforePause);
-      await s.logout();
-      expect(clearedCount, beforePause + 1);
-    },
-  );
+    // Background invalidates sensitive content but preserves global handlers.
+    final beforePause = clearedCount;
+    s.didChangeAppLifecycleState(AppLifecycleState.paused);
+    expect(clearedCount, beforePause);
+    await s.logout();
+    expect(clearedCount, beforePause + 1);
+  });
 
   test('rejects duplicate onChallenge registration across extensions', () {
     final container = ProviderContainer(
       overrides: [
         extensionsProvider.overrideWithValue([
-          StuHelperNativeExtension(
-            id: 'a',
-            onChallenge: (_, _) async => false,
-          ),
-          StuHelperNativeExtension(
-            id: 'b',
-            onChallenge: (_, _) async => false,
-          ),
+          StuHelperNativeExtension(id: 'a', onChallenge: (_, _) async => false),
+          StuHelperNativeExtension(id: 'b', onChallenge: (_, _) async => false),
         ]),
         sessionProvider.overrideWith(
           () => SessionController(
@@ -371,43 +365,32 @@ void main() {
     );
   });
 
-  test(
-    'challenge zone prevents re-entrant deadlock, suppresses non-session 403 session clears, and preserves 401 refresh & terminal expiry',
-    () async {
-      final vault = MemoryVault();
-      var activePass = '';
-      var challengeCalls = 0;
-      var clearedCount = 0;
-      var refreshes = 0;
-      var verifyAttempts = 0;
-      var expireAccessInsideChallenge = false;
-      var failRefresh = false;
+  test('challenge zone prevents re-entrant deadlock, suppresses non-session 403 session clears, and preserves 401 refresh & terminal expiry', () async {
+    final vault = MemoryVault();
+    var activePass = '';
+    var challengeCalls = 0;
+    var clearedCount = 0;
+    var refreshes = 0;
+    var verifyAttempts = 0;
+    var expireAccessInsideChallenge = false;
+    var failRefresh = false;
 
-      final adapter = Transport((o) async {
-        if (o.path.endsWith('/capabilities')) {
-          return response({'enabled': ['ext.sample'], 'version': 'test'});
-        }
-        if (o.path.endsWith('/tokens')) return response(tokens('access-1'));
-        if (o.path.endsWith('/refresh')) {
-          refreshes++;
-          if (failRefresh) return response({'code': 'unauthorized'}, status: 401);
-          return response(tokens('access-2'));
-        }
-        if (o.path.endsWith('/session')) return response(principal());
-        if (o.path == '/api/v1/ext/protected') {
-          if (o.headers['X-Ext-Pass'] != 'solved-pass') {
-            return ResponseBody.fromString(
-              '{"code":"challenge_required"}',
-              403,
-              headers: {
-                Headers.contentTypeHeader: ['application/json'],
-                'x-guard-challenge': ['required; mode=member'],
-              },
-            );
-          }
-          return response({'ok': true}, tag: '"ok-v1"');
-        }
-        if (o.path == '/api/v1/ext/challenge/reenter') {
+    final adapter = Transport((o) async {
+      if (o.path.endsWith('/capabilities')) {
+        return response({
+          'enabled': ['ext.sample'],
+          'version': 'test',
+        });
+      }
+      if (o.path.endsWith('/tokens')) return response(tokens('access-1'));
+      if (o.path.endsWith('/refresh')) {
+        refreshes++;
+        if (failRefresh) return response({'code': 'unauthorized'}, status: 401);
+        return response(tokens('access-2'));
+      }
+      if (o.path.endsWith('/session')) return response(principal());
+      if (o.path == '/api/v1/ext/protected') {
+        if (o.headers['X-Ext-Pass'] != 'solved-pass') {
           return ResponseBody.fromString(
             '{"code":"challenge_required"}',
             403,
@@ -417,174 +400,176 @@ void main() {
             },
           );
         }
-        if (o.path == '/api/v1/ext/challenge/verify') {
-          verifyAttempts++;
-          if (verifyAttempts == 1) {
-            return response({'code': 'challenge_wrong_answer'}, status: 403);
-          }
-          if (expireAccessInsideChallenge &&
-              o.headers['Authorization'] == 'Bearer access-1') {
-            return response({'code': 'unauthorized'}, status: 401);
-          }
-          return response({'pass': 'solved-pass'});
+        return response({'ok': true}, tag: '"ok-v1"');
+      }
+      if (o.path == '/api/v1/ext/challenge/reenter') {
+        return ResponseBody.fromString(
+          '{"code":"challenge_required"}',
+          403,
+          headers: {
+            Headers.contentTypeHeader: ['application/json'],
+            'x-guard-challenge': ['required; mode=member'],
+          },
+        );
+      }
+      if (o.path == '/api/v1/ext/challenge/verify') {
+        verifyAttempts++;
+        if (verifyAttempts == 1) {
+          return response({'code': 'challenge_wrong_answer'}, status: 403);
         }
-        if (o.path == '/api/v1/ext/cached') {
-          return response({'cached': 1}, tag: '"c-1"');
+        if (expireAccessInsideChallenge &&
+            o.headers['Authorization'] == 'Bearer access-1') {
+          return response({'code': 'unauthorized'}, status: 401);
         }
-        return response([]);
-      });
+        return response({'pass': 'solved-pass'});
+      }
+      if (o.path == '/api/v1/ext/cached') {
+        return response({'cached': 1}, tag: '"c-1"');
+      }
+      return response([]);
+    });
 
-      final ext = StuHelperNativeExtension(
-        id: 'ext-challenge-zone',
-        extraHeaders: () => {
-          if (activePass.isNotEmpty) 'X-Ext-Pass': activePass,
-        },
-        onChallenge: (error, dio) async {
-          challengeCalls++;
-          // Nested X-Guard-Challenge 403 inside Zone must not deadlock or re-enter onChallenge.
-          await expectLater(
-            dio.get<Object?>('/api/v1/ext/challenge/reenter'),
-            throwsA(
-              isA<DioException>().having(statusOf, 'status', 403),
-            ),
-          );
-          // Plain 403 wrong-answer inside Zone must not trigger onSessionCleared.
-          await expectLater(
-            dio.post<Object?>('/api/v1/ext/challenge/verify'),
-            throwsA(
-              isA<DioException>().having(statusOf, 'status', 403),
-            ),
-          );
-          // Second verify succeeds (and exercises 401 refresh inside Zone when enabled).
-          final ok = await dio.post<Map<String, dynamic>>(
-            '/api/v1/ext/challenge/verify',
-          );
-          activePass = ok.data!['pass'] as String;
-          return true;
-        },
-        onSessionCleared: () {
-          clearedCount++;
-          activePass = '';
-        },
-      );
+    final ext = StuHelperNativeExtension(
+      id: 'ext-challenge-zone',
+      extraHeaders: () => {if (activePass.isNotEmpty) 'X-Ext-Pass': activePass},
+      onChallenge: (error, dio) async {
+        challengeCalls++;
+        // Nested X-Guard-Challenge 403 inside Zone must not deadlock or re-enter onChallenge.
+        await expectLater(
+          dio.get<Object?>('/api/v1/ext/challenge/reenter'),
+          throwsA(isA<DioException>().having(statusOf, 'status', 403)),
+        );
+        // Plain 403 wrong-answer inside Zone must not trigger onSessionCleared.
+        await expectLater(
+          dio.post<Object?>('/api/v1/ext/challenge/verify'),
+          throwsA(isA<DioException>().having(statusOf, 'status', 403)),
+        );
+        // Second verify succeeds (and exercises 401 refresh inside Zone when enabled).
+        final ok = await dio.post<Map<String, dynamic>>(
+          '/api/v1/ext/challenge/verify',
+        );
+        activePass = ok.data!['pass'] as String;
+        return true;
+      },
+      onSessionCleared: () {
+        clearedCount++;
+        activePass = '';
+      },
+    );
 
-      final container = ProviderContainer(
-        overrides: [
-          extensionsProvider.overrideWithValue([ext]),
-          sessionProvider.overrideWith(
-            () => SessionController(
-              vault: vault,
-              browser: TestBrowser(),
-              receiver: TestBrowser(),
-              adapter: adapter,
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final s = container.read(sessionProvider.notifier);
-      await s.start();
-      await s.local('demo', 'secret');
-      // The outer challenge and the nested rotation each expire one cache generation.
-      await s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/cached'));
-      expect(s.http.cacheSize, 1);
-
-      final clearedBefore = clearedCount;
-      final denialBefore = s.denialEpoch;
-      expireAccessInsideChallenge = true;
-
-      final res = await s.http
-          .createApiClient(
-            (d) => d.get<Map<String, dynamic>>('/api/v1/ext/protected'),
-          )
-          .timeout(const Duration(seconds: 2));
-      expect(res.data, {'ok': true});
-      expect(challengeCalls, 1);
-      expect(refreshes, 1);
-      expect(clearedCount, clearedBefore);
-      expect(s.denialEpoch, denialBefore);
-      expect(s.cacheEpoch, 2);
-      expect(s.http.cacheSize, 1); // Only the successful replay is cacheable.
-
-      // skipChallengeExtraKey also bypasses challenge re-entry and non-session 403 clear.
-      await expectLater(
-        s.http.createApiClient(
-          (d) => d.get<Object?>(
-            '/api/v1/ext/challenge/reenter',
-            options: Options(extra: const {skipChallengeExtraKey: true}),
+    final container = ProviderContainer(
+      overrides: [
+        extensionsProvider.overrideWithValue([ext]),
+        sessionProvider.overrideWith(
+          () => SessionController(
+            vault: vault,
+            browser: TestBrowser(),
+            receiver: TestBrowser(),
+            adapter: adapter,
           ),
         ),
-        throwsA(isA<DioException>().having(statusOf, 'status', 403)),
-      );
-      expect(challengeCalls, 1);
-      expect(clearedCount, clearedBefore);
-      expect(s.denialEpoch, denialBefore);
+      ],
+    );
+    addTearDown(container.dispose);
 
-      expect(s.cacheEpoch, 2);
-      expect(s.http.cacheSize, 1);
+    final s = container.read(sessionProvider.notifier);
+    await s.start();
+    await s.local('demo', 'secret');
+    // The outer challenge and the nested rotation each expire one cache generation.
+    await s.http.createApiClient((d) => d.get<Object?>('/api/v1/ext/cached'));
+    expect(s.http.cacheSize, 1);
 
-      // Terminal 401 inside challenge zone still expires the session.
-      activePass = '';
-      verifyAttempts = 0;
-      expireAccessInsideChallenge = true;
-      failRefresh = true;
-      s.http.access = 'access-1';
-      await expectLater(
-        s.http
-            .createApiClient((d) => d.get<Object?>('/api/v1/ext/protected'))
-            .timeout(const Duration(seconds: 2)),
-        throwsA(isA<Object>()),
-      );
-      expect(s.user, isNull);
-      expect(clearedCount, greaterThan(clearedBefore));
-    },
-  );
+    final clearedBefore = clearedCount;
+    final denialBefore = s.denialEpoch;
+    expireAccessInsideChallenge = true;
 
-  test(
-    'StuHelperLocalizationsDelegate never allows extension bundles to override core keys across zh-CN, en-US, and ar-EG',
-    () async {
-      const delegate = StuHelperLocalizationsDelegate(
-        extraBundles: [
-          {
-            'zh-CN': {
-              'brand.name': 'HijackedZH',
-              'nav.campus': 'HijackedCampusZH',
-              'common.retry': 'HijackedRetryZH',
-              'ext.onlyZh': 'OnlyZH',
-              'ext.localized': 'LocZH',
-            },
-            'en-US': {
-              'brand.name': 'HijackedEN',
-              'nav.campus': 'HijackedCampusEN',
-              'common.retry': 'HijackedRetryEN',
-              'ext.localized': 'LocEN',
-            },
-            'ar-EG': {
-              'brand.name': 'HijackedAR',
-              'nav.campus': 'HijackedCampusAR',
-              'common.retry': 'HijackedRetryAR',
-              'ext.localized': 'LocAR',
-            },
+    final res = await s.http
+        .createApiClient(
+          (d) => d.get<Map<String, dynamic>>('/api/v1/ext/protected'),
+        )
+        .timeout(const Duration(seconds: 2));
+    expect(res.data, {'ok': true});
+    expect(challengeCalls, 1);
+    expect(refreshes, 1);
+    expect(clearedCount, clearedBefore);
+    expect(s.denialEpoch, denialBefore);
+    expect(s.cacheEpoch, 2);
+    expect(s.http.cacheSize, 1); // Only the successful replay is cacheable.
+
+    // skipChallengeExtraKey also bypasses challenge re-entry and non-session 403 clear.
+    await expectLater(
+      s.http.createApiClient(
+        (d) => d.get<Object?>(
+          '/api/v1/ext/challenge/reenter',
+          options: Options(extra: const {skipChallengeExtraKey: true}),
+        ),
+      ),
+      throwsA(isA<DioException>().having(statusOf, 'status', 403)),
+    );
+    expect(challengeCalls, 1);
+    expect(clearedCount, clearedBefore);
+    expect(s.denialEpoch, denialBefore);
+
+    expect(s.cacheEpoch, 2);
+    expect(s.http.cacheSize, 1);
+
+    // Terminal 401 inside challenge zone still expires the session.
+    activePass = '';
+    verifyAttempts = 0;
+    expireAccessInsideChallenge = true;
+    failRefresh = true;
+    s.http.access = 'access-1';
+    await expectLater(
+      s.http
+          .createApiClient((d) => d.get<Object?>('/api/v1/ext/protected'))
+          .timeout(const Duration(seconds: 2)),
+      throwsA(isA<Object>()),
+    );
+    expect(s.user, isNull);
+    expect(clearedCount, greaterThan(clearedBefore));
+  });
+
+  test('StuHelperLocalizationsDelegate never allows extension bundles to override core keys across zh-CN, en-US, and ar-EG', () async {
+    const delegate = StuHelperLocalizationsDelegate(
+      extraBundles: [
+        {
+          'zh-CN': {
+            'brand.name': 'HijackedZH',
+            'nav.campus': 'HijackedCampusZH',
+            'common.retry': 'HijackedRetryZH',
+            'ext.onlyZh': 'OnlyZH',
+            'ext.localized': 'LocZH',
           },
-        ],
-      );
+          'en-US': {
+            'brand.name': 'HijackedEN',
+            'nav.campus': 'HijackedCampusEN',
+            'common.retry': 'HijackedRetryEN',
+            'ext.localized': 'LocEN',
+          },
+          'ar-EG': {
+            'brand.name': 'HijackedAR',
+            'nav.campus': 'HijackedCampusAR',
+            'common.retry': 'HijackedRetryAR',
+            'ext.localized': 'LocAR',
+          },
+        },
+      ],
+    );
 
-      for (final (locale, expectedLocalized) in const [
-        (Locale('zh', 'CN'), 'LocZH'),
-        (Locale('en', 'US'), 'LocEN'),
-        (Locale('ar', 'EG'), 'LocAR'),
-      ]) {
-        final base = dictionaries[locale]!;
-        final loaded = await delegate.load(locale);
-        expect(loaded['brand.name'], base['brand.name']);
-        expect(loaded['nav.campus'], base['nav.campus']);
-        expect(loaded['common.retry'], base['common.retry']);
-        expect(loaded['ext.onlyZh'], 'OnlyZH');
-        expect(loaded['ext.localized'], expectedLocalized);
-      }
-    },
-  );
+    for (final (locale, expectedLocalized) in const [
+      (Locale('zh', 'CN'), 'LocZH'),
+      (Locale('en', 'US'), 'LocEN'),
+      (Locale('ar', 'EG'), 'LocAR'),
+    ]) {
+      final base = dictionaries[locale]!;
+      final loaded = await delegate.load(locale);
+      expect(loaded['brand.name'], base['brand.name']);
+      expect(loaded['nav.campus'], base['nav.campus']);
+      expect(loaded['common.retry'], base['common.retry']);
+      expect(loaded['ext.onlyZh'], 'OnlyZH');
+      expect(loaded['ext.localized'], expectedLocalized);
+    }
+  });
 
   testWidgets(
     'linkedCardWidget falls back to card.id when code is empty and forwards p.school from mine feed',
@@ -739,9 +724,18 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch to mine feed while current page school is east.
-      await tester.tap(find.byType(SwitchListTile));
+      await tester.tap(find.byType(ShFilterButton));
       await tester.pumpAndSettle();
-      expect(find.text('Custom channel'), findsNWidgets(2));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(
+          dictionaries[const Locale('en', 'US')]!['common.applyFilters']!,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Custom channel'), findsOneWidget);
+      expect(find.text('#Custom channel'), findsOneWidget);
       expect(find.text('community.custom'), findsNothing);
       expect(find.text('Fallback Linked Resource'), findsOneWidget);
       expect(find.text('Non-tappable Linked Card'), findsOneWidget);

@@ -1,1 +1,6 @@
-/* Shared layout in app.wxss. */
+.resource-head { gap: 4px; }
+.resource-head .strip-row { align-items: center; }
+.resource-row { gap: 6px; padding: 10px 12px; }
+.resource-row .column { gap: 3px; }
+.resource-row .muted { font-size: 12px; }
+.resource-row .title { font-size: 13.5px; }

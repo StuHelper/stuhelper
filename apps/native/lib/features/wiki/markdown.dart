@@ -36,19 +36,39 @@ class _Markdown extends StatefulWidget {
 class _MarkdownState extends State<_Markdown> {
   final focus = FocusNode();
   final tools = const [
-    ('wiki.heading', Icons.title, '## ', ''),
-    ('wiki.bold', Icons.format_bold, '**', '**'),
-    ('wiki.italic', Icons.format_italic, '*', '*'),
-    ('wiki.inline', Icons.code, '`', '`'),
-    ('wiki.block', Icons.terminal, '\n```\n', '\n```\n'),
+    (
+      'wiki.heading',
+      Text('H', style: TextStyle(fontWeight: FontWeight.w500)),
+      '## ',
+      '',
+    ),
+    (
+      'wiki.bold',
+      Text('B', style: TextStyle(fontWeight: FontWeight.bold)),
+      '**',
+      '**',
+    ),
+    (
+      'wiki.italic',
+      Text('I', style: TextStyle(fontStyle: FontStyle.italic)),
+      '*',
+      '*',
+    ),
+    ('wiki.inline', ShIcon(ShIconName.codeXml), '`', '`'),
+    (
+      'wiki.block',
+      Text('>_', style: TextStyle(fontFamily: 'monospace')),
+      '\n```\n',
+      '\n```\n',
+    ),
     (
       'wiki.table',
-      Icons.table_chart_outlined,
+      ShIcon(ShIconName.fileSpreadsheet),
       '\n| A | B |\n| --- | --- |\n|   |   |\n',
       '',
     ),
-    ('wiki.link', Icons.link, '[', '](https://)'),
-    ('wiki.complete', Icons.article_outlined, '[[', ''),
+    ('wiki.link', ShIcon(ShIconName.link2), '[', '](https://)'),
+    ('wiki.complete', ShIcon(ShIconName.fileText), '[[', ''),
   ];
   late final session = context.session;
   final pattern = RegExp(r'\[\[[^\[\]\n]{0,150}$');
@@ -151,7 +171,7 @@ class _MarkdownState extends State<_Markdown> {
         children: [
           for (final (key, icon, start, end) in tools)
             IconButton(
-              icon: Icon(icon),
+              icon: icon,
               tooltip: c.tr(key),
               onPressed: widget.locked
                   ? null
@@ -162,7 +182,7 @@ class _MarkdownState extends State<_Markdown> {
                     },
             ),
           IconButton(
-            icon: const Icon(Icons.add_photo_alternate_outlined),
+            icon: const ShIcon(ShIconName.image),
             tooltip: c.tr('wiki.image'),
             onPressed: widget.locked ? null : widget.addImage,
           ),
@@ -181,6 +201,7 @@ class _MarkdownState extends State<_Markdown> {
         autocorrect: false,
         style: const TextStyle(fontFamily: 'monospace'),
         decoration: const InputDecoration(
+          floatingLabelBehavior: FloatingLabelBehavior.auto,
           labelText: 'Markdown',
           border: OutlineInputBorder(),
         ),

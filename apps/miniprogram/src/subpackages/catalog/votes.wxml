@@ -3,7 +3,7 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="notice"><t-icon name="thumb-up"/><text class="grow">{{msg['search.votes.description']}}</text></view>
+    <view class="notice"><sh-icon name="thumbsUp" size="{{15}}"/><text class="grow">{{msg['search.votes.description']}}</text></view>
     <text wx:if="{{!busy && !model.items.length}}">{{msg['search.votes.empty']}}</text>
     <view wx:for="{{model.items}}" wx:key="review_id" class="card">
       <t-cell title="{{msg['search.votes.review']}} #{{item.short_code}}" note="{{item.vote===1?msg['search.votes.up']:msg['search.votes.down']}}" arrow data-route="review" data-code="{{item.short_code}}" bind:tap="link"/>

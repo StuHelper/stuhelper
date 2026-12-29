@@ -38,9 +38,9 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 
 ## 界面回归
 
-在本目录执行 `flutter test test/golden_layout_test.dart`。基线文件位于 `test/goldens/<语言>/<主题>-<宽度>/`，覆盖四个根页面、发布面板、消息和设置。检查布局或翻译变更后用 `flutter test --update-goldens test/golden_layout_test.dart` 更新并复查差异。合成数据仅用于界面测试。测试专用字体采用 Noto 子集，许可见 [字体许可](test/fonts/LICENSE)。
+在本目录执行 `flutter test test/golden_test.dart test/golden_layout_test.dart`。基线文件位于 `test/goldens/<语言>/<主题>-<宽度>/`，覆盖首页访客、待认证和已认证状态、侧栏、发现、学习、教师、广场、个人页、发布面板、登录、协议、消息和设置。检查布局或翻译变更后用 `flutter test --update-goldens test/golden_test.dart` 更新并复查差异。合成数据仅用于界面测试。测试专用字体采用 Noto 子集，许可见 [字体许可](test/fonts/LICENSE)。
 
-扩展入口通过 `StuHelperNativeExtension.entries` 注册。标题、能力、校级要求和权限由对应的 `AppRouteMeta` 控制。独立敏感流程声明 `sensitive: true`，使用根导航。分页面声明 `sliver: true`，用 `slivers` 组合 `box` 和 `Pages<T>`，异步的 Sliver 使用 `Load.sliver`。
+扩展入口通过 `StuHelperNativeExtension.entries` 注册。侧栏汇总身份、个人摘要、个人服务和首页服务入口，按路由和参数去重。个人页顶部三张卡只读取入口元数据，动态摘要在单独的受保护区域显示。标题、能力、校级要求和权限由对应的 `AppRouteMeta` 控制。独立敏感流程声明 `sensitive: true`，使用根导航。分页面声明 `sliver: true`，用 `slivers` 组合 `box` 和 `Pages<T>`，异步的 Sliver 使用 `Load.sliver`。
 
 ## 已验证 HTTPS 回调示例
 

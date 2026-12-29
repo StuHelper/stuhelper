@@ -364,7 +364,7 @@ class _ComposerState extends State<_Composer> {
                 onPressed: upload != null
                     ? null
                     : () => changed(() => files.remove(file.key)),
-                icon: const Icon(Icons.close),
+                icon: const ShIcon(ShIconName.x),
               ),
             ),
           if (upload != null) ...[

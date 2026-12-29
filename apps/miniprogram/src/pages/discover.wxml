@@ -1,77 +1,132 @@
 <page-meta page-style="background-color: var(--bg)"/>
+<import src="../components/note.wxml"/>
 <view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
   <include src="../components/root-header.wxml"/>
-  <view wx:if="{{active}}" class="stack">
-    <view wx:if="{{guest}}" class="card">
-      <text class="title">{{msg['home.title']}}</text>
-      <text class="muted">{{msg['home.description']}}</text>
-    </view>
-    <include src="../components/guest.wxml"/>
-    <include src="../components/status.wxml"/>
-    <view wx:if="{{ready && !error && scheduleEnabled && !guest && !missingSchool && model.state}}" class="hero">
+  <include src="../components/sidebar.wxml"/>
+  <view wx:if="{{active}}" class="stack campus-pane stream-page">
+    <block wx:if="{{form.explore && !error}}">
+      <view class="pinned"><t-sticky offset-top="{{navbarHeight}}" z-index="{{12}}">
+      <scroll-view class="strip xhs-subtabs" scroll-x show-scrollbar="{{false}}">
+        <view class="strip-row">
+          <view wx:for="{{model.channels}}" wx:key="value" class="xhs-subtab {{form.channel===item.value?'selected':''}}" data-action="channel" data-value="{{item.value}}" bindtap="act">{{item.label}}<view wx:if="{{form.channel===item.value}}" class="tab-mark"/></view>
+        </view>
+      </scroll-view>
+      </t-sticky></view>
+      <include src="../components/guest.wxml"/>
+      <include src="../components/notes.wxml"/>
+      <view wx:if="{{!busy && !guest && !missingSchool && !model.items.length && !model.postsError}}" class="empty">{{msg['common.empty']}}</view>
+    </block>
+    <block wx:else>
+    <view wx:if="{{guest}}" class="column guest-hero">
       <view class="between">
+        <view class="line"><view class="emblem"><sh-icon name="bookOpen" filled="{{true}}" size="{{16}}"/></view>{{msg['brand.name']}}</view>
+        <view class="glass-pill" bindtap="chooseSchool"><sh-icon name="graduationCap" size="{{13}}"/><text class="clip">{{schoolName}}</text><sh-icon name="chevronDown" size="{{13}}"/></view>
+      </view>
+      <text class="headline">{{msg['mobile.welcome']}}</text>
+      <text class="hero-meta">{{msg['mobile.intro']}}</text>
+      <view class="row">
+        <view class="white-pill" bindtap="login" aria-role="button"><sh-icon name="shieldCheck" size="{{14}}"/>{{msg['mobile.signIn']}}</view>
+        <view wx:if="{{caps.community}}" class="glass-pill" data-action="mode" data-value="explore" bindtap="act">{{msg['mobile.explore']}}<sh-icon class="arrow" name="chevronRight" size="{{13}}"/></view>
+      </view>
+    </view>
+    <view wx:else class="between school-strip">
+      <view class="inline-meta school-pill" bindtap="chooseSchool"><sh-icon name="graduationCap" size="{{13}}"/><text class="clip">{{schoolName}}</text><sh-icon name="chevronDown" size="{{13}}"/></view>
+      <text class="caption">{{model.date}}</text>
+    </view>
+    <view wx:if="{{eligibility}}" class="verify-strip eligibility-banner">
+      <view class="icon-tile large tile-blue"><sh-icon name="shieldCheck" size="{{19}}"/></view>
+      <view class="column grow">
+        <text class="strong">{{errorAction.message || msg['mobile.verifyTitle']}}</text>
+        <text class="muted">{{msg['mobile.verifyHint']}}</text>
+      </view>
+      <view wx:if="{{errorAction}}" class="btn-primary chip verify" bindtap="runErrorAction" aria-role="button">{{errorAction.label || msg['mobile.verify']}}</view>
+      <view wx:else class="btn-primary chip verify" bindtap="retry" aria-role="button">{{msg['common.retry']}}</view>
+    </view>
+    <block wx:elif="{{error}}"><include src="../components/status.wxml"/></block>
+    <view wx:if="{{loading && !model.state && !guest}}" class="card"><view class="skeleton"/><view class="skeleton"/><view class="skeleton"/></view>
+    <view wx:if="{{!error && scheduleEnabled && !guest && !missingSchool && model.state}}" class="matte-card timeline">
+      <view class="between">
+        <text class="strong">{{msg['mobile.today']}}</text>
         <scroll-view scroll-x class="strip grow" show-scrollbar="{{false}}">
-          <text wx:for="{{model.days}}" wx:key="date" class="tab {{index===model.day?'selected':''}}" bindtap="act" data-action="day" data-index="{{index}}">{{item.label}}</text>
+          <view class="days"><view class="strip-row"><text wx:for="{{model.days}}" wx:key="date" class="tab {{index===model.day?'selected':''}}" bindtap="act" data-action="day" data-index="{{index}}">{{item.label}}</text></view></view>
         </scroll-view>
-        <view class="line link" data-route="schedule" bindtap="link">{{msg['home.weekSchedule']}}<t-icon class="arrow" name="chevron-right"/></view>
+        <view class="line link" data-route="schedule" bindtap="link">{{msg['home.weekSchedule']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
       </view>
       <block wx:if="{{model.days.length}}">
-        <view wx:for="{{model.days[model.day].items}}" wx:key="key" class="line lesson {{item.finished?'finished':''}}" data-kind="course" data-code="{{item.course_short_code}}" bindtap="link">
-          <view class="column numbers"><text class="title">{{item.clock}}</text><text class="caption">{{item.end}}</text></view>
+        <view wx:for="{{model.days[model.day].items}}" wx:key="key" style="border-color: var(--course-{{item.tone}}); background-color: var(--course-{{item.tone}}-soft);" class="line lesson-card {{item.ongoing?'live':''}} {{item.finished?'finished':''}}" data-kind="course" data-code="{{item.course_short_code}}" bindtap="link">
+          <view class="column numbers"><text>{{item.clock}}</text><text class="caption">{{item.end}}</text></view>
           <view class="column grow">
-            <view class="line"><text class="title grow">{{item.location || item.course_name}}</text><text wx:if="{{item.ongoing}}" class="tag good">{{msg['home.inClass']}}</text></view>
-            <text class="muted">{{item.location?item.course_name:''}}{{item.location && item.teachers?' · ':''}}{{item.teachers}}</text>
+            <view class="line">
+              <text class="strong grow clip">{{item.course_name}}</text>
+              <view wx:if="{{item.ongoing}}" class="micro-tag good"><view class="live-dot"/>{{msg['home.inClass']}}</view>
+              <text wx:elif="{{item.finished}}" class="micro-tag neutral">{{msg['home.finished']}}</text>
+              <text wx:else class="micro-tag neutral">{{item.periods}}</text>
+            </view>
+            <text class="muted clip">{{item.location}}{{item.location && item.teachers?' · ':''}}{{item.teachers}}</text>
           </view>
         </view>
       </block>
-      <view wx:if="{{model.state==='unavailable'}}" class="notice" data-route="schedule" bindtap="link">{{msg['schedule.nextUnavailable']}}<t-icon class="arrow" name="chevron-right"/></view>
+      <view wx:if="{{model.state==='unavailable'}}" class="notice" data-route="schedule" bindtap="link">{{msg['schedule.nextUnavailable']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
       <view wx:elif="{{model.state==='empty'}}" class="between"><text class="muted">{{msg['schedule.noUpcoming']}}</text><text wx:if="{{!closing}}" class="chip" data-route="catalog" data-tab="course" bindtap="link">{{msg['schedule.addCourse']}}</text></view>
-      <view wx:elif="{{model.days.length && !model.days[model.day].items.length}}" class="empty">{{msg['home.noClasses']}}</view>
-    </view>
-    <view wx:if="{{bells && unreadKnown && unread}}" class="notice" data-route="notifications" bindtap="link">
-      <t-icon name="notification"/><text class="grow">{{unreadLabel}}</text><t-icon class="arrow" name="chevron-right"/>
-    </view>
-    <view wx:if="{{model.links.length}}" class="line services">
-      <view wx:for="{{model.links}}" wx:key="value" class="shortcut" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link">
-        <view class="tile"><t-icon name="{{item.icon}}" size="22px"/></view><text class="clamp">{{item.name}}</text>
+      <view wx:elif="{{model.days.length && !model.days[model.day].items.length}}" class="column empty">
+        <sh-icon name="calendarDays" size="{{32}}"/><text>{{msg['home.noClasses']}}</text>
+        <text class="link" wx:if="{{model.day===0 && model.days[1].items.length}}" data-action="day" data-index="1" bindtap="act">{{model.days[1].label}} · {{model.days[1].items.length}}</text>
+        <text class="link" wx:elif="{{model.days.length>2 && model.day!==2}}" data-action="day" data-index="2" bindtap="act">{{model.days[2].label}}</text>
       </view>
     </view>
-    <view class="group" wx:if="{{ready && !error && model.courses.length}}">
-      <view class="list-row" data-route="catalog" data-tab="course" bindtap="link"><text class="title grow">{{msg['catalog.recent']}}</text><t-icon class="arrow" name="chevron-right"/></view>
-      <view wx:for="{{model.courses}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
-        <text class="strong grow clip">{{item.name}}</text><text class="tag info numbers">{{item.course_code}}</text>
+    <view wx:if="{{model.scheduleError}}" class="between error">
+      <text class="grow">{{msg['schedule.title']}} · {{model.scheduleError}}</text>
+      <text class="link" data-action="retrySection" data-section="schedule" bindtap="act">{{msg['common.retry']}}</text>
+    </view>
+    <view class="quick-rail-card">
+      <view wx:for="{{model.links}}" wx:key="value" class="shortcut" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link" aria-role="button" aria-label="{{item.name}}">
+        <view class="icon-tile large tile-{{item.tone}}"><sh-icon name="{{item.icon}}" size="{{19}}"/></view><text class="clip">{{item.shortName || item.name}}</text>
+      </view>
+      <view class="shortcut" data-route="portal" data-section="tools" bindtap="link" aria-role="button">
+        <view class="icon-tile large tile-cyan"><sh-icon name="layoutGrid" size="{{19}}"/></view><text class="clip">{{msg['mobile.allTools']}}</text>
       </view>
     </view>
-    <view class="group" wx:if="{{ready && !error && model.posts.length}}">
-      <view class="list-row" data-route="feed" data-section="posts" bindtap="link"><text class="title grow">{{msg['community.square']}}</text><t-icon class="arrow" name="chevron-right"/></view>
-      <view wx:for="{{model.posts}}" wx:key="id" class="list-row" data-route="post" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
-        <text class="grow clamp">{{item.title}}</text><view class="caption inline-meta"><t-icon name="chat"/><text class="numbers">{{item.comment_count}}</text></view>
+    <block wx:if="{{guest || eligibility}}"><include src="./discover-preview.wxml"/></block>
+    <view wx:if="{{model.coursesError}}" class="between error">
+      <text class="grow">{{msg['catalog.recent']}} · {{model.coursesError}}</text>
+      <text class="link" data-action="retrySection" data-section="courses" bindtap="act">{{msg['common.retry']}}</text>
+    </view>
+    <view class="column summary" wx:if="{{!error && model.courses.length}}">
+      <view class="between section-heading" data-route="catalog" data-tab="course" bindtap="link">
+        <text class="title grow">{{msg['mobile.hotCourses']}}</text><view class="inline-meta link">{{msg['mobile.allCourses']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
+      </view>
+      <view class="group">
+        <view wx:for="{{model.courses}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" hover-class="pressed">
+          <text class="rank rank-top">{{index + 1}}</text>
+          <view class="column grow"><text class="strong clip">{{item.name}}</text><text wx:if="{{item.details}}" class="muted clip">{{item.details}}</text></view><view wx:if="{{caps.reviews}}" class="column rating"><text wx:if="{{item.badge}}" class="micro-tag {{item.tone}}">{{msg[item.badge]}}</text><text class="caption">{{item.count}}</text></view><sh-icon name="chevronRight" class="arrow" size="{{14}}"/>
+        </view>
       </view>
     </view>
-    <view wx:if="{{ready && !error && model.visits.length}}" class="group">
-      <view class="list-row title">{{msg['browse.recentlyViewed']}}</view>
-      <view wx:for="{{model.visits}}" wx:key="key" class="list-row" aria-role="button" data-kind="{{item.kind}}" data-code="{{item.code}}" data-school="{{item.school}}" bindtap="link">
-        <text class="grow strong">{{item.title}}</text>
-        <text class="caption">{{item.kind==='course'?msg['nav.courses']:msg['nav.teachers']}}</text>
-        <t-icon class="arrow" name="chevron-right"/>
+    <view wx:if="{{model.resourcesError}}" class="between error">
+      <text class="grow">{{msg['resources.title']}} · {{model.resourcesError}}</text>
+      <text class="link" data-action="retrySection" data-section="resources" bindtap="act">{{msg['common.retry']}}</text>
+    </view>
+    <view class="column summary" wx:if="{{!error && model.resources.length}}">
+      <view class="between section-heading" data-route="resources" bindtap="link">
+        <text class="title grow">{{msg['mobile.featured']}}</text><view class="inline-meta link">{{msg['mobile.library']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
+      </view>
+      <view class="group">
+        <view wx:for="{{model.resources}}" wx:key="id" class="list-row" data-kind="resource" data-code="{{item.short_code}}" bindtap="link">
+          <view class="file-thumb file-{{item.fileTone}}"><text wx:if="{{item.ext}}">{{item.ext}}</text><sh-icon wx:else name="fileText" size="{{15}}"/></view>
+          <view class="column grow"><text class="strong clip">{{item.title}}</text><view class="row muted"><text wx:if="{{item.course_name}}" class="clip">{{item.course_name}}</text><text class="numbers">{{item.size}}</text><text>{{item.count}}</text></view></view><sh-icon name="chevronRight" class="arrow" size="{{14}}"/>
+        </view>
       </view>
     </view>
-    <view wx:if="{{guest}}" class="card">
-      <text class="strong">{{msg['home.entries.courses.title']}}</text><text class="muted">{{msg['home.entries.courses.text']}}</text>
-      <text class="strong">{{msg['home.entries.teachers.title']}}</text><text class="muted">{{msg['home.entries.teachers.text']}}</text>
-      <text class="strong">{{msg['home.entries.me.title']}}</text><text class="muted">{{msg['home.entries.me.text']}}</text>
+    <view class="column summary" wx:if="{{!error && model.items.length}}">
+      <view class="between section-heading" data-action="mode" data-value="explore" bindtap="act">
+        <text class="title grow">{{msg['mobile.discussions']}}</text><view class="inline-meta link">{{msg['mobile.explore']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
+      </view>
+      <include src="../components/notes.wxml"/>
     </view>
-    <text wx:if="{{!guest && ready && !error}}" class="title">{{model.greeting}}</text>
-    <view class="group">
-      <view wx:for="{{model.additional}}" wx:key="value" class="list-row" aria-role="button" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link">
-        <t-icon name="{{item.icon}}"/><text class="grow">{{item.name}}</text><t-icon class="arrow" name="chevron-right"/>
-      </view>
-      <view wx:if="{{!guest && model.directory}}" class="list-row" data-route="campusDirectory" aria-role="button" bindtap="link">
-        <t-icon name="book-open"/><text class="grow">{{msg['nav.campusSections']}}</text><t-icon class="arrow" name="chevron-right"/>
-      </view>
-      <view wx:if="{{model.portal}}" class="list-row" data-route="portal" aria-role="button" bindtap="link">
-        <t-icon name="app"/><text class="grow">{{msg['nav.products']}}</text><t-icon class="arrow" name="chevron-right"/>
-      </view>
+    </block>
+    <view wx:if="{{model.postsError}}" class="between error">
+      <text class="grow">{{msg['community.square']}} · {{model.postsError}}</text>
+      <text class="link" data-action="retrySection" data-section="posts" bindtap="act">{{msg['common.retry']}}</text>
     </view>
     <include src="../components/feedback.wxml"/>
   </view>

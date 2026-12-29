@@ -451,7 +451,7 @@ html { scrollbar-width: thin; scrollbar-color: var(--fill-strong) transparent; }
 /* Rounded search field (shared/ui/SearchField.vue). */
 .d-search { position: relative; display: flex; align-items: center; flex: 1 1 16rem; min-width: 0; }
 .d-search svg { position: absolute; inset-inline-start: .875rem; width: 1.0625rem; height: 1.0625rem; color: var(--label-3); pointer-events: none; }
-.d-search input { width: 100%; height: 44px; padding-inline: 2.5rem 1rem; border: 0; border-radius: var(--pill); background: var(--surface); box-shadow: var(--shadow-card); color: var(--label); font: inherit; }
+.d-search input { width: 100%; height: 44px; padding-inline: 2.5rem 1rem; border: 0; border-radius: var(--pill); background: var(--surface-sunken); box-shadow: var(--shadow-card); color: var(--label); font: inherit; }
 .d-search input:focus { outline: none; box-shadow: 0 0 0 1.5px var(--accent-fill), 0 0 0 5px var(--accent-soft); }
 .d-search input::-webkit-search-cancel-button { appearance: none; }
 .d-search input { padding-inline-end: 2.5rem; }

@@ -29,8 +29,8 @@ void main() {
       (t) async {
         final dark = theme.brightness == Brightness.dark;
         final label = dark ? ShDarkTokens.label : ShLightTokens.label;
-        final disabled = dark ? ShDarkTokens.label3 : ShLightTokens.label3;
-        final accent = dark ? ShDarkTokens.accent : ShLightTokens.accent;
+        final disabled = dark ? ShDarkTokens.label2 : ShLightTokens.label2;
+        final selectedInk = dark ? ShDarkTokens.onChip : ShLightTokens.onChip;
         final cases = [
           for (final kind in ['raw', 'choice'])
             for (final selected in [false, true])
@@ -85,7 +85,7 @@ void main() {
             !enabled
                 ? disabled
                 : selected
-                ? accent
+                ? selectedInk
                 : label,
             background,
           );
@@ -97,7 +97,7 @@ void main() {
       (t) async {
         final dark = theme.brightness == Brightness.dark;
         final surface = dark ? ShDarkTokens.surface : ShLightTokens.surface;
-        final accent = dark ? ShDarkTokens.accent : ShLightTokens.accent;
+        final active = dark ? ShDarkTokens.label : ShLightTokens.label;
         final secondary = dark ? ShDarkTokens.label2 : ShLightTokens.label2;
         await t.pumpWidget(
           MaterialApp(
@@ -138,17 +138,12 @@ void main() {
         await t.pumpAndSettle();
         _checkLabel(t, 'heading', theme.colorScheme.onSurface, surface);
         for (final name in ['tab1', 'nav1']) {
-          _checkLabel(t, name, accent, surface);
+          _checkLabel(t, name, active, surface);
         }
         for (final name in ['tab2', 'nav2']) {
           _checkLabel(t, name, secondary, surface);
         }
-        _checkLabel(
-          t,
-          'nav3',
-          dark ? ShDarkTokens.label3 : ShLightTokens.label3,
-          surface,
-        );
+        _checkLabel(t, 'nav3', secondary, surface);
       },
     );
     test('mobile components follow the ${theme.brightness.name} palette', () {
@@ -165,14 +160,31 @@ void main() {
       expect(theme.navigationBarTheme.height, ShSharedTokens.dockHeight);
       expect(theme.navigationBarTheme.backgroundColor, surface);
       expect(theme.navigationBarTheme.indicatorColor, selected);
-      expect(theme.bottomSheetTheme.modalBackgroundColor, surface);
+      final tokens = theme.extension<ShTokens>()!;
+      expect(theme.bottomSheetTheme.modalBackgroundColor, tokens.surfaceRaised);
+      expect(tokens.coursePalette, hasLength(8));
+      expect(theme.colorScheme.tertiaryContainer, tokens.ratingSoft);
+      expect(tokens.badgeFill, const Color(0xffff2442));
+      expect(tokens.onBadge, Colors.white);
+      expect(
+        (tokens.onBadge.computeLuminance() + .05) /
+            (tokens.badgeFill.computeLuminance() + .05),
+        greaterThan(3.7),
+      );
       expect(theme.cardTheme.color, surface);
       expect(theme.cardTheme.margin, EdgeInsets.zero);
-      expect((theme.cardTheme.shape! as OutlinedBorder).side.color, separator);
+      expect(
+        (theme.cardTheme.shape! as OutlinedBorder).side.color,
+        tokens.borderSubtle,
+      );
       expect(theme.chipTheme.backgroundColor, fill);
-      expect(theme.chipTheme.selectedColor, selected);
+      expect(theme.chipTheme.selectedColor, tokens.chipOn);
       expect(theme.inputDecorationTheme.isDense, isTrue);
-      expect(theme.inputDecorationTheme.fillColor, fill);
+      expect(theme.inputDecorationTheme.fillColor, tokens.surfaceSunken);
+      expect(
+        theme.inputDecorationTheme.floatingLabelBehavior,
+        FloatingLabelBehavior.never,
+      );
       expect(theme.dividerTheme.color, separator);
       expect(theme.tabBarTheme.dividerColor, separator);
       expect(

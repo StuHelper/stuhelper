@@ -1,0 +1,10 @@
+:host { display: inline-flex; flex-direction: row; flex: none; vertical-align: middle; }
+.glyph {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+.mirrored { transform: scaleX(-1); }

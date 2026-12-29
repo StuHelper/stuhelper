@@ -1,10 +1,10 @@
 import '../../core/ui.dart';
 import '../reviews/reviews.dart';
-import '../resources/resources.dart' show resourceRows;
+import '../resources/resources.dart' as resources show categories, resourceRows;
 import 'catalog.dart';
 import 'discovery.dart';
 
-const categories = ['courses', 'teachers', 'resources', 'reviews'];
+const categories = ['courses', 'resources', 'teachers', 'reviews'];
 bool studyEnabled(BuildContext c) => categories.any(c.enabled);
 Widget study(BuildContext c) => const _Study();
 
@@ -19,6 +19,54 @@ class _StudyState extends State<_Study> {
   final seen = <String>{};
   final queries = <String, String>{};
   final revisions = <String, int>{};
+  String reviewSort = 'recent', reviewKind = '', resourceCategory = '';
+  Future<void> filter(BuildContext c, String name, String query) async {
+    final reviews = name == 'reviews';
+    var value = reviews ? reviewKind : resourceCategory;
+    final school = c.school;
+    final applied = await ShFilterSheet.open(
+      c,
+      reset: () => value = '',
+      builder: (sheet, set) => Column(
+        children: [
+          if (reviews)
+            ShSelectRow(c.tr('study.reviews'), value, {
+              '': c.tr('common.all'),
+              for (final kind in [
+                ListReviewsKind.course,
+                ListReviewsKind.mentor,
+              ])
+                kind.value: c.tr('academic.kind.${kind.value}'),
+            }, (v) => set(() => value = v))
+          else ...[
+            Load(
+              () => c.session.api.resourceMeta(school: school),
+              (meta, _) => ShSelectRow(c.tr('resources.category'), value, {
+                '': c.tr('common.all'),
+                ...resources.categories(c, meta),
+              }, (v) => set(() => value = v)),
+            ),
+            directoryLink(c, sheet, 'resources', ShIconName.slidersHorizontal, {
+              'school': school,
+              if (query.isNotEmpty) 'q': query,
+            }),
+          ],
+          ...studyLinks(c, sheet),
+        ],
+      ),
+    );
+    if (mounted && applied) {
+      setState(() {
+        if (reviews) {
+          reviewKind = value;
+        } else {
+          resourceCategory = value;
+        }
+      });
+    }
+  }
+
+  BrowseResourcesSort resourceSort = BrowseResourcesSort.recent;
 
   @override
   Widget build(BuildContext c) {
@@ -79,6 +127,24 @@ class _StudyState extends State<_Study> {
       }
     }
 
+    final tabsBar = ShTabBar(
+      tabs,
+      name,
+      (v) => setState(() => selected = v),
+      large: true,
+    );
+    final field = ShSearchField(
+      hint: c.tr('study.search'),
+      initial: q,
+      onSubmit: search,
+    );
+    final member = c.session.member && c.school.isNotEmpty;
+    final directory = name == 'courses' || name == 'teachers';
+    final reviews = name == 'reviews';
+    final sort = reviews ? reviewSort : resourceSort.value;
+    final sorts = reviews
+        ? reviewSorts(c)
+        : {'recent': c.tr('resources.recent'), 'title': c.tr('resources.name')};
     return ShPageScaffold(
       key: ValueKey(name),
       active: active,
@@ -88,55 +154,70 @@ class _StudyState extends State<_Study> {
         setState(() => revisions[name] = (revisions[name] ?? 0) + 1);
       },
       slivers: [
-        box(
-          ShSearchField(
-            hint: c.tr('study.search'),
-            initial: q,
-            onSubmit: search,
-          ),
-        ),
-        box(ShPillBar(tabs, name, (v) => setState(() => selected = v))),
-        box(
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                if (c.enabled('recentCourses'))
-                  TextButton.icon(
-                    onPressed: () => c.visit('recentCourses'),
-                    icon: const Icon(Icons.history, size: 18),
-                    label: Text(c.tr('browse.recentlyViewed')),
-                  ),
-                if (c.enabled('wiki'))
-                  TextButton.icon(
-                    onPressed: () => c.visit('wiki'),
-                    icon: const Icon(Icons.menu_book_outlined, size: 18),
-                    label: Text(c.title('wiki')),
-                  ),
-                if (c.enabled('compare') && c.enabled('courses'))
-                  TextButton.icon(
-                    onPressed: () => c.visit('compare'),
-                    icon: const Icon(Icons.compare_arrows, size: 18),
-                    label: Text(c.title('compare')),
-                  ),
-              ],
+        if (!member) ...[
+          PinnedHeaderSliver(
+            child: DirectoryHeader(
+              tabs: tabsBar,
+              field: field,
+              sort: '',
+              sorts: const {},
+              onSort: (_) {},
+              open: () => c.visit(name),
             ),
           ),
-        ),
-        if (!c.session.member || c.school.isEmpty)
-          box(accessPrompt(c, name))
+          box(accessPrompt(c, name)),
+        ] else if (directory)
+          CatalogDirectory(
+            teachers: name == 'teachers',
+            query: q,
+            searchField: field,
+            tabs: tabsBar,
+            revision: revisions[name] ?? 0,
+          )
         else ...[
+          PinnedHeaderSliver(
+            child: DirectoryHeader(
+              field: field,
+              tabs: tabsBar,
+              sort: sort,
+              sorts: sorts,
+              onSort: (v) => setState(() {
+                if (reviews) {
+                  reviewSort = v;
+                } else {
+                  resourceSort = BrowseResourcesSort.fromJson(v);
+                }
+              }),
+              open: () => filter(c, name, q),
+              count: (reviews ? reviewKind : resourceCategory).isEmpty ? 0 : 1,
+            ),
+          ),
           KeyedSubtree(
             key: ValueKey((
               name,
-              name == 'resources' ? q : '',
+              q,
               revisions[name],
+              sort,
+              reviews ? reviewKind : resourceCategory,
             )),
-            child: switch (name) {
-              'resources' => resourceRows(c, query: q),
-              'reviews' => reviewList(c, school: c.school),
-              _ => CatalogDirectory(teachers: name == 'teachers', query: q),
-            },
+            child: reviews
+                ? reviewList(
+                    c,
+                    school: c.school,
+                    showFilters: false,
+                    initialSort: reviewSort,
+                    filterKind: reviewKind.isEmpty
+                        ? null
+                        : ListReviewsKind.fromJson(reviewKind),
+                  )
+                : resources.resourceRows(
+                    c,
+                    query: q,
+                    sort: resourceSort,
+                    category: resourceCategory.isEmpty
+                        ? null
+                        : resourceCategory,
+                  ),
           ),
         ],
       ],

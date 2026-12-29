@@ -36,25 +36,30 @@ export const mobileSlots = [
 ] as const
 export type MobileSlot = (typeof mobileSlots)[number]
 export const mobileIcons = {
-  calendar: 'calendar',
-  book: 'book-open',
-  users: 'usergroup',
-  message: 'chat',
-  shield: 'secured',
-  card: 'creditcard',
-  badge: 'certificate',
-  link: 'link',
-  upload: 'upload',
-  edit: 'edit',
-  settings: 'setting',
-  camera: 'camera',
-  phone: 'mobile',
-} as const
+  sparkles: 'sparkles',
+  calendar: 'calendarDays',
+  school: 'graduationCap',
+  book: 'bookOpen',
+  users: 'usersRound',
+  message: 'messageCircle',
+  shield: 'shieldCheck',
+  card: 'wallet',
+  badge: 'idCard',
+  link: 'link2',
+  upload: 'cloudUpload',
+  edit: 'penLine',
+  settings: 'settings',
+  camera: 'image',
+  phone: 'smartphone',
+  sync: 'refreshCw',
+} as const satisfies Record<string, import('./sh-icons.gen').ShIconName>
 export type MobileIcon = keyof typeof mobileIcons
 export interface MiniProgramSlotEntry {
   slot: MobileSlot
   route: string
   labelKey?: string
+  shortLabelKey?: string
+  subtitleKey?: string
   icon: MobileIcon
   order: number
   params?: Readonly<Record<string, string>>
@@ -162,8 +167,9 @@ export function registerMiniProgramExtensions(extensions: readonly MiniProgramEx
         !known.has(route) ||
         !Number.isInteger(order) ||
         !Object.hasOwn(mobileIcons, icon) ||
+        (entry.shortLabelKey !== undefined && typeof entry.shortLabelKey !== 'string') ||
         Object.keys(entry).some(
-          (k) => !['slot', 'route', 'labelKey', 'icon', 'order', 'params'].includes(k),
+          (k) => !['slot', 'route', 'labelKey', 'shortLabelKey', 'subtitleKey', 'icon', 'order', 'params'].includes(k),
         ) ||
         Object.entries(params ?? {}).some(
           ([k, v]) =>

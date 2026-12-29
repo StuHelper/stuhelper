@@ -22,7 +22,7 @@ class _SquareState extends State<_Square> {
   Widget build(BuildContext c) {
     final extra = c.entries(MobileSlot.squareSections);
     final tabs = {
-      if (c.enabled('community')) 'community': c.tr('search.kinds.post'),
+      if (c.enabled('community')) 'community': c.tr('mobile.discoverPosts'),
       if (c.enabled('groups')) 'groups': c.title('groups'),
       for (final e in extra) e.route: c.slotTitle(e),
     };
@@ -45,7 +45,7 @@ class _SquareState extends State<_Square> {
         root: 'square',
         slivers: [
           if (extra.isEmpty) box(ShEmptyState(c.tr('notFound.disabled'))),
-          for (final e in extra) box(ShCard(c.slotRow(e), inset: 0)),
+          for (final e in extra) box(c.slotRow(e)),
         ],
       );
     }
@@ -66,13 +66,22 @@ class _SquareState extends State<_Square> {
                 setState(() => revisions[name] = (revisions[name] ?? 0) + 1);
               },
               slivers: [
-                box(ShPillBar(tabs, name, select)),
+                if (!c.session.member || c.school.isEmpty)
+                  PinnedHeaderSliver(
+                    child: ShSquareHeader(
+                      ShTabBar(tabs, name, select, large: true),
+                    ),
+                  ),
                 if (!c.session.member || c.school.isEmpty)
                   box(accessPrompt(c, name))
                 else
                   KeyedSubtree(
                     key: ValueKey(revisions[name]),
-                    child: name == 'community' ? feed(c) : groups(c),
+                    child: name == 'community'
+                        ? squareFeed(ShTabBar(tabs, name, select, large: true))
+                        : squareGroups(
+                            ShTabBar(tabs, name, select, large: true),
+                          ),
                   ),
               ],
             ),

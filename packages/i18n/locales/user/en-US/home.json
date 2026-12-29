@@ -21,5 +21,6 @@
   "notFound.description": "The address may be incorrect, or the feature is not available yet.",
   "notFound.disabled": "This feature is not enabled",
   "notFound.home": "Return home",
-  "notFound.title": "This page is unavailable"
+  "notFound.title": "This page is unavailable",
+  "home.finished": "Ended"
 }

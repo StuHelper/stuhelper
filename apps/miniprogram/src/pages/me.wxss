@@ -1,21 +1,15 @@
-.hero {
-  padding-block: var(--radius);
-}
-.hero .avatar {
-  width: var(--dock-height);
-  height: var(--dock-height);
-  font-size: var(--text-headline);
-}
-.hero .chip {
-  max-width: 38%;
-  flex-shrink: 1;
-  text-align: center;
-  background: var(--surface);
-  color: var(--accent);
-}
-.hero .column {
-  gap: 2px;
-}
-.hero .handle {
-  align-self: flex-start;
-}
+.me-profile { padding: 14px 14px 23px; gap: 12px; }
+.me-banner .notice { background: rgba(255, 255, 255, 0.14); border: 0.5px solid rgba(255, 255, 255, 0.18); color: #ffffff; }
+.me-banner .notice .link { color: #ffffff; }
+.identity { gap: 12px; }
+.me-avatar { width: 58px; height: 58px; font-size: 23px; background: linear-gradient(145deg,#5e9cff,#2d5bff); border: 2px solid rgba(255,255,255,0.86); color: #fff; }
+.identity .headline { font-size: 18px; font-weight: 600; }
+.identity .column { gap: 4px; }
+.identity .handle, .identity .glass-pill { align-self: flex-start; max-width: 100%; }
+.jumps .shortcut { flex-direction: row; flex-wrap: wrap; gap: 4px; font-size: 11px; }
+.me-mini-card .line { gap: 4px; font-weight: 500; }
+.me-mini-card .hero-meta { font-size: 10.5px; }
+.me-sheet { padding-bottom: var(--dock-space); background: var(--bg); min-height: 45vh; }
+.me-tabs { background: var(--surface); padding-inline: var(--space-page); border-radius: 16px 16px 0 0; border-bottom: 0.5px solid var(--separator); }
+.me-list, .me-sheet .notice { margin-inline: 10px; }
+.folders { max-width: 38%; font-size: 11.5px; color: var(--accent); }

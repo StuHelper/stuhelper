@@ -1,0 +1,10 @@
+<block wx:if="{{model.capabilities.length}}">
+  <view class="section-heading title">{{msg[guest?'mobile.guestServices':'mobile.capabilities']}}</view>
+  <view class="group">
+  <view wx:for="{{model.capabilities}}" wx:key="key" class="list-row capability">
+    <view class="icon-tile tile-{{item.tone}}"><sh-icon name="{{item.icon}}" size="{{18}}"/></view>
+    <view class="column grow"><text class="strong">{{msg['mobile.'+item.key]}}</text><text class="muted">{{msg['mobile.'+item.key+'Hint']}}</text></view>
+    <text wx:if="{{!guest}}" class="micro-tag neutral">{{msg['mobile.locked']}}</text>
+  </view>
+  </view>
+</block>

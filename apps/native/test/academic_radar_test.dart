@@ -109,8 +109,15 @@ void main() {
     (t) async {
       final f = _RadarFixture();
       await f.open(t, '/subject?kind=teacher&school=east&code=2234567890');
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -430));
+      await t.pumpAndSettle();
       expect(_series(t).single.values.values, [4, 4, 2, 3, 4]);
       expect(find.textContaining('1.65'), findsNothing);
+      t
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!
+          .jumpTo(0);
+      await t.pumpAndSettle();
       await tap(t, find.text(tr(t, 'compare.open')));
       expect(
         f.requests('/west/reviews/summaries').single.uri.queryParameters['ids'],

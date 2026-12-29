@@ -57,7 +57,7 @@
           <t-progress percentage="{{model.progress}}"/>
           <t-button size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
         </block>
-        <t-button wx:else icon="upload" data-action="choose" bind:tap="act" disabled="{{busy || !form.course || model.files.length>=model.maxFiles}}" size="small">{{msg['resources.files']}}</t-button>
+        <t-button wx:else data-action="choose" bind:tap="act" disabled="{{busy || !form.course || model.files.length>=model.maxFiles}}" size="small"><view class="inline-meta"><sh-icon name="cloudUpload" size="{{16}}"/>{{msg['resources.files']}}</view></t-button>
         <t-button wx:if="{{model.missingChecks && !model.uploading}}" data-action="check" size="small" bind:tap="act">{{msg['common.retry']}} · {{msg['resources.duplicate']}}</t-button>
         <block wx:if="{{form.origin==='original'}}">
           <block wx:if="{{model.license}}">

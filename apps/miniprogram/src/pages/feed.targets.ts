@@ -63,6 +63,7 @@ async function targets(
 
 export function targetPicker(v: View, getSpecs: () => Spec[], change?: () => Promise<void>) {
   let rows: Target[] = []
+  let searchRevision = 0
   const allowed = (kind: string) => kinds(getSpecs(), v.form.zone).has(kind)
   const searchable = (kind: string) =>
     ['teacher', 'course', 'resource'].includes(kind) || !!provider(kind)
@@ -86,6 +87,7 @@ export function targetPicker(v: View, getSpecs: () => Spec[], change?: () => Pro
     })
   }
   function reset(kind = '') {
+    searchRevision++
     rows = []
     v.fill({ linkedKind: kind, linkedId: '', targetQuery: '', targetName: '' })
     v.set({ searched: false, lookupError: false })
@@ -128,8 +130,10 @@ export function targetPicker(v: View, getSpecs: () => Spec[], change?: () => Pro
         if (!allowed(kind) || !searchable(kind)) return
         rows = []
         v.set({ targets: [], searched: false, lookupError: false })
+        const revision = ++searchRevision
         const result = await targets(v, kind, { q: targetQuery.trim() || undefined })
         v.signal.throwIfAborted()
+        if (revision !== searchRevision) return
         rows = result
         v.set({ targets: rows, searched: true })
       },

@@ -1,59 +1,78 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back/>
-  <view class="stack" wx:if="{{active}}">
+  <view class="stack settings" wx:if="{{active}}">
     <block wx:if="{{loading || error}}"><include src="../../components/status.wxml"/></block>
-    <view wx:if="{{guest}}" class="notice" bindtap="login"><t-icon name="user-circle" size="20px"/><text class="grow">{{msg['account.signInHint']}}</text><text>{{msg['auth.login']}}</text><t-icon class="arrow" name="chevron-right"/></view>
+    <view wx:if="{{guest}}" class="notice" bindtap="login"><sh-icon name="userRound" size="{{18}}"/><text class="grow">{{msg['account.signInHint']}}</text><text>{{msg['auth.login']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
     <block wx:else>
-      <text class="strong">{{msg['security.title']}}</text>
+      <text class="section-label">{{msg['security.title']}}</text>
       <view class="group">
-        <view wx:for="{{model.account}}" wx:key="value" class="list-row" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link" hover-class="pressed">
-          <t-icon name="{{item.icon}}" size="20px"/>
-          <text class="grow">{{item.value==='profile'?msg['me.profilePrivacy']:item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+        <view wx:for="{{model.account}}" wx:key="value" class="group-row" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-{{index%4===0?'green':index%4===1?'blue':index%4===2?'indigo':'orange'}}"><sh-icon name="{{item.icon}}" size="{{16}}"/></view>
+          <text class="grow">{{item.value==='profile'?msg['me.profilePrivacy']:item.name}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
-        <view class="list-row" data-route="profile" data-section="closure" bindtap="link" hover-class="pressed">
-          <t-icon name="user-clear" size="20px"/>
-          <text class="grow">{{closing?msg['security.closure.cancel']:msg['security.closure.request']}}</text><t-icon class="arrow" name="chevron-right"/>
+        <view class="group-row" data-route="profile" data-section="closure" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-red"><sh-icon name="userX" size="{{16}}"/></view>
+          <text class="grow">{{closing?msg['security.closure.cancel']:msg['security.closure.request']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
       </view>
     </block>
-    <text class="strong">{{msg['me.appearanceLanguage']}}</text>
-    <view class="card" wx:if="{{ready}}">
-      <view class="line"><t-icon name="palette" size="20px"/>{{msg['account.menu.appearance']}}</view>
-      <t-radio-group value="{{form.theme}}" options="{{model.themes}}" data-field="theme" bind:change="change" data-action="appearance"/>
-      <view class="line"><t-icon name="translate" size="20px"/>{{msg['language.label']}}</view>
-      <t-radio-group value="{{form.locale}}" options="{{model.languages}}" data-field="locale" bind:change="change" data-action="language"/>
-    </view>
-    <view wx:if="{{!guest && caps.notifications}}" class="group">
-      <view class="list-row" data-route="notifications" data-section="preferences" bindtap="link" hover-class="pressed">
-        <t-icon name="notification" size="20px"/>
-        <text class="grow">{{msg['notifications.preferences.title']}}</text><t-icon class="arrow" name="chevron-right"/>
+    <text class="section-label">{{msg['me.appearanceLanguage']}}</text>
+    <view class="group" wx:if="{{ready}}">
+      <view class="group-row" data-action="choose" data-field="theme" bindtap="act" aria-role="button">
+        <view class="icon-tile tile-purple"><sh-icon name="moon" size="{{16}}"/></view><text class="grow">{{msg['account.menu.appearance']}}</text>
+        <text class="muted">{{model.themeLabel}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
+      </view>
+      <view class="group-row" data-action="choose" data-field="locale" bindtap="act" aria-role="button">
+        <view class="icon-tile tile-cyan"><sh-icon name="languages" size="{{16}}"/></view><text class="grow">{{msg['language.label']}}</text>
+        <text class="muted">{{model.languageLabel}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
       </view>
     </view>
-    <block wx:if="{{caps.legal}}">
-      <text class="strong">{{msg['me.legalPrivacy']}}</text>
+    <block wx:if="{{(!guest && caps.notifications) || caps.legal}}">
+      <text class="section-label">{{msg['me.notificationsLegal']}}</text>
       <view class="group">
-        <view class="list-row" data-route="legalReading" data-section="status" data-slug="terms" bindtap="link" hover-class="pressed">
-          <t-icon name="file" size="20px"/>
-          <text class="grow">{{msg['consent.documents.terms']}}</text><t-icon class="arrow" name="chevron-right"/>
+        <view wx:if="{{!guest && caps.notifications}}" class="group-row" data-route="notifications" data-section="preferences" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-orange"><sh-icon name="bell" size="{{16}}"/></view>
+          <text class="grow">{{msg['notifications.preferences.title']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
-        <view class="list-row" data-route="legalReading" data-section="status" data-slug="privacy" bindtap="link" hover-class="pressed">
-          <t-icon name="file-safety" size="20px"/>
-          <text class="grow">{{msg['consent.documents.privacy']}}</text><t-icon class="arrow" name="chevron-right"/>
+        <block wx:if="{{caps.legal}}">
+        <view class="group-row" data-route="legalReading" data-section="status" data-slug="terms" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-purple"><sh-icon name="fileText" size="{{16}}"/></view>
+          <text class="grow">{{model.terms}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
-        <view wx:if="{{!guest}}" class="list-row" data-route="consent" bindtap="link" hover-class="pressed">
-          <t-icon name="lock-on" size="20px"/>
-          <text class="grow">{{msg['privacy.agreements']}}</text><t-icon class="arrow" name="chevron-right"/>
+        <view class="group-row" data-route="legalReading" data-section="status" data-slug="privacy" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-green"><sh-icon name="shield" size="{{16}}"/></view>
+          <text class="grow">{{model.privacy}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
+        <view wx:if="{{!guest}}" class="group-row" data-route="consent" bindtap="link" hover-class="pressed">
+          <view class="icon-tile tile-blue"><sh-icon name="lock" size="{{16}}"/></view>
+          <text class="grow">{{msg['privacy.agreements']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
+        </view>
+        </block>
       </view>
     </block>
+    <text wx:if="{{model.extras.length}}" class="section-label">{{msg['me.supportDeveloper']}}</text>
     <view class="group" wx:if="{{model.extras.length}}">
-      <view wx:for="{{model.extras}}" wx:key="value" class="list-row" data-route="{{item.value}}" bindtap="link" hover-class="pressed">
-        <t-icon name="{{item.icon}}" size="20px"/>
-        <text class="grow">{{item.value==='feedback'?msg['me.helpFeedback']:item.name}}</text><t-icon class="arrow" name="chevron-right"/>
+      <view wx:for="{{model.extras}}" wx:key="value" class="group-row" data-route="{{item.value}}" bindtap="link" hover-class="pressed">
+        <view class="icon-tile tile-{{index%4===0?'green':index%4===1?'blue':index%4===2?'indigo':'orange'}}"><sh-icon name="{{item.icon}}" size="{{16}}"/></view>
+        <text class="grow">{{item.value==='feedback'?msg['me.helpFeedback']:item.name}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
       </view>
     </view>
-    <t-button wx:if="{{!guest}}" theme="danger" variant="outline" data-action="logout" data-confirm="auth.logout" bind:tap="act">{{msg['auth.logout']}}</t-button>
+    <view wx:if="{{!guest}}" class="btn-danger" data-action="logout" data-confirm="auth.logout" bindtap="act" aria-role="button"><sh-icon dir="{{dir}}" name="logOut" size="{{17}}"/>{{msg['auth.logout']}}</view>
+    <view class="drawer" wx:if="{{model.choosing}}">
+      <view class="grow" data-action="close" bindtap="act"/>
+      <scroll-view scroll-y class="sheet-scroll">
+        <view class="sheet">
+          <view class="sheet-grip"/>
+          <view class="between"><text class="title">{{msg[model.choosing==='locale'?'language.label':'account.menu.appearance']}}</text><text class="link" data-action="close" bindtap="act">{{msg['common.cancel']}}</text></view>
+          <view class="group">
+            <view class="list-row {{item.value===form[model.choosing]?'accent':''}}" wx:for="{{model.choosing==='locale'?model.languages:model.themes}}" wx:key="value" data-action="select" data-field="{{model.choosing}}" data-value="{{item.value}}" bindtap="act" aria-role="button">
+              <text class="grow">{{item.label}}</text><sh-icon wx:if="{{item.value===form[model.choosing]}}" name="check" size="{{15}}"/>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
     <include src="../../components/feedback.wxml"/>
   </view>
 </view>

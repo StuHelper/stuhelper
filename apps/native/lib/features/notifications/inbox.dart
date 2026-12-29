@@ -11,6 +11,53 @@ bool _wikiVisible(Notification n) =>
 Widget inbox(BuildContext c) =>
     const ScopedRouteContent<void>('notifications', _Inbox());
 
+Future<void> showPreferences(BuildContext c) async {
+  final s = c.session;
+  if (!s.member || !s.foreground.value || !c.allowed('notifications')) return;
+  final generation = s.accountGeneration;
+  await showModalBottomSheet<void>(
+    context: c,
+    useSafeArea: true,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    builder: (sheet) => ListenableBuilder(
+      listenable: Listenable.merge([s.foreground, s.sensitive, s.navigation]),
+      builder: (sheet, _) {
+        if (!s.foreground.value ||
+            generation != s.accountGeneration ||
+            !s.member ||
+            !sheet.allowed('notifications')) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (sheet.mounted && ModalRoute.isCurrentOf(sheet) == true) {
+              Navigator.pop(sheet);
+            }
+          });
+          return const SizedBox.shrink();
+        }
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              children: [
+                const ShSheetHandle(),
+                ShSectionHeader(
+                  sheet.tr('notifications.preferences.title'),
+                  action: IconButton(
+                    tooltip: sheet.tr('common.close'),
+                    icon: const ShIcon(ShIconName.x),
+                    onPressed: () => Navigator.pop(sheet),
+                  ),
+                ),
+                const _Preferences(),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
 class _Inbox extends StatefulWidget {
   const _Inbox();
   @override
@@ -20,7 +67,7 @@ class _Inbox extends StatefulWidget {
 class _InboxState extends State<_Inbox> {
   late final s = context.session;
   late final generation = s.accountGeneration;
-  late bool unread;
+  late bool unread, filters;
   late String selected;
   UnreadSummary? summary;
   Timer? timer;
@@ -44,6 +91,15 @@ class _InboxState extends State<_Inbox> {
         ? box
         : '';
     unread = context.param('unread_only') == 'true';
+    filters = unread || selected.isNotEmpty;
+    if (context.param('tab') == 'preferences' ||
+        context.param('section') == 'preferences') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && current && ModalRoute.isCurrentOf(context) == true) {
+          showPreferences(context);
+        }
+      });
+    }
     summary = s.unreadSummary.value;
     s.unreadSummary.addListener(updateSummary);
     unawaited(counts());
@@ -143,124 +199,408 @@ class _InboxState extends State<_Inbox> {
     );
   }
 
+  Widget quick(
+    BuildContext c,
+    String box,
+    String title,
+    ShIconName icon,
+    Color color,
+  ) {
+    final combined = box == 'review';
+    final active = selected == box || combined && selected == 'verification';
+    final n = (count(box) ?? 0) + (combined ? (count('verification') ?? 0) : 0);
+    return Expanded(
+      child: Semantics(
+        selected: active,
+        child: InkWell(
+          onTap: writing
+              ? null
+              : () async {
+                  var next = active ? '' : box;
+                  if (combined && !active) {
+                    // Each inbox has an independent read-all scope and cursor.
+                    final choice = await ShOptionSheet.open(
+                      c,
+                      c.tr(title),
+                      selected,
+                      {
+                        for (final key in ['review', 'verification'])
+                          key: label(c, key),
+                      },
+                    );
+                    if (!mounted || choice == null || !current || writing) {
+                      return;
+                    }
+                    next = choice;
+                  }
+                  setState(() => selected = next);
+                },
+          child: Column(
+            spacing: 6,
+            children: [
+              Badge(
+                isLabelVisible: n > 0,
+                backgroundColor: c.tokens.badgeFill,
+                textColor: c.tokens.onBadge,
+                label: Text(n > 99 ? '99+' : '$n'),
+                child: Container(
+                  width: 46,
+                  height: 46,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color:
+                        (box == 'system'
+                                ? c.tokens.cGreen
+                                : combined
+                                ? c.tokens.cBlue
+                                : color)
+                            .withValues(
+                              alpha: c.dark
+                                  ? .18
+                                  : box == 'system'
+                                  ? .14
+                                  : .12,
+                            ),
+                    borderRadius: BorderRadius.circular(14),
+                    border: active ? Border.all(color: color) : null,
+                  ),
+                  child: ShIcon(
+                    icon,
+                    size: combined ? 22 : 21,
+                    color: color,
+                    filled: box == 'interaction',
+                  ),
+                ),
+              ),
+              Text(
+                c.tr(title),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                  color: active ? color : c.tokens.label,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   String label(BuildContext c, String box) {
     final title = c.tr('notifications.boxes.${box.isEmpty ? 'all' : box}');
     final n = count(box) ?? 0;
-    return (unread || selected.isNotEmpty) && n > 0 ? '$title · $n' : title;
+    return n > 0 ? '$title · $n' : title;
   }
 
   @override
   Widget build(BuildContext c) {
     final boxName = selected, only = unread;
-    return slivers([
-      box(
-        StackList([
-          ShCard(
-            ExpansionTile(
-              initiallyExpanded:
-                  c.param('tab') == 'preferences' ||
-                  c.param('section') == 'preferences',
-              title: Text(c.tr('notifications.preferences.title')),
-              children: [
-                if (summary != null)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final name in [
-                        '',
-                        for (final b in ListNotificationsBox.values) b.value,
-                      ])
-                        Text(
-                          "${c.tr('notifications.boxes.${name.isEmpty ? 'all' : name}')} · ${count(name)}",
-                        ),
-                    ],
+    return ShPageTitle(
+      title: c.tr('mobile.inbox'),
+      actions: [
+        ShNavButton(
+          const ShIcon(ShIconName.slidersHorizontal, size: 18),
+          c.tr('common.filters'),
+          () {
+            if (current && !writing) {
+              setState(() => filters = !filters);
+            }
+          },
+        ),
+        ShNavButton(
+          const ShIcon(ShIconName.check, size: 19),
+          c.tr('notifications.markRead'),
+          markRead,
+        ),
+      ],
+      child: slivers([
+        box(
+          Material(
+            color: c.surface,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 9),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  quick(
+                    c,
+                    'interaction',
+                    'mobile.interaction',
+                    ShIconName.heart,
+                    c.tokens.badgeFill,
                   ),
-                const _Preferences(),
-              ],
+                  quick(
+                    c,
+                    'review',
+                    'mobile.reviewVerification',
+                    ShIconName.shieldCheck,
+                    c.dark ? const Color(0xff6e92ff) : c.tokens.cBlue,
+                  ),
+                  quick(
+                    c,
+                    'system',
+                    'mobile.system',
+                    ShIconName.bell,
+                    c.dark ? c.tokens.success : const Color(0xff22a947),
+                  ),
+                ],
+              ),
             ),
-            inset: 0,
           ),
-          ShPillBar(
-            {
-              '': label(c, ''),
-              for (final b in ListNotificationsBox.values)
-                b.value: label(c, b.value),
-            },
-            selected,
-            (v) {
-              if (!writing) setState(() => selected = v);
-            },
+        ),
+        if (filters) ...[
+          PinnedHeaderSliver(
+            child: Material(
+              color: c.surface,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: ShTabBar(
+                  {
+                    '': label(c, ''),
+                    for (final b in ListNotificationsBox.values)
+                      b.value: label(c, b.value),
+                  },
+                  selected,
+                  (v) {
+                    if (!writing) setState(() => selected = v);
+                  },
+                ),
+              ),
+            ),
           ),
-          SwitchListTile(
-            value: unread,
-            onChanged: writing ? null : (v) => setState(() => unread = v),
-            title: Text(c.tr('notifications.unreadOnly')),
-          ),
-          if (countsError != null) ...[
-            Text(c.tr(countsError!)),
-            Run(c.tr('common.retry'), () => counts()),
-          ],
-          Run(
-            c.tr('notifications.readAll'),
-            writing
-                ? null
-                : () => write(
-                    () => s.api.markAllNotificationsRead(
-                      idempotencyKey: nonce(),
-                      body: NotificationReadAllInputBody(
-                        box: boxName.isEmpty
+          box(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Semantics(
+                      selected: unread,
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          backgroundColor: unread
+                              ? c.tokens.chipOn
+                              : c.tokens.surfaceSunken,
+                          foregroundColor: unread
+                              ? c.tokens.onChip
+                              : c.secondary,
+                          minimumSize: const Size(0, 30),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                        ),
+                        onPressed: writing
                             ? null
-                            : NotificationReadAllInputBodyBox.fromJson(boxName),
+                            : () => setState(() => unread = !unread),
+                        child: Text(
+                          c.tr('notifications.unreadOnly'),
+                          style: const TextStyle(fontSize: 13),
+                        ),
                       ),
                     ),
-                    toast: 'notifications.allRead',
                   ),
+                  Flexible(
+                    child: Run(
+                      c.tr(
+                        boxName.isEmpty
+                            ? 'notifications.readAll'
+                            : 'notifications.markRead',
+                      ),
+                      writing ? null : markRead,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ]),
-      ),
-      Pages<Notification>(
-        (cursor) async {
-          final page = await s.api.listNotifications(
-            cursor: cursor,
-            unreadOnly: only,
-            limit: 20,
-            box: boxName.isEmpty
-                ? null
-                : ListNotificationsBox.fromJson(boxName),
-          );
-          return (items: page.items, next: page.nextCursor);
-        },
-        (n, _) {
-          final linked = notificationAction(c, n) != null;
-          return Tile(
-            notificationTitle(c, n),
-            caption: _caption(c, n, linked),
-            onTap: linked && !writing ? () => read(n, open: true) : null,
-            actions: [
-              if (n.readAt == null)
-                Run(
-                  c.tr('notifications.markRead'),
-                  writing ? null : () => read(n),
-                ),
-              Run(
-                c.tr('notifications.delete'),
-                writing
-                    ? null
-                    : () => write(
+        ],
+        if (countsError != null)
+          box(
+            StackList([
+              Text(c.tr(countsError!)),
+              Run(c.tr('common.retry'), counts),
+            ]),
+          ),
+        Pages<Notification>(
+          (cursor) async {
+            final page = await s.api.listNotifications(
+              cursor: cursor,
+              unreadOnly: only,
+              limit: 20,
+              box: boxName.isEmpty
+                  ? null
+                  : ListNotificationsBox.fromJson(boxName),
+            );
+            return (items: page.items, next: page.nextCursor);
+          },
+          (n, _) {
+            final linked = notificationAction(c, n) != null;
+            final fresh = n.readAt == null;
+            final caption = _caption(c, n, linked);
+            final (icon, tone) = switch (n.box) {
+              'interaction' when n.titleKey.contains('like') => (
+                ShIconName.heart,
+                ShTile.pink,
+              ),
+              'interaction' => (ShIconName.messageCircle, ShTile.blue),
+              'review' => (ShIconName.shieldCheck, ShTile.green),
+              'verification' => (ShIconName.badgeCheck, ShTile.purple),
+              _ => (ShIconName.bell, ShTile.orange),
+            };
+            return ShFeedRow(
+              Row(
+                spacing: 9,
+                children: [
+                  ShIconTile(
+                    icon,
+                    tone: tone,
+                    size: 44,
+                    circle: true,
+                    filled: icon == ShIconName.heart,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Row(
+                          spacing: 5,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                notificationTitle(c, n),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              relativeTime(c, n.updatedAt),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: c.tokens.label3,
+                                fontFeatures: tabular,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          spacing: 6,
+                          children: [
+                            if (ListNotificationsBox.values.any(
+                              (b) => b.value == n.box,
+                            ))
+                              Flexible(
+                                child: ShMicroTag(
+                                  c.tr('notifications.boxes.${n.box}'),
+                                ),
+                              ),
+                            if (caption.isNotEmpty)
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  caption,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: c.tokens.label3,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            if (fresh)
+                              Semantics(
+                                label: c.tr('notifications.unreadMark'),
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: c.tokens.badgeFill,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    enabled: !writing,
+                    icon: const ShIcon(ShIconName.ellipsis, size: 20),
+                    padding: EdgeInsets.zero,
+                    iconSize: 18,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(24, 40),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    itemBuilder: (c) => [
+                      if (fresh)
+                        PopupMenuItem(
+                          value: 'read',
+                          child: Text(c.tr('notifications.markRead')),
+                        ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Text(
+                          c.tr('notifications.delete'),
+                          style: TextStyle(color: c.tokens.danger),
+                        ),
+                      ),
+                    ],
+                    onSelected: (action) async {
+                      if (!current || writing) return;
+                      if (action == 'read') {
+                        await read(n);
+                        return;
+                      }
+                      if (!await confirm(c, 'notifications.delete')) return;
+                      await write(
                         () => s.api.deleteNotification(
                           id: n.id,
                           idempotencyKey: nonce(),
                         ),
                         toast: 'notifications.deleted',
-                      ),
+                      );
+                    },
+                  ),
+                ],
               ),
-            ],
-          );
-        },
-        key: ValueKey((unread, selected, revision)),
-        emptyKey: unread ? 'notifications.caughtUp' : 'notifications.empty',
+              indent: 69,
+              onTap: linked && !writing ? () => read(n, open: true) : null,
+            );
+          },
+          key: ValueKey((unread, selected, revision)),
+          emptyKey: unread ? 'notifications.caughtUp' : 'notifications.empty',
+        ),
+      ]),
+    );
+  }
+
+  Future<void> markRead() async {
+    if (!current || writing) {
+      return;
+    }
+    final box = selected;
+    await write(
+      () => s.api.markAllNotificationsRead(
+        idempotencyKey: nonce(),
+        body: NotificationReadAllInputBody(
+          box: box.isEmpty
+              ? null
+              : NotificationReadAllInputBodyBox.fromJson(box),
+        ),
       ),
-    ]);
+      toast: 'notifications.allRead',
+    );
   }
 }
 
@@ -350,7 +690,7 @@ class _PreferencesState extends State<_Preferences> {
         (prefs.likeEnabled != like || prefs.replyEnabled != reply);
     return StackList([
       Text(c.tr('notifications.preferences.always')),
-      if (busy) const LinearProgressIndicator(),
+      if (busy) const ShSkeleton(),
       if (error != null) Text(c.tr(error!)),
       if (prefs == null && !busy) Run(c.tr('common.retry'), load),
       if (prefs != null) ...[
@@ -429,7 +769,6 @@ String _caption(BuildContext c, Notification n, bool linked) {
           : c.tr('notifications.ownerOnlyStatus'),
     if (!hiddenWiki && n.targetStatus == 'unavailable')
       c.tr('notifications.unavailable'),
-    c.date(n.updatedAt),
   ].join(' · ');
 }
 

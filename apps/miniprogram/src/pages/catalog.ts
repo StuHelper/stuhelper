@@ -1,30 +1,23 @@
-import { ratingState } from '@stuhelper/client-core'
+import { resourceSummary, avatarTone, reviewSummary } from '../runtime/shared-display'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
 import { session, type Schema } from '../runtime/session'
 import { enabled, has, openTarget } from '../runtime/routes'
-import { t } from '../runtime/i18n'
+import { t, ui } from '../runtime/i18n'
 
-const recommendation = {
-  unrated: '',
-  not_recommended: 'browse.levelNotRecommended',
-  average: 'browse.levelAverage',
-  recommended: 'browse.levelRecommended',
-  strongly_recommended: 'browse.levelStrongly',
-}
 const kinds = [
   { value: 'course', label: 'nav.courses', route: 'subject' },
-  { value: 'teacher', label: 'nav.teachers', route: 'subject' },
   { value: 'resource', label: 'browse.resourcesShort', route: 'resource' },
+  { value: 'teacher', label: 'nav.teachers', route: 'subject' },
   { value: 'review', label: 'study.reviews', route: 'review' },
 ]
-type Sort = 'name' | 'code' | 'recent' | 'reviews' | 'recommend'
+type DirectorySort = 'name' | 'code' | 'recent' | 'reviews' | 'recommend'
+type Sort = DirectorySort | 'votes' | 'rating' | 'replies' | 'title'
 type List = {
   q: string
   submitted?: string
   sort: Sort
   filters: Record<string, string>
-  expanded?: boolean
   items: unknown[]
   cursor?: string
   top: number
@@ -39,33 +32,27 @@ const sorts = [
 ]
 function directory(page: Schema['CoursesPage'] | Schema['TeachersPage']) {
   return page.items.map((item) => {
-    const state = ratingState(item)
     return {
       id: item.id,
       short_code: item.short_code,
       name: item.name,
       ...('course_code' in item ? { course_code: item.course_code } : { title: item.title }),
-      initial: item.name.slice(0, 1),
-      count:
-        state === 'empty'
-          ? t('browse.noReviews')
-          : t('academic.stats.reviews', { count: item.review_count }),
+      initial: Array.from(item.name)[0],
+      avatar: avatarTone(item.id || item.short_code),
+      ...reviewSummary(item),
       teachers: 'teachers' in item ? item.teachers?.map((x) => x.name).join(' · ') : '',
       credits:
         'credits' in item && item.credits != null
           ? t('academic.subject.credits', { credits: item.credits })
           : '',
       department: page.facets.departments.find((d) => d.id === item.department_id)?.name,
-      badge: state === 'rated' ? recommendation[item.recommendation] : '',
-      positive:
-        item.recommendation === 'recommended' || item.recommendation === 'strongly_recommended',
     }
   })
 }
 
 const initial = () => ({
   form: { kind: '', q: '' },
-  model: { categories: [], sorts: [], items: [], more: false, compare: false, sort: 'recent' },
+  model: { categories: [], sorts: [], items: [], more: false, sort: 'recent' },
 })
 
 Page(
@@ -79,22 +66,33 @@ Page(
         v.memory.set(kind, {
           q: '',
           filters: {},
-          sort: 'recent',
+          sort: (kind === 'course' || kind === 'teacher') && has('reviews') ? 'reviews' : 'recent',
           items: [],
           top: 0,
           loaded: false,
         })
       return v.memory.get(kind) as List
     }
-    const directorySorts = () =>
-      sorts.filter(
+    function sortOptions() {
+      if (kind === 'review') return [
+        { value: 'recent', key: 'academic.feed.newest' },
+        { value: 'votes', key: 'academic.feed.upvotes' },
+        { value: 'rating', key: 'browse.mostRecommended' },
+        { value: 'replies', key: 'academic.replies.title' },
+      ]
+      if (kind === 'resource') return [
+        { value: 'recent', key: 'resources.recent' },
+        { value: 'title', key: 'resources.name' },
+      ]
+      const order = ['reviews', 'recommend', 'recent', 'name', 'code']
+      return sorts.filter(
         (s) =>
           (s.value !== 'code' || kind === 'course') &&
           (has('reviews') || !['reviews', 'recommend'].includes(s.value)),
-      )
+      ).sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value))
+    }
+    let draft: Record<string, string> | undefined
     function choices() {
-      const info = v.memory.get('structure') as Schema['Structure'] | undefined
-      if (!info) return []
       const group = (
         field: string,
         label: string,
@@ -102,12 +100,24 @@ Page(
       ) => ({
         field,
         label,
-        active: list().filters[field] || '',
+        active: draft?.[field] || '',
         choices: [
           { id: '', name: t('common.all') },
           ...rows.map((row) => ({ id: row.slug || row.id, name: row.name })),
         ],
       })
+      if (kind === 'review' && list().q) return []
+      if (kind === 'review') return [group('kind', 'study.reviews',
+        ['course', 'mentor'].map((id) => ({ id, name: t('academic.kind.' + id) })))]
+      if (kind === 'resource') {
+        const meta = v.memory.get('resourceMeta') as Schema['Meta'] | undefined
+        const active = meta?.categories.filter((row) => row.id && row.status === 'active') ?? []
+        return active.length ? [group('category_id', 'resources.category', active.map((row) => ({
+          id: row.id!, name: row.names[ui.loadedLocale] || row.names['en-US'] || row.names['zh-CN'],
+        })))] : []
+      }
+      const info = v.memory.get('structure') as Schema['Structure'] | undefined
+      if (!info) return []
       return [
         group('campus', 'catalog.campus', info.campuses),
         group('department_id', 'academic.directory.department', info.departments),
@@ -125,14 +135,13 @@ Page(
       v.set(
         {
           categories,
-          sorts: directorySorts(),
-          filtered: Object.keys(state.filters).length > 0,
-          expanded: !!state.expanded,
-          filters: state.expanded ? choices() : [],
+          sorts: sortOptions(),
+          filterCount: kind === 'review' && state.q ? 0 : Object.keys(state.filters).length,
+          sortKey: state.sort === 'reviews' ? 'mobile.popular' : sortOptions().find((s) => s.value === state.sort)?.key,
+          filters: draft ? choices() : [],
           sort: state.sort,
           items: state.items,
           more: !!state.cursor,
-          compare: enabled('compare'),
         },
         () => {
           if (restore && !v.signal.aborted) v.scroll.restorePosition(state.top)
@@ -144,32 +153,30 @@ Page(
       const { sort, q } = list()
       const path = { school: v.school }
       const query = { q: q || undefined, cursor }
-      const params = { path, query: { ...query, ...list().filters, sort } }
+      const filters = list().filters
+      const directorySort: DirectorySort = sort === 'votes' || sort === 'replies' ||
+        sort === 'rating' || sort === 'title' ? 'recent' : sort
+      const params = { path, query: { ...query, ...filters, sort: directorySort } }
       if (kind === 'course') {
         const { data } = await api().GET('/api/v1/schools/{school}/courses', { params, signal })
         return { items: directory(data!), next_cursor: data!.next_cursor }
       }
       if (kind === 'teacher') {
         const { data } = await api().GET('/api/v1/schools/{school}/teachers', {
-          params: { path, query: { ...params.query, sort: sort === 'code' ? 'name' : sort } },
+          params: { path, query: { ...params.query, sort: directorySort === 'code' ? 'name' : directorySort } },
           signal,
         })
         return { items: directory(data!), next_cursor: data!.next_cursor }
       }
       if (kind === 'resource') {
         const { data } = await api().GET('/api/v1/schools/{school}/resources', {
-          params: { path, query },
+          params: { path, query: {
+            ...query, category_id: filters.category_id, sort: sort === 'title' ? 'title' : 'recent',
+          } },
           signal,
         })
         return {
-          items: data!.items.map(({ id, short_code, course_name, version }) => ({
-            id,
-            short_code,
-            course_name,
-            title: version.title,
-            tags: version.tags?.slice(0, 3),
-            ext: version.files[0]?.display_name.match(/\.([a-z0-9]{1,5})$/i)?.[1].toUpperCase(),
-          })),
+          items: data!.items.map(resourceSummary),
           next_cursor: data!.next_cursor,
         }
       }
@@ -181,22 +188,44 @@ Page(
         return data!
       }
       const { data } = await api().GET('/api/v1/schools/{school}/reviews', {
-        params: { path, query: { cursor } },
+        params: { path, query: {
+          cursor,
+          kind: filters.kind === 'course' || filters.kind === 'mentor' ? filters.kind : undefined,
+          sort: sort === 'votes' || sort === 'rating' || sort === 'replies' ? sort : 'recent',
+        } },
         signal,
       })
       return {
         next_cursor: data!.next_cursor,
-        items: data!.items.map((review) => ({
-          id: review.id,
-          short_code: review.short_code,
-          title: review.title,
-          target_name: review.target_name,
-          term_name: review.term_name,
-          folded: review.folded,
-          body: review.folded ? '' : review.body.slice(0, 240),
-          upvotes: review.upvotes,
-          reply_count: review.reply_count,
-        })),
+        items: data!.items.map((review) => {
+          const author = review.signed
+            ? review.author?.display_name || review.teacher_name || t('academic.author.unavailable')
+            : t('academic.author.anonymous')
+          return {
+            id: review.id,
+            short_code: review.short_code,
+            title: review.title,
+            target_name: review.target_name,
+            term_name: review.term_name,
+            folded: review.folded,
+            body: review.folded ? '' : review.body.slice(0, 240),
+            author, initial: Array.from(author)[0], avatar: avatarTone(author),
+            teachers: review.teacher_names?.join(' · '),
+            verified: review.enrollment_status === 'enrolled' && review.enrollment_verified,
+            assessment: review.assessment_method,
+            recommendation: review.ratings?.recommendation,
+            recommendationKey: review.ratings
+              ? `academic.ratings.recommendation.level${review.ratings.recommendation}`
+              : '',
+            dimensions: review.ratings && !review.folded
+              ? (['quality', 'workload', 'difficulty', 'grading'] as const).map((key) => ({
+                  key, level: review.ratings![key],
+                }))
+              : [],
+            upvotes: review.upvotes,
+            reply_count: review.reply_count,
+          }
+        }),
       }
     }
     async function load(more = false) {
@@ -228,22 +257,28 @@ Page(
       state.loaded = true
       v.set({ items: state.items, more: !!state.cursor })
     }
+    function dismissDrawer() {
+      draft = undefined
+      v.set({ filters: [], sorting: false })
+    }
     return {
-      load: () => load(),
+      load() {
+        v.drawer(false)
+        return load()
+      },
       resume() {
         if (!list().loaded) return load()
         list().q = v.form.q
         show()
       },
-      more: () => load(true),
+      more: () => draft ? undefined : load(true),
       input({ value }) {
         list().q = value
         if (/^[1-9]\d{9}$/.test(value)) return load()
       },
       async filters() {
-        if (!v.school || !session.principal || !has('catalog')) return
-        const state = list()
-        if (!v.memory.has('structure')) {
+        if (!v.school || !session.principal) return
+        if (has('catalog') && ['course', 'teacher'].includes(kind) && !v.memory.has('structure')) {
           const { data } = await api().GET('/api/v1/schools/{school}', {
             params: { path: { school: v.school } },
             signal,
@@ -251,26 +286,45 @@ Page(
           signal.throwIfAborted()
           v.memory.set('structure', data)
         }
-        state.expanded = !state.expanded
-        show()
+        if (kind === 'resource' && !v.memory.has('resourceMeta')) {
+          const { data } = await api().GET('/api/v1/schools/{school}/resources/meta', {
+            params: { path: { school: v.school } }, signal,
+          })
+          signal.throwIfAborted()
+          v.memory.set('resourceMeta', data)
+        }
+        draft ??= { ...list().filters }
+        v.set({ sorting: false, filters: choices() })
+        v.drawer(true, dismissDrawer)
       },
       filter({ field, value }) {
-        if (
-          !choices()
-            .find((r) => r.field === field)
-            ?.choices.some((o) => o.id === value)
-        )
-          return
-        if (value) list().filters[field] = value
-        else delete list().filters[field]
-        return load()
+        if (!draft || !choices().find((r) => r.field === field)?.choices.some((o) => o.id === value)) return
+        if (value) draft[field] = value
+        else delete draft[field]
+        v.set({ filters: choices() })
       },
       clearFilters() {
-        list().filters = {}
+        if (!draft) return
+        draft = {}
+        v.set({ filters: choices() })
+      },
+      applyFilters() {
+        if (!draft) return
+        list().filters = draft
+        draft = undefined
+        v.drawer(false)
         return load()
       },
+      closeDrawer() {
+        v.drawer(false)
+      },
+      sortMenu() {
+        v.set({ sorting: true })
+        v.drawer(true, dismissDrawer)
+      },
       sort({ value }) {
-        if (!directorySorts().some((row) => row.value === value)) return
+        if (!sortOptions().some((row) => row.value === value)) return
+        v.drawer(false)
         list().sort = value as Sort
         return load()
       },

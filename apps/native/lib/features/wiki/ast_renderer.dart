@@ -318,7 +318,9 @@ class WikiAstRenderer extends StatelessWidget {
           ][level - 1];
           final heading = rich(
             n,
-            style: style?.copyWith(fontWeight: FontWeight.bold),
+            style: style?.copyWith(
+              fontWeight: level <= 3 ? FontWeight.w600 : FontWeight.w500,
+            ),
             key: document.headings[n.anchor] == n
                 ? anchors.putIfAbsent(n.anchor!, GlobalKey.new)
                 : null,
@@ -334,7 +336,7 @@ class WikiAstRenderer extends StatelessWidget {
               Expanded(child: heading),
               IconButton(
                 tooltip: c.tr('wiki.anchor'),
-                icon: const Icon(Icons.link),
+                icon: const ShIcon(ShIconName.link2),
                 onPressed: () {
                   onAnchor!(anchor);
                   if (wikiCode.hasMatch(document.images.code)) {

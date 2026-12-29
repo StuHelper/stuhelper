@@ -3,6 +3,7 @@ import { options, pagination, screen, type Binding } from '../../runtime/page'
 import { api, http, retryable } from '../../runtime/http'
 import { upload } from '../../runtime/files'
 import { t, ui } from '../../runtime/i18n'
+import { formatBytes } from '../../runtime/shared-display'
 import { session, type Schema } from '../../runtime/session'
 
 const categories = ['general', 'bug', 'suggestion', 'appeal', 'abuse', 'other'] as const
@@ -79,6 +80,7 @@ Page({
               ...ticket,
               messages: ticket.messages.map((m) => ({
                 ...m,
+                attachments: m.attachments.map((file) => ({ ...file, size: formatBytes(file.size_bytes) })),
                 created: formatInstant(m.created_at, ui.loadedLocale),
               })),
             },

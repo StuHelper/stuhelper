@@ -23,7 +23,7 @@
     <block wx:elif="{{model.mode==='apps'}}">
       <view class="hero">
         <text class="muted">{{msg['openPlatform.developers.subtitle']}}</text>
-        <t-button wx:if="{{!closing}}" theme="primary" icon="add" data-action="createApp" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.developers.createApp']}}</t-button>
+        <t-button wx:if="{{!closing}}" theme="primary" data-action="createApp" disabled="{{busy}}" bind:tap="act"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['openPlatform.developers.createApp']}}</view></t-button>
         <view class="row">
           <t-button wx:if="{{!closing}}" size="small" variant="outline" data-route="oauthAuthorize" bind:tap="link">{{msg['openPlatform.authorize.title']}}</t-button>
           <t-button size="small" variant="outline" data-route="grants" bind:tap="link">{{msg['openPlatform.authorizedApps.title']}}</t-button>
@@ -86,7 +86,7 @@
         <t-button variant="outline" data-action="back" disabled="{{busy}}" bind:tap="act">{{msg['common.cancel']}}</t-button>
       </block>
       <block wx:elif="{{model.mode==='hooks'}}">
-        <t-button wx:if="{{!closing}}" theme="primary" icon="add" data-action="createHook" disabled="{{busy}}" bind:tap="act">{{msg['openPlatform.webhooks.add']}}</t-button>
+        <t-button wx:if="{{!closing}}" theme="primary" data-action="createHook" disabled="{{busy}}" bind:tap="act"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['openPlatform.webhooks.add']}}</view></t-button>
         <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.webhooks.empty']}}</text>
         <view class="card" wx:for="{{model.items}}" wx:key="id">
           <text class="strong" style="direction: ltr;">{{item.url}}</text>

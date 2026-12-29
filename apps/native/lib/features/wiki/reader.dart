@@ -137,6 +137,7 @@ class _WikiReaderState extends State<WikiReader> {
             ),
             TextField(
               decoration: InputDecoration(
+                floatingLabelBehavior: FloatingLabelBehavior.auto,
                 labelText: c.tr('academic.review.reason'),
               ),
               maxLines: 4,
@@ -299,7 +300,10 @@ class _WikiReaderState extends State<WikiReader> {
           ),
           ListTile(
             title: Text(c.tr('wiki.history')),
-            trailing: Icon(showHistory ? Icons.expand_less : Icons.expand_more),
+            trailing: RotatedBox(
+              quarterTurns: showHistory ? 2 : 0,
+              child: const ShIcon(ShIconName.chevronDown),
+            ),
             onTap: () => setState(() => showHistory = !showHistory),
           ),
         ]),
@@ -307,7 +311,7 @@ class _WikiReaderState extends State<WikiReader> {
       if (showHistory) ...[
         box(
           TextButton.icon(
-            icon: const Icon(Icons.compare_arrows),
+            icon: const ShIcon(ShIconName.arrowLeftRight),
             label: Text(c.tr('compare.add')),
             onPressed: () => c.visit('wikiHistory', {
               'school': page.school,
@@ -588,7 +592,7 @@ class _Favorite extends StatelessWidget {
                               final folder = items[i];
                               return ListTile(
                                 selected: folder.id == saved.folderId,
-                                leading: const Icon(Icons.folder_outlined),
+                                leading: const ShIcon(ShIconName.folderOpen),
                                 title: Text(
                                   folder.isDefault
                                       ? c.tr('favorites.default')

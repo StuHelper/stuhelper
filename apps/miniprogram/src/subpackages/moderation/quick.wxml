@@ -6,7 +6,7 @@
     <view class="tools">
       <t-button data-action="direct" bind:tap="act" size="small" wx:if="{{model.direct}}">{{msg['quick.direct']}}</t-button>
       <t-button data-action="direct" bind:tap="act" size="small" wx:if="{{model.attribution && model.decide}}">{{msg['quick.reveal']}}</t-button>
-      <t-button icon="layers" data-action="tasks" bind:tap="act" size="small" wx:if="{{model.decide}}">{{msg['quick.task']}}</t-button>
+      <t-button data-action="tasks" bind:tap="act" size="small" wx:if="{{model.decide}}"><view class="inline-meta"><sh-icon name="archive" size="{{16}}"/>{{msg['quick.task']}}</view></t-button>
       <t-button data-action="triage" bind:tap="act" size="small" wx:if="{{model.decide}}" variant="text">{{msg['quick.triage']}}</t-button>
     </view>
     <text class="empty" wx:if="{{model.empty}}">{{msg['quick.none']}}</text>

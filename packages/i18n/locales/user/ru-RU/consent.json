@@ -8,5 +8,7 @@
   "consent.submit": "Принять и продолжить",
   "consent.title": "Условия использования",
   "consent.version": "Версия {version}",
-  "consent.documents.privacy": "Политика конфиденциальности"
+  "consent.documents.privacy": "Политика конфиденциальности",
+  "consent.accepted": "Принято",
+  "consent.pending": "Ожидает согласия"
 }

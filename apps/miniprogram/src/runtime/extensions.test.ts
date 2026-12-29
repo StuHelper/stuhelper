@@ -690,7 +690,7 @@ it('maps a card entry to its glyph and gates creation on both core and extension
   session.capabilities = ['reviews']
   expect(allowed('editor')).toBe(true)
   expect(allowed('newItem')).toBe(true)
-  expect(slotEntries('compose.actions')).toMatchObject([{ icon: 'creditcard' }])
+  expect(slotEntries('compose.actions')).toMatchObject([{ icon: 'wallet' }])
   session.principal = { ...memberPrincipal, closure_effective_at: '2030-01-01T00:00:00Z' }
   expect(allowed('editor')).toBe(false)
   expect(allowed('newItem')).toBe(false)

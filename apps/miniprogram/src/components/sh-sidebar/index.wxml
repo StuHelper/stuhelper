@@ -1,0 +1,23 @@
+<view class="sb-mask {{visible?'sb-visible':''}}" bindtap="close" aria-hidden="true" catchtouchmove="stopScroll"/>
+<view class="xhs-sidebar {{visible?'sb-open':''}} {{dir}}" aria-hidden="{{!visible}}" style="direction: {{dir}}; padding-top: {{top}}px;">
+  <scroll-view scroll-y class="sb-scroll" show-scrollbar="{{false}}">
+    <view class="sb-card group-row" bindtap="choose" aria-role="button">
+      <view class="icon-tile tile-blue"><sh-icon name="bookOpen" filled="{{true}}" size="{{17}}"/></view>
+      <view class="column grow"><text class="strong">{{brand}}</text><text class="caption clip">{{school}}</text></view>
+      <text class="tag accent">{{switchLabel}}</text>
+    </view>
+    <block wx:for="{{groups}}" wx:for-item="group" wx:key="key">
+      <view class="sb-card" wx:if="{{group.rows.length}}">
+        <view wx:for="{{group.rows}}" wx:key="name" class="group-row" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="open" aria-role="button">
+          <view class="icon-tile tile-{{item.tone}}"><sh-icon name="{{item.icon}}" size="{{16}}"/></view>
+          <text class="strong grow">{{item.name}}</text><sh-icon dir="{{dir}}" name="chevronRight" size="{{14}}"/>
+        </view>
+      </view>
+    </block>
+  </scroll-view>
+  <view class="sb-bottom-bar">
+    <view wx:for="{{actions}}" wx:key="name" class="shortcut" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="open" aria-role="button">
+      <view class="sb-circle"><sh-icon name="{{item.icon}}" size="{{18}}"/></view>{{item.name}}
+    </view>
+  </view>
+</view>

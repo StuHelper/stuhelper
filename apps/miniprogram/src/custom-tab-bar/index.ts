@@ -1,6 +1,6 @@
 import { creationActions, go, isTab, tabs } from '../runtime/routes'
 import { observeUI, t, ui } from '../runtime/i18n'
-import { observeSession, session } from '../runtime/session'
+import { observeSession } from '../runtime/session'
 import { currentTabHost, observeTabHost } from '../runtime/tab-host'
 
 function menu() {
@@ -9,7 +9,7 @@ function menu() {
     const center = items.filter(({ value }) => value === 'discover' || value === 'catalog').length
     // If just one optional tab is available, balance the two sides of the action.
     if (items.length === 3) items[center === 1 ? 0 : 2].wide = true
-    items.splice(center, 0, { value: 'create', name: t('nav.create'), icon: 'add', wide: false })
+    items.splice(center, 0, { value: 'create', name: t('nav.create'), icon: 'plus', wide: false })
   }
   return items
 }
@@ -22,7 +22,6 @@ Component({
     items: [] as ReturnType<typeof menu>,
     dir: ui.dir,
     themeClass: ui.theme,
-    unread: 0,
   },
   lifetimes: {
     attached(this: TabBar) {
@@ -48,7 +47,6 @@ Component({
         items: menu(),
         dir: ui.dir,
         themeClass: ui.theme,
-        unread: session.unreadStatus === 'ready' ? (session.unreadCount ?? 0) : 0,
       })
     },
     select(e: WechatMiniprogram.TouchEvent) {

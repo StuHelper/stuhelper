@@ -33,7 +33,7 @@
       <view class="group" wx:if="{{model.items.length}}">
         <view wx:for="{{model.items}}" wx:key="id" class="list-row" data-kind="course" data-code="{{item.short_code}}" bindtap="link" aria-role="button">
           <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.caption}}</text></view>
-          <t-icon class="arrow" name="chevron-right"/>
+          <sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
       </view>
       <text wx:else class="empty">{{msg['academic.directory.empty']}}</text>

@@ -29,5 +29,8 @@
   "me.published": "Publicado",
   "me.resourceDrafts": "Gestionar borradores de materiales",
   "me.waiting": "Por revisar: {count}",
-  "me.workbench": "Panel de moderación"
+  "me.workbench": "Panel de moderación",
+  "me.supportDeveloper": "Soporte y desarrollo",
+  "me.notificationsLegal": "Notificaciones y condiciones legales",
+  "me.edit": "Editar"
 }

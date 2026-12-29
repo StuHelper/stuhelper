@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import '../features/account/account.dart';
 import '../features/account/grants.dart';
 import '../features/account/me.dart';
@@ -33,6 +35,7 @@ class AppRouteMeta {
     this.titleKeysByKind = const {},
     this.sensitive = false,
     this.sliver = false,
+    this.fullBleed = false,
     this.creates = false,
     this.member = true,
     this.consentExempt = false,
@@ -49,6 +52,8 @@ class AppRouteMeta {
   final String titleKey;
   final Map<String, String> titleKeysByKind;
   final WidgetBuilder view;
+  // Rows and section bands fill the viewport. Standalone controls supply their own inset.
+  final bool fullBleed;
   final bool sensitive,
       sliver,
       creates,
@@ -130,6 +135,7 @@ class AppRouteMeta {
 
 final routes = <String, AppRouteMeta>{
   'auth': AppRouteMeta(
+    fullBleed: true,
     sensitive: true,
     titleKey: 'auth.login',
     member: false,
@@ -139,6 +145,7 @@ final routes = <String, AppRouteMeta>{
     ),
   ),
   'consent': const AppRouteMeta(
+    fullBleed: true,
     consentExempt: true,
     sensitive: true,
     titleKey: 'consent.title',
@@ -383,6 +390,7 @@ final routes = <String, AppRouteMeta>{
     view: publish,
   ),
   'groups': const AppRouteMeta(
+    fullBleed: true,
     sliver: true,
     titleKey: 'groups.title',
     capability: 'groups',
@@ -418,12 +426,14 @@ final routes = <String, AppRouteMeta>{
     view: (_) => const CourseCompare(),
   ),
   'reviewVotes': const AppRouteMeta(
+    fullBleed: true,
     sliver: true,
     titleKey: 'me.reviewVotes',
     capability: 'reviews',
     view: reviewVotes,
   ),
   'myReview': const AppRouteMeta(
+    fullBleed: true,
     schoolSource: RouteSchoolSource.resource,
     titleKey: 'me.reviews',
     capability: 'reviews',
@@ -444,6 +454,7 @@ final routes = <String, AppRouteMeta>{
     view: feedbackDetail,
   ),
   'favorites': const AppRouteMeta(
+    fullBleed: true,
     sensitive: true,
     sliver: true,
     titleKey: 'favorites.title',
@@ -451,6 +462,7 @@ final routes = <String, AppRouteMeta>{
     view: favorites,
   ),
   'notifications': const AppRouteMeta(
+    fullBleed: true,
     sliver: true,
     sensitive: true,
     titleKey: 'notifications.title',
@@ -476,6 +488,7 @@ final routes = <String, AppRouteMeta>{
     view: devices,
   ),
   'settings': const AppRouteMeta(
+    fullBleed: true,
     titleKey: 'nav.settings',
     member: false,
     view: settings,
@@ -517,13 +530,7 @@ Map<String, AppRouteMeta> registerRoutes(
   return all;
 }
 
-String routePath(BuildContext c, String name) {
-  final root = GoRouterState.of(c).uri.pathSegments.first;
-  if (!roots.contains(root) || roots.contains(name) || c.meta(name).sensitive) {
-    return '/$name';
-  }
-  return '/$root/$name';
-}
+String routePath(BuildContext c, String name) => '/$name';
 
 class NativeRouter {
   NativeRouter(this.s, List<StuHelperNativeExtension> extensions)
@@ -571,21 +578,8 @@ class NativeRouter {
   void switchSchool() {
     final stack = router.routerDelegate.currentConfiguration;
     final base = stack.uri.pathSegments;
-    // An inactive branch retains a private match list in StatefulShellRoute.
-    // Drop only navigators that actually contain a school page.
-    var changed = false;
-    for (final (i, key) in branchKeys.indexed) {
-      if (roots[i] == base.firstOrNull) continue;
-      final pages = key.currentState?.widget.pages;
-      if (pages != null &&
-          pages.any((page) => all[page.name]?.schoolScoped == true)) {
-        branchKeys[i] = GlobalKey<NavigatorState>();
-        changed = true;
-      }
-    }
-
-    // A root push can sit above a scoped branch, or vice versa. Rebuild the
-    // current match list without either kind, retaining safe account pushes.
+    // Only root navigator pushes can be school-scoped. Preserve account
+    // pages and their imperative completion futures when switching schools.
     final scoped = all[base.lastOrNull]?.schoolScoped == true;
     final root = roots.contains(base.firstOrNull) ? base.first : 'campus';
     var next = router.configuration.findMatch(
@@ -609,11 +603,16 @@ class NativeRouter {
       }
     }
     if (removed) router.restore(next);
-    if (changed) config.value = configuration();
   }
 
   String? redirect(BuildContext c, GoRouterState state) {
-    final name = state.uri.pathSegments.lastOrNull;
+    final segments = state.uri.pathSegments;
+    if (segments.length == 2 &&
+        roots.contains(segments.first) &&
+        all.containsKey(segments.last)) {
+      return _location('/${segments.last}', state.uri.queryParameters);
+    }
+    final name = segments.lastOrNull;
     final meta = all[name];
     if (meta == null) return '/campus';
     final params = state.uri.queryParameters;
@@ -684,11 +683,11 @@ class NativeRouter {
       Uri(path: path, queryParameters: query.isEmpty ? null : query).toString();
 
   RoutingConfig configuration() {
-    GoRoute page(String name, {required bool top}) {
+    GoRoute page(String name) {
       final meta = all[name]!;
       return GoRoute(
-        path: top ? '/$name' : name,
-        parentNavigatorKey: top ? rootNavigatorKey : null,
+        path: '/$name',
+        parentNavigatorKey: rootNavigatorKey,
         onExit: name == 'auth'
             ? (_, _) {
                 if (s.user == null) s.cancelIntent();
@@ -734,13 +733,21 @@ class NativeRouter {
           }
           return ShPageScaffold(
             key: ValueKey(state.uri),
-            title: title,
+            title: name == 'auth' ? '' : title,
+            fullBleed: meta.fullBleed,
+            leading: !c.canPop() && name != 'consent'
+                ? IconButton(
+                    tooltip: c.tr('common.goHome'),
+                    icon: const ShIcon(ShIconName.house),
+                    onPressed: () => c.go('/campus'),
+                  )
+                : null,
             actions: [
-              if (!c.canPop() && name != 'consent')
-                IconButton(
-                  tooltip: c.tr('common.goHome'),
-                  icon: const Icon(Icons.home_outlined),
-                  onPressed: () => c.go('/campus'),
+              if (name == 'notifications')
+                ShNavButton(
+                  const ShIcon(ShIconName.settings, size: 18),
+                  c.tr('notifications.preferences.title'),
+                  () => showPreferences(c),
                 ),
             ],
             slivers: [meta.sliver ? content : box(content)],
@@ -776,18 +783,13 @@ class NativeRouter {
                         child: all[name]!.view(context),
                       ),
                     ),
-                    routes: [
-                      for (final e in all.entries)
-                        if (!roots.contains(e.key) && !e.value.sensitive)
-                          page(e.key, top: false),
-                    ],
                   ),
                 ],
               ),
           ],
         ),
         for (final name in all.keys)
-          if (!roots.contains(name)) page(name, top: true),
+          if (!roots.contains(name)) page(name),
       ],
     );
   }
@@ -796,7 +798,8 @@ class NativeRouter {
 typedef _Action = ({
   String route,
   String label,
-  IconData icon,
+  ShIconName icon,
+  String? subtitle,
   Map<String, String> params,
 });
 
@@ -804,14 +807,16 @@ List<_Action> _actions(BuildContext c) {
   if (c.session.closing) return [];
   return [
     for (final (route, key, icon) in const [
-      ('publish', 'compose.post', Icons.forum_outlined),
-      ('editor', 'compose.review', Icons.rate_review_outlined),
-      ('upload', 'compose.resource', Icons.cloud_upload_outlined),
+      ('publish', 'compose.post', ShIconName.feather),
+      ('editor', 'compose.review', ShIconName.penLine),
+      ('upload', 'compose.resource', ShIconName.cloudUpload),
+      ('wikiEditor', 'wiki.edit', ShIconName.bookOpen),
     ])
       if (c.enabled(route))
         (
           route: route,
           label: c.tr(key),
+          subtitle: c.tr('mobile.compose.$route'),
           icon: icon,
           params: const <String, String>{},
         ),
@@ -819,81 +824,182 @@ List<_Action> _actions(BuildContext c) {
       (
         route: e.route,
         label: c.slotTitle(e),
-        icon: e.icon.data,
+        subtitle: e.subtitleKey == null ? null : c.tr(e.subtitleKey!),
+        icon: e.icon.glyph,
         params: e.params,
       ),
-  ].take(4).toList();
+  ];
 }
 
 Future<void> compose(BuildContext c) async {
   final s = c.session;
-  final result = await showModalBottomSheet<_Action>(
-    context: c,
-    useRootNavigator: true,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (d) => SafeArea(
+  final actions = _actions(c);
+  final owner = (s.sessionEpoch, s.schoolEpoch, s.denialEpoch);
+  final result = await showScopedSheet<_Action>(
+    c,
+    (d) => SafeArea(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(ShSharedTokens.spacePage),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ShSectionHeader(c.tr('nav.create')),
-            for (final a in _actions(c))
-              ShCompactRow(
-                a.label,
-                icon: a.icon,
-                onTap: () => Navigator.pop(d, a),
-              ),
+            const ShSheetHandle(),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        c.tr('mobile.composeTitle'),
+                        style: Theme.of(c).textTheme.titleMedium,
+                      ),
+                      if (s.currentSchool case final school?)
+                        Text(
+                          school.name,
+                          style: Theme.of(c).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: c.tr('common.close'),
+                  style: IconButton.styleFrom(
+                    backgroundColor: c.tokens.surfaceSunken,
+                    minimumSize: const Size.square(28),
+                    padding: EdgeInsets.zero,
+                  ),
+                  icon: const ShIcon(ShIconName.x, size: 17),
+                  onPressed: () => Navigator.pop(d),
+                ),
+              ],
+            ),
             if (c.allowed('editor'))
               Load(() => s.api.listReviewDrafts(limit: 1), (page, _) {
                 final draft = page.items.firstOrNull;
                 if (draft == null) return const SizedBox.shrink();
-                final school = s.schools
-                    .where((row) => row.slug == draft.school)
-                    .firstOrNull;
-                final target = draft.toJson()['target_name'];
-                final available = target is String && target.trim().isNotEmpty;
-                final contextLabel = c.tr('academic.draft.context', {
-                  'school': school?.name ?? draft.school,
-                  'target': available
-                      ? target
-                      : c.tr('academic.draft.targetUnavailable'),
-                });
-                return ShCompactRow(
-                  available
-                      ? c.tr('me.continueEditing')
-                      : c.tr('me.reviewTabs.drafts'),
-                  icon: Icons.history,
-                  caption: contextLabel,
-                  onTap: () => Navigator.pop<_Action>(d, (
-                    route: available ? 'editor' : 'drafts',
-                    label: '',
-                    icon: Icons.history,
-                    params: !available
-                        ? {'tab': 'drafts'}
-                        : {
-                            'draft': draft.id,
-                            'school': draft.school,
-                            'id': draft.targetId,
-                            'kind': draft.targetKind.value,
-                          },
-                  )),
+                final available = draft.targetName.trim().isNotEmpty;
+                final contextLabel = draftContext(c, draft);
+                return Material(
+                  color: c.soft,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(11),
+                    side: BorderSide(color: c.tokens.borderTint, width: .5),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: ShCompactRow(
+                    available
+                        ? c.tr('me.continueEditing')
+                        : c.tr('me.reviewTabs.drafts'),
+                    icon: ShIconName.squarePen,
+                    caption: contextLabel,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          c.tr('mobile.resume'),
+                          style: TextStyle(
+                            color: c.accent,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        ShIcon(
+                          ShIconName.chevronRight,
+                          size: 13,
+                          color: c.accent,
+                        ),
+                      ],
+                    ),
+                    onTap: () => Navigator.pop<_Action>(d, (
+                      route: available ? 'editor' : 'drafts',
+                      label: '',
+                      subtitle: null,
+                      icon: ShIconName.history,
+                      params: !available
+                          ? {'tab': 'drafts'}
+                          : {
+                              'draft': draft.id,
+                              'school': draft.school,
+                              'id': draft.targetId,
+                              'kind': draft.targetKind.value,
+                            },
+                    )),
+                  ),
                 );
               }),
+            const SizedBox(height: 14),
+            ShPairs([
+              for (final a in actions)
+                ShMatteCard(
+                  Row(
+                    spacing: 9,
+                    children: [
+                      ShIconTile(
+                        a.icon,
+                        size: 36,
+                        tone: switch (a.route) {
+                          'publish' => ShTile.blue,
+                          'editor' => ShTile.orange,
+                          'upload' => ShTile.green,
+                          'wikiEditor' => ShTile.purple,
+                          _ => ShTile.cyan,
+                        },
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              a.label,
+                              style: Theme.of(c).textTheme.titleMedium
+                                  ?.copyWith(fontSize: 13.5),
+                            ),
+                            if (a.subtitle != null)
+                              Text(
+                                a.subtitle!,
+                                style: Theme.of(c).textTheme.bodySmall
+                                    ?.copyWith(
+                                      fontSize: 11.5,
+                                      color: c.tokens.label3,
+                                    ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  color: c.tokens.surfaceSunken,
+                  onTap: () => Navigator.pop(d, a),
+                ),
+            ]),
+            const SizedBox(height: 12),
           ],
         ),
       ),
     ),
   );
-  if (result != null && c.mounted && !s.closing) {
+  if (result != null &&
+      c.mounted &&
+      !s.closing &&
+      owner == (s.sessionEpoch, s.schoolEpoch, s.denialEpoch)) {
     c.visit(result.route, result.params);
   }
 }
 
-class _Dock extends StatelessWidget {
+class _Dock extends StatefulWidget {
   const _Dock(this.shell);
   final StatefulNavigationShell shell;
+
+  @override
+  State<_Dock> createState() => _DockState();
+}
+
+class _DockState extends State<_Dock> {
+  final scaffold = GlobalKey<ScaffoldState>();
+  bool open = false;
+  StatefulNavigationShell get shell => widget.shell;
 
   void select(BuildContext c, int i) {
     final active = shell.currentIndex == i;
@@ -914,17 +1020,19 @@ class _Dock extends StatelessWidget {
     listenable: c.session.navigation,
     builder: (c, _) {
       const icons = [
-        Icons.home_outlined,
-        Icons.menu_book_outlined,
-        Icons.forum_outlined,
-        Icons.person_outline,
+        ShIconName.house,
+        ShIconName.bookOpen,
+        ShIconName.messagesSquare,
+        ShIconName.userRound,
       ];
       final visible = [0, if (studyEnabled(c)) 1, if (squareEnabled(c)) 2, 3];
       final create = _actions(c).isNotEmpty;
       Widget tab(int i) {
         final active = shell.currentIndex == i;
-        final color = active ? c.accent : c.secondary;
-        final icon = Icon(icons[i], color: color, size: 23);
+        final color = active
+            ? (c.dark ? Colors.white : c.tokens.label)
+            : c.tokens.label3;
+        final icon = ShIcon(icons[i], filled: active, color: color, size: 20);
         return Expanded(
           child: Semantics(
             selected: active,
@@ -935,7 +1043,8 @@ class _Dock extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  if (i == 3) ShBadge(child: icon) else icon,
+                  icon,
+                  const SizedBox(height: 2),
                   Text(
                     c.title(roots[i]),
                     maxLines: 1,
@@ -943,8 +1052,9 @@ class _Dock extends StatelessWidget {
                     style: TextStyle(
                       color: color,
                       fontFamilyFallback: ShSharedTokens.font,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      fontSize: ShSharedTokens.textXs,
+                      fontWeight: active ? FontWeight.w500 : FontWeight.w400,
+                      fontSize: 9.5,
+                      height: 1.15,
                     ),
                   ),
                 ],
@@ -955,40 +1065,94 @@ class _Dock extends StatelessWidget {
       }
 
       return Scaffold(
+        key: scaffold,
+        drawerEnableOpenDragGesture: false,
+        drawerScrimColor: const Color(0x85000000),
+        drawer: ShSidebarDrawer(
+          key: ValueKey((
+            c.session.user?.id,
+            c.session.schoolEpoch,
+            c.session.denialEpoch,
+          )),
+        ),
+        onDrawerChanged: (value) => setState(() => open = value),
         body: shell,
-        bottomNavigationBar: Material(
-          color: c.surface,
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height:
-                  ShSharedTokens.dockHeight +
-                  (MediaQuery.textScalerOf(c).scale(ShSharedTokens.textXs) -
-                          ShSharedTokens.textXs)
-                      .clamp(0, 48),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final i in visible.where((i) => i < 2)) tab(i),
-                  if (create)
-                    Center(
-                      child: IconButton.filled(
-                        key: const ValueKey('compose'),
-                        tooltip: c.tr('nav.create'),
-                        style: IconButton.styleFrom(
-                          backgroundColor: c.dark
-                              ? ShDarkTokens.buttonFill
-                              : ShLightTokens.buttonFill,
-                          fixedSize: const Size.square(
-                            ShSharedTokens.composeSize,
+        bottomNavigationBar: AnimatedSlide(
+          offset: open ? const Offset(0, 1.15) : Offset.zero,
+          curve: Curves.easeOut,
+          duration: const Duration(milliseconds: 180),
+          child: ClipRect(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+              child: Material(
+                color: c.dark
+                    ? const Color(0xf5141416)
+                    : const Color(0xf5ffffff),
+                shape: Border(
+                  top: BorderSide(
+                    color: c.dark
+                        ? const Color(0x14ffffff)
+                        : const Color(0x1f3c3c43),
+                    width: .5,
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.only(bottom: 4),
+                  child: SizedBox(
+                    height:
+                        ShSharedTokens.dockHeight +
+                        (MediaQuery.textScalerOf(c)
+                                    .scale(ShSharedTokens.textXs) -
+                                ShSharedTokens.textXs)
+                            .clamp(0, 28),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final i in visible.where((i) => i < 2)) tab(i),
+                        if (create)
+                          Expanded(
+                            child: Semantics(
+                              button: true,
+                              label: c.tr('nav.create'),
+                              child: InkWell(
+                                key: const ValueKey('compose'),
+                                onTap: () => compose(c),
+                                child: Center(
+                                  child: Container(
+                                    width: ShSharedTokens.composeWidth,
+                                    height: ShSharedTokens.composeHeight,
+                                    decoration: BoxDecoration(
+                                      color: c.tokens.cBlue,
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Color(0x732d5bff),
+                                          offset: Offset(0, 2),
+                                          blurRadius: 6,
+                                          spreadRadius: -2,
+                                        ),
+                                      ],
+                                      borderRadius: BorderRadius.circular(
+                                        ShSharedTokens.composeRadius,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: ShIcon(
+                                      ShIconName.plus,
+                                      size: 17,
+                                      strokeWidth: 2.5,
+                                      color: c.tokens.onAccent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        onPressed: () => compose(c),
-                        icon: const Icon(Icons.add),
-                      ),
+                        for (final i in visible.where((i) => i >= 2)) tab(i),
+                      ],
                     ),
-                  for (final i in visible.where((i) => i >= 2)) tab(i),
-                ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -996,4 +1160,205 @@ class _Dock extends StatelessWidget {
       );
     },
   );
+}
+
+class ShMenuButton extends StatelessWidget {
+  const ShMenuButton({super.key, this.glass = false});
+  final bool glass;
+  @override
+  Widget build(BuildContext c) {
+    void open() => c
+        .findAncestorStateOfType<_DockState>()
+        ?.scaffold
+        .currentState
+        ?.openDrawer();
+    final label = MaterialLocalizations.of(c).openAppDrawerTooltip;
+    const icon = ShIcon(ShIconName.menu, size: 19);
+    return glass
+        ? ShGlassButton(icon, label, open)
+        : ShNavButton(icon, label, open);
+  }
+}
+
+class ShSidebarDrawer extends StatelessWidget {
+  const ShSidebarDrawer({super.key});
+  @override
+  Widget build(BuildContext c) {
+    final s = c.session;
+    final school = s.currentSchool;
+    // Only project registered, permitted entries. Shared destinations can be
+    // exposed by several slots with different presentation metadata.
+    final entries = c.distinctEntries(const [
+      MobileSlot.profileIdentity,
+      MobileSlot.meSummary,
+      MobileSlot.profileServices,
+      MobileSlot.homeServices,
+    ]);
+    void closeThen(VoidCallback action) {
+      Scaffold.of(c).closeDrawer();
+      action();
+    }
+
+    Widget shortcut(
+      String route,
+      ShIconName icon, {
+      String? title,
+      Map<String, String> params = const {},
+    }) => ShCompactRow(
+      title ?? c.title(route),
+      icon: icon,
+      onTap: () => closeThen(() => c.visit(route, params)),
+    );
+    Widget circle(String route, ShIconName icon, String label) => Expanded(
+      child: InkWell(
+        onTap: () => closeThen(() => c.visit(route)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: c.surface,
+                boxShadow: c.tokens.shadowCard,
+              ),
+              child: ShIcon(icon, size: 18),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Drawer(
+      width: (MediaQuery.sizeOf(c).width * .8).clamp(0, 310),
+      backgroundColor: c.tokens.bg,
+      elevation: 0,
+      shape: const RoundedRectangleBorder(),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  children: [
+                    ShCard(
+                      Row(
+                        spacing: 8,
+                        children: [
+                          const ShIconTile(
+                            ShIconName.bookOpen,
+                            size: 32,
+                            filled: true,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  c.tr('brand.name'),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                Text(
+                                  school?.name ?? c.tr('home.chooseSchool'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(c).textTheme.labelSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: MediaQuery.sizeOf(c).width * .26,
+                            ),
+                            child: ShMicroTag(
+                              c.tr('mobile.switchSchool'),
+                              tone: ShTone.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                      onTap: () {
+                        final host = Scaffold.of(c);
+                        closeThen(() => ShSchoolPickerSheet.open(host.context));
+                      },
+                    ),
+                    if (entries.isNotEmpty)
+                      ShSectionGroup([
+                        for (final e in entries)
+                          ShCompactRow(
+                            c.slotTitle(e),
+                            icon: e.icon.glyph,
+                            trailing: e.badgeKey == null
+                                ? null
+                                : Flexible(child: c.slotBadge(e)),
+                            onTap: () =>
+                                closeThen(() => c.visit(e.route, e.params)),
+                          ),
+                      ]),
+                    ShSectionGroup([
+                      if (c.enabled('schedule'))
+                        shortcut('schedule', ShIconName.calendarDays),
+                      if (c.enabled('drafts'))
+                        shortcut(
+                          'drafts',
+                          ShIconName.penLine,
+                          title: c.tr('me.reviews'),
+                          params: {'tab': 'published'},
+                        ),
+                      if (c.enabled('resources'))
+                        shortcut('resources', ShIconName.folderOpen),
+                      if (c.enabled('favorites'))
+                        shortcut('favorites', ShIconName.bookmark),
+                      if (c.enabled('wiki'))
+                        shortcut('wiki', ShIconName.bookOpen),
+                    ]),
+                    ShSectionGroup(
+                      preferenceRows(c),
+                      indent: ShCompactRow.titleInset,
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  if (c.enabled('schedule'))
+                    circle(
+                      'schedule',
+                      ShIconName.calendarDays,
+                      c.tr('mobile.timetable'),
+                    ),
+                  if (c.enabled('feedback'))
+                    circle(
+                      'feedback',
+                      ShIconName.circleQuestionMark,
+                      c.tr('mobile.help'),
+                    )
+                  else
+                    circle(
+                      'portal',
+                      ShIconName.circleQuestionMark,
+                      c.title('portal'),
+                    ),
+                  circle('settings', ShIconName.settings, c.title('settings')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

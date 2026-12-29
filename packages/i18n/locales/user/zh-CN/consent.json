@@ -8,5 +8,7 @@
   "consent.submit": "同意并继续",
   "consent.title": "使用条款",
   "consent.version": "版本 {version}",
-  "consent.documents.privacy": "隐私政策"
+  "consent.documents.privacy": "隐私政策",
+  "consent.accepted": "已同意",
+  "consent.pending": "待同意"
 }

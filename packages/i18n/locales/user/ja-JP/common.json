@@ -48,5 +48,12 @@
   "common.delete": "削除",
   "common.remove": "取り除く",
   "capability.overview": "運営概要",
-  "common.taskReceipt": "上の受付番号を控えてください。審査結果はメッセージでお知らせします。"
+  "common.taskReceipt": "上の受付番号を控えてください。審査結果はメッセージでお知らせします。",
+  "common.justNow": "たった今",
+  "common.minutesAgo": "{count} 分前",
+  "common.hoursAgo": "{count} 時間前",
+  "common.yesterday": "昨日",
+  "common.applyFilters": "適用",
+  "common.showPassword": "パスワードを表示",
+  "common.hidePassword": "パスワードを隠す"
 }

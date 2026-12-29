@@ -182,6 +182,13 @@ it('keeps the course tree scoped and sends a typed, clearable category filter', 
     value: '2025',
     q: 'notes',
   })
+  const reads = requests.length
+  await page.perform('toggleFilters')
+  page.context!.fill({ category: '' })
+  await page.perform('category')
+  await page.perform('toggleFilters')
+  expect(requests).toHaveLength(reads)
+  expect(page.context!.form).toMatchObject({ category: 'cat', field: 'year', value: '2025' })
   await page.perform('batch')
   page.context!.fill({}, { f1: true })
   await page.perform('selection')

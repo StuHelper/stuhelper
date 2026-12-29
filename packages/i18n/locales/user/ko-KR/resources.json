@@ -66,5 +66,6 @@
   "resources.batchDownload": "일괄 다운로드",
   "resources.preview": "미리 보기",
   "resources.previousPage": "이전 페이지",
-  "resources.pageNumber": "페이지 번호"
+  "resources.pageNumber": "페이지 번호",
+  "resources.fileCount": "파일 {count}개"
 }

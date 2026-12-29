@@ -1,1 +1,1 @@
-<t-button style="direction: {{dir}};" wx:if="{{visible}}" size="small" variant="text" icon="secured" theme="primary" catch:tap="open">{{caption}}</t-button>
+<view class="moderate" wx:if="{{visible}}" style="direction: {{dir}};" aria-label="{{caption}}" aria-role="button" catchtap="open"><sh-icon name="ellipsis" size="{{18}}"/></view>

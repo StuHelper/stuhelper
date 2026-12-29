@@ -6,7 +6,7 @@
     <text wx:if="{{ready && !model.post}}" class="muted">{{msg['notifications.unavailable']}}</text>
     <view class="card" wx:if="{{ready && model.post}}">
       <view class="row">
-        <t-icon name="user-circle" size="22px"/>
+        <sh-icon name="userRound" size="{{22}}"/>
         <text wx:if="{{model.post.author.username}}" class="strong link" data-route="publicProfile" data-username="{{model.post.author.username}}" bindtap="link">{{model.displayName}}</text>
         <text wx:else class="strong">{{model.displayName}}</text>
         <text class="muted">{{model.date}}</text>
@@ -44,7 +44,7 @@
       </view>
       <view class="row" wx:if="{{!closing}}">
         <view wx:if="{{model.active}}" class="inline-meta"><t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button><text class="numbers">{{model.post.like_count}}</text></view>
-        <t-button wx:if="{{model.active && caps.favorites}}" icon="star" data-action="favorite" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button wx:if="{{model.active && caps.favorites}}" data-action="favorite" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="bookmark" size="{{16}}"/>{{msg['favorites.add']}}</view></t-button>
         <t-button wx:if="{{model.requestKind}}" data-action="flag" bind:tap="act" size="small">{{msg['resources.'+model.requestKind]}}</t-button>
       </view>
     </view>

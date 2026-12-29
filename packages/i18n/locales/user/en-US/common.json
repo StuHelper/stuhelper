@@ -48,5 +48,12 @@
   "common.delete": "Delete",
   "common.remove": "Remove",
   "capability.overview": "Admin Overview",
-  "common.taskReceipt": "Keep the reference number above. We’ll send you a message with the outcome."
+  "common.taskReceipt": "Keep the reference number above. We’ll send you a message with the outcome.",
+  "common.justNow": "Just now",
+  "common.minutesAgo": "{count} min ago",
+  "common.hoursAgo": "{count} h ago",
+  "common.yesterday": "Yesterday",
+  "common.applyFilters": "Apply filters",
+  "common.showPassword": "Show password",
+  "common.hidePassword": "Hide password"
 }

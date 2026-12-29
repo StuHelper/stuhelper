@@ -1,1 +1,22 @@
-/* Shared layout in app.wxss. */
+.sh-page > .inbox { padding: 0 0 var(--safe-bottom); gap: 0; }
+.u-tabs { padding-inline: var(--space-page); gap: 15px; }
+.u-tabs .tab { font-size: 12.5px; }
+.filters, .footer { padding: 6px var(--space-page); flex-wrap: wrap; }
+.section-label { padding: 7px var(--space-page) 4px; color: var(--label-3); }
+.msg-quick-row, .msg-conv-row, .inbox > .strip { background: var(--surface); }
+.msg-quick-row .shortcut { gap: 6px; font-size: 12px; font-weight: 400; }
+.msg-quick-row .shortcut.link { font-weight: 500; }
+.msg-conv-row { gap: 0; }
+.msg-conv-row + .msg-conv-row {
+  background-image: linear-gradient(var(--separator),var(--separator));
+  background-position: right top;
+  background-size: calc(100% - 69px) 0.5px;
+  background-repeat: no-repeat;
+}
+.rtl .msg-conv-row + .msg-conv-row { background-position: left top; }
+.notification .group-row { padding-inline-end: 0; }
+.notification .row { padding-inline: var(--space-page); }
+.subject { font-size: 14px; font-weight: 400; }
+.unread .subject { font-weight: 500; }
+.unread-dot { position: absolute; top: 0; inset-inline-end: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--c-red); }
+.more { color: var(--label-2); padding: 10px; }

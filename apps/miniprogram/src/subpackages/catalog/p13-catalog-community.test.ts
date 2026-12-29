@@ -521,7 +521,7 @@ it('allows deleting an unavailable draft from its read-only editor', async () =>
 it('keeps counters and resource links inline and points to the complete group directory', () => {
   expect(wxml('catalog')).toMatch(/class="inline-meta [^"]*"[^>]*data-route="resources"/)
   expect(wxml('subject')).toMatch(/class="inline-meta [^"]*"[^>]*data-route="resources"/)
-  expect(wxml('catalog')).toMatch(/class="inline-meta [^"]*"><t-icon name="thumb-up".*name="chat"/)
+  expect(wxml('catalog')).toMatch(/class="inline-meta [^"]*"><sh-icon name="thumbsUp".*name="messageCircle"/)
   expect(wxml('feed')).toMatch(/data-route="groups".*groups.viewAll/)
 })
 

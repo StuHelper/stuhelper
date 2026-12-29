@@ -5,8 +5,174 @@ import 'recent_courses.dart';
 String searchText(String input) =>
     String.fromCharCodes(input.trim().runes.take(200));
 
+Widget directoryLink(
+  BuildContext c,
+  BuildContext sheet,
+  String name,
+  ShIconName icon, [
+  Map<String, String> params = const {},
+]) => ShCompactRow(
+  name == 'recentCourses' ? c.tr('browse.recentlyViewed') : c.title(name),
+  icon: icon,
+  onTap: () {
+    Navigator.pop(sheet);
+    if (c.mounted) c.visit(name, params);
+  },
+);
+
+List<Widget> studyLinks(BuildContext c, BuildContext sheet) => [
+  if (c.enabled('compare') && c.enabled('courses'))
+    directoryLink(c, sheet, 'compare', ShIconName.arrowLeftRight),
+  if (c.enabled('schedule'))
+    directoryLink(c, sheet, 'schedule', ShIconName.calendarDays),
+  if (c.allowed('notifications'))
+    directoryLink(c, sheet, 'notifications', ShIconName.bell),
+  if (c.enabled('recentCourses'))
+    directoryLink(c, sheet, 'recentCourses', ShIconName.history),
+  if (c.enabled('wiki')) directoryLink(c, sheet, 'wiki', ShIconName.bookOpen),
+];
+
+class DirectoryHeader extends StatelessWidget {
+  const DirectoryHeader({
+    super.key,
+    required this.field,
+    this.tabs,
+    required this.sort,
+    required this.sorts,
+    required this.onSort,
+    required this.open,
+    this.count = 0,
+    this.total,
+  });
+  final Widget field;
+  final Widget? tabs;
+  final String sort;
+  final Map<String, String> sorts;
+  final ValueChanged<String> onSort;
+  final VoidCallback open;
+  final int count;
+  final int? total;
+  @override
+  Widget build(BuildContext c) {
+    return Material(
+      color: c.surface,
+      child: Column(
+        children: [
+          if (tabs != null)
+            ShNav(
+              tabs!,
+              hairline: false,
+              leading: c.enabled('schedule')
+                  ? TextButton(
+                      key: const ValueKey('study-schedule-pill'),
+                      onPressed: () => c.visit('schedule'),
+                      style: TextButton.styleFrom(
+                        backgroundColor: c.soft,
+                        foregroundColor: c.accent,
+                        minimumSize: const Size(0, 24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 3,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 3,
+                        children: [
+                          const ShIcon(ShIconName.calendarDays, size: 12),
+                          Flexible(
+                            child: Text(
+                              c.tr('mobile.timetable'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : null,
+              actions: [
+                if (c.enabled('compare') && c.enabled('courses'))
+                  ShNavButton(
+                    const ShIcon(ShIconName.arrowLeftRight, size: 17),
+                    c.title('compare'),
+                    () => c.visit('compare'),
+                  ),
+                ShFilterButton(count, open, compact: true),
+              ],
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              tabs == null ? 0 : 12,
+              5,
+              tabs == null ? 0 : 12,
+              0,
+            ),
+            child: Row(
+              spacing: 5,
+              children: [
+                Expanded(child: field),
+                if (tabs == null) ShFilterButton(count, open, compact: true),
+              ],
+            ),
+          ),
+          if (sorts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(
+                spacing: 10,
+                children: [
+                  Expanded(
+                    child: ShFilterChipBar(
+                      {
+                        if (sorts.containsKey('reviews'))
+                          'reviews': c.tr('mobile.popular'),
+                        if (sorts.containsKey('recommend'))
+                          'recommend': c.tr('mobile.byRating'),
+                        for (final item in sorts.entries)
+                          if (!{'reviews', 'recommend'}.contains(item.key))
+                            item.key: item.value,
+                      },
+                      sort,
+                      onSort,
+                      sort: true,
+                    ),
+                  ),
+                  if (total != null)
+                    Text(
+                      '$total',
+                      style: TextStyle(
+                        color: c.tokens.label3,
+                        fontSize: 11.5,
+                        fontFeatures: tabular,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          const ShHairline(),
+        ],
+      ),
+    );
+  }
+}
+
 class CatalogDirectory extends StatefulWidget {
-  const CatalogDirectory({super.key, required this.teachers, this.query});
+  const CatalogDirectory({
+    super.key,
+    required this.teachers,
+    this.query,
+    this.searchField,
+    this.tabs,
+    this.revision = 0,
+  });
+  final Widget? searchField, tabs;
+  final int revision;
   final bool teachers;
   // The study tab supplies its shared search field. Standalone routes own theirs.
   final String? query;
@@ -16,12 +182,14 @@ class CatalogDirectory extends StatefulWidget {
 
 class _CatalogDirectoryState extends State<CatalogDirectory> {
   late String query = context.param('q');
-  String sort = 'name',
+  int? total;
+  Object? countScope;
+  late String sort = widget.tabs == null ? 'name' : 'reviews',
       campus = '',
       department = '',
       category = '',
       nature = '';
-  bool expanded = false;
+
   @override
   Widget build(BuildContext c) {
     final q = searchText(widget.query ?? query);
@@ -32,7 +200,7 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
       department,
       category,
       nature,
-    ].any((v) => v.isNotEmpty);
+    ].where((v) => v.isNotEmpty).length;
     final sorts = {
       'name': c.tr('browse.byName'),
       if (!teacher) 'code': c.tr('catalog.byCode'),
@@ -43,84 +211,116 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
       },
     };
     final activeSort = sorts.containsKey(sort) ? sort : 'name';
-    return slivers([
-      if (widget.query == null)
-        box(
-          ShSearchField(initial: q, onSubmit: (v) => setState(() => query = v)),
-        ),
-      box(
-        Row(
+    Future<void> open() async {
+      var nextCampus = campus,
+          nextDepartment = department,
+          nextCategory = category,
+          nextNature = nature;
+      final applied = await ShFilterSheet.open(
+        c,
+        reset: () {
+          nextCampus = nextDepartment = nextCategory = nextNature = '';
+        },
+        builder: (sheet, set) => Column(
           children: [
-            IconButton(
-              tooltip: c.tr('common.filters'),
-              isSelected: expanded || filtered,
-              icon: const Icon(Icons.filter_list),
-              onPressed: () => setState(() => expanded = !expanded),
-            ),
-            Expanded(
-              child: widget.query == null
-                  ? Choice(
-                      c.tr('browse.sort'),
-                      activeSort,
-                      sorts,
-                      (v) => setState(() => sort = v),
-                    )
-                  : ShPillBar(
-                      sorts,
-                      activeSort,
-                      (v) => setState(() => sort = v),
+            Load(
+              () async {
+                final data = await c.session.api.getSchool(school: school);
+                if (data.slug != school) throw const FormatException();
+                return data;
+              },
+              (data, _) => Column(
+                children: [
+                  if (data.campuses.isNotEmpty)
+                    ShSelectRow(c.tr('catalog.campus'), nextCampus, {
+                      '': c.tr('catalog.allCampuses'),
+                      for (final item in data.campuses) item.slug: item.name,
+                    }, (v) => set(() => nextCampus = v)),
+                  if (data.departments.isNotEmpty)
+                    ShSelectRow(
+                      c.tr('academic.directory.department'),
+                      nextDepartment,
+                      {
+                        '': c.tr('common.all'),
+                        for (final item in data.departments) item.id: item.name,
+                      },
+                      (v) => set(() => nextDepartment = v),
                     ),
+                  if (!teacher && data.categories.isNotEmpty)
+                    ShSelectRow(
+                      c.tr('academic.directory.category'),
+                      nextCategory,
+                      {
+                        '': c.tr('common.all'),
+                        for (final item in data.categories) item.id: item.name,
+                      },
+                      (v) => set(() => nextCategory = v),
+                    ),
+                  if (!teacher && data.natures.isNotEmpty)
+                    ShSelectRow(c.tr('academic.directory.nature'), nextNature, {
+                      '': c.tr('common.all'),
+                      for (final item in data.natures) item.id: item.name,
+                    }, (v) => set(() => nextNature = v)),
+                ],
+              ),
+              key: ValueKey(school),
             ),
+            if (widget.tabs != null) ...studyLinks(c, sheet),
           ],
         ),
+      );
+      if (mounted && applied) {
+        setState(() {
+          campus = nextCampus;
+          department = nextDepartment;
+          category = nextCategory;
+          nature = nextNature;
+        });
+      }
+    }
+
+    final denialEpoch = c.session.denialEpoch;
+    final scope = (
+      school,
+      q,
+      teacher,
+      activeSort,
+      widget.revision,
+      campus,
+      department,
+      category,
+      nature,
+      denialEpoch,
+    );
+    if (scope != countScope) {
+      countScope = scope;
+      total = null;
+    }
+    return slivers([
+      PinnedHeaderSliver(
+        child: DirectoryHeader(
+          field:
+              widget.searchField ??
+              ShSearchField(
+                initial: q,
+                onSubmit: (v) => setState(() => query = v),
+              ),
+          tabs: widget.tabs,
+          sort: activeSort,
+          sorts: sorts,
+          onSort: (v) => setState(() => sort = v),
+          open: open,
+          count: filtered,
+          total: total,
+        ),
       ),
-      if (expanded)
-        box(
-          Load(
-            () async {
-              final data = await c.session.api.getSchool(school: school);
-              if (data.slug != school) throw const FormatException();
-              return data;
-            },
-            (data, _) => StackList([
-              if (data.campuses.isNotEmpty)
-                Choice(c.tr('catalog.campus'), campus, {
-                  '': c.tr('catalog.allCampuses'),
-                  for (final item in data.campuses) item.slug: item.name,
-                }, (v) => setState(() => campus = v)),
-              if (data.departments.isNotEmpty)
-                Choice(c.tr('academic.directory.department'), department, {
-                  '': c.tr('common.all'),
-                  for (final item in data.departments) item.id: item.name,
-                }, (v) => setState(() => department = v)),
-              if (!teacher && data.categories.isNotEmpty)
-                Choice(c.tr('academic.directory.category'), category, {
-                  '': c.tr('common.all'),
-                  for (final item in data.categories) item.id: item.name,
-                }, (v) => setState(() => category = v)),
-              if (!teacher && data.natures.isNotEmpty)
-                Choice(c.tr('academic.directory.nature'), nature, {
-                  '': c.tr('common.all'),
-                  for (final item in data.natures) item.id: item.name,
-                }, (v) => setState(() => nature = v)),
-            ]),
-            key: ValueKey(school),
-          ),
-        ),
-      if (filtered)
-        box(
-          TextButton(
-            onPressed: () =>
-                setState(() => campus = department = category = nature = ''),
-            child: Text(c.tr('common.clearFilters')),
-          ),
-        ),
       KeyedSubtree(
         key: ValueKey((
           school,
           q,
           teacher,
           activeSort,
+          widget.revision,
           campus,
           department,
           category,
@@ -129,6 +329,14 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
         child: directoryRows(
           c,
           teachers: teacher,
+          onTotal: (value) {
+            if (mounted &&
+                c.session.denialEpoch == denialEpoch &&
+                scope == countScope &&
+                total != value) {
+              setState(() => total = value);
+            }
+          },
           query: q,
           sort: activeSort,
           campus: campus.isEmpty ? null : campus,
@@ -191,7 +399,7 @@ class _CatalogSearchState extends State<CatalogSearch> {
         Row(
           children: [
             IconButton(
-              icon: const Icon(Icons.filter_list),
+              icon: const ShIcon(ShIconName.slidersHorizontal),
               tooltip: c.tr('common.filters'),
               isSelected: showScope || school.isNotEmpty,
               onPressed: () => setState(() => showScope = !showScope),
@@ -311,7 +519,6 @@ class _CatalogSearchState extends State<CatalogSearch> {
             caption: [
               kinds[hit.kind.value],
               hit.school,
-              hit.shortCode,
               hit.code,
               if (hit.kind == SearchHitKind.post && hit.title != null)
                 c.tr('community.${hit.title}')

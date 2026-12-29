@@ -314,6 +314,7 @@ void main() {
       await tester.pumpAndSettle();
       final signed = find.byType(SwitchListTile);
       await tester.ensureVisible(signed);
+      await tester.pumpAndSettle();
       await tester.tap(signed);
       await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(signed).value, isTrue);
@@ -356,6 +357,7 @@ void main() {
       expect((profileReads, composerReads), (1, 2));
       expect(tester.widget<SwitchListTile>(signed).value, isFalse);
       await tester.ensureVisible(signed);
+      await tester.pumpAndSettle();
       await tester.tap(signed);
       await tester.pumpAndSettle();
       expect(tester.widget<SwitchListTile>(signed).value, isTrue);

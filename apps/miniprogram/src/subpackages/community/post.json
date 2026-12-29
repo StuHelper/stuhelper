@@ -4,7 +4,6 @@
     "t-cell": "tdesign-miniprogram/cell/cell",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
     "t-form": "tdesign-miniprogram/form/form",
-    "t-icon": "tdesign-miniprogram/icon/icon",
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-radio-group": "tdesign-miniprogram/radio-group/radio-group",
     "t-switch": "tdesign-miniprogram/switch/switch",

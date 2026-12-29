@@ -98,14 +98,30 @@ export function slotEntries(slot: MobileSlot) {
       value: e.route,
       name: t(e.labelKey ?? meta(e.route)!.title),
       icon: mobileIcons[e.icon],
+      ...(e.shortLabelKey ? { shortName: t(e.shortLabelKey) } : {}),
+      ...(e.subtitleKey ? { subtitle: t(e.subtitleKey) } : {}),
       params: e.params,
     }))
 }
+export function homeServices() {
+  const links = [
+    ...slotEntries('home.services'),
+    ...(enabled('compare') ? [{ value: 'compare', name: t('mobile.compare'), icon: 'arrowLeftRight' }] : []),
+    ...(enabled('wiki') ? [{ value: 'wiki', name: t('search.kinds.wiki'), icon: 'bookOpen' }] : []),
+    ...(enabled('groups') ? [{ value: 'groups', name: t('groups.title'), icon: 'usersRound' }] : []),
+    ...(enabled('campusDirectory')
+      ? [{ value: 'campusDirectory', name: t('mobile.directory'), icon: 'mapPin' }]
+      : []),
+    ...(enabled('recent') ? [{ value: 'recent', name: t('browse.recentlyViewed'), icon: 'history' }] : []),
+  ]
+  return links.map((item, i) => ({ ...item, tone: ['blue', 'purple', 'orange', 'green'][i % 4] }))
+}
+
 export function creationActions() {
   if (session.principal?.closure_effective_at) return []
   return [
     ...(enabled('publish')
-      ? [{ value: 'publish', name: t('compose.post'), icon: mobileIcons.message }]
+      ? [{ value: 'publish', name: t('compose.post'), icon: 'feather' }]
       : []),
     ...(enabled('editor') && has('catalog')
       ? [

@@ -12,6 +12,7 @@ export 'core/extensions.dart'
         NativeBinaryEndpointSpec,
         StuHelperNativeExtension,
         NativeSlotEntry,
+        NativeSlotStatus,
         MobileIcon,
         MobileSlot,
         createStuHelperApp,
@@ -20,7 +21,12 @@ export 'core/extensions.dart'
 void main() => runApp(createStuHelperApp());
 
 class StuHelperApp extends ConsumerStatefulWidget {
-  const StuHelperApp({super.key, this.extensions = const []});
+  const StuHelperApp({
+    super.key,
+    this.extensions = const [],
+    this.clock = DateTime.now,
+  });
+  final DateTime Function() clock;
   final List<StuHelperNativeExtension> extensions;
   @override
   ConsumerState<StuHelperApp> createState() => _AppState();
@@ -43,6 +49,7 @@ class _AppState extends ConsumerState<StuHelperApp> {
         : ref.watch(extensionsProvider);
     return AppScope(
       session: s,
+      clock: widget.clock,
       extensions: extensions,
       child: ListenableBuilder(
         listenable: Listenable.merge([s.navigation, s.locale, s.theme]),

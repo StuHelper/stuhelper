@@ -54,7 +54,7 @@ Widget _coursePicker(
     subtitle: Text(
       name ?? course ?? c.tr(optional ? 'common.all' : 'common.choose'),
     ),
-    trailing: const Icon(Icons.search),
+    trailing: const ShIcon(ShIconName.search),
     onTap: () => panel(
       c,
       c.tr('browse.searchCourses'),
@@ -378,6 +378,73 @@ class _BrowseState extends State<_Browse> {
   }
 }
 
+class ResourceCard extends StatelessWidget {
+  const ResourceCard(
+    this.resource,
+    this.open, {
+    super.key,
+    this.menu,
+    this.favoriteButton,
+    this.preview = false,
+  });
+  final Resource resource;
+  final VoidCallback open;
+  final Widget? menu, favoriteButton;
+  final bool preview;
+  @override
+  Widget build(BuildContext c) {
+    final v = resource.version;
+    final total = v.files.fold<int>(0, (n, f) => n + f.sizeBytes);
+    return InkWell(
+      onTap: open,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Row(
+          spacing: 9,
+          children: [
+            ShFileThumb(v.files),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 0,
+                children: [
+                  Text(
+                    v.title,
+                    maxLines: preview ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(c).textTheme.titleMedium
+                        ?.copyWith(fontSize: 13.5, height: 1.3),
+                  ),
+                  Text(
+                    [
+                      resource.courseName,
+                      if (v.files.isNotEmpty)
+                        '\u2066${formatBytes(total)}\u2069',
+                      c.tr('resources.fileCount', {'count': v.files.length}),
+                      if (!preview) ...[?resource.uploader, ...?v.tags],
+                    ].where((s) => s.isNotEmpty).join(' · '),
+                    style: Theme.of(c).textTheme.bodySmall?.copyWith(
+                      fontFeatures: tabular,
+                      fontSize: 11.5,
+                      color: c.tokens.label3,
+                    ),
+                    maxLines: preview ? 1 : 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            if (preview)
+              ShIcon(ShIconName.chevronRight, size: 14, color: c.tokens.label3),
+            ?favoriteButton,
+            ?menu,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 // Reuse the same lazy, owner-viewport list for the course tab and the directory.
 Widget resourceRows(
   BuildContext c, {
@@ -446,24 +513,36 @@ Widget resourceRows(
         if (c.mounted && mine) refresh();
       }
 
+      if (!mine &&
+          sort != null &&
+          selected == null &&
+          reset == null &&
+          group == null) {
+        return ResourceCard(
+          r,
+          () => visit(false),
+          menu: moderationMenu(c, r, refresh),
+          favoriteButton: c.allowed('favorites') && !c.session.closing
+              ? favorite(c, 'resource', r.id, compact: true)
+              : null,
+        );
+      }
       return StackList([
         if (heading != null)
           Text(
             heading.isEmpty ? c.tr('common.notProvided') : heading,
             style: Theme.of(c).textTheme.titleMedium,
           ),
-        ShCard(
+        ShFeedRow(
           StackList([
-            ShCompactRow(
-              v.title,
-              icon: Icons.description_outlined,
-              caption: [
-                r.courseName,
-                r.uploader ?? c.tr('common.unknown'),
-                ...?v.tags,
-              ].join(' · '),
-              trailing: moderationMenu(c, r, refresh),
-              onTap: () => visit(mine),
+            ResourceCard(
+              r,
+              () => visit(mine),
+              menu: moderationMenu(c, r, refresh),
+              favoriteButton:
+                  !mine && c.allowed('favorites') && !c.session.closing
+                  ? favorite(c, 'resource', r.id, compact: true)
+                  : null,
             ),
             if (mine) ...[
               Text('${c.tr(_stateKey(r))} · ${v.versionNo}'),
@@ -474,30 +553,44 @@ Widget resourceRows(
                 maxLines: 3,
                 overflow: TextOverflow.ellipsis,
               ),
-            for (final file in v.files)
-              if (selected != null && _deliverable(r) && !_locked(r))
-                CheckboxListTile(
-                  value: selected.containsKey(file.id),
-                  title: Text(file.displayName),
-                  subtitle: Text('${file.sizeBytes} B'),
-                  onChanged: (on) => toggle!(file, on == true),
-                )
-              else
-                Text('${file.displayName} · ${file.sizeBytes} B'),
-            Wrap(
-              children: [
-                if (mine) ...[
+            if (selected != null || mine || reset != null)
+              for (final file in v.files)
+                if (selected != null && _deliverable(r) && !_locked(r))
+                  CheckboxListTile(
+                    value: selected.containsKey(file.id),
+                    title: Text(file.displayName),
+                    subtitle: Text(
+                      formatBytes(file.sizeBytes),
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(fontFeatures: tabular),
+                    ),
+                    onChanged: (on) => toggle!(file, on == true),
+                  )
+                else
+                  Text(
+                    '${file.displayName} · \u2066${formatBytes(file.sizeBytes)}\u2069',
+                    style: Theme.of(c).textTheme.bodySmall
+                        ?.copyWith(fontFeatures: tabular),
+                  ),
+            if (mine)
+              Wrap(
+                children: [
                   if (r.state == 'published')
                     Run(c.tr('resources.published'), () => visit(false)),
                   ..._ownerActions(c, r, refresh, onDelete: refresh),
-                ] else if (c.allowed('favorites') && !c.session.closing)
-                  favorite(c, 'resource', r.id),
-              ],
-            ),
+                ],
+              ),
           ]),
         ),
       ]);
     },
+    grouped:
+        !mine &&
+        sort != null &&
+        selected == null &&
+        reset == null &&
+        group == null,
+    indent: 55,
     key: ValueKey((
       mine,
       slug,
@@ -520,7 +613,7 @@ Widget resourceRows(
           'course': ?courseId,
           if (query.isNotEmpty) 'q': query,
         }),
-        icon: const Icon(Icons.tune),
+        icon: const ShIcon(ShIconName.slidersHorizontal),
         label: Text("${c.tr('resources.title')} · ${c.tr('common.filters')}"),
       ),
     ),

@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpError } from '@stuhelper/client-core'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
-import type { screen } from '../runtime/page'
+import type { Binding, screen } from '../runtime/page'
 import type { Schema } from '../runtime/session'
 import styles from '../app.wxss?raw'
 import auth from './auth.wxml?raw'
 import discover from './discover.wxml?raw'
+import feed from './feed.wxml?raw'
+import catalog from './catalog.wxml?raw'
+import groups from '../subpackages/community/groups.wxml?raw'
 import me from './me.wxml?raw'
 import status from '../components/status.wxml?raw'
 import settings from '../subpackages/account/settings.wxml?raw'
@@ -61,7 +64,7 @@ async function mount(
   capabilities: string[] = [],
   principal: Schema['Principal'] | null = member,
 ) {
-  const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
+  const register = vi.fn<(options: ReturnType<typeof screen> & Binding) => void>()
   const requests: WechatRequestOptions[] = []
   vi.stubGlobal('Page', register)
   vi.stubGlobal('getCurrentPages', () => [])
@@ -147,10 +150,11 @@ it.each(['first', 'together'])('keeps the original actionable home denial (%s)',
     loadState: 'error',
     unread: 3,
     unreadKnown: true,
+    eligibility: true,
     errorAction: { route: 'sampleAction', label: t('common.confirm'), params: { school: 'east' } },
     model: {
       links: expect.arrayContaining([
-        expect.objectContaining({ value: 'groups', name: t('groups.viewAll') }),
+        expect.objectContaining({ value: 'groups', name: t('groups.title') }),
       ]),
     },
   })
@@ -182,21 +186,26 @@ it('waits for a later refusal even when another home section has already failed 
   page.onUnload()
 })
 
-it('prefers a business error to an offline sibling and preserves a lone transport error', async () => {
-  const { state, page, t, next } = await home()
+it('keeps separate business and transport errors and retries just the failed section', async () => {
+  const { state, page, t, next, session } = await home()
   const schedule = await next('/next-class-day')
   schedule.fail({ errMsg: 'offline' })
   respond(await next('/courses'), { code: 'invalid' }, 422)
   respond(await next('/posts'), { items: [] })
   await flush()
-  expect(state).toMatchObject({ ready: false, error: t('error.invalid') })
-  page.retry()
-  const retry = await next('/next-class-day', 1)
-  retry.fail({ errMsg: 'offline' })
-  respond(await next('/courses', 1), { items: [] })
-  respond(await next('/posts', 1), { items: [] })
-  await flush()
-  expect(state).toMatchObject({ ready: false, error: t('error.network') })
+  expect(state).toMatchObject({
+    ready: true, error: '',
+    model: { scheduleError: t('error.network'), coursesError: t('error.invalid'), postsError: '' },
+  })
+  const retry = page.perform('retrySection', { section: 'schedule' })
+  respond(await next('/next-class-day', 1), day)
+  await retry
+  expect(state.model).toMatchObject({ state: 'empty', scheduleError: '', coursesError: t('error.invalid') })
+  session.capabilities = []
+  await page.perform('load')
+  expect(state.model).toMatchObject({
+    scheduleError: '', coursesError: '', resourcesError: '', postsError: '',
+  })
   page.onUnload()
 })
 
@@ -234,14 +243,77 @@ it('ignores a delayed denial body and stale results after switching schools', as
   page.onUnload()
 })
 
-it('gates the whole schedule, unread count and error action in the home template', () => {
-  const hero = discover.match(/<view [^>]*class="hero"[^>]*>/)?.[0]
-  expect(hero).toContain('ready && !error')
-  expect(discover).toContain('unreadKnown && unread')
+it('keeps a completed schedule visible when the community request fails', async () => {
+  const { state, page, next, reads, t } = await home()
+  respond(await next('/next-class-day'), day)
+  respond(await next('/courses'), { items: [] })
+  const posts = await next('/posts')
+  await flush()
+  expect(state).toMatchObject({ loading: true, model: { state: 'empty' } })
+  posts.fail({ errMsg: 'offline' })
+  await flush()
+  expect(state).toMatchObject({
+    ready: true, error: '', model: { state: 'empty', postsError: t('error.network') },
+  })
+  const retry = page.perform('retrySection', { section: 'posts' })
+  respond(await next('/posts', 1), { items: [] })
+  await retry
+  expect(reads('/next-class-day')).toHaveLength(1)
+  expect(state.model).toMatchObject({ postsError: '', state: 'empty' })
+  page.onUnload()
+})
+
+it('keeps stream notices within the page inset and separates gates from ordinary errors', () => {
+  for (const root of [discover, catalog, feed]) {
+    expect(root).toContain('stream-page')
+    expect(root).toContain('components/guest.wxml')
+    expect(root).toContain('components/status.wxml')
+  }
+  expect(styles).toMatch(/\.sh-page\s*>\s*\.stack\s*{[^}]*padding:\s*var\(--space-page\);/)
+  expect(styles).toMatch(/\.stream-page\s*>\s*\.card\.error,\s*\.stream-page\s*>\s*\.notice\s*{\s*margin:\s*2px 0 0;\s*}/)
+  expect(styles).not.toMatch(/\.stream-page\s+\.(?:card\.error|notice)\b/)
+  const gate = status.split('class="card error gate"')[1].split('<view class="card error"')[0]
+  expect(gate).toContain('name="shieldCheck"')
+  expect(gate).toContain('block theme="primary" bind:tap="runErrorAction"')
+  expect(gate).toContain('variant="text" bind:tap="retry"')
+  for (const root of [discover, feed]) {
+    expect(root).toMatch(/xhs-subtab [^>]*>\{\{item.label\}\}<view wx:if="\{\{form.channel===item.value\}\}" class="tab-mark"/)
+  }
+  expect(groups).toContain('icon-tile large tile-purple')
+  expect(groups).toContain('{{item.member_count}} / {{item.member_limit}}')
+})
+
+it('keeps the schedule gated, with no second unread banner', () => {
+  const hero = discover.match(/<view [^>]*class="matte-card timeline"[^>]*>/)?.[0]
+  expect(hero).toContain('!error && scheduleEnabled && !guest && !missingSchool && model.state')
+  expect(discover).not.toContain('unread')
+  expect(discover).toMatch(/class="verify-strip eligibility-banner"[\s\S]*bindtap="runErrorAction"/)
+  expect(discover).toContain("{{errorAction.message || msg['mobile.verifyTitle']}}")
+  expect(discover).toContain("{{errorAction.label || msg['mobile.verify']}}")
+  expect(discover).toContain('item.shortName || item.name')
+  expect(discover).toContain('data-route="portal" data-section="tools"')
+  expect(discover).not.toMatch(/model\.(additional|visits)|home\.entries/)
+  expect(auth).toContain(`type="{{model.showPassword?'text':'password'}}"`)
   expect(discover).toContain('inline-meta')
   expect(discover).toContain('components/status.wxml')
   expect(status).toContain('bind:tap="runErrorAction"')
   expect(status).toContain('{{errorAction.label}}')
+})
+
+it.each(['denied', 'background'] as const)('remasks the password when auth clears on %s', async (reason) => {
+  const { page, state, next } = await mount(() => import('./auth'), [], null)
+  respond(await next('/capabilities'), { enabled: ['auth.local'] })
+  await flush()
+  page.context!.fill({ password: 'test', bind: 'sample' })
+  await page.perform('togglePassword')
+  expect(state.model).toMatchObject({ showPassword: true })
+  const { clearViews } = await import('../runtime/session')
+  clearViews(reason)
+  expect(state.form).toMatchObject({ password: '', bind: '' })
+  expect(state.model).toMatchObject({ showPassword: false })
+  await page.perform('togglePassword')
+  expect(state.model).toMatchObject({ showPassword: true })
+  page.onUnload()
 })
 
 it('only reports disabled login after a successful capability read, with retry after a transport failure', async () => {
@@ -300,8 +372,8 @@ it('recovers just the visible scoped workbench after a favorites denial', async 
   expect(state.model).toMatchObject({ workbench: true, waiting: t('me.waiting', { count: 2 }) })
   expect(state.model).not.toHaveProperty('favorites')
   expect(reads('/favorites/items')).toHaveLength(1)
-  expect(me).toContain('class="muted handle"')
-  expect(me).toMatch(/<\/block>\s*<view [^>]*wx:if="{{model.workbench}}"/)
+  expect(me).toContain('class="hero-meta handle"')
+  expect(me).toMatch(/<view class="me-sheet" wx:if="{{active}}">\s*<view [^>]*wx:if="{{model.workbench}}"/)
   page.onUnload()
 })
 
@@ -415,13 +487,21 @@ it('reprojects real settings and keeps the visible section anchored without repl
     form: { locale: 'ar-EG', theme: 'dark' },
     model: {
       account: expect.arrayContaining([
-        expect.objectContaining({ value: 'devices', name: t('devices.title'), icon: 'mobile' }),
+        expect.objectContaining({ value: 'devices', name: t('devices.title'), icon: 'smartphone' }),
       ]),
       themes: expect.arrayContaining([{ value: 'dark', label: t('shell.themeDark') }]),
     },
   })
   expect(wx.pageScrollTo).toHaveBeenCalledWith({ scrollTop: 450, duration: 0 })
   expect(settings).not.toContain('<t-cell')
+  expect(settings).not.toContain('<t-radio-group')
+  await page.perform('choose', { field: 'theme' })
+  expect(state.model).toMatchObject({ choosing: 'theme' })
+  await page.perform('select', { field: 'theme', value: 'light' })
+  expect(state).toMatchObject({ theme: 'light', model: { choosing: '' } })
+  await page.perform('choose', { field: 'locale' })
+  await page.perform('select', { field: 'locale', value: 'zh-CN' })
+  expect(state).toMatchObject({ dir: 'ltr', model: { choosing: '', terms: t('consent.documents.terms').slice(1, -1) } })
   expect(requests).toHaveLength(0)
   page.onUnload()
 })
@@ -677,4 +757,98 @@ it('requires the live teacher short code and school and never substitutes a UUID
   expect(notificationTarget({ ...row, params: { school: 'bad/scope' } })).toBeUndefined()
   expect(notificationTarget({ ...row, params: {} })).toBeUndefined()
   expect(notificationTarget({ ...row, target_status: 'unavailable' })).toBeUndefined()
+})
+
+it('changes the inline home feed without reloading campus data or revealing anonymous authors', async () => {
+  const { page, state, next, reads } = await home()
+  respond(await next('/next-class-day'), day)
+  respond(await next('/courses'), { items: [] })
+  const post = {
+    id: 'one', short_code: '1234567890', channel: 'course', state: 'published',
+    body: 'A question', anonymous: true, anonymous_label: 'Anon', images: [],
+    author: { username: 'hidden' }, created_at: '2026-12-20T10:20:00Z',
+  }
+  const first = await next('/posts')
+  expect(new URL(first.url).searchParams.get('limit')).toBe('2')
+  respond(first, { items: [post, { ...post, id: 'two' }], next_cursor: 'preview' })
+  await flush()
+  expect(state.model).toMatchObject({ columns: [[0], [1]], more: false })
+  expect(JSON.stringify(state.model)).not.toContain('hidden')
+  const change = page.perform('mode', { value: 'explore' })
+  respond(await next('/community/meta'), { posts_enabled: true, extension_channels: [] })
+  const full = await next('/posts', 1)
+  expect(new URL(full.url).searchParams.get('limit')).toBe('20')
+  respond(full, { items: [post], next_cursor: 'next' })
+  await change
+  expect(state.model).toMatchObject({ more: true })
+  const append = page.perform('more')
+  const second = await next('/posts', 2)
+  expect(new URL(second.url).searchParams.get('cursor')).toBe('next')
+  respond(second, { items: [{ ...post, id: 'more' }] })
+  await append
+  expect(state.model).toMatchObject({ columns: [[0], [1]], more: false })
+  const filter = page.perform('channel', { value: 'campus' })
+  const filtered = await next('/posts', 3)
+  expect(new URL(filtered.url).searchParams.get('channel')).toBe('campus')
+  respond(filtered, { items: [] })
+  await filter
+  expect(reads('/community/meta')).toHaveLength(1)
+  expect(reads('/courses')).toHaveLength(1)
+  expect(reads('/next-class-day')).toHaveLength(1)
+  page.onUnload()
+})
+
+it('keeps guest discovery and the sidebar free of member reads, including during a challenge', async () => {
+  const { page, state, requests } = await mount(() => import('./discover'), ['community'], null)
+  const { currentTabHost, beginChallenge } = await import('../runtime/tab-host')
+  await flush()
+  await page.perform('mode', { value: 'explore' })
+  expect(state).toMatchObject({ guest: true, model: { items: [] } })
+  page.openSidebar()
+  expect(state.panel).toBe('sidebar')
+  expect(currentTabHost()?.hidden).toBe(true)
+  const finish = beginChallenge()
+  page.closeSidebar()
+  expect(state.panel).toBe('challenge')
+  finish()
+  expect(currentTabHost()?.hidden).toBe(false)
+  expect(requests).toHaveLength(0)
+  page.onUnload()
+})
+
+it('merges review and verification with separate cursors and only marks those two boxes read', async () => {
+  const { page, state, next, reads } = await mount(() => import('../subpackages/account/notifications'), ['notifications'])
+  const counts = { count: 9, by_box: { system: 5, interaction: 1, review: 1, verification: 2 } }
+  respond(await next('/preferences'), { revision: 1, like_enabled: true, reply_enabled: true })
+  respond(await next('/unread-count'), counts)
+  respond(await next('/notifications'), { items: [] })
+  await flush()
+  const checks = page.perform('selectBox', { box: 'checks' })
+  const base = { title_key: 'content.rejected', kind: 'business', target_status: 'unavailable', params: {} }
+  const review = await next('/notifications', 1)
+  const verification = await next('/notifications', 2)
+  expect(new URL(review.url).searchParams.get('box')).toBe('review')
+  expect(new URL(verification.url).searchParams.get('box')).toBe('verification')
+  respond(review, { items: [{ ...base, id: 'older', box: 'review', updated_at: '2026-12-20T02:00:00Z' }], next_cursor: 'reviews' })
+  respond(verification, { items: [{ ...base, id: 'newer', box: 'verification', updated_at: '2026-12-21T02:00:00Z' }] })
+  await checks
+  expect(state.model).toMatchObject({ byBox: { checks: 3 }, items: [{ id: 'newer' }, { id: 'older' }] })
+  const more = page.perform('more')
+  const remaining = await next('/notifications', 3)
+  expect(new URL(remaining.url).searchParams.get('cursor')).toBe('reviews')
+  respond(remaining, { items: [] })
+  await more
+  expect(reads('/notifications')).toHaveLength(4)
+  const mark = page.perform('all')
+  for (const [i, box] of ['review', 'verification'].entries()) {
+    const write = await next('/read-all', i)
+    expect(JSON.parse(new TextDecoder().decode(write.data))).toEqual({ box })
+    respond(write, {}, 204)
+  }
+  respond(await next('/unread-count', 1), { count: 6, by_box: { system: 5, interaction: 1 } })
+  respond(await next('/notifications', 4), { items: [] })
+  respond(await next('/notifications', 5), { items: [] })
+  await mark
+  expect(state.model).toMatchObject({ byBox: { checks: 0, system: 5 } })
+  page.onUnload()
 })

@@ -48,5 +48,12 @@
   "common.delete": "Удалить",
   "common.remove": "Убрать",
   "capability.overview": "Обзор",
-  "common.taskReceipt": "Сохраните указанный выше номер обращения. Результат проверки придёт в сообщении."
+  "common.taskReceipt": "Сохраните указанный выше номер обращения. Результат проверки придёт в сообщении.",
+  "common.justNow": "Только что",
+  "common.minutesAgo": "{count} мин назад",
+  "common.hoursAgo": "{count} ч назад",
+  "common.yesterday": "Вчера",
+  "common.applyFilters": "Применить",
+  "common.showPassword": "Показать пароль",
+  "common.hidePassword": "Скрыть пароль"
 }

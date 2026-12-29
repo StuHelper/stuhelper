@@ -52,17 +52,249 @@ Future<void> _openSchool(BuildContext c, String slug) async {
 Widget catalog(BuildContext c, {bool teachers = false}) =>
     CatalogDirectory(teachers: teachers);
 
-String _directoryRating(BuildContext c, int count, String recommendation) {
-  if (count == 0) return c.tr('browse.noReviews');
-  final reviews = c.tr('browse.reviewCount', {'p0': count});
-  final label = switch (recommendation) {
-    'strongly_recommended' => 'browse.levelStrongly',
-    'recommended' => 'browse.levelRecommended',
-    'average' => 'browse.levelAverage',
-    'not_recommended' => 'browse.levelNotRecommended',
-    _ => null,
-  };
-  return label == null ? reviews : '${c.tr(label)} · $reviews';
+class CourseRating extends StatelessWidget {
+  const CourseRating(
+    this.count,
+    this.tier, {
+    super.key,
+    this.compact = false,
+    this.preview = false,
+  });
+  final int count;
+  final String tier;
+  final bool compact, preview;
+  @override
+  Widget build(BuildContext c) {
+    final (key, tone) = switch (count > 0 ? tier : '') {
+      'strongly_recommended' => ('browse.levelStrongly', ShTone.success),
+      'recommended' => ('browse.levelRecommended', ShTone.warning),
+      'average' => ('browse.levelAverage', ShTone.neutral),
+      'not_recommended' => ('browse.levelNotRecommended', ShTone.danger),
+      _ => (count == 0 ? 'browse.noReviews' : null, ShTone.neutral),
+    };
+    final reviews = c.tr('browse.reviewCount', {'p0': count});
+    if (compact) {
+      return Container(
+        decoration: BoxDecoration(
+          color: c.tokens.fill,
+          borderRadius: BorderRadius.circular(30),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        child: Text(
+          [if (key != null) c.tr(key), if (count > 0) reviews].join(' · '),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w500,
+            fontFeatures: tabular,
+            color: count > 0 ? c.accent : c.secondary,
+          ),
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (key != null) ShMicroTag(c.tr(key), tone: tone),
+        if (count > 0 && !preview)
+          Text(
+            reviews,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              color: c.tokens.label3,
+              fontSize: 10.5,
+              fontFeatures: tabular,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _CourseRank extends StatelessWidget {
+  const _CourseRank(this.rank);
+  final int rank;
+  @override
+  Widget build(BuildContext c) => SizedBox(
+    width: 18,
+    child: Text(
+      '$rank',
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontFeatures: tabular,
+        fontWeight: rank <= 3 ? FontWeight.w600 : FontWeight.w500,
+        color: rank <= 3 ? c.tokens.cFlame : c.tokens.label3,
+      ),
+    ),
+  );
+}
+
+class CourseCard extends StatelessWidget {
+  const CourseCard(
+    this.course,
+    this.department,
+    this.open, {
+    super.key,
+    this.rank,
+    this.category,
+    this.preview = false,
+  });
+  final CourseItem course;
+  final String? department, category;
+  final VoidCallback open;
+  final int? rank;
+  final bool preview;
+  @override
+  Widget build(BuildContext c) {
+    final x = course;
+    final meta = TextStyle(
+      color: c.tokens.label3,
+      fontSize: 11.5,
+      height: 1.25,
+      fontFeatures: tabular,
+    );
+    final subtitle = [
+      if (!preview && x.credits != null)
+        c.tr('academic.subject.credits', {'credits': x.credits}),
+      if (department?.isNotEmpty == true) department!,
+      if (!preview) ...x.teachers.map((t) => t.name),
+      if (preview && c.allowed('reviews'))
+        c.tr('browse.reviewCount', {'p0': x.reviewCount}),
+    ];
+    return InkWell(
+      onTap: open,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 46),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Row(
+          spacing: 7,
+          children: [
+            if (rank != null) _CourseRank(rank!),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    spacing: 4,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          x.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                      if (category?.isNotEmpty == true)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(c).width * .19,
+                          ),
+                          child: ShMicroTag(category!),
+                        ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      if (x.courseCode.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            x.courseCode,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textDirection: TextDirection.ltr,
+                            style: meta,
+                          ),
+                        ),
+                      if (subtitle.isNotEmpty)
+                        Flexible(
+                          flex: 2,
+                          child: Text(
+                            [
+                              if (x.courseCode.isNotEmpty) '',
+                              ...subtitle,
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: meta,
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            if (c.allowed('reviews'))
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(c).width * .24,
+                ),
+                child: CourseRating(
+                  x.reviewCount,
+                  x.recommendation.value,
+                  preview: preview,
+                ),
+              ),
+            ShIcon(ShIconName.chevronRight, size: 13, color: c.tokens.label3),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class TeacherCard extends StatelessWidget {
+  const TeacherCard(this.teacher, this.department, this.open, {super.key});
+  final TeacherItem teacher;
+  final String? department;
+  final VoidCallback open;
+  @override
+  Widget build(BuildContext c) {
+    final t = teacher;
+    final subtitle = [
+      ?department,
+      t.title,
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return ShCard(
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 3,
+        children: [
+          ShAvatar(
+            t.name,
+            size: 46,
+            gradient: ShGradients.avatar(t.id.isEmpty ? t.shortCode : t.id),
+          ),
+          Text(
+            t.name,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+          ),
+          if (subtitle.isNotEmpty)
+            Text(
+              subtitle,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 10.5, color: c.tokens.label3),
+            ),
+          if (c.allowed('reviews'))
+            CourseRating(t.reviewCount, t.recommendation.value, compact: true),
+        ],
+      ),
+      radius: 12,
+      gap: 7,
+      inset: 10,
+      onTap: open,
+    );
+  }
 }
 
 Widget directoryRows(
@@ -71,6 +303,7 @@ Widget directoryRows(
   required String query,
   String sort = 'name',
   bool pick = false,
+  ValueChanged<int>? onTotal,
   String? campus,
   String? department,
   String? category,
@@ -88,7 +321,9 @@ Widget directoryRows(
   }
 
   if (teachers) {
-    return Pages<TeacherItem>(
+    final root =
+        c.findAncestorWidgetOfExactType<ShPageScaffold>()?.root != null;
+    return Pages<(TeacherItem, String?)>(
       (cursor) async {
         final page = await api.listSchoolTeachers(
           campus: campus,
@@ -98,41 +333,25 @@ Widget directoryRows(
           q: query.isEmpty ? null : query,
           sort: ListSchoolTeachersSort.fromJson(sort),
         );
-        return (items: page.items, next: page.nextCursor);
+        if (cursor == null && c.mounted) onTotal?.call(page.total);
+        final names = {for (final d in page.facets.departments) d.id: d.name};
+        return (
+          items: [for (final t in page.items) (t, names[t.departmentId])],
+          next: page.nextCursor,
+        );
       },
-      (t, _) => ShCard(
-        Column(
-          children: [
-            CircleAvatar(
-              backgroundColor: c.soft,
-              foregroundColor: c.accent,
-              child: Text(t.name.characters.first),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              t.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-            if (c.allowed('reviews'))
-              Text(
-                _directoryRating(c, t.reviewCount, t.recommendation.value),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: ShSharedTokens.textSm,
-                  color: c.secondary,
-                ),
-              ),
-          ],
-        ),
-        onTap: () => open('teacher', t.shortCode, t.id),
-      ),
       columns: 2,
+      gridPadding: root
+          ? const EdgeInsets.fromLTRB(10, 7, 10, 0)
+          : const EdgeInsets.only(top: 7),
+      (row, _) => TeacherCard(
+        row.$1,
+        row.$2,
+        () => open('teacher', row.$1.shortCode, row.$1.id),
+      ),
     );
   }
-  return Pages<CourseItem>(
+  return Pages<(CourseItem, String?, String?)>(
     (cursor) async {
       final page = await api.listSchoolCourses(
         campus: campus,
@@ -144,23 +363,40 @@ Widget directoryRows(
         q: query.isEmpty ? null : query,
         sort: ListSchoolCoursesSort.fromJson(sort),
       );
-      return (items: page.items, next: page.nextCursor);
+      if (cursor == null && c.mounted) onTotal?.call(page.total);
+      final names = {for (final d in page.facets.departments) d.id: d.name};
+      return (
+        items: [
+          for (final x in page.items)
+            (
+              x,
+              names[x.departmentId],
+              page.facets.categories
+                  .where((d) => d.id == x.categoryId)
+                  .firstOrNull
+                  ?.name,
+            ),
+        ],
+        next: page.nextCursor,
+      );
     },
-    (x, _) => ShCard(
-      ShCompactRow(
-        x.name,
-        caption: [
-          x.courseCode,
-          x.shortCode,
-          if (x.credits != null)
-            c.tr('academic.subject.credits', {'credits': x.credits}),
-          if (c.allowed('reviews'))
-            _directoryRating(c, x.reviewCount, x.recommendation.value),
-          ...x.teachers.map((t) => t.name),
-        ].where((v) => v.isNotEmpty).join(' · '),
-        onTap: () => open('course', x.shortCode, x.id),
-      ),
-      inset: 0,
+    grouped: true,
+    ranked: sort != 'reviews'
+        ? null
+        : (index, tile) => Row(
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 10),
+                child: _CourseRank(index + 1),
+              ),
+              Expanded(child: tile),
+            ],
+          ),
+    (row, _) => CourseCard(
+      category: row.$3,
+      row.$1,
+      row.$2,
+      () => open('course', row.$1.shortCode, row.$1.id),
     ),
   );
 }
@@ -762,7 +998,7 @@ class _SubjectState extends State<_Subject> {
                 IconButton(
                   tooltip: c.tr('common.filters'),
                   isSelected: courseFilters,
-                  icon: const Icon(Icons.filter_list),
+                  icon: const ShIcon(ShIconName.slidersHorizontal),
                   onPressed: () =>
                       setState(() => courseFilters = !courseFilters),
                 ),

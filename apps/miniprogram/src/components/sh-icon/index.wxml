@@ -1,0 +1,1 @@
+<view wx:if="{{mask !== 'none'}}" aria-hidden="true" class="glyph {{directional && dir === 'rtl' ? 'mirrored' : ''}}" style="direction: {{dir}}; width: {{size}}px; height: {{size}}px; background-color: {{color || 'currentColor'}}; -webkit-mask-image: {{mask}}; mask-image: {{mask}};"/>

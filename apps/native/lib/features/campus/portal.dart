@@ -46,7 +46,7 @@ class _PortalState extends State<_Portal> {
           Text(name, style: Theme.of(c).textTheme.headlineSmall),
           Text(
             c.tr('portal.$product.tag'),
-            style: TextStyle(color: c.accent, fontWeight: FontWeight.w700),
+            style: TextStyle(color: c.accent, fontWeight: FontWeight.w500),
           ),
           Text(c.tr('portal.$product.lead')),
           if (host != null)

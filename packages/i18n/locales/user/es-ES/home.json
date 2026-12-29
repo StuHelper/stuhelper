@@ -21,5 +21,6 @@
   "notFound.description": "La dirección puede ser incorrecta o la función aún no está disponible.",
   "notFound.disabled": "Esta función no está habilitada",
   "notFound.home": "Volver al inicio",
-  "notFound.title": "Esta página no está disponible"
+  "notFound.title": "Esta página no está disponible",
+  "home.finished": "Finalizada"
 }

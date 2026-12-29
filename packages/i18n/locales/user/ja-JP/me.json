@@ -29,5 +29,8 @@
   "me.published": "投稿済み",
   "me.resourceDrafts": "資料の下書きを管理",
   "me.waiting": "審査待ち {count} 件",
-  "me.workbench": "審査パネル"
+  "me.workbench": "審査パネル",
+  "me.supportDeveloper": "サポートと開発者向け情報",
+  "me.notificationsLegal": "通知と規約",
+  "me.edit": "編集"
 }

@@ -4,7 +4,7 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <view class="between triage-filters" wx:if="{{model.waiting != null}}">
-      <t-button icon="filter" data-action="drawer" bind:tap="act" size="small">{{msg['common.filters']}}</t-button>
+      <t-button data-action="drawer" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="slidersHorizontal" size="{{16}}"/>{{msg['common.filters']}}</view></t-button>
       <text class="tag warn">{{msg['quick.scope']}} · {{model.scope}} · {{model.waiting}}</text>
     </view>
     <t-popup wx:if="{{model.modules.length}}" placement="bottom" visible="{{model.drawer}}" using-custom-navbar close-btn bind:visible-change="act" data-action="dismiss">

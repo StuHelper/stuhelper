@@ -143,27 +143,33 @@ void main() {
           ),
         ],
       );
-      expect(find.text('Steps: a,b'), findsOneWidget);
-      expect(find.text('Steps: a'), findsOneWidget);
-      expect(find.byType(ShErrorCard), findsNWidgets(2));
+      expect(find.byType(ShEligibilityBanner), findsNWidgets(2));
       expect(find.text('Study group'), findsOneWidget);
-      expect(find.text(_label('groups.viewAll')), findsOneWidget);
+      expect(find.text(_label('groups.title')), findsOneWidget);
+      await _tap(t, find.text(_label('mobile.verify')).last);
+      expect(find.text('Steps: a'), findsOneWidget);
+      f.router(t).pop();
+      await t.pumpAndSettle();
+      await _tap(t, find.text(_label('mobile.verify')).first);
+      expect(find.text('Steps: a,b'), findsOneWidget);
       expect(f.hits('/next-class-day'), 1);
       expect(f.hits('/courses'), 1);
       expect(f.hits('/resources'), 1);
       granted = true;
       await _tap(t, find.text('Steps: a,b'));
+      f.router(t).pop();
+      await t.pumpAndSettle();
       expect(f.hits('/next-class-day'), 2);
       expect(f.hits('/courses'), 2);
       expect(f.hits('/resources'), 1);
       expect(find.text('Steps: a,b'), findsNothing);
-      expect(find.text('Steps: a'), findsOneWidget);
+      expect(find.byType(ShEligibilityBanner), findsOneWidget);
       expect(find.text('Discrete Mathematics'), findsOneWidget);
       expect(find.text('Study group'), findsOneWidget);
       await f.session.chooseSchool('west');
       await t.pumpAndSettle();
       expect(f.hits('/west/resources'), 1);
-      expect(find.byType(ShErrorCard), findsNothing);
+      expect(find.byType(ShEligibilityBanner), findsNothing);
     },
   );
 
@@ -179,7 +185,7 @@ void main() {
           return null;
         };
       await f.mount(t);
-      expect(find.byType(ShErrorCard), findsNWidgets(2));
+      expect(find.byType(ShEligibilityBanner), findsNWidgets(2));
       await tapKey(t, 'tab-me');
       await tapKey(t, 'tab-campus');
       expect(f.hits('/next-class-day'), 1);
@@ -206,7 +212,11 @@ void main() {
         }
         return null;
       };
-      expect(find.text(_label('notifications.unreadCount', 3)), findsOneWidget);
+      expect(find.text(_label('notifications.unreadCount', 3)), findsNothing);
+      expect(
+        find.descendant(of: find.byType(ShBadge), matching: find.text('3')),
+        findsOneWidget,
+      );
       final pending = expectLater(
         f.session.api.searchCatalog(q: 'sample'),
         throwsA(isA<DioException>().having(statusOf, 'status', 403)),
@@ -215,7 +225,10 @@ void main() {
       final unknown = f.session.unreadCount.value;
       final oldSchedule = find.text('A · 302').evaluate().length;
       f.dayState = 'unavailable';
-      final cards = find.byIcon(Icons.notifications_none).evaluate().length;
+      final cards = find
+          .descendant(of: find.byType(ShBadge), matching: find.text('3'))
+          .evaluate()
+          .length;
       final placeholders = find.textContaining('{count}').evaluate().length;
       f.unread = 9;
       body.add(utf8.encode(jsonEncode(principal())));
@@ -226,14 +239,22 @@ void main() {
       expect(oldSchedule, 0);
       expect(find.text(_label('schedule.nextUnavailable')), findsOneWidget);
       expect((cards, placeholders), (0, 0));
-      expect(find.text(_label('notifications.unreadCount', 9)), findsOneWidget);
+      expect(find.text(_label('notifications.unreadCount', 9)), findsNothing);
+      expect(
+        find.descendant(of: find.byType(ShBadge), matching: find.text('9')),
+        findsOneWidget,
+      );
       expect(f.hits('/unread-count'), 2);
       f.unread = 0;
       final zero = f.session.refreshUnread();
       await t.pumpAndSettle();
       await zero;
       expect(f.session.unreadCount.value, 0);
-      expect(find.byIcon(Icons.notifications_none), findsNothing);
+      expect(find.byType(ShBell), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(ShBadge), matching: find.text('0')),
+        findsNothing,
+      );
       f.reply = (path) =>
           path.endsWith('/unread-count') ? response({}, status: 403) : null;
       final rejected = f.session.refreshUnread();
@@ -278,9 +299,9 @@ void main() {
         await f.mount(t);
         await tapKey(t, 'tab-me');
         expect(find.text(_label('me.waiting', 7)), findsOneWidget);
-        expect(find.byIcon(Icons.notifications_none_outlined), findsOneWidget);
+        expect(shIcon(ShIconName.bell), findsOneWidget);
         expect(find.text(_label('me.draftNormal')), findsOneWidget);
-        expect(find.byIcon(Icons.bookmark_outline), findsOneWidget);
+        expect(find.text(_label('mobile.folders')), findsOneWidget);
         if (hidden) await tapKey(t, 'tab-campus');
         waiting = 0;
         await f.deny(t);
@@ -303,7 +324,7 @@ void main() {
           const Grant(permission: 'moderation.decide', groupId: 'specific'),
         ];
         await f.deny(t);
-        expect(find.byIcon(Icons.fact_check_outlined), findsNothing);
+        expect(shIcon(ShIconName.clipboardCheck), findsNothing);
         expect(f.summaries, 2);
       },
     );
@@ -319,11 +340,7 @@ void main() {
       final router = f.router(t);
       await _tap(
         t,
-        find.byIcon(
-          cover == 'settings'
-              ? Icons.settings_outlined
-              : Icons.notifications_none_outlined,
-        ),
+        shIcon(cover == 'settings' ? ShIconName.settings : ShIconName.bell),
       );
       await f.deny(t);
       expect(f.summaries, 1);
@@ -373,7 +390,7 @@ void main() {
     );
     unawaited(lateSummary.close());
     await t.pumpAndSettle();
-    expect(find.byIcon(Icons.fact_check_outlined), findsNothing);
+    expect(shIcon(ShIconName.clipboardCheck), findsNothing);
     expect(find.text(_label('me.waiting', 25)), findsNothing);
     expect(f.summaries, 2);
   });
@@ -470,31 +487,38 @@ void main() {
         await f.mount(t);
         f.router(t).go('/notifications');
         await t.pumpAndSettle();
-        final tile = t.widget<Tile>(find.byType(Tile));
-        expect(tile.title, _label('notifications.interaction.like'));
-        expect(tile.onTap, isNull);
-        expect(tile.caption, contains(_label('notifications.count', 4)));
+        final caption = t
+            .widget<Text>(
+              find
+                  .descendant(
+                    of: find.byType(ShFeedRow),
+                    matching: find.textContaining(' · '),
+                  )
+                  .first,
+            )
+            .data!;
         expect(
-          tile.caption,
+          find.text(_label('notifications.interaction.like')),
+          findsOneWidget,
+        );
+        expect(t.widget<ShFeedRow>(find.byType(ShFeedRow)).onTap, isNull);
+        expect(caption, contains(_label('notifications.count', 4)));
+        expect(
+          caption,
           contains(_label('violation.categories.duplicate.name')),
         );
+        expect(caption.contains('Example target'), status != 'unavailable');
         expect(
-          tile.caption.contains('Example target'),
-          status != 'unavailable',
-        );
-        expect(
-          tile.caption.contains(_label('notifications.unavailable')),
+          caption.contains(_label('notifications.unavailable')),
           status == 'unavailable',
         );
         expect(
-          tile.caption.contains(_label('notifications.ownerOnlyStatus')),
+          caption.contains(_label('notifications.ownerOnlyStatus')),
           status == 'owner_only',
         );
-        expect(
-          tile.caption,
-          isNot(contains(_label('notifications.ownerOnly'))),
-        );
+        expect(caption, isNot(contains(_label('notifications.ownerOnly'))));
         expect(f.hits('/read'), 0);
+        await _tap(t, shIcon(ShIconName.ellipsis));
         await _tap(t, find.text(_label('notifications.markRead')));
         expect(f.hits('/read'), 1);
         expect(f.session.unreadCount.value, 0);
@@ -531,9 +555,18 @@ void main() {
       final router = f.router(t);
       router.go('/notifications');
       await t.pumpAndSettle();
-      final tile = t.widget<Tile>(find.byType(Tile));
-      expect(tile.caption, contains(_label('notifications.ownerOnly')));
-      await _tap(t, find.text(tile.title));
+      final caption = t
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byType(ShFeedRow),
+                  matching: find.textContaining(' · '),
+                )
+                .first,
+          )
+          .data!;
+      expect(caption, contains(_label('notifications.ownerOnly')));
+      await _tap(t, find.text(_label('notifications.interaction.like')));
       expect(router.state.uri.path, '/post');
       expect(router.state.uri.queryParameters['mine'], '1');
       expect(f.hits('/read'), 1);
@@ -566,11 +599,20 @@ void main() {
     await f.mount(t);
     f.router(t).go('/notifications');
     await t.pumpAndSettle();
-    final tile = t.widget<Tile>(find.byType(Tile));
-    expect(tile.caption, contains('reader'));
-    expect(tile.caption, contains(_label('common.all')));
-    expect(tile.caption, contains('catalog'));
-    expect(tile.caption, isNot(contains(_label('notifications.count', 4))));
+    final caption = t
+        .widget<Text>(
+          find
+              .descendant(
+                of: find.byType(ShFeedRow),
+                matching: find.textContaining(' · '),
+              )
+              .first,
+        )
+        .data!;
+    expect(caption, contains('reader'));
+    expect(caption, contains(_label('common.all')));
+    expect(caption, contains('catalog'));
+    expect(caption, isNot(contains(_label('notifications.count', 4))));
   });
 
   testWidgets(
@@ -628,7 +670,7 @@ void main() {
       final router = f.router(t);
       router.go('/notifications');
       await t.pumpAndSettle();
-      final c = t.element(find.byType(Tile));
+      final c = t.element(find.byType(ShFeedRow));
       for (final code in ['', sampleId, '0123456789']) {
         expect(
           notificationAction(

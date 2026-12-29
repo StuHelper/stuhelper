@@ -29,5 +29,8 @@
   "me.published": "发布",
   "me.resourceDrafts": "管理资料草稿",
   "me.waiting": "待审 {count} 项",
-  "me.workbench": "审核工作台"
+  "me.workbench": "审核工作台",
+  "me.supportDeveloper": "支持与开发者",
+  "me.notificationsLegal": "通知与法律条款",
+  "me.edit": "编辑"
 }

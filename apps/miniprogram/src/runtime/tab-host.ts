@@ -1,7 +1,7 @@
 import { isTab, type RootTab } from './core-routes'
 
 type Sheet = 'school' | 'compose'
-type Panel = Sheet | 'challenge' | 'none'
+type Panel = Sheet | 'sidebar' | 'options' | 'challenge' | 'none'
 export interface PanelClose {
   detail: { panel: Sheet; id: number }
 }
@@ -21,6 +21,7 @@ interface Binding {
   panel: Panel
   id: number
   closing: Map<number, Sheet>
+  onDismiss?: () => void
 }
 let active: Binding | undefined
 let serial = 0
@@ -55,10 +56,20 @@ export function observeTabHost(fn: (host?: TabHost) => void) {
   fn(currentTabHost())
   return () => observers.delete(fn)
 }
+// A drawer belongs to its tab. Cancel edits before retaining the tab's form
+// or replacing the drawer with another panel (including a challenge).
+function dismissOptions(binding: Binding) {
+  const dismiss = binding.onDismiss
+  binding.onDismiss = undefined
+  dismiss?.()
+}
 export function bindTabHost(owner: Owner, current: RootTab) {
   if (!isTab(current)) return
   if (active?.owner !== owner) {
-    if (active) active.owner.setData({ panel: 'none', compose: false, selecting: false })
+    if (active) {
+      dismissOptions(active)
+      active.owner.setData({ panel: 'none', compose: false, selecting: false })
+    }
     active = { owner, current, panel: 'none', id: 0, closing: new Map() }
   }
   publish()
@@ -66,13 +77,16 @@ export function bindTabHost(owner: Owner, current: RootTab) {
 export function releaseTabHost(owner: Owner | undefined = active?.owner) {
   if (!owner) return false
   if (active?.owner !== owner) return false
+  dismissOptions(active)
   active = undefined
   publish()
   owner.setData({ panel: 'none', compose: false, selecting: false })
   return true
 }
-function transition(binding: Binding, panel: Panel) {
+function transition(binding: Binding, panel: Panel, onDismiss?: () => void) {
   if (binding.panel === panel) return
+  if (binding.panel === 'options') dismissOptions(binding)
+  binding.onDismiss = onDismiss
   if (binding.panel === 'school' || binding.panel === 'compose')
     binding.closing.set(binding.id, binding.panel)
   // Reopening a component can interrupt its previous leave animation.
@@ -89,10 +103,11 @@ function transition(binding: Binding, panel: Panel) {
     selecting: panel === 'school',
   })
 }
-export function showSheet(owner: Owner, panel: Sheet) {
-  if (active?.owner === owner && active.panel !== 'challenge') transition(active, panel)
+export function showSheet(owner: Owner, panel: Sheet | 'sidebar' | 'options', onDismiss?: () => void) {
+  if (active?.owner !== owner || active.panel === 'challenge') return onDismiss?.()
+  transition(active, panel, onDismiss)
 }
-export function hideSheet(owner: Owner, panel?: Sheet, id?: number) {
+export function hideSheet(owner: Owner, panel?: Sheet | 'sidebar' | 'options', id?: number) {
   if (
     active?.owner !== owner ||
     active.panel === 'none' ||

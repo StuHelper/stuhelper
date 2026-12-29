@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show Bidi, DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/localizations.dart';
 import '../platform/file_bridge.dart';
 import 'api_client.dart';
 import 'surfaces.dart';
+import 'scoped_image.dart' show ScopedPreview;
 import '../theme/app_theme.dart';
 import 'router.dart';
 import 'extensions.dart';
@@ -20,6 +22,7 @@ export '../api/generated/api.dart' hide Page;
 export '../l10n/localizations.dart';
 export 'api_client.dart';
 export 'scoped_image.dart';
+export 'router.dart' show ShSidebarDrawer, ShMenuButton;
 export 'scoped_route_content.dart';
 export 'surfaces.dart';
 export 'validators.dart';
@@ -31,16 +34,20 @@ class AppScope extends InheritedWidget {
   const AppScope({
     super.key,
     required this.session,
+    this.clock = DateTime.now,
     this.extensions = const [],
     required super.child,
   });
   final SessionController session;
+  final DateTime Function() clock;
   final List<StuHelperNativeExtension> extensions;
   @override
   bool updateShouldNotify(AppScope oldWidget) => true;
 }
 
 extension CampusContext on BuildContext {
+  DateTime get displayTime =>
+      getInheritedWidgetOfExactType<AppScope>()?.clock() ?? DateTime.now();
   SessionController get session =>
       getInheritedWidgetOfExactType<AppScope>()!.session;
   List<StuHelperNativeExtension> get extensions =>
@@ -127,14 +134,35 @@ Future<bool> confirm(
     false;
 
 class Run extends StatefulWidget {
-  const Run(this.text, this.action, {super.key, this.filled = false})
-    : exportAction = null;
+  const Run(
+    this.text,
+    this.action, {
+    super.key,
+    this.filled = false,
+    this.icon,
+    this.solid = false,
+    this.compact = false,
+    this.prefix,
+    this.count,
+    this.color,
+  }) : exportAction = null;
   const Run.export(
     this.text,
     this.exportAction, {
     super.key,
     this.filled = false,
-  }) : action = null;
+  }) : action = null,
+       icon = null,
+       solid = false,
+       compact = false,
+       prefix = null,
+       count = null,
+       color = null;
+  final Object? icon;
+  final bool solid, compact;
+  final ShIconName? prefix;
+  final int? count;
+  final Color? color;
   final Future<void> Function(UserExport)? exportAction;
   final String text;
   final Future<void> Function()? action;
@@ -185,10 +213,83 @@ class _RunState extends State<Run> {
     final onTap = busy || (widget.action == null && widget.exportAction == null)
         ? null
         : run;
-    final text = Text(
-      busy ? context.tr('common.loading') : widget.text,
-      textAlign: TextAlign.center,
+    final text = Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(
+          opacity: busy ? 0 : 1,
+          child: widget.icon == null
+              ? widget.prefix == null
+                    ? Text(widget.text, textAlign: TextAlign.center)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 7,
+                        children: [
+                          ShIcon(widget.prefix!, size: 17),
+                          Flexible(
+                            child: Text(
+                              widget.text,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ],
+                      )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 5,
+                  children: [
+                    shGlyph(
+                      widget.icon!,
+                      size: widget.compact ? 12 : 16,
+                      filled: widget.solid,
+                    ),
+                    if (widget.count != null)
+                      Flexible(
+                        child: Text(
+                          '${widget.count}',
+                          style: TextStyle(
+                            fontFeatures: tabular,
+                            fontSize: widget.compact ? 11 : 13,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        if (busy)
+          TickerMode(
+            enabled: ModalRoute.isCurrentOf(context) != false,
+            child: SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                semanticsLabel: context.tr('common.loading'),
+              ),
+            ),
+          ),
+      ],
     );
+    if (widget.icon != null) {
+      return Tooltip(
+        message: widget.text,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: widget.color ?? context.secondary,
+            minimumSize: widget.compact
+                ? const Size(28, 22)
+                : const Size(40, 40),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: widget.compact
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 7),
+          ),
+          onPressed: onTap,
+          child: text,
+        ),
+      );
+    }
     return widget.filled
         ? FilledButton(onPressed: onTap, child: text)
         : TextButton(onPressed: onTap, child: text);
@@ -211,15 +312,17 @@ class Load<T> extends StatefulWidget {
     super.key,
     this.protectedContent,
     this.fallback,
-  }) : sliver = false;
+  }) : sliver = false,
+       statusHeader = null;
   const Load.sliver(
     this.load,
     this.display, {
     super.key,
     this.protectedContent,
     this.fallback,
+    this.statusHeader,
   }) : sliver = true;
-  final Widget? fallback;
+  final Widget? fallback, statusHeader;
   // Set false when the display supplies narrower explicit content scopes.
   final bool? protectedContent;
   final bool sliver;
@@ -257,12 +360,50 @@ class _LoadState<T> extends State<Load<T>> {
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: future ??= start(),
     builder: (context, snapshot) {
-      Widget wrap(Widget child) => widget.sliver ? box(child) : child;
+      Widget wrap(Widget child) {
+        if (!widget.sliver) return child;
+        if (widget.statusHeader case final header?) {
+          return slivers([PinnedHeaderSliver(child: header), box(child)]);
+        }
+        return box(child);
+      }
+
+      final preview =
+          context.findAncestorWidgetOfExactType<ScopedPreview>() != null;
       if (snapshot.connectionState != ConnectionState.done) {
-        return wrap(widget.fallback ?? const LinearProgressIndicator());
+        return wrap(widget.fallback ?? ShCardSkeleton(compact: preview));
       }
       if (snapshot.hasError) {
-        return wrap(widget.fallback ?? ShErrorCard(snapshot.error!, refresh));
+        final error = ShErrorCard(snapshot.error!, refresh);
+        if (preview && widget.fallback == null) {
+          return LayoutBuilder(
+            builder: (c, bounds) {
+              if (!bounds.hasBoundedHeight && bounds.maxWidth >= 180) {
+                return error;
+              }
+              return Center(
+                child: IconButton(
+                  icon: const ShIcon(ShIconName.image),
+                  tooltip: c.tr('common.retry'),
+                  onPressed: () => panel(
+                    c,
+                    c.tr(problemKey(snapshot.error!)),
+                    Builder(
+                      builder: (sheet) => ShErrorCard(snapshot.error!, () {
+                        if (sheet.mounted &&
+                            ModalRoute.isCurrentOf(sheet) == true) {
+                          Navigator.pop(sheet);
+                        }
+                        if (mounted) refresh();
+                      }),
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        }
+        return wrap(widget.fallback ?? error);
       }
       Widget display() => widget.display(snapshot.data as T, refresh);
       if (authorization == null ||
@@ -297,9 +438,27 @@ class Pages<T> extends StatefulWidget {
     this.tile, {
     super.key,
     this.columns = 1,
+    this.gridPadding,
+    this.grouped = false,
+    this.indent = 12,
+    this.masonry,
+    this.ranked,
+    this.groupBy,
+    this.onError,
+    this.onLoaded,
     this.emptyKey = 'common.empty',
   });
   final int columns;
+
+  /// Insets around multi-column data rows, excluding status and paging controls.
+  final EdgeInsetsGeometry? gridPadding;
+  final bool grouped;
+  final double indent;
+  final double Function(T)? masonry;
+  final Widget Function(int, Widget)? ranked;
+  final String Function(T)? groupBy;
+  final ValueChanged<Object?>? onError;
+  final VoidCallback? onLoaded;
   final String emptyKey;
   final Future<Slice<T>> Function(String?) fetch;
   final Widget Function(T, VoidCallback) tile;
@@ -309,6 +468,7 @@ class Pages<T> extends StatefulWidget {
 
 class _PagesState<T> extends State<Pages<T>> {
   int generation = 0;
+  final seenCursors = <String>{};
   final rows = <T>[];
   String? cursor;
   bool loading = false;
@@ -320,12 +480,14 @@ class _PagesState<T> extends State<Pages<T>> {
   void initState() {
     super.initState();
     final route = context.findAncestorWidgetOfExactType<NativeRouteBody>();
-    if (route != null &&
-        (route.sensitive || route.schoolScoped || route.protectedContent)) {
+    final root = context.findAncestorWidgetOfExactType<ShPageScaffold>()?.root;
+    if (root != null ||
+        route != null &&
+            (route.sensitive || route.schoolScoped || route.protectedContent)) {
       owner = context.session;
       owner!.sensitive.addListener(invalidate);
     }
-    load();
+    load(initial: true);
   }
 
   void invalidate() {
@@ -342,30 +504,39 @@ class _PagesState<T> extends State<Pages<T>> {
     super.dispose();
   }
 
-  Future<void> load({bool reset = false}) async {
+  Future<void> load({bool reset = false, bool initial = false}) async {
     if (!reset && loading) return;
     final id = ++generation;
     version = owner?.denialEpoch;
     setState(() {
       if (reset) {
         rows.clear();
+        seenCursors.clear();
         cursor = null;
       }
       loading = true;
       rawError = null;
     });
+    if (!initial) widget.onError?.call(null);
     try {
-      final page = await NativeRouteBody.run(
-        context,
-        () => widget.fetch(cursor),
+      final page = await Future.sync(
+        () => NativeRouteBody.run(context, () => widget.fetch(cursor)),
       );
       if (mounted && generation == id && version == owner?.denialEpoch) {
+        if (page.next?.isNotEmpty == true && !seenCursors.add(page.next!)) {
+          throw const FormatException();
+        }
         rows.addAll(page.items);
         cursor = page.next;
+        widget.onError?.call(null);
+        widget.onLoaded?.call();
       }
     } catch (e) {
-      if (mounted && generation == id) {
+      if (mounted &&
+          generation == id &&
+          (version == owner?.denialEpoch || statusOf(e) == 403)) {
         rawError = e;
+        widget.onError?.call(e);
       }
     } finally {
       if (mounted && generation == id) setState(() => loading = false);
@@ -378,27 +549,105 @@ class _PagesState<T> extends State<Pages<T>> {
 
   @override
   Widget build(BuildContext context) {
-    final columns = widget.columns;
+    // Bound the number of protected previews retained by each lazy child.
+    final masonry = widget.masonry;
+    final columns = masonry == null ? widget.columns : 10;
     final count = (rows.length + columns - 1) ~/ columns;
     return SliverList.builder(
       itemCount: count + 1,
       itemBuilder: (c, index) {
+        if (index >= count - (masonry == null ? 2 : 0) &&
+            cursor?.isNotEmpty == true &&
+            !loading &&
+            rawError == null &&
+            version == owner?.denialEpoch &&
+            !MediaQuery.accessibleNavigationOf(c)) {
+          final id = generation;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                generation == id &&
+                version == owner?.denialEpoch &&
+                TickerMode.valuesOf(context).enabled &&
+                ModalRoute.isCurrentOf(context) != false &&
+                context
+                        .findAncestorWidgetOfExactType<ShPageScaffold>()
+                        ?.active !=
+                    false &&
+                (context
+                        .getInheritedWidgetOfExactType<AppScope>()
+                        ?.session
+                        .foreground
+                        .value ??
+                    true)) {
+              unawaited(load());
+            }
+          });
+        }
         if (index < count) {
-          if (columns == 1) return widget.tile(rows[index], refresh);
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: ShSharedTokens.spaceItem,
-            children: [
-              for (int i = index * columns; i < (index + 1) * columns; i++)
-                Expanded(
-                  child: i < rows.length
-                      ? widget.tile(rows[i], refresh)
-                      : const SizedBox.shrink(),
+          if (masonry != null) {
+            final batch = rows.skip(index * columns).take(columns);
+            return ShMasonryGrid([
+              for (final item in batch)
+                (height: masonry(item), child: widget.tile(item, refresh)),
+            ]);
+          }
+          if (columns == 1) {
+            var tile = widget.tile(rows[index], refresh);
+            if (widget.ranked case final rank?) tile = rank(index, tile);
+            if (widget.grouped) {
+              return ShGroupItem(
+                first: index == 0,
+                last: index + 1 == count,
+                indent: widget.indent,
+                child: tile,
+              );
+            }
+            final group = widget.groupBy;
+            if (group == null ||
+                index > 0 && group(rows[index - 1]) == group(rows[index])) {
+              return tile;
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ShSectionBand(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: Text(
+                    group(rows[index]),
+                    style: Theme.of(c).textTheme.bodySmall
+                        ?.copyWith(fontWeight: FontWeight.w500),
+                  ),
                 ),
-            ],
+                tile,
+              ],
+            );
+          }
+          final row = IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 7,
+              children: [
+                for (int i = index * columns; i < (index + 1) * columns; i++)
+                  Expanded(
+                    child: i < rows.length
+                        ? widget.tile(rows[i], refresh)
+                        : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+          );
+          final padding = widget.gridPadding?.resolve(Directionality.of(c));
+          if (padding == null) return row;
+          return Padding(
+            padding: padding.copyWith(
+              top: index == 0 ? padding.top : 0,
+              bottom: index == count - 1 ? padding.bottom : 0,
+            ),
+            child: row,
           );
         }
-        if (loading) return const LinearProgressIndicator();
+        if (loading) return const ShCardSkeleton();
         if (rawError != null && statusOf(rawError) == 403) {
           return ShErrorCard(rawError!, refresh);
         }
@@ -448,23 +697,25 @@ class Tile extends StatelessWidget {
     this.onTap,
     this.actions = const [],
     this.menu,
+    this.leading,
   });
   final String title, caption;
   final VoidCallback? onTap;
   final List<Widget> actions;
-  final Widget? menu;
+  final Widget? menu, leading;
   @override
-  Widget build(BuildContext context) => ShCard(
+  Widget build(BuildContext context) => ShFeedRow(
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 8)],
             Expanded(
               child: Text(
                 title,
                 style: const TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w500,
                   fontSize: ShSharedTokens.textTitle,
                 ),
               ),
@@ -478,6 +729,7 @@ class Tile extends StatelessWidget {
             child: Text(
               caption,
               style: TextStyle(
+                fontFeatures: tabular,
                 color: context.secondary,
                 fontSize: ShSharedTokens.textSm,
                 height: 1.45,
@@ -496,6 +748,28 @@ class Tile extends StatelessWidget {
   );
 }
 
+class ShLabeledField extends StatelessWidget {
+  const ShLabeledField(this.label, {super.key, required this.child});
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ExcludeSemantics(
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w500),
+        ),
+      ),
+      const SizedBox(height: 5),
+      Semantics(label: label, child: child),
+    ],
+  );
+}
+
 class Choice<T> extends StatelessWidget {
   const Choice(this.label, this.value, this.options, this.select, {super.key});
   final String label;
@@ -503,21 +777,23 @@ class Choice<T> extends StatelessWidget {
   final Map<T, String> options;
   final ValueChanged<T> select;
   @override
-  Widget build(BuildContext context) => DropdownButtonFormField<T>(
-    key: ValueKey(value),
-    initialValue: options.containsKey(value) ? value : null,
-    isExpanded: true,
-    decoration: InputDecoration(labelText: label),
-    items: [
-      for (final e in options.entries)
-        DropdownMenuItem(
-          value: e.key,
-          child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
-        ),
-    ],
-    onChanged: (v) {
-      if (v != null) select(v);
-    },
+  Widget build(BuildContext context) => ShLabeledField(
+    label,
+    child: DropdownButtonFormField<T>(
+      key: ValueKey(value),
+      initialValue: options.containsKey(value) ? value : null,
+      isExpanded: true,
+      items: [
+        for (final e in options.entries)
+          DropdownMenuItem(
+            value: e.key,
+            child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) {
+        if (v != null) select(v);
+      },
+    ),
   );
 }
 
@@ -529,27 +805,74 @@ class Input extends StatelessWidget {
     this.initial = '',
     this.multiline = false,
     this.secret = false,
+    this.inlineIcon,
     this.submit,
   });
   final String label, initial;
   final bool multiline, secret;
+  final ShIconName? inlineIcon;
   final ValueChanged<String> onChanged;
   final ValueChanged<String>? submit;
   @override
-  Widget build(BuildContext context) => TextFormField(
-    initialValue: initial,
-    obscureText: secret,
-    enableSuggestions: !secret,
-    autocorrect: !secret,
-    minLines: multiline ? 3 : 1,
-    maxLines: multiline ? null : 1,
-    decoration: InputDecoration(
-      labelText: label,
-      border: const OutlineInputBorder(),
-    ),
-    onChanged: onChanged,
-    onFieldSubmitted: submit,
-  );
+  Widget build(BuildContext context) => inlineIcon == null
+      ? ShLabeledField(label, child: _InputField(this))
+      : _InputField(this);
+}
+
+class _InputField extends StatefulWidget {
+  const _InputField(this.input);
+  final Input input;
+  @override
+  State<_InputField> createState() => _InputFieldState();
+}
+
+class _InputFieldState extends State<_InputField> {
+  bool reveal = false;
+  @override
+  Widget build(BuildContext c) {
+    final input = widget.input;
+    return TextFormField(
+      initialValue: input.initial,
+      obscureText: input.secret && !reveal,
+      enableSuggestions: !input.secret,
+      autocorrect: !input.secret,
+      minLines: input.multiline ? 3 : 1,
+      maxLines: input.multiline ? null : 1,
+      decoration: InputDecoration(
+        prefixIconConstraints: input.inlineIcon == null
+            ? null
+            : const BoxConstraints.tightFor(width: 40, height: 44),
+        suffixIconConstraints: input.inlineIcon == null
+            ? null
+            : const BoxConstraints.tightFor(width: 40, height: 44),
+        hintText: input.inlineIcon == null ? null : input.label,
+        prefixIcon: input.inlineIcon == null
+            ? null
+            : Center(
+                widthFactor: 1,
+                child: ShIcon(
+                  input.inlineIcon!,
+                  size: 18,
+                  color: c.tokens.label3,
+                ),
+              ),
+        suffixIcon: !input.secret
+            ? null
+            : IconButton(
+                tooltip: c.tr(
+                  reveal ? 'common.hidePassword' : 'common.showPassword',
+                ),
+                icon: ShIcon(
+                  reveal ? ShIconName.eye : ShIconName.eyeOff,
+                  size: 20,
+                ),
+                onPressed: () => setState(() => reveal = !reveal),
+              ),
+      ),
+      onChanged: input.onChanged,
+      onFieldSubmitted: input.submit,
+    );
+  }
 }
 
 Future<void> panel(BuildContext context, String title, Widget child) =>
@@ -658,32 +981,57 @@ class _ShSearchState extends State<ShSearchField> {
 
   @override
   Widget build(BuildContext c) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.only(bottom: 2),
     child: ValueListenableBuilder(
       valueListenable: field,
       builder: (c, value, _) => TextField(
         controller: field,
+        style: Theme.of(c).textTheme.bodySmall,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: widget.hint ?? c.tr('common.search'),
           hintMaxLines: 1,
+          hintStyle: Theme.of(c).textTheme.bodySmall
+              ?.copyWith(color: c.tokens.label3),
           prefixIcon: IconButton(
             tooltip: c.tr('common.search'),
-            icon: const Icon(Icons.search),
+            icon: const ShIcon(ShIconName.search, size: 14),
             onPressed: () => widget.onSubmit(field.text.trim()),
           ),
           suffixIcon: value.text.isEmpty
               ? null
               : IconButton(
                   tooltip: c.tr('common.clearSearch'),
-                  icon: const Icon(Icons.close, size: 18),
+                  icon: const ShIcon(ShIconName.x, size: 18),
                   onPressed: () {
                     field.clear();
                     widget.onSubmit('');
                   },
                 ),
           filled: true,
-          fillColor: c.surface,
+          fillColor: c.tokens.fill,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 4,
+          ),
+          prefixIconConstraints: const BoxConstraints.tightFor(
+            width: 36,
+            height: ShSharedTokens.controlSearch,
+          ),
+          suffixIconConstraints: const BoxConstraints.tightFor(
+            width: 36,
+            height: ShSharedTokens.controlSearch,
+          ),
+          enabledBorder: const OutlineInputBorder(
+            borderSide: BorderSide.none,
+            borderRadius: BorderRadius.all(
+              Radius.circular(ShSharedTokens.pill),
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: c.accent, width: 1.5),
+            borderRadius: BorderRadius.circular(ShSharedTokens.pill),
+          ),
           border: OutlineInputBorder(
             borderSide: BorderSide.none,
             borderRadius: BorderRadius.circular(ShSharedTokens.pill),
@@ -717,4 +1065,289 @@ Future<void> showTaskReceipt(BuildContext c, String? taskId) async {
       ],
     ),
   );
+}
+
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1 << 20) {
+    return '${(bytes / 1024).toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '')} KB';
+  }
+  if (bytes < 1 << 30) return '${(bytes / (1 << 20)).toStringAsFixed(1)} MB';
+  return '${(bytes / (1 << 30)).toStringAsFixed(2)} GB';
+}
+
+/// Keep sentence punctuation with user-authored text while aligning the
+/// paragraph to the same leading edge as the rest of the card.
+class ShContentText extends StatelessWidget {
+  const ShContentText(this.value, {super.key, this.maxLines, this.style});
+  final String value;
+  final int? maxLines;
+  final TextStyle? style;
+  @override
+  Widget build(BuildContext c) {
+    final direction = Bidi.startsWithRtl(value)
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+    return Text(
+      value,
+      textDirection: direction,
+      textAlign: direction == Directionality.of(c)
+          ? TextAlign.start
+          : TextAlign.end,
+      maxLines: maxLines,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      style: style ?? Theme.of(c).textTheme.bodyMedium,
+    );
+  }
+}
+
+String relativeTime(BuildContext c, DateTime instant) {
+  final age = c.displayTime.difference(instant);
+  if (!age.isNegative) {
+    if (age.inMinutes < 1) return c.tr('common.justNow');
+    if (age.inHours < 1) {
+      return c.tr('common.minutesAgo', {'count': age.inMinutes});
+    }
+    if (age.inDays < 1) return c.tr('common.hoursAgo', {'count': age.inHours});
+  }
+  final local = instant.toLocal();
+  final locale = Localizations.localeOf(c).toString();
+  return (local.year == c.displayTime.year
+          ? DateFormat.MMMd(locale)
+          : DateFormat.yMMMd(locale))
+      .format(local);
+}
+
+// Root-navigator sheets can outlive the school page that opened them.
+// Expire both the sheet and any nested option list with their original owner.
+Future<T?> showScopedSheet<T>(BuildContext context, WidgetBuilder builder) {
+  final s = context.session;
+  final owner = (s.sessionEpoch, s.schoolEpoch, s.denialEpoch);
+  return showModalBottomSheet<T>(
+    context: context,
+    useRootNavigator: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (sheet) => ListenableBuilder(
+      listenable: Listenable.merge([
+        s.schoolChanges,
+        s.sensitive,
+        s.foreground,
+      ]),
+      builder: (c, child) {
+        if (context.mounted &&
+            s.foreground.value &&
+            owner == (s.sessionEpoch, s.schoolEpoch, s.denialEpoch)) {
+          return child!;
+        }
+        if (ModalRoute.isCurrentOf(c) == true) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (c.mounted && ModalRoute.isCurrentOf(c) == true) {
+              Navigator.pop(c);
+            }
+          });
+        }
+        return const SizedBox.shrink();
+      },
+      child: Builder(builder: builder),
+    ),
+  );
+}
+
+abstract final class ShOptionSheet {
+  static Future<T?> open<T>(
+    BuildContext context,
+    String title,
+    T? value,
+    Map<T, String> options,
+  ) => showScopedSheet<T>(
+    context,
+    (c) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const ShSheetHandle(),
+            ShSectionHeader(title),
+            for (final entry in options.entries)
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                selected: entry.key == value,
+                selectedColor: c.accent,
+                selectedTileColor: c.soft,
+                title: Text(
+                  entry.value,
+                  style: TextStyle(
+                    fontWeight: entry.key == value
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                  ),
+                ),
+                trailing: entry.key == value
+                    ? const ShIcon(ShIconName.check)
+                    : null,
+                onTap: () => Navigator.pop(c, entry.key),
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class ShSelectRow<T> extends StatelessWidget {
+  const ShSelectRow(
+    this.title,
+    this.value,
+    this.options,
+    this.select, {
+    super.key,
+    this.icon,
+    this.slot = 0,
+  });
+  final String title;
+  final T? value;
+  final Map<T, String> options;
+  final ValueChanged<T> select;
+  final Object? icon;
+  final int slot;
+  @override
+  Widget build(BuildContext c) => ShCompactRow(
+    title,
+    icon: icon,
+    value: options[value] ?? c.tr('common.choose'),
+    onTap: () async {
+      final next = await ShOptionSheet.open(c, title, value, options);
+      if (c.mounted && next != null) select(next);
+    },
+  );
+}
+
+class ShFilterButton extends StatelessWidget {
+  const ShFilterButton(
+    this.count,
+    this.open, {
+    super.key,
+    this.compact = false,
+  });
+  final bool compact;
+  final int count;
+  final VoidCallback open;
+  @override
+  Widget build(BuildContext c) => compact
+      ? ShNavButton(
+          Badge(
+            isLabelVisible: count > 0,
+            label: Text('$count'),
+            child: const ShIcon(ShIconName.slidersHorizontal, size: 17),
+          ),
+          c.tr('common.filters'),
+          open,
+        )
+      : TextButton(
+          style: TextButton.styleFrom(
+            backgroundColor: count > 0 ? c.soft : c.tokens.surfaceSunken,
+            minimumSize: const Size(0, 36),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: count > 0 ? c.accent : c.tokens.label,
+          ),
+          onPressed: open,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              const ShIcon(ShIconName.slidersHorizontal, size: 15),
+              Flexible(
+                child: Text(
+                  c.tr('common.filters'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+              if (count > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.tokens.buttonFill,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: c.tokens.onAccent,
+                      fontFeatures: tabular,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+}
+
+abstract final class ShFilterSheet {
+  static Future<bool> open(
+    BuildContext context, {
+    required StatefulWidgetBuilder builder,
+    required VoidCallback reset,
+  }) async {
+    final s = context.session, epoch = s.schoolEpoch, auth = s.denialEpoch;
+    final applied = await showScopedSheet<bool>(
+      context,
+      (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            16 + MediaQuery.viewInsetsOf(c).bottom,
+          ),
+          child: StatefulBuilder(
+            builder: (c, set) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const ShSheetHandle(),
+                ShSectionHeader(c.tr('common.filters')),
+                builder(c, set),
+                const SizedBox(height: 12),
+                Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => set(reset),
+                        child: Text(c.tr('common.clearFilters')),
+                      ),
+                    ),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () => Navigator.pop(c, true),
+                        child: Text(c.tr('common.applyFilters')),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return applied == true &&
+        context.mounted &&
+        epoch == s.schoolEpoch &&
+        auth == s.denialEpoch;
+  }
 }

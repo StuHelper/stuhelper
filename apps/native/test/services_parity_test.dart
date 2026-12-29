@@ -138,7 +138,13 @@ void main() {
           f.requests('/favorites/items').last.uri.queryParameters;
       expect(filters().containsKey('folder_id'), isFalse);
       await tap(t, find.text('Saved papers'));
-      await tap(t, find.text(label('search.kinds.course')));
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(ShPillBar),
+          matching: find.text(label('search.kinds.course')),
+        ),
+      );
       await t.enterText(find.byType(TextFormField), ' Linear ');
       await t.testTextInput.receiveAction(TextInputAction.search);
       await t.pumpAndSettle();
@@ -411,6 +417,7 @@ void main() {
       expect(f.requests('/notifications'), hasLength(calls));
       await tap(t, find.text(label('common.retry')).first);
       expect(find.textContaining('Campus Notes'), findsOneWidget);
+      await tap(t, shIcon(ShIconName.ellipsis).first);
       await tap(t, find.text(label('notifications.markRead')).first);
       expect(f.requests('/read'), hasLength(1));
     },

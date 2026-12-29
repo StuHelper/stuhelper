@@ -9,7 +9,7 @@
       <text class="muted">{{msg['devices.hint']}}</text>
     </view>
     <view wx:for="{{model.items}}" wx:key="id" class="card">
-      <view class="line"><view class="tile"><t-icon name="{{item.client_kind==='web'?'desktop':'mobile'}}"/></view><text class="strong grow">{{item.label}}</text></view>
+      <view class="line"><view class="tile"><sh-icon name="{{item.client_kind==='web'?'globe':'smartphone'}}" size="{{15}}"/></view><text class="strong grow">{{item.label}}</text></view>
       <text class="muted">{{item.period}}</text>
       <text class="tag good" wx:if="{{item.current}}">{{msg['devices.current']}}</text>
       <t-button data-action="revoke" disabled="{{busy}}" bind:tap="act" size="small" wx:else data-id="{{item.id}}" data-confirm="devices.confirmOne">{{msg['devices.revoke']}}</t-button>

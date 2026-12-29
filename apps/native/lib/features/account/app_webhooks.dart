@@ -19,7 +19,7 @@ Widget _webhooks(BuildContext c, _DeveloperAppsState page, OAuthApp app) {
       box(
         FilledButton.icon(
           onPressed: edit,
-          icon: const Icon(Icons.add),
+          icon: const ShIcon(ShIconName.plus),
           label: Text(c.tr('openPlatform.webhooks.add')),
         ),
       ),
@@ -347,7 +347,7 @@ class _DeliveriesState extends State<_Deliveries> {
     box(
       TextButton.icon(
         onPressed: refresh,
-        icon: const Icon(Icons.refresh),
+        icon: const ShIcon(ShIconName.refreshCw),
         label: Text(c.tr('common.refresh')),
       ),
     ),

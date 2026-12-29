@@ -1,3 +1,19 @@
-<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" unread-known="{{unreadKnown}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" searchable="{{searchable}}" bind:choose="chooseSchool"/>
+<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" unread-known="{{unreadKnown}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" compare="{{caps.reviews && caps.catalog}}" member="{{!guest}}" filters="{{ready && !error && !guest && !missingSchool && (routeName==='catalog' || (routeName==='feed' && form.section==='posts'))}}" filter-count="{{model.filterCount}}" data-action="filters" bind:filter="act" bind:menu="openSidebar" bind:measure="measureNavbar" searchable="{{searchable}}" hero="{{routeName==='me'}}" bind:choose="chooseSchool">
+  <view class="xhs-nav-tabs line grow" wx:if="{{routeName==='discover'}}">
+    <view class="xhs-nav-tab {{!form.explore?'selected':''}}" data-action="mode" data-value="campus" bindtap="act">{{msg['mobile.campus']}}<view wx:if="{{!form.explore}}" class="tab-mark"/></view>
+    <view wx:if="{{caps.community && eligibility}}" class="xhs-nav-tab" data-route="feed" data-section="posts" bindtap="link">{{msg['nav.discover']}}</view>
+    <view wx:elif="{{caps.community}}" class="xhs-nav-tab {{form.explore?'selected':''}}" data-action="mode" data-value="explore" bindtap="act">{{msg['nav.discover']}}<view wx:if="{{form.explore}}" class="tab-mark"/></view>
+  </view>
+  <block wx:elif="{{routeName==='catalog' || routeName==='feed'}}">
+    <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}" scroll-into-view="nav-{{routeName==='catalog'?form.kind:form.section}}">
+      <view class="strip-row xhs-nav-tabs {{routeName==='catalog'?'study-tabs':''}}">
+        <view wx:for="{{model.categories}}" wx:key="value" id="nav-{{item.value}}" data-action="category" data-value="{{item.value}}" bindtap="act" class="xhs-nav-tab {{form.kind===item.value?'selected':''}}">{{msg[item.label]}}<view class="tab-mark" wx:if="{{form.kind===item.value}}"/></view>
+        <view wx:for="{{model.sections}}" wx:key="value" id="nav-{{item.value}}" data-action="filter" data-section="{{item.value}}" bindtap="act" class="xhs-nav-tab {{form.section===item.value?'selected':''}}">{{item.name}}<view class="tab-mark" wx:if="{{form.section===item.value}}"/></view>
+        <view class="xhs-nav-tab" wx:for="{{model.extra}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link">{{item.name}}</view>
+      </view>
+    </scroll-view>
+  </block>
+  <view wx:else class="grow"/>
+</sh-navbar>
 <sh-compose-sheet dir="{{dir}}" panelId="{{panelId}}" bind:closed="panelClosed" visible="{{compose}}" bind:close="closeCompose"/>
 <sh-school-sheet dir="{{dir}}" panelId="{{panelId}}" bind:closed="panelClosed" visible="{{selecting}}" bind:select="schoolSelected" bind:close="dismissSchool"/>

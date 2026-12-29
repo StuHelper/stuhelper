@@ -296,11 +296,15 @@ class AcademicFixture extends MobileFixture {
 
 String tr(WidgetTester t, String key) =>
     t.element(find.byType(ShPageScaffold).first).tr(key);
-Future<void> tap(WidgetTester t, Finder f) async {
+Future<void> tap(WidgetTester t, Finder f, {bool pending = false}) async {
   await t.ensureVisible(f.first);
   await t.pumpAndSettle();
   await t.tap(f.first);
-  await t.pumpAndSettle();
+  if (pending) {
+    await t.pump();
+  } else {
+    await t.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -468,10 +472,17 @@ void main() {
       await f.open(t, path);
       await tap(t, find.text(tr(t, 'teacherHomepage.manageSelf')));
       await t.enterText(
-        find.widgetWithText(TextFormField, tr(t, 'teacherHomepage.reason')),
+        find.descendant(
+          of: find.widgetWithText(Input, tr(t, 'teacherHomepage.reason')),
+          matching: find.byType(TextFormField),
+        ),
         'Update photo',
       );
-      await tap(t, find.text(tr(t, 'teacherHomepage.uploadPhoto')));
+      await tap(
+        t,
+        find.text(tr(t, 'teacherHomepage.uploadPhoto')),
+        pending: true,
+      );
       expect(picker.requestedImage, isTrue);
       final s = f.session, generation = s.sensitive.value;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
@@ -479,7 +490,8 @@ void main() {
       expect(s.foreground.value, isFalse);
       expect(s.sensitive.value, greaterThan(generation));
       s.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      await t.pumpAndSettle();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
       expect(s.foreground.value, isTrue);
       picker.select();
       await t.pumpAndSettle();
@@ -516,7 +528,11 @@ void main() {
           ..picker = picker;
         await f.open(t, '/teacherHomepage?school=west&id=teacher');
         await tap(t, find.text(tr(t, 'teacherHomepage.manageSelf')));
-        await tap(t, find.text(tr(t, 'teacherHomepage.uploadPhoto')));
+        await tap(
+          t,
+          find.text(tr(t, 'teacherHomepage.uploadPhoto')),
+          pending: true,
+        );
         picker.select();
         await t.pumpAndSettle();
         expect(find.text('portrait.png'), findsOneWidget);
@@ -563,15 +579,18 @@ void main() {
     final f = AcademicFixture();
     await f.open(t, '/courses');
     expect(f.requests('/schools/east'), isEmpty);
-    await tap(t, find.byTooltip(tr(t, 'common.filters')));
+    await tap(t, find.byType(ShFilterButton));
     expect(f.requests('/schools/east'), hasLength(1));
     await tap(t, find.text(tr(t, 'common.all')).first);
     await tap(t, find.text('Sciences').last);
+    await tap(t, find.text(tr(t, 'common.applyFilters')));
     expect(
       f.requests('/east/courses').last.uri.queryParameters['department_id'],
       'd',
     );
+    await tap(t, find.byType(ShFilterButton));
     await tap(t, find.text(tr(t, 'common.clearFilters')));
+    await tap(t, find.text(tr(t, 'common.applyFilters')));
     expect(
       f
           .requests('/east/courses')
@@ -618,7 +637,14 @@ void main() {
       await f.open(t, '/subject?school=east&kind=teacher&code=2234567890');
       expect(find.textContaining('Computing'), findsOneWidget);
       expect(find.textContaining('PhD'), findsOneWidget);
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -430));
+      await t.pumpAndSettle();
       expect(find.text(tr(t, 'browse.trendByTerm')), findsOneWidget);
+      t
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!
+          .jumpTo(0);
+      await t.pumpAndSettle();
       await tap(t, find.text(tr(t, 'academic.subject.teacherCourseReviews')));
       expect(f.requests('/west/reviews/composer'), isEmpty);
       expect(f.requests('/west/reviews').last.uri.queryParameters, {

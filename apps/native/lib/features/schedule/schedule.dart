@@ -98,7 +98,7 @@ class _ScheduleState extends State<_Schedule> {
                 c.tr('schedule.nextClassDay'),
                 caption: _dayCaption(c, day),
                 menu: IconButton(
-                  icon: const Icon(Icons.refresh),
+                  icon: const ShIcon(ShIconName.refreshCw),
                   onPressed: refresh,
                   tooltip: c.tr('common.refresh'),
                 ),
@@ -233,21 +233,22 @@ class _ScheduleState extends State<_Schedule> {
                 onPressed: selectedWeek <= 1
                     ? null
                     : () => setState(() => week = selectedWeek - 1),
-                icon: const Icon(Icons.chevron_left),
+                icon: const ShIcon(ShIconName.chevronLeft),
               ),
               Expanded(
                 child: TextButton.icon(
                   onPressed: () => setState(() => choosingWeek = !choosingWeek),
                   iconAlignment: IconAlignment.end,
-                  icon: Icon(
-                    choosingWeek ? Icons.expand_less : Icons.expand_more,
+                  icon: RotatedBox(
+                    quarterTurns: choosingWeek ? 2 : 0,
+                    child: const ShIcon(ShIconName.chevronDown),
                   ),
                   label: Text(
                     c.tr('schedule.week', {
                       'week': number.format(selectedWeek),
                     }),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontWeight: FontWeight.w500),
                   ),
                 ),
               ),
@@ -256,7 +257,7 @@ class _ScheduleState extends State<_Schedule> {
                 onPressed: selectedWeek >= data.maxWeek
                     ? null
                     : () => setState(() => week = selectedWeek + 1),
-                icon: const Icon(Icons.chevron_right),
+                icon: const ShIcon(ShIconName.chevronRight),
               ),
             ],
           ),

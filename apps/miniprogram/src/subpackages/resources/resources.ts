@@ -1,3 +1,4 @@
+import { formatBytes, resourceSummary } from '../../runtime/shared-display'
 import { HttpError } from '@stuhelper/client-core'
 import { screen, favorite } from '../../runtime/page'
 import { api } from '../../runtime/http'
@@ -16,7 +17,7 @@ Page(
       let rows: Schema['Resource'][] = []
       let next: string | undefined
       let selecting = false
-      let filtersOpen = false
+      let beforeFilters: Record<string, string> | undefined
       let loadedFilters = ''
       const assoc = associations(v)
       const f = v.form
@@ -54,15 +55,23 @@ Page(
         const items = [...groups].flatMap(([name, items]) =>
           items.map((r, i) => ({
             ...r,
+            ...resourceSummary(r),
             history: undefined,
             ...resourceState(r),
             group: i ? '' : name,
-            version: { ...r.version, description: r.version.description?.slice(0, 200) ?? '' },
+            version: {
+              ...r.version,
+              description: r.version.description?.slice(0, 200) ?? '',
+              files: r.version.files.map((file) => ({ ...file, size: formatBytes(file.size_bytes) })),
+            },
           })),
         )
-        v.set({ items, more: !!next })
+        v.set({
+          items, more: !!next,
+          filterCount: [f.category, f.course, f.directory, f.field && f.value].filter(Boolean).length,
+        })
       }
-      function project() {
+      function projectOptions() {
         const active = field()
         assoc.project()
         v.set({
@@ -78,6 +87,9 @@ Page(
               : [],
           sorts: [option('recent', t('resources.recent')), option('title', t('resources.name'))],
         })
+      }
+      function project() {
+        projectOptions()
         projectRows()
       }
       function filters() {
@@ -124,6 +136,8 @@ Page(
         selection()
       }
       async function load() {
+        beforeFilters = undefined
+        v.set({ filters: false })
         if (!mine) {
           clearSelection()
           rows = []
@@ -152,39 +166,53 @@ Page(
         if (mine && r && (await changeResource(v, r, remove))) await list()
       }
       v.fill({
+        q: v.query.q || '',
         course: v.query.id || '',
         category: '',
         sort: 'recent',
         directory: v.query.directory || '',
+        field: '',
+        value: '',
+        courseQuery: '',
       })
       return {
         load,
         project,
-        toggleFilters() {
-          filtersOpen = !filtersOpen
-          v.set({ filters: filtersOpen })
+        async toggleFilters() {
+          if (!beforeFilters) {
+            beforeFilters = { ...f }
+            return v.set({ filters: true })
+          }
+          const previous = beforeFilters
+          beforeFilters = undefined
+          const courseChanged = previous.course !== f.course
+          v.fill(previous)
+          v.set({ filters: false })
+          if (courseChanged) await assoc.change(true)
+          projectOptions()
         },
-        more: () => list(true),
-        filter: () => list(),
+        more: () => beforeFilters ? undefined : list(true),
+        filter: () => beforeFilters ? undefined : list(),
+        applyFilters() {
+          beforeFilters = undefined
+          v.set({ filters: false })
+          return list()
+        },
         conflict: load,
         mine: () => toggle(true),
         all: () => toggle(false),
         search: assoc.search,
         async course() {
-          clearSelection()
-          rows = []
-          next = undefined
-          projectRows()
           await assoc.change()
-          await list()
+          if (!beforeFilters) await list()
         },
         category() {
           v.fill({ field: '', value: '' })
-          return list()
+          return beforeFilters ? projectOptions() : list()
         },
         field() {
           v.fill({ value: '' })
-          return list()
+          return beforeFilters ? projectOptions() : list()
         },
         async clear() {
           v.fill({
@@ -197,7 +225,7 @@ Page(
             courseQuery: '',
           })
           await assoc.change()
-          return list()
+          return beforeFilters ? projectOptions() : list()
         },
         selection,
         batch() {

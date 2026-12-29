@@ -171,7 +171,7 @@ class _AuthorizationState extends State<_Authorization> {
     if (terminal != null) {
       return StackList([
         if (terminal!.isNotEmpty) Text(c.tr(terminal!)),
-        c.routeRow('grants', Icons.verified_user_outlined),
+        c.routeRow('grants', ShIconName.keyRound),
       ]);
     }
     final q = request;
@@ -180,6 +180,7 @@ class _AuthorizationState extends State<_Authorization> {
         if (invalid) Text(c.tr('openPlatform.authorize.invalidParams')),
         TextFormField(
           decoration: InputDecoration(
+            floatingLabelBehavior: FloatingLabelBehavior.auto,
             labelText: c.tr('openPlatform.authorize.paste'),
           ),
           enableSuggestions: false,

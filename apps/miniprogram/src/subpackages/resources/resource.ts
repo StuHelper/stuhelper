@@ -1,3 +1,4 @@
+import { fileBadge, formatBytes } from '../../runtime/shared-display'
 import { HttpError, isPreviewableMime } from '@stuhelper/client-core'
 import { memoryPreview, previewSizeLimit } from '../../runtime/image-canvas'
 import { screen, favorite, violations } from '../../runtime/page'
@@ -50,7 +51,7 @@ Page(
           unlock: unlock && allowed(unlock.route, resource.school) ? unlock : null,
           batch: overBatch(resource.version.files),
           categories: violations(),
-          files: resource.version.files.map((file) => ({ ...file, previewable: canPreview(file) })),
+          files: resource.version.files.map((file) => ({ ...file, ...fileBadge(file.display_name), size: formatBytes(file.size_bytes), previewable: canPreview(file) })),
           origin: [
             t('resources.' + resource.version.origin_kind),
             resource.version.origin_source,

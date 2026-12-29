@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "node ../../scripts/build-core-wasm.mjs --copy-mp-dist && weapp-vite dev",
-    "build": "weapp-vite build && node ../../scripts/build-core-wasm.mjs --copy-mp-dist && node ../../scripts/check-miniprogram.mjs",
+    "build": "weapp-vite build && node check-skyline.mjs && node ../../scripts/build-core-wasm.mjs --copy-mp-dist && node ../../scripts/check-miniprogram.mjs",
     "test": "node ../../scripts/build-core-wasm.mjs && pnpm --dir ../.. exec vitest run apps/miniprogram",
     "typecheck": "tsc --noEmit"
   },

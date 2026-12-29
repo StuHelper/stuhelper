@@ -1,1 +1,3 @@
-/* Shared layout in app.wxss. */
+.settings .section-label { margin-inline: 4px; color: var(--label-3); }
+.group-row .muted { max-width: 45%; color: var(--label-3); }
+.settings .group-row { font-weight: 500; }

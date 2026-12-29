@@ -92,20 +92,31 @@ class PendingPicker implements FilePickerPort {
   ));
 }
 
+Finder shIcon(ShIconName name) => find.byWidgetPredicate(
+  (widget) => widget is ShIcon && widget.name == name,
+  description: 'ShIcon $name',
+);
+
 class MobileFixture {
   MobileFixture({
     this.guest = false,
+    this.gallery = false,
+    this.gated = false,
     this.moderator = false,
     this.closing = false,
     this.consent = false,
+    this.multipleDocuments = false,
     this.school = 'east',
   });
   bool guest, moderator, closing, consent;
+  final bool gated, gallery;
+  final bool multipleDocuments;
   String? school;
   FilePickerPort? picker;
   String preferred = '';
   String dayState = 'available';
   int unread = 3;
+  int postImages = 0;
   int summaryStatus = 200;
   String account = 'one';
   List<String> capabilities = [
@@ -172,6 +183,24 @@ class MobileFixture {
             'digest': '1' * 64,
             'effective_date': '2026-06-01',
           },
+          if (multipleDocuments) ...[
+            {
+              'document_key': 'privacy',
+              'version': 'v2',
+              'title': '',
+              'accepted': !consent,
+              'digest': '2' * 64,
+              'effective_date': '2026-06-01',
+            },
+            {
+              'document_key': 'guide',
+              'version': 'v3',
+              'title': 'Community guide',
+              'accepted': true,
+              'digest': '3' * 64,
+              'effective_date': '2026-06-01',
+            },
+          ],
         ],
       });
     }
@@ -219,6 +248,16 @@ class MobileFixture {
         },
       });
     }
+    if (gated &&
+        [
+          '/next-class-day',
+          '/courses',
+          '/resources',
+          '/community/posts',
+        ].any(p.endsWith)) {
+      return response({'code': 'eligibility_required'}, status: 403)
+        ..headers['x-eligibility-missing'] = ['campus'];
+    }
     if (p.endsWith('/next-class-day')) {
       final lesson = sampleLesson('2026-06-12', 'Linear Algebra', 'A · 302');
       return response({
@@ -226,7 +265,19 @@ class MobileFixture {
         'reason': '',
         'time_zone': 'Asia/Shanghai',
         'today_date': '2026-06-12',
-        'today_items': [lesson],
+        'today_items': [
+          lesson,
+          if (gallery)
+            {
+              ...sampleLesson('2026-06-12', 'Data Structures', 'B · 408'),
+              'course_id': 'course-2',
+              'course_short_code': '1234567892',
+              'start_period': 3,
+              'end_period': 4,
+              'starts_at': '2026-06-12T02:10:00Z',
+              'ends_at': '2026-06-12T03:40:00Z',
+            },
+        ],
         'tomorrow_date': '2026-06-13',
         'tomorrow_items': [
           if (dayState == 'available')
@@ -241,14 +292,100 @@ class MobileFixture {
       return response({
         'facets': {
           'campuses': <Object>[],
-          'categories': <Object>[],
+          'categories': <Object>[
+            if (gallery) {'id': 'math', 'name': 'Math', 'count': n},
+          ],
           'departments': <Object>[],
           'natures': <Object>[],
         },
-        'items': List.generate(n, course),
+        'items': [
+          for (var i = 0; i < n; i++)
+            {
+              ...course(i),
+              if (gallery && i.isEven) 'recommendation': 'strongly_recommended',
+              if (gallery) 'category_id': 'math',
+            },
+        ],
         'total': n,
         'next_cursor': '',
       }, tag: '"items"');
+    }
+    if (gallery && p.endsWith('/teachers')) {
+      return response({
+        'facets': {'campuses': <Object>[], 'departments': <Object>[]},
+        'next_cursor': '',
+        'total': 6,
+        'items': [
+          for (final (i, name) in [
+            'A. Lin',
+            'S. Lee',
+            'J. Kim',
+            'T. Park',
+            'B. Chen',
+            'R. Wu',
+          ].indexed)
+            {
+              'id': 'teacher-$i',
+              'short_code': '${2234567890 + i}',
+              'name': name,
+              'title': 'Professor',
+              'avatar_url': '',
+              'campus_id': null,
+              'department_id': null,
+              'canonical_id': null,
+              'aliases': <String>[],
+              'bio': '',
+              'homepage_url': '',
+              'created_at': sampleTime,
+              'updated_at': sampleTime,
+              'revision': 1,
+              'status': 'active',
+              'course_count': 2,
+              'review_count': 12 + i,
+              'recommendation': i.isEven
+                  ? 'strongly_recommended'
+                  : 'recommended',
+            },
+        ],
+      });
+    }
+    if (gallery && p.endsWith('/resources')) {
+      return response({
+        'items': [
+          for (final (i, format) in ['pdf', 'pptx'].indexed)
+            {
+              'id': 'file-$i',
+              'short_code': '${4234567890 + i}',
+              'school': 'east',
+              'campus': 'main',
+              'course_id': 'course-$i',
+              'course_name': course(i)['name'],
+              'uploader': null,
+              'mine': false,
+              'state': 'published',
+              'access': 'public',
+              'revision': 1,
+              'version': {
+                'id': 'v-$i',
+                'version_no': 1,
+                'state': 'published',
+                'title': i == 0 ? 'Problem set solutions' : 'Lecture slides',
+                'category_id': 'math',
+                'access': 'public',
+                'origin_kind': 'original',
+                'files': [
+                  {
+                    'id': 'f-$i',
+                    'display_name': 'notes.$format',
+                    'size_bytes': 1048576 * (i + 1),
+                    'mime_type': i == 0 ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                    'sha256': 'a' * 64,
+                  },
+                ],
+              },
+            },
+        ],
+      });
     }
     if (p.endsWith('/community/meta')) {
       return response({
@@ -265,6 +402,11 @@ class MobileFixture {
             'Study group',
             'Campus book exchange',
             'Robotics club',
+            if (gallery) ...[
+              'Secondhand textbooks',
+              'Project partners',
+              'Lab hours',
+            ],
           ].indexed)
             {
               'id': 'post-$i',
@@ -272,20 +414,50 @@ class MobileFixture {
               'school': 'east',
               'campus': 'main',
               'zone': 'square',
-              'channel': 'campus',
+              'channel': gallery
+                  ? [
+                      'course',
+                      'campus',
+                      'resource',
+                      'market',
+                      'team',
+                      'errand',
+                    ][i]
+                  : 'campus',
+              if (gallery && i == 0)
+                'linked_card': {
+                  'kind': 'course',
+                  'id': 'course-0',
+                  'code': '1234567890',
+                  'available': true,
+                  'title': 'Linear Algebra',
+                },
               'title': title,
               'body': [
                 'Meet in room 302 on Friday. Bring your notes.',
                 'Looking for a copy of Linear Algebra.',
                 'Open lab this afternoon.',
+                if (gallery) ...[
+                  'Available near the library',
+                  'Join our design team',
+                  'When does the lab close?',
+                ],
               ][i],
               'tags': <Object>[],
-              'images': <Object>[],
+              'images': [
+                if (i == 0)
+                  for (var j = 0; j < postImages; j++)
+                    {
+                      'media_asset_id': '01944000-0000-7000-8000-00000000000$j',
+                      'mime_type': 'image/png',
+                      'size_bytes': 128,
+                    },
+              ],
               'author': null,
               'anonymous': true,
               'like_count': 8 + i,
               'comment_count': 3,
-              'liked': false,
+              'liked': gallery && i.isEven,
               'pinned': false,
               'locked': false,
               'mine': false,
@@ -313,7 +485,9 @@ class MobileFixture {
               'school_slug': 'east',
               'target_code': '${1234567890 + i}',
               'target_id': 'course-$i',
-              'target_kind': 'course',
+              'target_kind': gallery
+                  ? ['course', 'resource', 'teacher'][i]
+                  : 'course',
               'title_snapshot': name,
             },
         ],
@@ -338,8 +512,8 @@ class MobileFixture {
       return response(count);
     }
     if (p.endsWith('/notifications')) {
-      // Notification timestamps use device local time. Keep the rendered wall clock fixed on CI.
-      final notifiedAt = DateTime(2026, 6, 12, 8).toUtc().toIso8601String();
+      // Use the same instant as the fixed display clock, independent of CI timezone.
+      final notifiedAt = DateTime.utc(2026, 6, 12, 0, 33).toIso8601String();
       return response({
         'items': [
           if (unread > 0)
@@ -411,7 +585,10 @@ class MobileFixture {
     await t.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: StuHelperApp(extensions: extensions),
+        child: StuHelperApp(
+          extensions: extensions,
+          clock: () => DateTime.utc(2026, 6, 12, 0, 45),
+        ),
       ),
     );
     await t.pumpAndSettle();

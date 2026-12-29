@@ -5,6 +5,8 @@ import { MINIPROGRAM_CODE_SPLITTING, MINIPROGRAM_GLOBAL_DEFINE } from '../../scr
 export default defineConfig({
   define: MINIPROGRAM_GLOBAL_DEFINE,
   build: {
+    minify: true,
+    cssMinify: false,
     rolldownOptions: { output: { codeSplitting: MINIPROGRAM_CODE_SPLITTING } },
   },
   weapp: {

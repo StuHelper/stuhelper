@@ -98,6 +98,11 @@ function view(
   }
   return {
     query,
+    drawer(open: boolean, onDismiss?: () => void) {
+      signal.throwIfAborted()
+      if (open) showSheet(page, 'options', onDismiss)
+      else hideSheet(page, 'options')
+    },
     scroll: new ScrollHost(page, signal, saved?.scrollTop),
     memory: saved?.memory ?? new Map<string, unknown>(),
     form,
@@ -200,7 +205,7 @@ export interface Binding {
   denial?: { signal: AbortSignal; token?: TerminalDenial }
   recovery?: AbortController
   uiUpdate?: object
-  failure?: { key: string; action?: MiniProgramErrorAction }
+  failure?: { key: string; action?: MiniProgramErrorAction; eligibility?: boolean }
   compose(): void
   chooseSchool(): void
   retap(): void
@@ -265,6 +270,7 @@ const blank = () => ({
   flags: {},
   error: '',
   errorAction: null as MiniProgramErrorAction | null,
+  eligibility: false,
   confirm: '',
   busy: false,
   active: false,
@@ -327,7 +333,7 @@ function projectFailure(page: Binding) {
       }
     : undefined
   page.errorAction = resolved
-  return { error: resolved?.message || t(failure.key), errorAction: resolved ?? null }
+  return { error: resolved?.message || t(failure.key), errorAction: resolved ?? null, eligibility: !!failure.eligibility }
 }
 function fail(page: Binding, error: unknown, v: View, name: string, load: boolean) {
   let action: MiniProgramErrorAction | undefined
@@ -340,7 +346,12 @@ function fail(page: Binding, error: unknown, v: View, name: string, load: boolea
   } else if (!(error instanceof Error && error.name === 'AbortError')) {
     console.error('Mini program page failed', error)
   }
-  page.failure = { key: 'error.' + wechatErrorCode(error), action }
+  page.failure = {
+    key: 'error.' + wechatErrorCode(error),
+    action,
+    eligibility: name === 'discover' && error instanceof HttpError &&
+      error.status === 403 && !!error.meta?.eligibilityMissing?.length,
+  }
   page.setData({ active: true, ...(load ? phase('error') : {}), ...projectFailure(page) })
 }
 
@@ -504,6 +515,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
             ...shell(),
             heading: t(meta(name)!.title),
             ...projectFailure(this),
+            ...(!this.context && this.failure && options.publicModel ? { model: options.publicModel() } : {}),
           })
       })
       if (root || name === 'notifications')
@@ -600,7 +612,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         (data, ready) => {
           if (!options.incremental) Object.assign(model, data)
           if (options.incremental) patchModel(this, data, ready)
-          else if (name === 'feed' && Object.hasOwn(data, 'images'))
+          else if ((name === 'feed' || name === 'discover') && Object.hasOwn(data, 'images'))
             this.setData({ 'model.images': data.images }, ready)
           else this.setData({ model }, ready)
         },
@@ -702,11 +714,20 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
         tab: this.context?.form.kind ?? '',
       })
     },
+    openSidebar(this: Binding) {
+      showSheet(this, 'sidebar')
+    },
+    closeSidebar(this: Binding) {
+      hideSheet(this, 'sidebar')
+    },
     compose(this: Binding) {
       showSheet(this, 'compose')
     },
     closeCompose(this: Binding, e?: { detail?: { id?: number } }) {
       hideSheet(this, 'compose', e?.detail?.id)
+    },
+    measureNavbar(this: Binding, event: { detail: { height: number } }) {
+      this.setData({ navbarHeight: event.detail.height })
     },
     chooseSchool(this: Binding) {
       showSheet(this, 'school')
@@ -734,7 +755,7 @@ export function screen(name: AnyRoute, setup: (v: View) => Handlers, options: Sc
       const input = name === 'editor' && action === 'publish' ? this.edits : undefined
       this.busy = true
       this.failure = this.errorAction = undefined
-      this.setData({ busy: true, error: '', errorAction: null, ...(load ? phase('loading') : {}) })
+      this.setData({ busy: true, error: '', errorAction: null, eligibility: false, ...(load ? phase('loading') : {}) })
       try {
         await this.handlers[action](data)
         if (load && this.context === v) {

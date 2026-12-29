@@ -1,5 +1,47 @@
 import '../../core/ui.dart';
 
+class LanguagePill extends StatelessWidget {
+  const LanguagePill({super.key});
+  @override
+  Widget build(BuildContext c) {
+    final s = c.session;
+    return ValueListenableBuilder(
+      valueListenable: s.locale,
+      builder: (c, value, _) => TextButton.icon(
+        style: TextButton.styleFrom(
+          backgroundColor: const Color(0x29ffffff),
+          foregroundColor: Colors.white,
+          side: const BorderSide(color: Colors.white24, width: .5),
+          minimumSize: const Size(0, 30),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () async {
+          final chosen = await ShOptionSheet.open(
+            c,
+            c.tr('common.language'),
+            value,
+            nativeLanguageNames,
+          );
+          if (c.mounted && chosen != null) s.language(chosen);
+        },
+        iconAlignment: IconAlignment.end,
+        icon: const ShIcon(ShIconName.chevronDown, size: 13),
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 5,
+          children: [
+            const ShIcon(ShIconName.globe, size: 14),
+            Text(
+              nativeLanguageNames[value] ?? c.tr('common.language'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
   @override
@@ -52,58 +94,255 @@ class _LoginState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return StackList([
-      CircleAvatar(
-        radius: 32,
-        backgroundColor: context.soft,
-        child: Icon(Icons.school_outlined, size: 36, color: context.accent),
-      ),
-      Text(
-        context.tr('brand.name'),
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.headlineLarge,
-      ),
-      ValueListenableBuilder(
-        valueListenable: session.loginError,
-        builder: (c, key, _) =>
-            key == null ? const SizedBox.shrink() : Text(c.tr(key)),
-      ),
-      if (session.capabilities.contains('auth.oidc'))
-        Run(
-          context.tr('capability.auth.oidc'),
-          signingIn ? null : () => signIn(true),
-          filled: true,
+    final c = context;
+    final oidc = session.capabilities.contains('auth.oidc');
+    final local = session.capabilities.contains('auth.local');
+    final extra = [for (final ext in c.extensions) ?ext.loginBuilder?.call(c)];
+    const shape = StadiumBorder();
+    Widget signButton(bool primary) => Theme(
+      data: Theme.of(c).copyWith(
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: primary ? c.tokens.buttonFill : c.tokens.label,
+            foregroundColor: primary
+                ? c.tokens.onAccent
+                : c.dark
+                ? c.tokens.bg
+                : Colors.white,
+            shape: shape,
+            textStyle: Theme.of(c).textTheme.bodyMedium
+                ?.copyWith(fontSize: 15, fontWeight: FontWeight.w500),
+          ),
         ),
-      for (final extension in context.extensions)
-        ?extension.loginBuilder?.call(context),
-      if (session.capabilities.contains('auth.local')) ...[
-        Input(context.tr('auth.username'), (v) => name = v),
-        Input(
-          context.tr('auth.password'),
-          (v) => password = v,
-          secret: true,
-          key: ValueKey(revision),
-        ),
-        Run(
-          context.tr('auth.login'),
-          signingIn ? null : () => signIn(false),
-          filled: true,
-        ),
-      ],
-      if (!session.capabilities.any(
-            const {'auth.oidc', 'auth.local'}.contains,
-          ) &&
-          !context.extensions.any((e) => e.loginBuilder != null))
-        Text(context.tr('notFound.disabled')),
-      if (session.capabilities.isEmpty)
-        Run(context.tr('common.retry'), session.start),
-      TextButton(
-        onPressed: () => context.visit('settings'),
-        child: Text(context.tr('common.language')),
       ),
-    ]);
+      child: Run(
+        c.tr(primary ? 'capability.auth.oidc' : 'auth.login'),
+        signingIn ? null : () => signIn(primary),
+        filled: true,
+        prefix: primary ? ShIconName.shieldCheck : null,
+      ),
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight:
+            (MediaQuery.sizeOf(c).height -
+                    MediaQuery.viewInsetsOf(c).bottom -
+                    MediaQuery.paddingOf(c).bottom -
+                    16)
+                .clamp(0, double.infinity),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                decoration: const BoxDecoration(gradient: ShGradients.hero),
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                ShGlassButton(
+                                  const ShIcon(
+                                    ShIconName.chevronLeft,
+                                    size: 18,
+                                  ),
+                                  MaterialLocalizations.of(c).backButtonTooltip,
+                                  () {
+                                    if (c.canPop()) {
+                                      c.pop();
+                                    } else {
+                                      c.go('/campus');
+                                    }
+                                  },
+                                ),
+                                const Flexible(child: LanguagePill()),
+                              ],
+                            ),
+                            const SizedBox(height: 20),
+                            Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white24,
+                                border: Border.all(
+                                  color: Colors.white30,
+                                  width: .5,
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: const ShIcon(
+                                ShIconName.bookOpen,
+                                size: 24,
+                                filled: true,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              c.tr('mobile.loginWelcome'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              c.tr('mobile.tagline'),
+                              style: const TextStyle(
+                                color: Color(0xd1ffffff),
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        height: 14,
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(18),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 6, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ValueListenableBuilder(
+                      valueListenable: session.loginError,
+                      builder: (c, key, _) => key == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: Text(
+                                c.tr(key),
+                                style: TextStyle(color: c.tokens.danger),
+                              ),
+                            ),
+                    ),
+                    if (oidc) signButton(true),
+                    if (extra.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Theme(
+                          data: Theme.of(c).copyWith(
+                            filledButtonTheme: FilledButtonThemeData(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: c.tokens.surfaceSunken,
+                                foregroundColor: c.tokens.label,
+                                minimumSize: const Size(44, 42),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                side: BorderSide(
+                                  color: c.tokens.borderOutline,
+                                  width: .5,
+                                ),
+                                shape: shape,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 8,
+                            children: extra,
+                          ),
+                        ),
+                      ),
+                    if (local) ...[
+                      if (oidc || extra.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          child: Row(
+                            spacing: 12,
+                            children: [
+                              const Expanded(child: ShHairline()),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  c.tr('mobile.credentials'),
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(c).textTheme.bodySmall
+                                      ?.copyWith(color: c.tokens.label3),
+                                ),
+                              ),
+                              const Expanded(child: ShHairline()),
+                            ],
+                          ),
+                        ),
+                      Theme(
+                        data: Theme.of(c).copyWith(
+                          inputDecorationTheme: Theme.of(c).inputDecorationTheme
+                              .copyWith(
+                                constraints: const BoxConstraints(
+                                  minHeight: 44,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                        ),
+                        child: Column(
+                          spacing: 8,
+                          children: [
+                            Input(
+                              c.tr('auth.username'),
+                              (v) => name = v,
+                              inlineIcon: ShIconName.user,
+                            ),
+                            Input(
+                              c.tr('auth.password'),
+                              (v) => password = v,
+                              secret: true,
+                              key: ValueKey(revision),
+                              inlineIcon: ShIconName.lock,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      signButton(false),
+                    ],
+                    if (!oidc && !local && extra.isEmpty)
+                      Text(c.tr('notFound.disabled')),
+                    if (session.capabilities.isEmpty)
+                      Run(c.tr('common.retry'), session.start),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (c.enabled('legalReading')) const ShLegalLinks(),
+        ],
+      ),
+    );
   }
 }
+
+Widget _consentInset(Widget child) =>
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: child);
 
 Widget consent(BuildContext c) {
   final s = c.session;
@@ -126,7 +365,7 @@ Widget consent(BuildContext c) {
           for (final item in context.entries(MobileSlot.homeServices))
             if (context.meta(item.route).consentExempt)
               _consentService(context, item),
-          Run(context.tr('auth.logout'), s.logout),
+          _consentInset(Run(context.tr('auth.logout'), s.logout)),
         ],
       ]);
     },
@@ -152,12 +391,12 @@ Widget _consentService(BuildContext c, NativeSlotEntry entry) {
   if (s.http.school.isNotEmpty) {
     return ShCompactRow(
       c.slotTitle(entry),
-      icon: entry.icon.data,
+      icon: entry.icon.glyph,
       onTap: () => open(s.http.school),
     );
   }
   return ExpansionTile(
-    leading: Icon(entry.icon.data),
+    leading: ShIcon(entry.icon.glyph),
     title: Text(c.slotTitle(entry)),
     subtitle: Text(c.tr('home.chooseSchool')),
     children: [
@@ -203,6 +442,9 @@ class _ConsentFormState extends State<_ConsentForm> {
   bool agree = false;
   bool sending = false;
 
+  List<RequiredConsent> get pending =>
+      widget.terms.documents.where((d) => !d.accepted).toList();
+
   Future<void> submit() async {
     final s = context.session;
     final epoch = s.sessionEpoch;
@@ -210,13 +452,12 @@ class _ConsentFormState extends State<_ConsentForm> {
     if (!agree ||
         sending ||
         terms.accepted ||
-        terms.documents.isEmpty ||
+        pending.isEmpty ||
         s.user?.consentRequired != true) {
       return;
     }
-    final pending = terms.documents.where((doc) => !doc.accepted);
     final items = [
-      for (final doc in pending.isNotEmpty ? pending : terms.documents)
+      for (final doc in pending)
         AcceptConsentItem(documentKey: doc.documentKey, version: doc.version),
     ];
     setState(() => sending = true);
@@ -239,75 +480,105 @@ class _ConsentFormState extends State<_ConsentForm> {
   Widget build(BuildContext c) {
     final terms = widget.terms;
     final legal = c.enabled('legalReading');
+    String name(RequiredConsent doc) => doc.title.isNotEmpty
+        ? doc.title
+        : c.tr('consent.documents.${doc.documentKey}');
+    final separator =
+        const {'zh', 'ja'}.contains(Localizations.localeOf(c).languageCode)
+        ? '\u3001'
+        : ', ';
+    final names = pending
+        .map(
+          (d) =>
+              "${name(d)} (${c.tr('consent.version', {'version': d.version})})",
+        )
+        .join(separator);
     return StackList([
-      Text(c.tr('consent.title'), style: Theme.of(c).textTheme.titleLarge),
-      for (final doc in terms.documents)
-        ShCard(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                onTap: !legal || sending
-                    ? null
-                    : () => c.visit('legalReading', {
-                        'slug': doc.documentKey,
-                        'tab': 'status',
-                      }),
-                title: Text(
-                  doc.title.isNotEmpty
-                      ? doc.title
-                      : c.tr('consent.documents.${doc.documentKey}'),
-                ),
-                subtitle: Text(
-                  c.tr('consent.version', {'version': doc.version}),
-                ),
-                trailing: doc.accepted
-                    ? const Icon(Icons.check_circle_outline)
-                    : null,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+        child: ShSectionGroup([
+          for (final doc in terms.documents)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    titleTextStyle: Theme.of(c).textTheme.titleMedium,
+                    subtitleTextStyle: Theme.of(c).textTheme.bodySmall,
+                    onTap: !legal || sending
+                        ? null
+                        : () => c.visit('legalReading', {
+                            'slug': doc.documentKey,
+                            'tab': 'status',
+                          }),
+                    title: Text(name(doc)),
+                    subtitle: Text(
+                      c.tr('consent.version', {'version': doc.version}),
+                    ),
+                    trailing: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(c).width * .3,
+                      ),
+                      child: ShStatusPill(
+                        c.tr(
+                          doc.accepted ? 'consent.accepted' : 'consent.pending',
+                        ),
+                        tone: doc.accepted ? ShTone.success : ShTone.warning,
+                      ),
+                    ),
+                  ),
+                  if (legal)
+                    Wrap(
+                      children: [
+                        TextButton(
+                          onPressed: sending
+                              ? null
+                              : () => c.visit('legalReading', {
+                                  'slug': doc.documentKey,
+                                  'tab': 'status',
+                                }),
+                          child: Text(c.tr('legal.readFull')),
+                        ),
+                        TextButton(
+                          onPressed: sending
+                              ? null
+                              : () => c.visit('legalReading', {
+                                  'slug': doc.documentKey,
+                                  'tab': 'history',
+                                }),
+                          child: Text(c.tr('legal.viewVersions')),
+                        ),
+                      ],
+                    ),
+                ],
               ),
-              if (legal)
-                Wrap(
-                  children: [
-                    TextButton(
-                      onPressed: sending
-                          ? null
-                          : () => c.visit('legalReading', {
-                              'slug': doc.documentKey,
-                              'tab': 'status',
-                            }),
-                      child: Text(c.tr('legal.readFull')),
-                    ),
-                    TextButton(
-                      onPressed: sending
-                          ? null
-                          : () => c.visit('legalReading', {
-                              'slug': doc.documentKey,
-                              'tab': 'history',
-                            }),
-                      child: Text(c.tr('legal.viewVersions')),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      if (terms.accepted)
-        Text(c.tr('consent.allAccepted'))
+            ),
+        ]),
+      ),
+      if (terms.accepted || pending.isEmpty && terms.documents.isNotEmpty)
+        _consentInset(Text(c.tr('consent.allAccepted')))
       else if (terms.documents.isNotEmpty) ...[
         CheckboxListTile(
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
           value: agree,
           onChanged: sending ? null : (v) => setState(() => agree = v == true),
           title: Text(
-            c.tr('consent.agree', {'name': c.tr('consent.documents.terms')}),
+            c.tr('consent.agree', {'name': names}),
+            style: Theme.of(c).textTheme.bodySmall,
           ),
         ),
-        Run(
-          c.tr('consent.submit'),
-          agree && !sending ? submit : null,
-          filled: true,
+        _consentInset(
+          Run(
+            c.tr('consent.submit'),
+            agree && !sending ? submit : null,
+            filled: true,
+          ),
         ),
-        Text(c.tr('consent.decline')),
+        _consentInset(Text(c.tr('consent.decline'))),
       ],
     ]);
   }

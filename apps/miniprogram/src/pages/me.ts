@@ -4,6 +4,7 @@ import { api } from '../runtime/http'
 import { session } from '../runtime/session'
 import { allowed, slotEntries } from '../runtime/routes'
 import { t } from '../runtime/i18n'
+import { avatarTone } from '../runtime/shared-display'
 
 function waitingScope(school: string) {
   const p = session.principal
@@ -45,8 +46,7 @@ const initial = () => ({
     name: '',
     username: '',
     initial: '',
-    identity: [],
-    services: [],
+    summaries: [],
     sections: [],
     favorites: [],
     reviews: [],
@@ -74,7 +74,13 @@ Page(
       const params = { query: { limit: 4 } }
       if (section === 'favorites') {
         const { data } = await api().GET('/api/v1/favorites/items', { params, signal })
-        v.set({ favorites: data!.items.map(visibleFavorite) })
+        v.set({
+          favorites: data!.items.map((item) => ({
+            ...visibleFavorite(item),
+            schoolName: item.school_slug !== v.school
+              ? session.schools.find((school) => school.slug === item.school_slug)?.name : '',
+          })),
+        })
       } else if (section === 'drafts' && allowed('drafts')) {
         const { data } = await api().GET('/api/v1/me/review-drafts', { params, signal })
         v.set({ drafts: data!.items })
@@ -102,8 +108,19 @@ Page(
           name,
           username: p.username,
           initial: Array.from(name)[0],
-          identity: slotEntries('profile.identity'),
-          services: slotEntries('profile.services'),
+          avatar: avatarTone(name),
+          // Slot metadata only. Private account details stay on the protected destination.
+          summaries: [
+            ...slotEntries('profile.services'),
+            ...slotEntries('profile.identity'),
+            ...[
+              { value: 'schedule', name: t('mobile.today'), icon: 'calendarDays', subtitle: t('home.weekSchedule') },
+              { value: 'notifications', name: t('mobile.inbox'), icon: 'bell', subtitle: t('notifications.title') },
+              { value: 'resources', name: t('mobile.studyFiles'), icon: 'fileText', subtitle: t('mobile.library') },
+              { value: 'settings', name: t('nav.settings'), icon: 'settings', subtitle: t('me.appearanceLanguage') },
+              { value: 'profile', name: t('me.edit'), icon: 'userRound', subtitle: t('me.profilePrivacy') },
+            ].filter((entry) => allowed(entry.value)),
+          ].slice(0, 3),
           sections,
         })
         const section =

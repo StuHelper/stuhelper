@@ -1,0 +1,9 @@
+.moderate {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  align-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  color: var(--label-3);
+}

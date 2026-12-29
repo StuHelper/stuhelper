@@ -31,7 +31,7 @@
       </view>
       <view class="card"><include src="../../pages/feed.targets.wxml"/></view>
       <view class="card">
-        <t-button icon="camera" data-action="image" bind:tap="act" disabled="{{busy || model.images.length>=9}}" size="small">{{msg['community.image']}} · {{model.images.length}} / 9</t-button>
+        <t-button data-action="image" bind:tap="act" disabled="{{busy || model.images.length>=9}}" size="small"><view class="inline-meta"><sh-icon name="image" size="{{16}}"/>{{msg['community.image']}} · {{model.images.length}} / 9</view></t-button>
         <view class="row" wx:for="{{model.images}}" wx:key="index">
           <text class="grow">{{item}}</text>
           <t-button size="small" data-action="removeImage" data-index="{{index}}" bind:tap="act">{{msg['common.remove']}}</t-button>

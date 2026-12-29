@@ -151,7 +151,7 @@ class _LinkedTargetState extends State<_LinkedTarget> {
             IconButton(
               tooltip: c.tr('common.remove'),
               onPressed: () => widget.onChanged(_none),
-              icon: const Icon(Icons.close),
+              icon: const ShIcon(ShIconName.x),
             ),
           ],
         ),

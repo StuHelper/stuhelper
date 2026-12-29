@@ -264,8 +264,8 @@ export function postPhotos(v: View, feed = false) {
   function mount(posts: Post[]) {
     const signal = AbortSignal.any([v.signal, batch.signal, http.binarySignal])
     const jobs = posts.flatMap((post) => {
-      if (post.state !== 'published' || post.unavailable_reason || !post.images.length) return []
-      const files = feed ? post.images.slice(0, 3) : post.images
+      if (post.state !== 'published' || post.unavailable_reason || !post.images?.length) return []
+      const files = feed ? post.images.slice(0, 1) : post.images
       const slots = images[post.id] = files.map((): Slot => ({ index: index++ }))
       return files.map((image, i) => ({
         slot: slots[i],

@@ -9,14 +9,14 @@
         <view class="row">
           <t-button data-action="browse" theme="{{model.mine?'default':'primary'}}" bind:tap="act" size="small">{{msg['groups.tabs.directory']}}</t-button>
           <t-button data-action="mine" theme="{{model.mine?'primary':'default'}}" bind:tap="act" size="small">{{msg['groups.tabs.mine']}}</t-button>
-          <t-button wx:if="{{!closing}}" icon="add" data-action="create" bind:tap="act" size="small">{{msg['groups.new']}}</t-button>
+          <t-button wx:if="{{!closing}}" data-action="create" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['groups.new']}}</view></t-button>
         </view>
         <view wx:if="{{!closing}}" class="card row">
           <view class="grow"><t-input placeholder="{{msg['groups.fields.inviteCode']}}" maxlength="128" value="{{form.invite}}" data-field="invite" bind:change="change"/></view>
           <t-button data-action="invite" bind:tap="act" size="small">{{msg['groups.joinByInvite']}}</t-button>
         </view>
-        <view class="stack" wx:if="{{!model.mine}}">
-          <t-search shape="round" data-field="q" bind:change="change" value="{{form.q}}" data-submit="browse" bind:submit="submitSearch" placeholder="{{msg['groups.searchPlaceholder']}}"/>
+        <view class="card" wx:if="{{!model.mine}}">
+          <t-search left-icon="" shape="round" data-field="q" bind:change="change" value="{{form.q}}" data-submit="browse" bind:submit="submitSearch" placeholder="{{msg['groups.searchPlaceholder']}}"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
           <view class="row">
             <text class="muted">{{msg['groups.kind']}}</text>
             <text wx:for="{{model.filterKinds}}" wx:key="value" data-action="pickKind" data-value="{{item.value}}" class="chip {{form.filterKind===item.value?'selected':''}}" bindtap="act">{{item.label}}</text>
@@ -29,11 +29,13 @@
         </view>
         <text class="empty" wx:if="{{!model.items.length && !busy}}">{{msg[model.mine?'groups.emptyMine':'groups.empty']}}</text>
         <view class="card" wx:for="{{model.items}}" wx:key="id">
-          <view class="row">
-            <view class="tile purple"><t-icon name="usergroup"/></view><text class="title grow">{{item.name}}</text>
+          <view class="line">
+            <view class="icon-tile large tile-purple"><sh-icon name="usersRound" size="{{20}}"/></view>
+            <view class="column grow"><text class="strong">{{item.name}}</text><text class="muted">#{{item.short_code}}</text></view>
+            <text class="tag numbers">{{item.member_count}} / {{item.member_limit}}</text>
             <sh-mod-action module="groups" target="{{item}}"/>
           </view>
-          <text class="body">{{item.description}}</text>
+          <text class="body" wx:if="{{item.description}}">{{item.description}}</text>
           <view class="row">
             <text class="tag info">{{msg['groups.states.'+item.state]}}</text>
             <text class="tag">{{msg['groups.kinds.'+item.kind]}}</text>
@@ -42,8 +44,7 @@
             <text class="tag" wx:if="{{item.my_role}}">{{msg['groups.roles.'+item.my_role]}}</text>
             <text wx:for="{{item.tags}}" wx:key="*this" class="tag">#{{item}}</text>
           </view>
-          <text class="muted">#{{item.short_code}} · {{item.member_count}} / {{item.member_limit}}</text>
-          <t-button data-route="group" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}" data-school="{{item.school}}">{{msg['browse.viewDetails']}}</t-button>
+          <t-button data-route="group" bind:tap="link" size="small" variant="text" data-code="{{item.short_code}}" data-school="{{item.school}}"><view class="inline-meta link">{{msg['browse.viewDetails']}}<sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view></t-button>
         </view>
       </block>
     </block>

@@ -44,8 +44,8 @@ class _GroupWriteState extends State<_GroupWrite> {
   Widget build(BuildContext c) => widget.buildAction(c, setState, write);
 }
 
-String _details(BuildContext c, Group g) => [
-  if (g.description.isNotEmpty) g.description,
+String _details(BuildContext c, Group g, {bool row = false}) => [
+  if (!row && g.description.isNotEmpty) g.description,
   [
     c.tr('groups.states.${g.state.value}'),
     c.tr('groups.kinds.${g.kind.value}'),
@@ -54,28 +54,166 @@ String _details(BuildContext c, Group g) => [
     if (g.myRole?.value.isNotEmpty == true)
       c.tr('groups.roles.${g.myRole!.value}'),
   ].join(' · '),
-  '#${g.shortCode} · ${g.memberCount} / ${g.memberLimit}',
-  if (g.tags.isNotEmpty) g.tags.map((t) => '#$t').join(' '),
+  if (row)
+    ['#${g.shortCode}', for (final tag in g.tags) '#$tag'].join(' ')
+  else ...[
+    '#${g.shortCode} · ${g.memberCount} / ${g.memberLimit}',
+    if (g.tags.isNotEmpty) g.tags.map((t) => '#$t').join(' '),
+  ],
   if (g.decisionReason?.isNotEmpty == true)
     c.tr('groups.decisionReason', {'reason': g.decisionReason}),
 ].join('\n');
 
 Widget groups(BuildContext c) => const _Directory();
 
+Widget squareGroups(Widget tabs) => Builder(
+  builder: (c) => _Directory(key: ValueKey(c.school), tabs: tabs),
+);
+
+class _GroupRow extends StatelessWidget {
+  const _GroupRow(this.group, this.refresh, {required this.detailed});
+  final bool detailed;
+  final Group group;
+  final VoidCallback refresh;
+
+  @override
+  Widget build(BuildContext c) {
+    final g = group;
+    return InkWell(
+      onTap: () async {
+        await c.push<void>(
+          c.route('group', {'code': g.shortCode, 'school': g.school}),
+        );
+        if (c.mounted) refresh();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Row(
+              spacing: 9,
+              children: [
+                ShIconTile(
+                  ShIconName.usersRound,
+                  size: 40,
+                  tone: ShTile
+                      .values[ShGradients.hash(g.id) % ShTile.values.length],
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        g.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w500),
+                      ),
+                      if (g.description.isNotEmpty || !detailed)
+                        Text(
+                          g.description.isEmpty
+                              ? c.tr('groups.kinds.${g.kind.value}')
+                              : g.description,
+                          maxLines: detailed ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(c).textTheme.bodySmall,
+                        ),
+                    ],
+                  ),
+                ),
+                ShMicroTag('\u2066${g.memberCount} / ${g.memberLimit}\u2069'),
+                ?moderationMenu(c, g, refresh),
+                ShIcon(
+                  ShIconName.chevronRight,
+                  size: 14,
+                  color: c.tokens.label3,
+                ),
+              ],
+            ),
+            if (detailed)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: 49),
+                child: Text(
+                  _details(c, g, row: true),
+                  style: Theme.of(c).textTheme.bodySmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Directory extends StatefulWidget {
-  const _Directory();
+  const _Directory({super.key, this.tabs});
+  final Widget? tabs;
   @override
   State<_Directory> createState() => _DirectoryState();
 }
 
 class _DirectoryState extends State<_Directory> {
+  late final session = context.session;
+  late int denialEpoch;
   bool mine = false;
+  bool blocked = false;
+  // Only a successful page in the current authorization epoch shows filters.
+  bool resolved = false;
   String campus = '', kind = '', query = '';
   int reset = 0;
-  void refresh() => setState(() => reset++);
+
+  @override
+  void initState() {
+    super.initState();
+    denialEpoch = session.denialEpoch;
+    if (widget.tabs != null) session.sensitive.addListener(invalidate);
+  }
+
+  void invalidate() {
+    if (denialEpoch == session.denialEpoch) return;
+    denialEpoch = session.denialEpoch;
+    setState(() => blocked = resolved = false);
+  }
+
+  @override
+  void dispose() {
+    if (widget.tabs != null) session.sensitive.removeListener(invalidate);
+    super.dispose();
+  }
+
+  void refresh() => setState(() {
+    blocked = resolved = false;
+    reset++;
+  });
+
+  void directoryLoaded() {
+    if (resolved && !blocked) return;
+    setState(() {
+      resolved = true;
+      blocked = false;
+    });
+  }
+
+  void directoryError(Object? error) {
+    if (!blocked && statusOf(error) == 403) {
+      setState(() => blocked = true);
+    }
+  }
+
   @override
   Widget build(BuildContext c) {
     final api = c.session.api, school = c.school, campuses = schoolCampuses(c);
+    final tabs = widget.tabs;
+    final square = tabs != null;
+    final directoryEntries = square
+        ? const <NativeSlotEntry>[]
+        : c.entries(MobileSlot.groupsDirectory);
+    final kinds = {
+      for (final k in ListSchoolGroupsKind.values)
+        k.value: c.tr('groups.kinds.${k.value}'),
+    };
     final listing = Pages<Group>(
       (cursor) async {
         final page = mine
@@ -90,80 +228,159 @@ class _DirectoryState extends State<_Directory> {
               );
         return (items: page.items, next: page.nextCursor);
       },
-      (g, refresh) => Tile(
-        g.name,
-        caption: _details(c, g),
-        menu: moderationMenu(c, g, refresh),
-        onTap: () async {
-          await c.push<void>(
-            c.route('group', {'code': g.shortCode, 'school': g.school}),
-          );
-          if (mounted) refresh();
-        },
-      ),
+      (g, refresh) => _GroupRow(g, refresh, detailed: !square),
+      grouped: true,
+      indent: 61,
       key: ValueKey((mine, school, kind, campus, query, reset)),
       emptyKey: mine ? 'groups.emptyMine' : 'groups.empty',
+      onError: square && !mine ? directoryError : null,
+      onLoaded: square ? directoryLoaded : null,
     );
-    return slivers([
-      box(
-        StackList([
-          for (final entry in c.entries(MobileSlot.groupsDirectory))
-            c.slotRow(entry),
-          if (!c.session.closing)
-            Wrap(
-              children: [
-                Run(
-                  c.tr('groups.new'),
-                  () => panel(
-                    c,
-                    c.tr('groups.new'),
-                    groupForm(c, refresh: refresh),
-                  ),
-                  filled: true,
-                ),
-                joinByInvite(c, refresh),
-              ],
-            ),
-          ShPillBar(
-            {
-              'school': c.tr('groups.tabs.directory'),
-              'mine': c.tr('groups.tabs.mine'),
-            },
-            mine ? 'mine' : 'school',
-            (value) => setState(() => mine = value == 'mine'),
-          ),
-          if (!mine) ...[
-            ShPillBar(
-              {
+
+    Future<void> filter() async {
+      var nextCampus = campus, nextQuery = query, nextKind = kind, revision = 0;
+      final applied = await ShFilterSheet.open(
+        c,
+        reset: () {
+          nextCampus = nextQuery = nextKind = '';
+          revision++;
+        },
+        builder: (sheet, set) => Column(
+          children: [
+            if (square)
+              Input(
+                c.tr('groups.searchPlaceholder'),
+                (v) => nextQuery = v,
+                initial: nextQuery,
+                key: ValueKey(revision),
+              )
+            else
+              ShSelectRow(c.tr('groups.kind'), nextKind, {
                 '': c.tr('common.all'),
-                for (final k in ListSchoolGroupsKind.values)
-                  k.value: c.tr('groups.kinds.${k.value}'),
-              },
-              kind,
-              (v) => setState(() => kind = v),
-            ),
+                ...kinds,
+              }, (v) => set(() => nextKind = v)),
             if (campuses.isNotEmpty)
-              Choice(c.tr('catalog.campus'), campus, {
+              ShSelectRow(c.tr('catalog.campus'), nextCampus, {
                 '': c.tr('common.all'),
                 for (final item in campuses) item.slug: item.name,
-              }, (v) => setState(() => campus = v)),
-            ShSearchField(
-              key: ValueKey(reset),
-              hint: c.tr('groups.searchPlaceholder'),
-              initial: query,
-              onSubmit: (v) => setState(() => query = v),
-            ),
-            if ([query, campus, kind].any((s) => s.isNotEmpty))
-              TextButton(
-                onPressed: () => setState(() {
-                  query = campus = kind = '';
-                  reset++;
-                }),
-                child: Text(c.tr('common.clearFilters')),
+              }, (v) => set(() => nextCampus = v)),
+            if (square)
+              ShCompactRow(
+                c.title('groups'),
+                icon: ShIconName.usersRound,
+                onTap: () {
+                  Navigator.pop(sheet);
+                  c.visit('groups');
+                },
               ),
           ],
-        ]),
-      ),
+        ),
+      );
+      if (mounted && applied) {
+        setState(() {
+          mine = false;
+          campus = nextCampus;
+          query = nextQuery.trim();
+          kind = nextKind;
+        });
+      }
+    }
+
+    final count = [
+      query,
+      campus,
+      if (!square) kind,
+    ].where((v) => v.isNotEmpty).length;
+    return slivers([
+      if (square)
+        PinnedHeaderSliver(
+          child: blocked || !resolved
+              ? ShSquareHeader(tabs)
+              : ShSquareHeader(
+                  tabs,
+                  filter: filter,
+                  count: mine ? 0 : count,
+                  channels: ShFilterChipBar(
+                    {
+                      '': c.tr('common.all'),
+                      'mine': c.tr('groups.tabs.mine'),
+                      ...kinds,
+                    },
+                    mine ? 'mine' : kind,
+                    flat: true,
+                    (v) => setState(() {
+                      mine = v == 'mine';
+                      kind = mine ? '' : v;
+                    }),
+                  ),
+                ),
+        )
+      else
+        box(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (directoryEntries.isNotEmpty)
+                  ShSectionGroup([
+                    for (final entry in directoryEntries) c.slotRow(entry),
+                  ]),
+                ShCard(
+                  Column(
+                    spacing: 6,
+                    children: [
+                      if (!c.session.closing)
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(
+                              child: Run(
+                                c.tr('groups.new'),
+                                () => panel(
+                                  c,
+                                  c.tr('groups.new'),
+                                  groupForm(c, refresh: refresh),
+                                ),
+                                filled: true,
+                                prefix: ShIconName.plus,
+                              ),
+                            ),
+                            Expanded(child: joinByInvite(c, refresh)),
+                          ],
+                        ),
+                      ShTabBar(
+                        {
+                          'school': c.tr('groups.tabs.directory'),
+                          'mine': c.tr('groups.tabs.mine'),
+                        },
+                        mine ? 'mine' : 'school',
+                        (value) => setState(() => mine = value == 'mine'),
+                      ),
+                      if (!mine)
+                        Row(
+                          spacing: 6,
+                          children: [
+                            Expanded(
+                              child: ShSearchField(
+                                key: ValueKey((reset, query)),
+                                hint: c.tr('groups.searchPlaceholder'),
+                                initial: query,
+                                onSubmit: (v) => setState(() => query = v),
+                              ),
+                            ),
+                            ShFilterButton(count, filter, compact: true),
+                          ],
+                        ),
+                    ],
+                  ),
+                  gap: 0,
+                  inset: 10,
+                ),
+              ],
+            ),
+          ),
+        ),
       if (mine)
         ScopedRouteContent<void>(
           'groups',

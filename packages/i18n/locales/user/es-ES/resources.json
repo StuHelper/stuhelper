@@ -66,5 +66,6 @@
   "resources.batchDownload": "Descargar en lote",
   "resources.preview": "Vista previa",
   "resources.previousPage": "Página anterior",
-  "resources.pageNumber": "Número de página"
+  "resources.pageNumber": "Número de página",
+  "resources.fileCount": "Archivos: {count}"
 }

@@ -20,6 +20,19 @@ Future<List<FavoriteFolder>> folders(ApiClient api) async {
 String _folderName(BuildContext c, FavoriteFolder folder) =>
     folder.isDefault ? c.tr('favorites.default') : folder.name;
 
+(ShIconName, ShTile) favoriteIcon(FavoriteItemTargetKind kind) =>
+    switch (kind) {
+      FavoriteItemTargetKind.course => (ShIconName.bookOpen, ShTile.blue),
+      FavoriteItemTargetKind.teacher => (
+        ShIconName.graduationCap,
+        ShTile.purple,
+      ),
+      FavoriteItemTargetKind.resource => (ShIconName.fileText, ShTile.orange),
+      FavoriteItemTargetKind.wiki => (ShIconName.bookOpen, ShTile.green),
+      FavoriteItemTargetKind.post => (ShIconName.messagesSquare, ShTile.pink),
+      FavoriteItemTargetKind.review => (ShIconName.star, ShTile.indigo),
+    };
+
 String _kindName(BuildContext c, String kind) =>
     c.tr(kind == 'review' ? 'browse.reviews' : 'search.kinds.$kind');
 
@@ -49,7 +62,7 @@ Future<String?> _pickFolder(
                 title: Text(sheet.tr('favorites.move')),
                 trailing: IconButton(
                   tooltip: sheet.tr('common.cancel'),
-                  icon: const Icon(Icons.close),
+                  icon: const ShIcon(ShIconName.x),
                   onPressed: () => Navigator.of(sheet).pop(),
                 ),
               ),
@@ -59,10 +72,10 @@ Future<String?> _pickFolder(
                   itemBuilder: (context, index) {
                     final folder = list[index];
                     return ListTile(
-                      leading: const Icon(Icons.folder_outlined),
+                      leading: const ShIcon(ShIconName.folderOpen),
                       title: Text(_folderName(context, folder)),
                       trailing: current == folder.id
-                          ? const Icon(Icons.check)
+                          ? const ShIcon(ShIconName.check)
                           : null,
                       onTap: () => Navigator.of(sheet).pop(folder.id),
                     );
@@ -71,7 +84,7 @@ Future<String?> _pickFolder(
               ),
               if (remove)
                 ListTile(
-                  leading: const Icon(Icons.bookmark_remove_outlined),
+                  leading: const ShIcon(ShIconName.bookmark),
                   title: Text(sheet.tr('favorites.remove')),
                   onTap: () => Navigator.of(sheet).pop(''),
                 ),
@@ -109,7 +122,12 @@ Future<void> _change(
   }
 }
 
-Widget favorite(BuildContext c, String kind, String id) => Run(
+Widget favorite(
+  BuildContext c,
+  String kind,
+  String id, {
+  bool compact = false,
+}) => Run(
   c.tr('favorites.add'),
   c.session.closing
       ? null
@@ -146,6 +164,7 @@ Widget favorite(BuildContext c, String kind, String id) => Run(
             c.toast(folder.isEmpty ? 'favorites.remove' : 'favorites.saved');
           }
         },
+  icon: compact ? ShIconName.bookmark : null,
 );
 
 Widget favorites(BuildContext c) =>
@@ -292,133 +311,137 @@ class _FavoritesState extends State<_Favorites> {
     final order = sort, search = query;
     return slivers([
       box(
-        StackList([
-          Wrap(
-            children: [
-              Run.export(c.tr('favorites.export'), (intent) async {
-                final bytes = await exportAllFavorites(
-                  s.api,
-                  active: () => active && intent.available,
-                );
-                if (!active || !intent.available) return;
-                await s.files.open(
-                  Stream.value(bytes),
-                  'application/json',
-                  userAction: intent,
-                  purpose: DeliveryPurpose.explicitExport,
-                );
-              }),
-              if (writable)
-                Run(
-                  c.tr('favorites.create'),
-                  writing ? null : () => edit(reload),
-                  filled: true,
-                ),
-            ],
-          ),
-          ShPillBar(
-            {
-              '': c.tr('common.all'),
-              for (final f in list) f.id: _folderName(c, f),
-            },
-            folder?.id ?? '',
-            (v) => apply(() => folderId = v),
-          ),
-          if (folder != null && !folder.isDefault && writable)
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: StackList([
             Wrap(
               children: [
-                Run(
-                  c.tr('favorites.rename'),
-                  writing ? null : () => edit(reload, folder),
-                ),
-                Run(
-                  c.tr('favorites.delete'),
-                  writing
-                      ? null
-                      : () async {
-                          if (!await confirm(c, 'favorites.migrate')) return;
-                          await write(() async {
-                            await s.api.deleteFavoriteFolder(
-                              idempotencyKey: nonce(),
-                              id: folder.id,
-                              body: ExpectedRevision(
-                                expectedRevision: folder.revision,
-                              ),
-                            );
-                            if (active) folderId = '';
-                          }, reload: reload);
-                        },
-                ),
+                Run.export(c.tr('favorites.export'), (intent) async {
+                  final bytes = await exportAllFavorites(
+                    s.api,
+                    active: () => active && intent.available,
+                  );
+                  if (!active || !intent.available) return;
+                  await s.files.open(
+                    Stream.value(bytes),
+                    'application/json',
+                    userAction: intent,
+                    purpose: DeliveryPurpose.explicitExport,
+                  );
+                }),
+                if (writable)
+                  Run(
+                    c.tr('favorites.create'),
+                    writing ? null : () => edit(reload),
+                    filled: true,
+                  ),
               ],
             ),
-          ShPillBar(
-            {
-              '': c.tr('common.all'),
-              for (final k in ListFavoriteItemsKind.values)
-                k.value: _kindName(c, k.value),
-            },
-            kind,
-            (v) => apply(() => kind = v),
-          ),
-          TextFormField(
-            controller: input,
-            enabled: !writing,
-            maxLength: 150,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              labelText: c.tr('common.search'),
-              suffixIcon: IconButton(
-                tooltip: c.tr('common.search'),
-                icon: const Icon(Icons.search),
-                onPressed: writing
-                    ? null
-                    : () => apply(() => query = input.text.trim()),
+            ShPillBar(
+              {
+                '': c.tr('common.all'),
+                for (final f in list) f.id: _folderName(c, f),
+              },
+              folder?.id ?? '',
+              (v) => apply(() => folderId = v),
+            ),
+            if (folder != null && !folder.isDefault && writable)
+              Wrap(
+                children: [
+                  Run(
+                    c.tr('favorites.rename'),
+                    writing ? null : () => edit(reload, folder),
+                  ),
+                  Run(
+                    c.tr('favorites.delete'),
+                    writing
+                        ? null
+                        : () async {
+                            if (!await confirm(c, 'favorites.migrate')) return;
+                            await write(() async {
+                              await s.api.deleteFavoriteFolder(
+                                idempotencyKey: nonce(),
+                                id: folder.id,
+                                body: ExpectedRevision(
+                                  expectedRevision: folder.revision,
+                                ),
+                              );
+                              if (active) folderId = '';
+                            }, reload: reload);
+                          },
+                  ),
+                ],
               ),
+            ShPillBar(
+              {
+                '': c.tr('common.all'),
+                for (final k in ListFavoriteItemsKind.values)
+                  k.value: _kindName(c, k.value),
+              },
+              kind,
+              (v) => apply(() => kind = v),
             ),
-            onFieldSubmitted: (text) => apply(() => query = text.trim()),
-          ),
-          Choice(c.tr('browse.sort'), sort, {
-            ListFavoriteItemsSort.newest: c.tr('favorites.newest'),
-            ListFavoriteItemsSort.name2: c.tr('resources.name'),
-          }, (v) => apply(() => sort = v)),
-          if (selected.isNotEmpty && writable) ...[
-            Choice<String>(c.tr('favorites.move'), destination, {
-              for (final f in list)
-                if (f.id != folder?.id) f.id: _folderName(c, f),
-            }, (v) => setState(() => destination = v)),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('${selected.length} / 100'),
-                Run(
-                  c.tr('favorites.move'),
-                  writing || destination == null
+            TextFormField(
+              controller: input,
+              enabled: !writing,
+              maxLength: 150,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                floatingLabelBehavior: FloatingLabelBehavior.auto,
+                labelText: c.tr('common.search'),
+                suffixIcon: IconButton(
+                  tooltip: c.tr('common.search'),
+                  icon: const ShIcon(ShIconName.search),
+                  onPressed: writing
                       ? null
-                      : () => move(selected.toList(), destination!),
+                      : () => apply(() => query = input.text.trim()),
                 ),
-                Run(
-                  c.tr('favorites.remove'),
-                  writing
-                      ? null
-                      : () async {
-                          final ids = selected.toList();
-                          if (!await confirm(c, 'favorites.remove')) return;
-                          await write(() async {
-                            await s.api.batchRemoveFavoriteItems(
-                              idempotencyKey: nonce(),
-                              body: FavoriteSelection(itemIds: ids),
-                            );
-                          });
-                        },
-                ),
-                TextButton(
-                  onPressed: writing ? null : () => setState(clear),
-                  child: Text(c.tr('common.cancel')),
-                ),
-              ],
+              ),
+              onFieldSubmitted: (text) => apply(() => query = text.trim()),
             ),
-          ],
-        ]),
+            Choice(c.tr('browse.sort'), sort, {
+              ListFavoriteItemsSort.newest: c.tr('favorites.newest'),
+              ListFavoriteItemsSort.name2: c.tr('resources.name'),
+            }, (v) => apply(() => sort = v)),
+            if (selected.isNotEmpty && writable) ...[
+              Choice<String>(c.tr('favorites.move'), destination, {
+                for (final f in list)
+                  if (f.id != folder?.id) f.id: _folderName(c, f),
+              }, (v) => setState(() => destination = v)),
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('${selected.length} / 100'),
+                  Run(
+                    c.tr('favorites.move'),
+                    writing || destination == null
+                        ? null
+                        : () => move(selected.toList(), destination!),
+                  ),
+                  Run(
+                    c.tr('favorites.remove'),
+                    writing
+                        ? null
+                        : () async {
+                            final ids = selected.toList();
+                            if (!await confirm(c, 'favorites.remove')) return;
+                            await write(() async {
+                              await s.api.batchRemoveFavoriteItems(
+                                idempotencyKey: nonce(),
+                                body: FavoriteSelection(itemIds: ids),
+                              );
+                            });
+                          },
+                  ),
+                  TextButton(
+                    onPressed: writing ? null : () => setState(clear),
+                    child: Text(c.tr('common.cancel')),
+                  ),
+                ],
+              ),
+            ],
+          ]),
+        ),
       ),
       Pages<FavoriteItem>(
         (cursor) async {
@@ -445,14 +468,18 @@ class _FavoritesState extends State<_Favorites> {
               item.titleSnapshot.isEmpty || (type == 'wiki' && !linked)
               ? c.tr('favorites.unavailable')
               : item.titleSnapshot;
+          final icon = favoriteIcon(item.targetKind);
           return Tile(
             title,
+            leading: ShIconTile(icon.$1, tone: icon.$2),
             caption: [
               _kindName(c, type),
               if (!item.available)
                 c.tr('favorites.unavailable')
-              else if (linked)
-                item.targetCode,
+              else if (item.schoolSlug != s.http.school)
+                ...s.schools
+                    .where((school) => school.slug == item.schoolSlug)
+                    .map((school) => school.name),
             ].join(' · '),
             onTap: linked && !writing
                 ? () => openTarget(c, type, item.targetCode, item.schoolSlug)

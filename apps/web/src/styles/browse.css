@@ -8,12 +8,12 @@
 .d-chip { flex: none; min-height: var(--control-compact); padding: .25rem .875rem; border: 0; border-radius: var(--pill); background: var(--fill); color: var(--label); font: inherit; font-size: .875rem; cursor: pointer; transition: background-color .2s, color .2s, transform .3s var(--spring); }
 .d-chip:hover { background: var(--fill-strong); }
 .d-chip:active { transform: scale(.95); }
-.d-chip[aria-pressed="true"] { background: var(--chip-on); color: var(--on-accent); font-weight: 550; }
+.d-chip[aria-pressed="true"] { background: var(--chip-on); color: var(--on-chip); font-weight: 550; }
 .d-chip[aria-pressed="true"]:hover { background: var(--chip-on-hover); }
 .d-chip[aria-pressed="true"] .num { opacity: 1; }
 /* A coloured dot ties a category chip to the same colour in rows and tags. */
 .d-chip-dot { display: inline-block; width: .5rem; height: .5rem; margin-inline-end: .375rem; border-radius: 50%; background: var(--hue); vertical-align: .0625rem; }
-.d-chip[aria-pressed="true"] .d-chip-dot { box-shadow: 0 0 0 1.5px var(--on-accent); }
+.d-chip[aria-pressed="true"] .d-chip-dot { box-shadow: 0 0 0 1.5px var(--on-chip); }
 .d-stat { font-size: clamp(1.625rem, 1.3rem + 1.2vw, 2.25rem); font-weight: 680; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .d-level { display: inline-flex; align-items: center; gap: .3125rem; font-size: .8125rem; font-weight: 550; color: var(--label); white-space: nowrap; }
 /* The verdict word takes the colour of its face, so a column of ratings can be scanned by colour. */
@@ -43,7 +43,7 @@
 @keyframes d-slide-rtl { from { transform: translateX(-100%); } }
 .d-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--pill); background: var(--fill); }
 .d-seg .btn { min-height: 30px; width: 34px; background: transparent; }
-.d-seg .btn[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-card); }
+.d-seg .btn[aria-pressed="true"] { background: var(--surface-raised); color: var(--accent); box-shadow: var(--shadow-card); }
 
 .d-active { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; animation: d-list-in .18s var(--ease-out); }
 .d-active-item { display: inline-flex; align-items: center; gap: .25rem; min-height: 28px; padding: .125rem .5rem .125rem .75rem; border: 0; border-radius: var(--pill); background: var(--accent-soft); color: var(--accent); font: inherit; font-size: .8125rem; cursor: pointer; }

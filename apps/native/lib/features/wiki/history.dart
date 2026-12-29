@@ -119,7 +119,7 @@ class _HistoryState extends State<_History> {
           menu: IconButton(
             tooltip: context.tr('common.close'),
             onPressed: () => open(''),
-            icon: const Icon(Icons.close),
+            icon: const ShIcon(ShIconName.x),
           ),
         ),
       ),
@@ -153,7 +153,7 @@ class _HistoryState extends State<_History> {
           menu: IconButton(
             tooltip: context.tr('common.close'),
             onPressed: () => open(''),
-            icon: const Icon(Icons.close),
+            icon: const ShIcon(ShIconName.x),
           ),
         ),
       ),
@@ -191,7 +191,7 @@ class _HistoryState extends State<_History> {
             key: top,
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
-              icon: const Icon(Icons.article_outlined),
+              icon: const ShIcon(ShIconName.fileText),
               label: Text(c.tr('wiki.title')),
               onPressed: () => c.visit('wikiPage', {
                 'school': widget.school,

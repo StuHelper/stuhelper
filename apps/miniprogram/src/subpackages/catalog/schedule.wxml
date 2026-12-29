@@ -27,13 +27,13 @@
         <t-button size="small" data-action="retryNext" bind:tap="act">{{msg['common.retry']}}</t-button>
       </view>
       <view class="tools">
-        <view class="chip" wx:for="{{model.actions}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><t-icon name="{{item.icon}}"/>{{item.name}}</view>
+        <view class="chip" wx:for="{{model.actions}}" wx:key="value" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link"><sh-icon name="{{item.icon}}" size="{{15}}"/>{{item.name}}</view>
         <t-button size="small" variant="outline" wx:if="{{model.hasTimetable}}" data-action="calendar" bind:tap="act" disabled="{{busy}}">{{msg['schedule.exportIcs']}}</t-button>
         <t-button size="small" theme="primary" wx:if="{{!closing && form.term && !model.adding}}" data-action="openAdd" bind:tap="act" disabled="{{busy}}">{{msg['schedule.addCourse']}}</t-button>
       </view>
       <view class="line" wx:if="{{model.terms.length}}">
         <view class="chip term" aria-role="button" aria-label="{{msg['schedule.term'] + ' ' + model.termName}}" aria-expanded="{{model.choosingTerm}}" data-action="toggleTerms" bindtap="act">
-          <text class="clip">{{model.termName}}</text><t-icon name="{{model.choosingTerm?'chevron-up':'chevron-down'}}"/>
+          <text class="clip">{{model.termName}}</text><sh-icon name="chevronDown" class="{{model.choosingTerm?'flipped':''}}" size="{{15}}"/>
         </view>
         <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}" aria-label="{{msg['schedule.weekdayFilter']}}">
           <view class="strip-row">
@@ -75,9 +75,9 @@
       </view>
       <block wx:if="{{model.mode==='grid' && form.term}}">
         <view class="between">
-          <view class="step {{model.week===1?'muted':'link'}}" aria-role="button" aria-disabled="{{model.week===1}}" aria-label="{{msg['schedule.prevWeek']}}" bindtap="act" data-action="changeWeek" data-value="prev"><t-icon name="{{dir==='rtl'?'chevron-right':'chevron-left'}}"/></view>
-          <view class="line strong" aria-role="button" aria-expanded="{{!!model.weeks.length}}" bindtap="act" data-action="toggleWeeks">{{model.weekLabel}}<t-icon name="{{model.weeks.length?'chevron-up':'chevron-down'}}"/></view>
-          <view class="step {{model.week===model.maxWeek?'muted':'link'}}" aria-role="button" aria-disabled="{{model.week===model.maxWeek}}" aria-label="{{msg['schedule.nextWeek']}}" bindtap="act" data-action="changeWeek" data-value="next"><t-icon name="{{dir==='rtl'?'chevron-left':'chevron-right'}}"/></view>
+          <view class="step {{model.week===1?'muted':'link'}}" aria-role="button" aria-disabled="{{model.week===1}}" aria-label="{{msg['schedule.prevWeek']}}" bindtap="act" data-action="changeWeek" data-value="prev"><sh-icon name="{{dir==='rtl'?'chevronRight':'chevronLeft'}}" size="{{15}}"/></view>
+          <view class="line strong" aria-role="button" aria-expanded="{{!!model.weeks.length}}" bindtap="act" data-action="toggleWeeks">{{model.weekLabel}}<sh-icon name="chevronDown" class="{{model.weeks.length?'flipped':''}}" size="{{15}}"/></view>
+          <view class="step {{model.week===model.maxWeek?'muted':'link'}}" aria-role="button" aria-disabled="{{model.week===model.maxWeek}}" aria-label="{{msg['schedule.nextWeek']}}" bindtap="act" data-action="changeWeek" data-value="next"><sh-icon name="{{dir==='rtl'?'chevronLeft':'chevronRight'}}" size="{{15}}"/></view>
         </view>
         <scroll-view wx:if="{{model.weeks.length}}" class="strip" scroll-x aria-label="{{model.weekLabel}}">
           <view class="strip-row">

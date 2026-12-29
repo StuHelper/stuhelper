@@ -1,21 +1,27 @@
-<view style="height: {{top + height}}px;" aria-hidden="true"/>
-<view class="navbar {{dir}}" style="direction: {{dir}}; padding-top: {{top}}px; padding-right: {{rightReserve}}px;">
-  <view class="line navbar-inner" style="height: {{height}}px;">
+<view wx:if="{{!hero}}" style="height: {{top + height}}px;" aria-hidden="true"/>
+<view class="xhs-nav {{hero?'hero-nav':''}} {{dir}}" style="direction: {{dir}}; padding-top: {{top}}px;">
+  <view class="line xhs-nav-row {{pageName==='me'?'me-top-bar':''}}" style="height: {{height}}px; padding-right: {{rightReserve}}px;">
     <block wx:if="{{back}}">
-      <view class="nav-action" aria-role="button" aria-label="{{backLabel}}" bindtap="backToParent"><t-icon name="{{dir==='rtl'?'chevron-right':'chevron-left'}}" size="24px"/></view>
+      <view class="nav-action" aria-role="button" aria-label="{{backLabel}}" bindtap="backToParent"><sh-icon dir="{{dir}}" name="{{atRoot?'house':'chevronLeft'}}" size="{{20}}"/></view>
       <text class="title clip grow">{{heading}}</text>
+      <view wx:if="{{language}}" class="glass-pill" aria-role="button" bindtap="action">
+        <sh-icon name="globe" size="{{14}}"/><text class="clip">{{language}}</text><sh-icon name="chevronDown" size="{{13}}"/>
+      </view>
+      <view wx:if="{{actionIcon}}" class="nav-action" aria-role="button" aria-label="{{actionLabel}}" bindtap="action"><sh-icon name="{{actionIcon}}" size="{{20}}"/></view>
     </block>
     <block wx:else>
-      <view wx:if="{{pageName!=='me'}}" class="school-pill grow" aria-role="button" bindtap="choose">
-        <text class="clip">{{pageName==='discover'?'':heading+' · '}}{{school}}</text><t-icon name="chevron-down" size="15px"/>
+      <view wx:if="{{pageName==='me'||pageName==='discover'}}" class="nav-action" aria-role="button" aria-label="{{menuLabel}}" bindtap="menu"><sh-icon name="menu" size="{{19}}"/></view>
+      <view wx:elif="{{pageName==='catalog' && schedule}}" aria-role="button" aria-label="{{scheduleLabel}}" class="inline-meta study-schedule-pill" data-route="schedule" bindtap="open"><sh-icon name="calendarDays" size="{{12}}"/><text class="clip">{{scheduleLabel}}</text></view>
+      <view wx:elif="{{pageName==='feed'}}" class="nav-action" aria-label="{{school}}" bindtap="choose"><sh-icon name="graduationCap" size="{{19}}"/></view>
+      <slot/>
+      <view wx:if="{{pageName==='catalog' && compare}}" class="nav-action" aria-role="button" aria-label="{{compareLabel}}" data-route="compare" bindtap="open"><sh-icon name="arrowLeftRight" size="{{17}}"/></view>
+      <view wx:if="{{pageName==='me' && member}}" class="glass-pill" data-route="profile" bindtap="open"><sh-icon name="penLine" size="{{12}}"/><text class="clip">{{editLabel}}</text></view>
+      <view wx:if="{{searchable && (pageName==='discover'||pageName==='feed')}}" class="nav-action" aria-role="button" aria-label="{{searchLabel}}" data-route="search" bindtap="open"><sh-icon name="search" size="{{19}}"/></view>
+      <view wx:if="{{filters}}" class="nav-action" aria-label="{{filterLabel}}" bindtap="filter"><sh-icon name="slidersHorizontal" size="{{17}}"/><text class="badge" wx:if="{{filterCount}}">{{filterCount}}</text></view>
+      <view wx:if="{{bells && (pageName==='discover' || pageName==='me')}}" class="nav-action" aria-role="button" aria-label="{{bellLabel}}" data-route="notifications" bindtap="open">
+        <sh-icon name="bell" size="{{19}}"/><text wx:if="{{unreadKnown && unread}}" class="badge"><text class="numbers">{{unread>99?'99+':unread}}</text></text>
       </view>
-      <text wx:else class="title grow clip">{{heading}}</text>
-      <view wx:if="{{pageName==='catalog' && schedule}}" class="nav-action" aria-role="button" aria-label="{{scheduleLabel}}" data-route="schedule" bindtap="open"><t-icon name="calendar" size="22px"/></view>
-      <view wx:if="{{searchable && (pageName==='discover'||pageName==='feed')}}" class="nav-action" aria-role="button" aria-label="{{searchLabel}}" data-route="search" bindtap="open"><t-icon name="search" size="22px"/></view>
-      <view wx:if="{{bells}}" class="nav-action" aria-role="button" aria-label="{{bellLabel}}" data-route="notifications" bindtap="open">
-        <t-icon name="notification" size="22px"/><text wx:if="{{unreadKnown && unread}}" class="badge"><text class="numbers">{{unread>99?'99+':unread}}</text></text>
-      </view>
-      <view wx:if="{{pageName==='me'}}" class="nav-action" aria-role="button" aria-label="{{settingsLabel}}" data-route="settings" bindtap="open"><t-icon name="setting" size="22px"/></view>
+      <view wx:if="{{pageName==='me'}}" class="nav-action" aria-role="button" aria-label="{{settingsLabel}}" data-route="settings" bindtap="open"><sh-icon name="settings" size="{{18}}"/></view>
     </block>
   </view>
 </view>

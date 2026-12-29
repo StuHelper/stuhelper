@@ -234,7 +234,8 @@ void main() {
       );
       f.router(t).go('/pick');
       await t.pumpAndSettle();
-      await press(t, find.text(text('resources.files')).last);
+      await t.tap(find.text(text('resources.files')).last);
+      await t.pump();
       expect(picker.requestedImage, isFalse);
       final s = f.session, generation = s.sensitive.value;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
@@ -255,18 +256,20 @@ void main() {
       final uploads = f.calls.where((o) => o.path.endsWith('/media/uploads'));
       expect(uploads, isEmpty);
       s.didChangeAppLifecycleState(AppLifecycleState.resumed);
-      await t.pumpAndSettle();
       if (outcome == 'denial') {
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
         f.summaryStatus = 403;
         final denied = expectLater(
           s.api.moderationSummary(),
           throwsA(predicate<Object>((error) => statusOf(error) == 403)),
         );
-        await t.pumpAndSettle();
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 100));
         await denied;
         picker.select();
-        await t.pumpAndSettle();
       }
+      await t.pumpAndSettle();
       if (outcome == 'resume') {
         expect(s.foreground.value, isTrue);
         expect(uploads.single.uri.queryParameters, {'school': 'west'});

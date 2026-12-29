@@ -66,5 +66,6 @@
   "resources.batchDownload": "批量下载",
   "resources.preview": "预览",
   "resources.previousPage": "上一页",
-  "resources.pageNumber": "页码"
+  "resources.pageNumber": "页码",
+  "resources.fileCount": "{count} 个文件"
 }

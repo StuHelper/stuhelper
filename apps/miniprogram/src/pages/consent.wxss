@@ -1,1 +1,3 @@
-/* Shared layout in app.wxss. */
+.consent { padding-block: var(--space-card); }
+.document { flex-direction: column; align-items: flex-start; padding-inline: 0; gap: 6px; }
+.document .title { font-size: var(--text-body); }

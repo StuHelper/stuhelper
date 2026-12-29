@@ -1,4 +1,5 @@
 import { formatInstant, HttpError } from '@stuhelper/client-core'
+import { dateGroup, relativeTime } from '../../runtime/shared-display'
 import { screen } from '../../runtime/page'
 import { api, mutation, refreshUnread } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
@@ -7,6 +8,12 @@ import { allowed, go } from '../../runtime/routes'
 import type { Schema } from '../../runtime/session'
 
 type Box = '' | Schema['Notification']['box']
+type Filter = Box | 'checks'
+const quick = [
+  { value: 'interaction', tone: 'red', icon: 'heart', label: 'mobile.interaction' },
+  { value: 'checks', tone: 'blue', icon: 'shieldCheck', label: 'mobile.reviewVerification' },
+  { value: 'system', tone: 'green', icon: 'bell', label: 'mobile.system' },
+]
 const boxes: Box[] = ['', 'interaction', 'review', 'verification', 'system']
 
 function destination(row: Schema['Notification']) {
@@ -50,13 +57,18 @@ function projectNotification(row: Schema['Notification']) {
       ? t('violation.receipt', { name: t('violation.categories.' + row.reason_code + '.name') })
       : '',
     role: row.target_kind === 'role_binding' ? roleDetails(row.params) : '',
+    day: dateGroup(row.updated_at),
+    actions: t('browse.moreActionsFor', { p0: t('notifications.title') }),
+    relative: relativeTime(row.updated_at),
+    tone: { interaction: 'pink', review: 'blue', verification: 'green', system: 'orange' }[row.box],
+    icon: { interaction: 'messageCircle', review: 'bookOpen', verification: 'shieldCheck', system: 'bell' }[row.box],
     updated: row.updated_at ? formatInstant(row.updated_at, ui.loadedLocale) : '',
   }
 }
 
 const initial = () => ({
   flags: { unread: false, like_enabled: false, reply_enabled: false },
-  model: { items: [], boxes, box: '', preferences: false, byBox: {} },
+  model: { items: [], boxes, quick, box: '', preferences: false, byBox: {} },
 })
 
 Page(
@@ -65,46 +77,60 @@ Page(
     (v) => {
       let prefs: Schema['NotificationPreferences'] | undefined
       let preferences = v.query.section === 'preferences' || v.query.tab === 'preferences'
-      let box: Box = boxes.find((b) => b === v.query.box) ?? ''
+      const select = (value: string): Filter => value === 'checks' ? value : boxes.find((b) => b === value) ?? ''
+      let box = select(v.query.box)
+      const targets = (): Box[] => box === 'checks' ? ['review', 'verification'] : [box]
+      const count = (summary: Schema['UnreadSummary']) =>
+        targets().reduce((n, b) => n + (b ? summary.by_box[b] || 0 : summary.count), 0)
       const items = new Map<string, Schema['Notification']>()
       let revision = 0
       let reading = false,
         writing = false,
         polling = false
       let summary: Schema['UnreadSummary'] | undefined
-      let cursor: string | undefined
+      // The combined tile keeps independent server cursors and receipt scopes.
+      const cursors = new Map<Box, string>()
       function project() {
-        const rows = Array.from(items.values(), projectNotification)
-        v.set({ items: rows, more: !!cursor, hasUnread: rows.some((n) => !n.read_at) })
+        const merged = [...items.values()]
+        if (box === 'checks') merged.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+        const rows = merged.map(projectNotification)
+        const grouped = rows.map((row, index) => ({
+          ...row,
+          heading: row.day !== rows[index - 1]?.day ? row.day : '',
+        }))
+        v.set({ items: grouped, more: !!cursors.size, hasUnread: rows.some((n) => !n.read_at) })
       }
       async function list(more = false, silent = false) {
-        if (more && !cursor) return
+        if (more && !cursors.size) return
         const request = ++revision
         reading = true
         v.query.box = box
         v.query.unread_only = String(v.flags.unread)
         if (!more && !silent) {
           items.clear()
-          cursor = undefined
+          cursors.clear()
           project()
         }
         try {
-          const { data } = await api().GET('/api/v1/notifications', {
-            signal: v.signal,
-            params: {
-              query: {
-                cursor: more ? cursor : undefined,
-                unread_only: v.flags.unread,
-                box: box || undefined,
-                limit: 20,
-              },
-            },
-          })
+          const pages = await Promise.all(targets().filter((b) => !more || cursors.has(b)).map(async (b) => {
+            const cursor = more ? cursors.get(b) : undefined
+            const { data } = await api().GET('/api/v1/notifications', {
+              signal: v.signal,
+              params: { query: { cursor, unread_only: v.flags.unread, box: b || undefined, limit: 20 } },
+            })
+            return { box: b, page: data!, cursor }
+          }))
           v.signal.throwIfAborted()
           if (request !== revision) return
-          if (!more) items.clear()
-          for (const row of data!.items) items.set(row.id, row)
-          cursor = more && data!.next_cursor === cursor ? undefined : data!.next_cursor
+          if (!more) {
+            items.clear()
+            cursors.clear()
+          }
+          for (const { box, page, cursor } of pages) {
+            for (const row of page.items) items.set(row.id, row)
+            if (page.next_cursor && page.next_cursor !== cursor) cursors.set(box, page.next_cursor)
+            else cursors.delete(box)
+          }
           v.set({ refreshFailed: false })
           project()
         } finally {
@@ -140,7 +166,7 @@ Page(
         v.signal.throwIfAborted()
         if (next) {
           summary = next
-          v.set({ byBox: { ...next.by_box, '': next.count } })
+          v.set({ byBox: { ...next.by_box, '': next.count, checks: (next.by_box.review || 0) + (next.by_box.verification || 0) } })
         }
         return next
       }
@@ -182,9 +208,9 @@ Page(
             !before ||
             boxes.some(
               (name) =>
-                name && (!box || box === name) && before.by_box[name] !== after.by_box[name],
+                name && (!box || targets().includes(name)) && before.by_box[name] !== after.by_box[name],
             )
-          const unread = box ? after.by_box[box] : after.count
+          const unread = count(after)
           if (changed || (unread > 0 && before?.latest_updated_at !== after.latest_updated_at))
             await list(false, true)
         } catch {
@@ -226,11 +252,18 @@ Page(
           })
         },
         filter: () => list(),
+        unreadOnly() {
+          v.fill({}, { unread: !v.flags.unread })
+          return list()
+        },
+        menu({ id }) {
+          v.set({ menu: items.has(id) ? id : '' })
+        },
         more: () => list(true),
         refresh: update,
         counts,
         async selectBox({ box: next }) {
-          box = boxes.find((b) => b === next) ?? ''
+          box = select(next)
           v.set({ box })
           await list()
         },
@@ -261,13 +294,15 @@ Page(
           }
         },
         async all() {
-          await receipt(
-            api().POST('/api/v1/notifications/read-all', {
-              signal: v.signal,
-              params: mutation(),
-              body: box ? { box } : {},
-            }),
-          )
+          for (const target of targets()) {
+            await receipt(
+              api().POST('/api/v1/notifications/read-all', {
+                signal: v.signal,
+                params: mutation(),
+                body: target ? { box: target } : {},
+              }),
+            )
+          }
           v.done('notifications.allRead')
           await update()
         },
@@ -285,12 +320,14 @@ Page(
           await list()
         },
         async read({ id }) {
+          v.set({ menu: '' })
           const item = items.get(id)
           if (!item || item.read_at) return
           await read(id)
           await update()
         },
         async remove({ id }) {
+          v.set({ menu: '' })
           if (!items.has(id)) return
           await receipt(
             api().DELETE('/api/v1/notifications/{id}', {

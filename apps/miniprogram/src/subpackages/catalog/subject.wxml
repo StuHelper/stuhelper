@@ -9,7 +9,7 @@
           <text class="tag info" wx:if="{{model.subject.course_code}}">{{model.subject.course_code}}</text>
           <text class="tag" wx:if="{{model.department}}">{{model.department}}</text>
           <text class="tag" wx:if="{{model.subject.title}}">{{model.subject.title}}</text>
-          <view class="chip push" wx:if="{{caps.favorites && !closing}}" data-action="save" bindtap="act"><t-icon name="star"/>{{msg['favorites.add']}}</view>
+          <view class="chip push" wx:if="{{caps.favorites && !closing}}" data-action="save" bindtap="act"><sh-icon name="star" size="{{15}}"/>{{msg['favorites.add']}}</view>
         </view>
         <text class="headline">{{model.subject.name}}</text>
         <view class="row muted">
@@ -131,7 +131,7 @@
       </block>
       <view class="group" wx:elif="{{model.section==='resources'}}">
         <view class="list-row">
-          <view class="inline-meta grow link" data-route="resources" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link"><text>{{msg['resources.title']}}</text><t-icon t-class="arrow" name="chevron-right"/></view>
+          <view class="inline-meta grow link" data-route="resources" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link"><text>{{msg['resources.title']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
           <text class="chip" wx:if="{{!closing}}" data-route="upload" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}" bindtap="link">{{msg['resources.new']}}</text>
         </view>
         <t-cell wx:for="{{model.resources}}" wx:key="id" title="{{item.version.title}}" description="{{item.version.description || ''}}" arrow data-kind="resource" data-code="{{item.short_code}}" data-school="{{model.school.slug}}" bind:tap="link"/>

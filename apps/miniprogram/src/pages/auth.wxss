@@ -1,1 +1,19 @@
-/* Shared layout in app.wxss. */
+.provider .link { align-self: flex-end; }
+.credentials {
+  gap: 10px;
+  --td-button-medium-height: 44px;
+  --td-button-default-bg-color: var(--label);
+  --td-button-default-border-color: var(--label);
+  --td-button-default-color: var(--bg);
+}
+.divider { padding-block: 8px; color: var(--label-3); font-size: 10px; }
+.field {
+  min-height: 44px;
+  border-radius: 10px;
+  padding-inline: 14px;
+  background: var(--surface-sunken);
+  color: var(--label-3);
+}
+.field .t-input { padding: 0; background: var(--surface-sunken); }
+.field .t-input__control { color: var(--label); font-size: 13.5px; text-align: start; }
+.reveal { display: flex; flex-direction: row; align-items: center; justify-content: center; width: 38px; height: 44px; margin-inline-end: -10px; }

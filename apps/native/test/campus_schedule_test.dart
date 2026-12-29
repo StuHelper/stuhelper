@@ -234,12 +234,15 @@ void main() {
   );
 
   for (final branch in ['study', 'campus']) {
-    testWidgets('school selection keeps the $branch branch', (t) async {
+    testWidgets('legacy $branch link normalizes before switching schools', (
+      t,
+    ) async {
       final f = _Campus();
       await f.open(t, '/$branch/schedule');
       await tap(t, find.text('EAST University'));
       await tap(t, find.text('WEST University'));
-      expect(f.router(t).state.uri.toString(), '/$branch/schedule?school=west');
+      expect(f.router(t).state.uri.toString(), '/schedule?school=west');
+      expect(find.byKey(ValueKey('tab-$branch')), findsNothing);
     });
   }
 
@@ -279,6 +282,7 @@ void main() {
       final f = _Campus(guest: true)..capabilities.remove('open_platform');
       await f.mount(t);
       expect(f.requests('/schools/east'), isEmpty);
+      await tap(t, find.text(label(t, 'mobile.allTools')));
       await tap(t, find.text(label(t, 'nav.products')));
       expect(find.text(label(t, 'portal.campus.lead')), findsOneWidget);
       for (final (name, host) in [
@@ -304,7 +308,7 @@ void main() {
       final f = _Campus();
       await f.mount(t);
       expect(f.requests('/schools/east'), isEmpty);
-      await tap(t, find.text(label(t, 'nav.campusSections')));
+      await tap(t, find.text(label(t, 'mobile.directory')));
       expect(f.requests('/schools/east'), hasLength(1));
       await tap(t, find.text('Mathematics'));
       expect(

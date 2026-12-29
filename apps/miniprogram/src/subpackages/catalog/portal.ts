@@ -1,5 +1,6 @@
 import { screen } from '../../runtime/page'
-import { enabled } from '../../runtime/routes'
+import { enabled, has, homeServices } from '../../runtime/routes'
+import { campusVisits } from '../../pages/discover-visits'
 import { t } from '../../runtime/i18n'
 
 // Public product destinations match Web's app/products.ts. Never take a
@@ -32,6 +33,14 @@ Page(
           platform: t('nav.platform'),
         }
         v.set({
+          tools: v.query.section === 'tools' ? [
+            ...homeServices(),
+            ...(enabled('schedule') ? [{ value: 'schedule', name: t('schedule.title'), icon: 'calendarDays' }] : []),
+            ...(enabled('search') ? [{ value: 'search', name: t('browse.popular'), icon: 'search' }] : []),
+            ...(enabled('favorites') ? [{ value: 'favorites', name: t('browse.favorites'), icon: 'bookmark' }] : []),
+            ...(has('community') ? [{ value: 'feed', name: t('community.title'), icon: 'messagesSquare' }] : []),
+          ] : [],
+          visits: v.query.section === 'tools' ? campusVisits(v.school) : [],
           product,
           tabs: Object.entries(tabs).map(([value, label]) => ({ value, label })),
           name: title[product],

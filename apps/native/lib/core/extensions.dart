@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/generated/api.dart';
 import '../main.dart';
+import '../theme/icons.gen.dart';
 import 'router.dart';
 import 'session_controller.dart';
 
@@ -25,6 +26,7 @@ enum MobileSlot {
   groupsDirectory('groups.directory'),
   composeActions('compose.actions'),
   scheduleActions('schedule.actions'),
+  meSummary('me.summary'),
   profileIdentity('profile.identity'),
   profileServices('profile.services'),
   settingsSections('settings.sections');
@@ -34,37 +36,56 @@ enum MobileSlot {
 }
 
 enum MobileIcon {
-  school(Icons.school_outlined),
-  calendar(Icons.calendar_month_outlined),
-  groups(Icons.groups_outlined),
-  identity(Icons.badge_outlined),
-  services(Icons.grid_view_outlined),
-  card(Icons.credit_card_outlined),
-  settings(Icons.settings_outlined),
-  link(Icons.link),
-  shield(Icons.shield_outlined),
-  upload(Icons.cloud_upload_outlined),
-  sync(Icons.sync),
-  book(Icons.menu_book_outlined),
-  edit(Icons.edit_outlined),
-  post(Icons.forum_outlined);
+  school(ShIconName.graduationCap),
+  calendar(ShIconName.calendarDays),
+  groups(ShIconName.usersRound),
+  identity(ShIconName.idCard),
+  services(ShIconName.layoutGrid),
+  card(ShIconName.wallet),
+  settings(ShIconName.settings),
+  link(ShIconName.link2),
+  shield(ShIconName.shield),
+  upload(ShIconName.cloudUpload),
+  sync(ShIconName.refreshCw),
+  book(ShIconName.bookOpen),
+  edit(ShIconName.penLine),
+  post(ShIconName.feather),
+  sparkles(ShIconName.sparkles);
 
-  const MobileIcon(this.data);
-  final IconData data;
+  const MobileIcon(this.glyph);
+  final ShIconName glyph;
 }
+
+typedef HomeService = ({
+  String title,
+  ShIconName icon,
+  VoidCallback open,
+  NativeSlotEntry? entry,
+});
+
+enum NativeSlotStatus { neutral, verified, pending, warning }
 
 class NativeSlotEntry {
   const NativeSlotEntry({
     required this.slot,
     required this.route,
     this.labelKey,
+    this.shortLabelKey,
+    this.subtitleKey,
+    this.badgeKey,
+    this.status = NativeSlotStatus.neutral,
+    this.summaryBuilder,
     required this.icon,
     required this.order,
     this.params = const {},
   });
   final MobileSlot slot;
   final String route;
-  final String? labelKey;
+  final String? shortLabelKey;
+  final String? labelKey, subtitleKey, badgeKey;
+  final NativeSlotStatus status;
+  // Optional profile summary. Built only within a protected content scope.
+  final WidgetBuilder? summaryBuilder;
   final MobileIcon icon;
   final int order;
   final Map<String, String> params;
@@ -100,6 +121,7 @@ class StuHelperNativeExtension {
     this.protectedContentBuilder,
     this.resolveDefaultSchool,
     this.errorActionBuilder,
+    this.eligibilityBannerBuilder,
     this.communityLinkBuilders = const {},
     this.communityTargets = const {},
     this.resourceBannerBuilder,
@@ -120,8 +142,18 @@ class StuHelperNativeExtension {
   final DefaultSchoolResolver? resolveDefaultSchool;
   final ProtectedContentBuilder? protectedContentBuilder;
   final Widget Function(BuildContext context, Widget child)? overlayBuilder;
-  final Widget Function(BuildContext context, Object error, VoidCallback retry)?
+  final Widget? Function(
+    BuildContext context,
+    Object error,
+    VoidCallback retry,
+  )?
   errorActionBuilder;
+  final Widget? Function(
+    BuildContext context,
+    Object error,
+    VoidCallback retry,
+  )?
+  eligibilityBannerBuilder;
   final Map<
     String,
     Widget Function(

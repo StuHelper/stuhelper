@@ -3,23 +3,42 @@ import { HttpError } from '@stuhelper/client-core'
 import { screen } from '../runtime/page'
 import { api, login } from '../runtime/http'
 import { miniProgramExtensions } from '../runtime/extensions'
-import { has, menu } from '../runtime/routes'
+import { languages, setLocale, t, ui, type Locale } from '../runtime/i18n'
+import { allowed, has } from '../runtime/routes'
 import { onClear, session } from '../runtime/session'
 
-const initial = () => ({ model: { entries: [], wechat: false, local: false } })
+const initial = () => ({ model: { entries: [], wechat: false, local: false, showPassword: false } })
 
 Page(
   screen('auth', ({ set, form, fill, signal }) => {
+    let bindOpen = false
+    let showPassword = false
+    let loaded = false
     const off = onClear((reason) => {
-      if (!signal.aborted && (reason === 'background' || reason === 'denied'))
+      if (!signal.aborted && (reason === 'background' || reason === 'denied')) {
+        showPassword = false
         fill({ password: '', bind: '' })
+        set({ showPassword })
+      }
     })
     signal.addEventListener('abort', off)
+    function project() {
+      set({
+        languages,
+        locale: ui.loadedLocale,
+        language: languages.find((l) => l.value === ui.loadedLocale)?.name,
+        entries: loaded ? miniProgramExtensions().flatMap((ext) =>
+          (ext.authEntries ?? [])
+            .filter((e) => (!e.capability || has(e.capability)) && allowed(e.route))
+            .map((e) => ({ value: e.route, name: t(e.label) })),
+        ) : [],
+      })
+    }
     async function authenticate(wechat: boolean) {
       const enabled = () => has(wechat ? 'auth.wechat_mp' : 'auth.local') && session.foreground
       if (!enabled()) return
       const { username, password } = form
-      const bind = form.bind?.trim()
+      const bind = bindOpen ? form.bind?.trim() : ''
       if (wechat && bind && bind.length > 256) throw new HttpError(422, 'invalid')
       const code = wechat ? (await wx.login()).code : ''
       signal.throwIfAborted()
@@ -39,7 +58,25 @@ Page(
       await finishAuthentication()
     }
     return {
+      project,
+      toggleBind() {
+        bindOpen = !bindOpen
+        if (!bindOpen) fill({ bind: '' })
+        set({ bindOpen })
+      },
+      togglePassword() {
+        showPassword = !showPassword
+        set({ showPassword })
+      },
+      chooseLanguage() { set({ choosing: true }) },
+      dismissLanguage() { set({ choosing: false }) },
+      async language({ value }) {
+        if (!languages.some((l) => l.value === value)) return
+        set({ choosing: false })
+        await setLocale(value as Locale)
+      },
       async load() {
+        project()
         const { data } = await api().GET('/api/v1/system/capabilities', { signal })
         signal.throwIfAborted()
         if (
@@ -50,14 +87,9 @@ Page(
         )
           throw new TypeError('Invalid capability list')
         session.capabilities = data.enabled ?? []
+        loaded = true
+        project()
         set({
-          entries: menu(
-            miniProgramExtensions().flatMap((ext) =>
-              (ext.authEntries ?? [])
-                .filter((e) => !e.capability || has(e.capability))
-                .map((e) => e.route),
-            ),
-          ),
           wechat: has('auth.wechat_mp'),
           local: has('auth.local'),
         })

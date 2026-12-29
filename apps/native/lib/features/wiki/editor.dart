@@ -595,6 +595,7 @@ class _EditorState extends State<_Editor> {
     enableSuggestions: false,
     autocorrect: false,
     decoration: InputDecoration(
+      floatingLabelBehavior: FloatingLabelBehavior.auto,
       labelText: context.tr(key),
       errorText: control == slug && !validSlug
           ? context.tr('error.invalid')
@@ -699,7 +700,7 @@ class _EditorState extends State<_Editor> {
         ListTile(
           title: Text(c.tr('wiki.parent')),
           subtitle: Text(parent?.title ?? '—'),
-          trailing: const Icon(Icons.account_tree_outlined),
+          trailing: const ShIcon(ShIconName.folderOpen),
           onTap: locked ? null : chooseParent,
         ),
       ]),

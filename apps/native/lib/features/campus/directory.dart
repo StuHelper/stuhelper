@@ -12,7 +12,7 @@ Widget campusSchoolChoice(BuildContext c, String route) {
   return ShCard(
     ShCompactRow(
       school?.name ?? c.tr('home.chooseSchool'),
-      icon: Icons.school_outlined,
+      icon: ShIconName.graduationCap,
       caption: school?.shortName ?? '',
       onTap: () async {
         final router = GoRouter.of(c);
@@ -33,7 +33,7 @@ Widget campusSchoolChoice(BuildContext c, String route) {
           );
         }
       },
-      trailing: const Icon(Icons.expand_more),
+      trailing: const ShIcon(ShIconName.chevronDown),
     ),
     inset: 0,
   );
@@ -80,10 +80,10 @@ class _DirectoryState extends State<_Directory> {
           Column(
             children: [
               for (final (route, icon) in const [
-                ('courses', Icons.menu_book_outlined),
-                ('teachers', Icons.school_outlined),
-                ('schedule', Icons.calendar_month_outlined),
-                ('recentCourses', Icons.history),
+                ('courses', ShIconName.bookOpen),
+                ('teachers', ShIconName.graduationCap),
+                ('schedule', ShIconName.calendarDays),
+                ('recentCourses', ShIconName.history),
               ])
                 if (c.allowed(route)) c.routeRow(route, icon),
             ],

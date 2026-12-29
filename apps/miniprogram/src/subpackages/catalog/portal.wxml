@@ -4,6 +4,23 @@
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready}}">
+      <block wx:if="{{model.tools.length}}">
+        <text class="title">{{msg['mobile.allTools']}}</text>
+        <view class="group">
+          <view wx:for="{{model.tools}}" wx:key="value" class="group-row" aria-role="button" data-route="{{item.value}}" data-params="{{item.params}}" bindtap="link">
+            <view class="icon-tile tile-{{index%4===0?'green':index%4===1?'blue':index%4===2?'indigo':'orange'}}"><sh-icon name="{{item.icon}}" size="{{16}}"/></view><text class="grow">{{item.name}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
+          </view>
+        </view>
+        <view wx:if="{{model.visits.length}}" class="group">
+          <text class="section-label">{{msg['browse.recentlyViewed']}}</text>
+          <view wx:for="{{model.visits}}" wx:key="key" class="list-row" aria-role="button" data-kind="{{item.kind}}" data-code="{{item.code}}" data-school="{{item.school}}" bindtap="link">
+            <text class="grow strong">{{item.title}}</text>
+            <text class="caption">{{item.kind==='course'?msg['nav.courses']:msg['nav.teachers']}}</text>
+            <sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
+          </view>
+        </view>
+        <view class="section-band"/>
+      </block>
       <scroll-view scroll-x class="strip" aria-label="{{heading}}" show-scrollbar="{{false}}">
         <view class="strip-row">
           <view wx:for="{{model.tabs}}" wx:key="value" class="tab {{model.product===item.value?'selected':''}}" aria-role="button" aria-pressed="{{model.product===item.value}}" bindtap="act" data-action="selectProduct" data-value="{{item.value}}">{{item.label}}</view>

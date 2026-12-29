@@ -15,7 +15,7 @@
     </view>
     <text wx:if="{{!busy && !error && !model.grants.length}}">{{msg['openPlatform.authorizedApps.empty']}}</text>
     <view class="card" wx:for="{{model.grants}}" wx:key="grant_id">
-      <view class="line"><view class="tile purple"><t-icon name="link"/></view><text class="title grow">{{item.name}}</text></view>
+      <view class="line"><view class="tile purple"><sh-icon name="link2" size="{{15}}"/></view><text class="title grow">{{item.name}}</text></view>
       <text class="tag {{item.app_state==='active'?'good':'warn'}}">{{msg['openPlatform.states.'+item.app_state]}}</text>
       <text wx:if="{{item.description}}">{{item.description}}</text>
       <text class="muted" style="direction: ltr;">{{item.client_id}} · {{item.updated}}</text>

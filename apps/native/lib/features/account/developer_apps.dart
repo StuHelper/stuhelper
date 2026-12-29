@@ -204,7 +204,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
           _authorizeEntry(c),
           FilledButton.icon(
             onPressed: editApp,
-            icon: const Icon(Icons.add),
+            icon: const ShIcon(ShIconName.plus),
             label: Text(c.tr('openPlatform.developers.createApp')),
           ),
         ],
@@ -232,7 +232,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
       StackList([
         ShCompactRow(
           app.name,
-          icon: Icons.apps,
+          icon: ShIconName.layoutGrid,
           caption: c.tr('openPlatform.states.${app.state.value}'),
         ),
         SelectableText(app.clientId, textDirection: TextDirection.ltr),
@@ -346,7 +346,7 @@ class _DeveloperAppsState extends State<_DeveloperApps> {
                       alignment: AlignmentDirectional.centerStart,
                       child: TextButton.icon(
                         onPressed: busy ? null : back,
-                        icon: const Icon(Icons.arrow_back),
+                        icon: const ShIcon(ShIconName.chevronLeft),
                         label: Text(c.tr('common.back')),
                       ),
                     ),
@@ -469,6 +469,7 @@ Widget _field(
 }) => TextFormField(
   initialValue: initial,
   decoration: InputDecoration(
+    floatingLabelBehavior: FloatingLabelBehavior.auto,
     labelText: c.tr(key),
     border: const OutlineInputBorder(),
   ),

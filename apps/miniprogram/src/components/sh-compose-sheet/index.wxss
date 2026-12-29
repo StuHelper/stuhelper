@@ -1,0 +1,9 @@
+.compose-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.compose-action, .draft { box-sizing: border-box; padding: 10px; background: var(--surface-sunken); border-radius: 12px; }
+.compose-action { width: calc(50% - 4px); gap: 7px; }
+.close { width: 28px; height: 28px; border-radius: 50%; color: var(--label-2); background: var(--surface-sunken); }
+.draft { background: var(--accent-soft); border-radius: 11px; color: var(--accent); }
+.column { gap: 2px; }
+@media (max-width: 359px) {
+  .compose-action { gap: 5px; padding: 7px; }
+}

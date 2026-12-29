@@ -32,7 +32,7 @@
         <text>{{model.review.upvotes}}</text>
         <t-button theme="{{model.review.my_vote===-1?'primary':'default'}}" data-action="vote" bind:tap="act" size="small" data-vote="-1">{{msg['mp.downvote']}}</t-button>
         <text>{{model.review.downvotes}}</text>
-        <t-button wx:if="{{model.discussion && caps.favorites}}" icon="star" data-action="save" bind:tap="act" size="small">{{msg['favorites.add']}}</t-button>
+        <t-button wx:if="{{model.discussion && caps.favorites}}" data-action="save" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="bookmark" size="{{16}}"/>{{msg['favorites.add']}}</view></t-button>
       </view>
       <view class="row">
         <t-button wx:if="{{model.review.root_short_code}}" data-route="review" data-code="{{model.review.root_short_code}}" bind:tap="link" size="small">{{msg['browse.viewDetails']}}</t-button>

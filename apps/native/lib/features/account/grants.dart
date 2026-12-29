@@ -39,7 +39,7 @@ bool _ownsWrite(SessionController session, _AccountScope scope) =>
 
 Widget _authorizeEntry(BuildContext c, [VoidCallback? reload]) => ShCompactRow(
   c.title('oauthAuthorize'),
-  icon: Icons.verified_user_outlined,
+  icon: ShIconName.keyRound,
   onTap: () async {
     final session = c.session;
     final scope = _accountScope(session);

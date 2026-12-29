@@ -166,9 +166,7 @@ class _PickerState extends State<_EnrollmentPicker> {
                             row.classCode,
                             ...row.teachers.map((t) => t.name),
                           ].where((v) => v.isNotEmpty).join(' · '),
-                    icon: active
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_unchecked,
+                    icon: active ? ShIconName.check : null,
                     onTap: () {
                       if (!writing) setState(() => choice = row);
                     },

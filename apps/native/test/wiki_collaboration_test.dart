@@ -442,7 +442,7 @@ void main() {
       await api.mount(tester, '/wikiWorkspace?school=east&tab=reports');
       await tap(tester, find.text(tr('common.retry')));
       expect(find.textContaining('Visible report'), findsOneWidget);
-      await tap(tester, find.text(tr('common.loadMore')));
+      expect(find.text(tr('common.loadMore')), findsNothing);
       expect(api.at(endpoint).last.queryParameters['cursor'], 'cursor+signed');
       expect(find.textContaining(tr('wiki.unavailable')), findsOneWidget);
       expect(find.textContaining(tr('wiki.hidden')), findsOneWidget);

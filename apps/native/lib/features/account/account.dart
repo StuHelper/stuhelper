@@ -7,99 +7,94 @@ export 'public_profile.dart' show publicProfile;
 
 Widget settings(BuildContext c) {
   final s = c.session;
-  Widget section(String key, List<Widget> rows) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ShSectionHeader(c.tr(key)),
-      ShCard(Column(children: rows), inset: 4),
-    ],
-  );
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (s.member)
-        section('security.title', [
-          c.routeRow(
-            'profile',
-            Icons.person_outline,
-            label: c.tr('me.profilePrivacy'),
-          ),
-          c.routeRow('devices', Icons.devices_outlined),
-          if (c.allowed('grants'))
-            c.routeRow('grants', Icons.verified_user_outlined),
-          for (final e in c.entries(MobileSlot.settingsSections)) c.slotRow(e),
-          c.routeRow(
-            'profile',
-            Icons.person_remove_outlined,
-            label: c.tr(
-              s.closing
-                  ? 'security.closure.cancel'
-                  : 'security.closure.request',
-            ),
-            params: {'tab': 'closure'},
-          ),
-        ])
-      else
-        ShCard(c.routeRow('auth', Icons.login), inset: 0),
-      section('me.appearanceLanguage', [
-        Padding(
-          padding: const EdgeInsets.all(6),
-          child: Choice(
-            c.tr('common.language'),
-            s.locale.value,
-            nativeLanguageNames,
-            s.language,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(6),
-          child: Choice(c.tr('account.menu.appearance'), s.theme.value, {
-            ThemeMode.light: c.tr('account.menu.themeLight'),
-            ThemeMode.dark: c.tr('account.menu.themeDark'),
-            ThemeMode.system: c.tr('account.menu.themeSystem'),
-          }, (v) => s.theme.value = v),
-        ),
-      ]),
-      if (c.allowed('notifications'))
-        ShCard(
-          c.routeRow(
-            'notifications',
-            Icons.notifications_outlined,
-            label: c.tr('notifications.preferences.title'),
-            params: {'tab': 'preferences'},
-          ),
-          inset: 0,
-        ),
-      if (c.enabled('legalReading'))
-        section('me.legalPrivacy', [
-          for (final slug in ['terms', 'privacy'])
+  Widget section(String key, List<Widget> rows) =>
+      ShSectionGroup(rows, header: c.tr(key), indent: ShCompactRow.titleInset);
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (s.member)
+          section('security.title', [
             c.routeRow(
-              'legalReading',
-              Icons.article_outlined,
-              label: c.tr('consent.documents.$slug'),
-              params: {'slug': slug, 'tab': 'status'},
+              'profile',
+              ShIconName.userRound,
+              label: c.tr('me.profilePrivacy'),
+              value: s.user == null ? null : '\u2066@${s.user!.username}\u2069',
             ),
-          if (s.member)
+            c.routeRow('devices', ShIconName.smartphone),
+            if (c.allowed('grants')) c.routeRow('grants', ShIconName.keyRound),
+            for (final e in c.entries(MobileSlot.settingsSections))
+              c.slotRow(e),
             c.routeRow(
-              'consent',
-              Icons.done_all,
-              label: c.tr('privacy.agreements'),
-              params: {'tab': 'agreements'},
+              'profile',
+              ShIconName.userX,
+              label: c.tr(
+                s.closing
+                    ? 'security.closure.cancel'
+                    : 'security.closure.request',
+              ),
+              params: {'tab': 'closure'},
             ),
-        ]),
-      if (c.allowed('feedback'))
-        ShCard(
-          c.routeRow(
-            'feedback',
-            Icons.help_outline,
-            label: c.tr('me.helpFeedback'),
+          ])
+        else
+          c.routeRow('auth', ShIconName.user),
+        section('me.appearanceLanguage', preferenceRows(c)),
+        if (c.allowed('notifications') || s.member && c.enabled('legalReading'))
+          section('me.notificationsLegal', [
+            if (c.allowed('notifications'))
+              c.routeRow(
+                'notifications',
+                ShIconName.bell,
+                label: c.tr('notifications.preferences.title'),
+                params: {'tab': 'preferences'},
+              ),
+            if (c.enabled('legalReading') && s.member)
+              c.routeRow(
+                'consent',
+                ShIconName.shieldCheck,
+                label: c.tr('privacy.agreements'),
+                params: {'tab': 'agreements'},
+              ),
+          ]),
+        if (c.allowed('feedback') || c.allowed('developerApps'))
+          section('me.supportDeveloper', [
+            if (c.allowed('feedback'))
+              c.routeRow(
+                'feedback',
+                ShIconName.circleQuestionMark,
+                label: c.tr('me.helpFeedback'),
+              ),
+            if (c.allowed('developerApps'))
+              c.routeRow('developerApps', ShIconName.codeXml),
+          ]),
+        if (s.member)
+          Theme(
+            data: Theme.of(c).copyWith(
+              textButtonTheme: TextButtonThemeData(
+                style: TextButton.styleFrom(
+                  foregroundColor: c.tokens.danger,
+                  minimumSize: const Size.fromHeight(44),
+                  backgroundColor: c.tokens.dangerSoft,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: const StadiumBorder(),
+                  textStyle: Theme.of(c).textTheme.bodyMedium
+                      ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+                ),
+              ),
+            ),
+            child: Run(c.tr('auth.logout'), () async {
+              final owner = s.sessionEpoch;
+              if (await confirm(c, 'auth.logout') &&
+                  c.mounted &&
+                  owner == s.sessionEpoch) {
+                await s.logout();
+              }
+            }, prefix: ShIconName.logOut),
           ),
-          inset: 0,
-        ),
-      if (c.allowed('developerApps'))
-        ShCard(c.routeRow('developerApps', Icons.code), inset: 0),
-      if (s.member) Run(c.tr('auth.logout'), s.logout),
-    ],
+        if (c.enabled('legalReading')) const ShLegalLinks(),
+      ],
+    ),
   );
 }
 
@@ -390,7 +385,7 @@ class _ProfileFormState extends State<_ProfileForm> {
             c.tr(dirty ? 'profile.previewSavedOnly' : 'profile.previewHint'),
           ),
           OutlinedButton.icon(
-            icon: Icon(preview ? Icons.close : Icons.visibility_outlined),
+            icon: ShIcon(preview ? ShIconName.x : ShIconName.eye),
             onPressed: busy ? null : () => setState(() => preview = !preview),
             label: Text(c.tr(preview ? 'common.close' : 'profile.preview')),
           ),
@@ -475,9 +470,8 @@ class _ProfileFormState extends State<_ProfileForm> {
         ] else ...[
           ShSectionHeader(c.tr('security.title')),
           Text('@${p.username}', textDirection: TextDirection.ltr),
-          c.routeRow('devices', Icons.devices_outlined),
-          if (c.allowed('grants'))
-            c.routeRow('grants', Icons.verified_user_outlined),
+          c.routeRow('devices', ShIconName.smartphone),
+          if (c.allowed('grants')) c.routeRow('grants', ShIconName.keyRound),
         ],
         ShSectionHeader(c.tr('security.closure.title')),
         Text(c.tr('security.closure.hint')),
@@ -685,4 +679,36 @@ class _DevicesState extends State<_Devices> {
     if (widget.rows.any((d) => !d.current))
       Run(c.tr('devices.others'), busy ? null : () => run()),
   ]);
+}
+
+List<Widget> preferenceRows(BuildContext c) {
+  final s = c.session;
+  return [
+    ValueListenableBuilder(
+      valueListenable: s.theme,
+      builder: (c, theme, _) => ShSelectRow(
+        c.tr('account.menu.appearance'),
+        theme,
+        {
+          ThemeMode.light: c.tr('account.menu.themeLight'),
+          ThemeMode.dark: c.tr('account.menu.themeDark'),
+          ThemeMode.system: c.tr('account.menu.themeSystem'),
+        },
+        (v) => s.theme.value = v,
+        icon: ShIconName.moon,
+        slot: 2,
+      ),
+    ),
+    ValueListenableBuilder(
+      valueListenable: s.locale,
+      builder: (c, locale, _) => ShSelectRow(
+        c.tr('common.language'),
+        locale,
+        nativeLanguageNames,
+        s.language,
+        icon: ShIconName.languages,
+        slot: 5,
+      ),
+    ),
+  ];
 }

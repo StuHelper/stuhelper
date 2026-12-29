@@ -458,6 +458,7 @@ void main() {
       expect(find.text(tr('profile.uploadAvatar')), findsOneWidget);
       expect(find.text('Français'), findsOneWidget);
       await t.enterText(find.byType(TextFormField).at(3), 'My draft');
+      await t.pumpAndSettle();
       await _tap(t, tr('profile.show_bio'));
       await _tap(t, tr('profile.clearAvatar'));
       expect(f.patches, [

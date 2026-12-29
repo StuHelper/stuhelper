@@ -22,7 +22,7 @@ TextSpan legalBody(String html) {
       'h3' ||
       'h4' ||
       'h5' ||
-      'h6' => const TextStyle(fontWeight: FontWeight.bold, fontSize: 19),
+      'h6' => const TextStyle(fontWeight: FontWeight.w600, fontSize: 19),
       'strong' || 'b' || 'th' => const TextStyle(fontWeight: FontWeight.bold),
       'i' || 'em' => const TextStyle(fontStyle: FontStyle.italic),
       's' || 'del' => const TextStyle(decoration: TextDecoration.lineThrough),

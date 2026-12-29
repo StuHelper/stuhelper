@@ -302,8 +302,17 @@ void main() {
       final button = find.byType(FilledButton);
       await tester.enterText(find.byType(TextFormField).first, 'demo');
       await tester.enterText(find.byType(TextFormField).last, 'wrong');
+      final width = tester.getSize(button).width;
       await tester.tap(button);
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(tester.getSize(button).width, width);
+      expect(
+        find.descendant(
+          of: button,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsOneWidget,
+      );
       expect(s.sessionEpoch, epoch);
       expect(find.text('demo'), findsOneWidget);
       expect(tester.widget<FilledButton>(button).onPressed, isNull);

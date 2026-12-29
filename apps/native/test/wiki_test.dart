@@ -1197,7 +1197,7 @@ void main() {
       await api.mount(tester, '/wiki?school=east');
       await tester.enterText(find.byType(TextFormField), 'guide');
       await tap(tester, find.widgetWithText(FilledButton, tr('common.search')));
-      await tap(tester, find.text(tr('common.loadMore')));
+      expect(find.text(tr('common.loadMore')), findsNothing);
       final request = api.requests.lastWhere(
         (r) => r.uri.path == '$base/search',
       );

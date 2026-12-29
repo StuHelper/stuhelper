@@ -1,8 +1,9 @@
 {
   "usingComponents": {
+    "t-sticky": "tdesign-miniprogram/sticky/sticky",
     "t-button": "tdesign-miniprogram/button/button",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
-    "t-icon": "tdesign-miniprogram/icon/icon",
+    "t-search": "tdesign-miniprogram/search/search",
     "t-input": "tdesign-miniprogram/input/input",
     "t-loading": "tdesign-miniprogram/loading/loading",
     "t-switch": "tdesign-miniprogram/switch/switch",
