@@ -256,15 +256,16 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     await detail.locator('#decisionpanel-field-1').click()
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option')
-      .filter({ hasText: /Hide/i })
-      .first()
+      .getByText('Hide the teacher homepage', { exact: true })
       .click()
     await detail.locator('[name="reason"]').fill('Confirmed E2E homepage complaint')
     const hideDecision = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().includes('/decisions'),
     )
     await button(detail, 'Save decision').click()
-    expect((await hideDecision).status()).toBe(200)
+    const decision = await hideDecision
+    expect(decision.status()).toBe(200)
+    expect(await decision.json()).toMatchObject({ state: 'decided', target_state: 'hidden' })
 
     // Reload teacher page as member -> homepage & photo are immediately hidden!
     await member.reload()

@@ -62,7 +62,7 @@ PostgreSQL 18 的 `core`、`identity`、`billing`、`guard`、`platform` 五个 
 
 迁移所有者执行 `print-grants` 输出的 SQL，脚本已经包含事务和 `ALTER DEFAULT PRIVILEGES`。如果扩展函数由其他角色持有，先按[授权步骤](../SECURITY.md)处理对应权限。`Builder.VerifyCatalogGrants` 核对真实系统目录，包括表、列级 `SELECT/INSERT/UPDATE/REFERENCES`、序列与函数。审计表的拒写测试在 `backend/pkg/testpg` 的回滚事务中执行。
 
-当前采用 `00001..00014` 增量 Goose 迁移链管理数据库结构演进；旧数据通过一次性离线 ETL 导入并全量对账，业务代码不引入旧模型兼容层。
+当前采用 `00001..00015` 增量 Goose 迁移链管理数据库结构演进。旧数据通过一次性离线 ETL 导入并全量对账，业务代码不引入旧模型兼容层。
 
 ### 标识与匿名化
 

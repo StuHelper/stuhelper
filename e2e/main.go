@@ -587,7 +587,7 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
 		}
 		log.Print("PG18 confirmed catalog revisions, canonical reference, former codes and audit records")
 	case "schedule-teacher-homepage.spec.mjs":
-		var ok bool
+		var ok, hidden bool
 		err = p.QueryRow(ctx, `SELECT
  EXISTS(SELECT FROM core.timetables tb JOIN core.schools s ON s.id=tb.school_id WHERE s.slug='east' AND jsonb_array_length(tb.periods) >= 2)
  AND EXISTS(SELECT FROM core.term_courses tc JOIN core.course_classes cc ON cc.term_course_id=tc.id WHERE cc.class_code='01' AND cc.name='Section A')
@@ -599,14 +599,19 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
  AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.offering.create')
  AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.class.create')
  AND EXISTS(SELECT FROM platform.audit_logs WHERE action='teacher_homepage.match.decide')
- AND EXISTS(SELECT FROM platform.audit_logs WHERE action='teacher_homepage.controls.put')
- AND EXISTS(SELECT FROM platform.moderation_decisions md JOIN platform.moderation_tasks mt ON mt.id=md.task_id WHERE mt.content_kind='teacher_homepage_complaint' AND md.action='hide')`,
-			memberID).Scan(&ok)
+ AND EXISTS(SELECT FROM platform.audit_logs WHERE action='teacher_homepage.controls.put'),
+ EXISTS(SELECT FROM platform.moderation_decisions md JOIN platform.moderation_tasks mt ON mt.id=md.task_id
+   WHERE mt.content_kind='teacher_homepage_complaint' AND mt.reporter_id=$1::uuid
+   AND mt.state='decided' AND mt.decision_action='hide' AND md.action='hide'
+   AND md.reason='Confirmed E2E homepage complaint')`, memberID).Scan(&ok, &hidden)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return errors.New("missing R1b schedule/homepage E2E database or audit records")
+		}
+		if !hidden {
+			return errors.New("missing R1b teacher homepage complaint hide decision")
 		}
 		log.Print("PG18 confirmed R1b timetable, offerings, enrollment, review status, homepage governance, complaint hide and audit logs")
 	case "groups.spec.mjs":

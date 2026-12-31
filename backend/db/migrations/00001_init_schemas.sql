@@ -1198,7 +1198,6 @@ CREATE TABLE core.groups (
     member_limit int NOT NULL DEFAULT 200 CHECK (member_limit BETWEEN 2 AND 2000),
     member_count int NOT NULL DEFAULT 1 CHECK (member_count >= 0),
     state text NOT NULL DEFAULT 'published' CHECK (state IN ('pending','published','hidden','archived','removed')),
-    pre_moderation_state text NOT NULL DEFAULT '' CHECK (pre_moderation_state IN ('','published','archived')),
     decision_reason text NOT NULL DEFAULT '',
     revision int NOT NULL DEFAULT 1 CHECK (revision >= 1),
     created_at timestamptz NOT NULL DEFAULT now(),

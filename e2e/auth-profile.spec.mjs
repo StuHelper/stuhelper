@@ -136,7 +136,8 @@ test('Web • HttpOnly, no-store, session L1 and revocation', async ({ page, req
   expect(offlineReplay.status()).toBe(401)
 })
 
-test('Web • OIDC code flow, consent, private and public profile, closure', async ({
+const touchTest = test.extend({ hasTouch: true })
+touchTest('Web • OIDC code flow, consent, private and public profile, closure', async ({
   page,
   browser,
 }) => {
@@ -317,13 +318,14 @@ test('Web • OIDC code flow, consent, private and public profile, closure', asy
   await expect(button(page, 'Request closure')).toBeEnabled()
   await page.locator('.me-nav a[href="/me/profile"]').click()
   await page.setViewportSize({ width: 375, height: 810 })
-  // Unsaved draft survives locale change, and privacy toggle status stays scoped to its own card.
-  await page.getByTestId('account').click()
-  await page.getByRole('menuitem', { name: 'Appearance' }).click()
-  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  // On phones the submenu overlaps its trigger. A mouse move between their
+  // centers can dismiss the submenu before the click reaches the radio item.
+  await page.getByTestId('account').tap()
+  await page.getByRole('menuitem', { name: 'Appearance' }).tap()
+  await page.getByRole('menuitemradio', { name: 'Dark', exact: true }).tap()
   await expect(page.locator('html')).toHaveClass(/dark/)
-  await page.getByTestId('account').click()
-  await page.getByRole('menuitem', { name: 'Language' }).click()
+  await page.getByTestId('account').tap()
+  await page.getByRole('menuitem', { name: 'Language' }).tap()
   await expect(page.getByRole('menuitemradio')).toHaveCount(8)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
@@ -385,7 +387,8 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   page,
   browser,
 }) => {
-  test.setTimeout(60000)
+  // This journey signs in three times and checks each permission change in a live session.
+  test.setTimeout(120000)
   await page.goto(admin + '/roles?school=east')
   await expect(page.locator('a[href*="/auth/oidc/login"]')).toHaveAttribute(
     'href',
@@ -708,7 +711,9 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await page.getByTestId('school').locator('.ant-select-clear').click()
   await expect(page).toHaveURL(admin + '/roles')
   await page.setViewportSize({ width: 375, height: 810 })
+  await expect(button(page, 'Toggle sidebar')).toHaveAttribute('aria-expanded', 'false')
   await button(page, 'Toggle sidebar').click()
+  await expect(page.locator('.ant-drawer nav')).toBeVisible()
   await expandAdminMenu(page, 'Platform settings')
   await page.locator('.ant-drawer').getByText('Policy Center').click()
   await expect(page.locator('.ant-drawer nav')).not.toBeVisible()
