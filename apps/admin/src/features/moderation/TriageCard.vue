@@ -11,11 +11,13 @@ import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import AuthorReveal from '../../shared/ui/AuthorReveal.vue'
 import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
 import DecisionSummary from './DecisionSummary.vue'
+import { useDecisionLabels } from './decisionLabels'
 import type { Decision, Schema } from './api'
 
 const props = defineProps<{ id: string; spec: Schema['KindSpec']; first: boolean; only: boolean }>()
 const emit = defineEmits<{ move: [step: number]; reload: [conflict: boolean] }>()
 const { t } = useI18n()
+const { actionLabel, actionHint } = useDecisionLabels()
 const errorText = useErrorText()
 const { principal, denialEpoch, sessionEpoch } = useRuntime()
 const invalidate = useInvalidateModeration()
@@ -153,6 +155,7 @@ const { lengthX, lengthY } = useSwipe(card, {
     t('page.moderation.triageConflict')
   }}</Button>
   <template v-else>
+    <AttachmentPreviewModal v-if="attachment" :key="attachment.url" v-bind="attachment" @close="attachment = undefined" />
     <article ref="card" class="grid min-w-0 gap-3 rounded bg-background p-3" data-testid="triage-card">
       <strong>{{ task.ticket_no }}</strong>
       <DecisionSummary
@@ -171,20 +174,28 @@ const { lengthX, lengthY } = useSwipe(card, {
         t('page.moderation.skip')
       }}</Button>
       <template v-if="task.module === 'wiki'">
-        <Button v-for="value in spec.actions" :key="value" :danger="value !== 'approve'" :disabled="busy" @click="choose(value)">
-          {{ t('page.moderation.actions.' + value) }}
+        <Button
+          v-for="value in spec.actions"
+          :key="value"
+          :danger="value === (spec.kind === 'wiki_report' ? 'hide' : 'reject')"
+          :disabled="busy"
+          @click="choose(value)"
+        >
+          {{ actionLabel(value, spec.kind) }}
         </Button>
       </template>
       <template v-else>
-      <Button type="primary" :disabled="busy" @click="choose(spec.quick_approve || 'approve')">{{
-        t('page.moderation.actions.' + (spec.quick_approve || 'approve'))
-      }}</Button>
-      <Button danger :disabled="busy" @click="choose(spec.quick_reject)">{{
-        t('page.moderation.rejectHide')
-      }}</Button>
+        <Button type="primary" :disabled="busy" @click="choose(spec.quick_approve || 'approve')">{{
+          actionLabel(spec.quick_approve || 'approve', spec.kind)
+        }}</Button>
+        <Button danger :disabled="busy" @click="choose(spec.quick_reject)">{{
+          spec.quick_approve === 'reject'
+            ? actionLabel(spec.quick_reject, spec.kind)
+            : t('page.moderation.rejectHide')
+        }}</Button>
       </template>
     </footer>
-    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
+
     <AuthorReveal v-if="reveal && revealPath" :path="revealPath" @close="reveal = false" />
   </template>
   <Drawer
@@ -203,12 +214,12 @@ const { lengthX, lengthY } = useSwipe(card, {
         :aria-label="t('page.moderation.action')"
         :disabled="busy"
         :options="
-          spec.actions.map((value) => ({ value, label: t('page.moderation.actions.' + value) }))
+          spec.actions.map((value) => ({ value, label: actionLabel(value, spec.kind) }))
         "
       />
       <Alert
         :type="destructive ? 'warning' : 'info'"
-        :message="t('page.moderation.actionHint.' + action)"
+        :message="actionHint(action, spec.kind)"
       />
       <label
         >{{ t('page.moderation.category') }} ·

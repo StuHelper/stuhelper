@@ -1,1 +1,1 @@
-<sh-sidebar dir="{{dir}}" school="{{schoolName}}" visible="{{panel==='sidebar'}}" bind:close="closeSidebar" bind:choose="chooseSchool"/>
+<sh-sidebar dir="{{dir}}" school="{{schoolName}}" visible="{{panel==='sidebar'}}" panelId="{{panelId}}" bind:closed="panelClosed" bind:close="closeSidebar" bind:choose="chooseSchool"/>

@@ -10,15 +10,17 @@
   "security.closure.title": "アカウントの削除",
   "security.closure.typeToConfirm": "続けるには「{phrase}」と入力してください",
   "security.title": "アカウントとセキュリティ",
-  "devices.title": "ログイン中の端末とセッション",
+  "devices.title": "ログイン中の端末",
   "devices.current": "この端末",
-  "devices.revoke": "ログアウト",
+  "devices.revoke": "このログインを終了",
   "devices.others": "他のすべての端末からログアウト",
-  "devices.confirmOne": "この端末からログアウトしますか？",
-  "devices.confirmOthers": "他のすべての端末からログアウトしますか？",
+  "devices.confirmOne": "この端末のログインセッションを終了しますか？",
+  "devices.confirmOthers": "現在のセッション以外をすべてログアウトしますか？",
   "devices.bind": "WeChat連携コードを生成",
-  "devices.hint": "60秒以内にご自身のWeChatミニプログラムで入力してください。他の人には教えないでください。",
+  "devices.hint": "60秒以内に自分のWeChatミニプログラムで入力してください。他人に教えないでください。",
   "devices.web": "ブラウザー",
   "devices.native": "モバイルアプリ",
-  "devices.miniprogram": "WeChatミニプログラム"
+  "devices.miniprogram": "WeChatミニプログラム",
+  "security.closure.typeHint": "「{phrase}」とかぎ括弧なしで入力してください。",
+  "security.closure.coolingDays": "猶予期間は {days} 日間です。発効前であれば「アカウントとセキュリティ」からいつでも取り消せます。"
 }

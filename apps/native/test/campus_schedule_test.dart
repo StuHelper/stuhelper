@@ -217,6 +217,41 @@ void main() {
     },
   );
 
+  for (final width in [360.0, 390.0]) {
+    testWidgets('all weekday buttons fit with Sunday selected at ${width}dp', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, 800);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final f = _Campus();
+      await f.mount(t, locale: const Locale('zh', 'CN'));
+      f.router(t).go('/schedule');
+      await t.pumpAndSettle();
+      final bar = find.byWidgetPredicate(
+        (w) => w is ShFilterChipBar && w.items.containsKey('7'),
+      );
+      final days = find.descendant(of: bar, matching: find.byType(TextButton));
+      expect(days, findsNWidgets(8));
+      void checkBounds() {
+        final bounds = t.getRect(bar);
+        for (var i = 0; i < 8; i++) {
+          final rect = t.getRect(days.at(i));
+          expect(rect.left, greaterThanOrEqualTo(bounds.left));
+          expect(rect.right, lessThanOrEqualTo(bounds.right));
+          expect(rect.top, t.getRect(days.first).top);
+        }
+      }
+
+      checkBounds();
+      await t.tap(days.last);
+      await t.pumpAndSettle();
+      expect(t.widget<ShFilterChipBar>(bar).value, '7');
+      checkBounds();
+    });
+  }
+
   testWidgets(
     'covering a schedule keeps the selected week and loaded timetable',
     (t) async {

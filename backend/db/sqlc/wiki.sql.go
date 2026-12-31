@@ -600,18 +600,19 @@ func (q *Queries) WikiImportPage(ctx context.Context, arg WikiImportPageParams) 
 
 const wikiImportRevision = `-- name: WikiImportRevision :exec
 INSERT INTO core.wiki_revisions(id,page_id,version_no,origin,title,slug,markdown,summary,content_hash,added_lines,removed_lines)
-VALUES ($1::text::uuid,$2::text::uuid,1,'import',$3,$4,$5,$6,$7,$8::int,0)
+VALUES ($1::text::uuid,$2::text::uuid,1,'import',$3,$4,$5,$6,$7,$8::int,$9::int)
 `
 
 type WikiImportRevisionParams struct {
-	Revision string `json:"revision"`
-	Page     string `json:"page"`
-	Title    string `json:"title"`
-	Slug     string `json:"slug"`
-	Markdown string `json:"markdown"`
-	Summary  string `json:"summary"`
-	Hash     []byte `json:"hash"`
-	Lines    int32  `json:"lines"`
+	Revision string      `json:"revision"`
+	Page     string      `json:"page"`
+	Title    string      `json:"title"`
+	Slug     string      `json:"slug"`
+	Markdown string      `json:"markdown"`
+	Summary  string      `json:"summary"`
+	Hash     []byte      `json:"hash"`
+	Added    pgtype.Int4 `json:"added"`
+	Removed  pgtype.Int4 `json:"removed"`
 }
 
 func (q *Queries) WikiImportRevision(ctx context.Context, arg WikiImportRevisionParams) error {
@@ -623,7 +624,8 @@ func (q *Queries) WikiImportRevision(ctx context.Context, arg WikiImportRevision
 		arg.Markdown,
 		arg.Summary,
 		arg.Hash,
-		arg.Lines,
+		arg.Added,
+		arg.Removed,
 	)
 	return err
 }
@@ -661,6 +663,46 @@ func (q *Queries) WikiImportSection(ctx context.Context, arg WikiImportSectionPa
 	var i WikiImportSectionRow
 	err := row.Scan(&i.ID, &i.Created)
 	return i, err
+}
+
+const wikiLockImportBlobs = `-- name: WikiLockImportBlobs :many
+SELECT b.id::text AS id,b.sha256,b.state
+FROM core.media_blobs b WHERE b.storage_driver=$1::text
+ AND b.protection_class=$2::text AND b.sha256=ANY($3::text[])
+ AND b.state IN ('ready','uploading')
+ORDER BY b.id FOR UPDATE
+`
+
+type WikiLockImportBlobsParams struct {
+	Driver          string   `json:"driver"`
+	ProtectionClass string   `json:"protection_class"`
+	Digests         []string `json:"digests"`
+}
+
+type WikiLockImportBlobsRow struct {
+	ID     string `json:"id"`
+	Sha256 string `json:"sha256"`
+	State  string `json:"state"`
+}
+
+func (q *Queries) WikiLockImportBlobs(ctx context.Context, arg WikiLockImportBlobsParams) ([]WikiLockImportBlobsRow, error) {
+	rows, err := q.db.Query(ctx, wikiLockImportBlobs, arg.Driver, arg.ProtectionClass, arg.Digests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WikiLockImportBlobsRow
+	for rows.Next() {
+		var i WikiLockImportBlobsRow
+		if err := rows.Scan(&i.ID, &i.Sha256, &i.State); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const wikiPage = `-- name: WikiPage :one

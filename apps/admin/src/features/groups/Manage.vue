@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { retryPages } from '../../shared/editing'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Drawer, Input, Select, Space, Table, Tag } from 'ant-design-vue'
@@ -21,7 +22,7 @@ import {
   type GroupAction,
 } from './api'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const { principal, sessionEpoch } = useRuntime()
 const selectedSchool = useSchoolScope()
 const errorText = useErrorText()
@@ -116,7 +117,7 @@ const actions = computed<GroupAction[]>(() => {
 
 function submit(action: GroupAction) {
   const r = item.value
-  if (!r || moderate.isPending.value) return
+  if (!r || moderate.isPending.value || !actions.value.includes(action)) return
   moderate.mutate(
     {
       id: r.id,
@@ -139,11 +140,20 @@ const columns = computed(() => [
   { key: 'name', title: t('groups.title') },
   { dataIndex: 'school', title: t('scope.school') },
   { dataIndex: 'campus', title: t('scope.campus') },
+  { key: 'visibility', title: t('groups.visibility') },
   { key: 'members', title: t('groups.members') },
   { key: 'state', title: t('page.common.status') },
   { key: 'actions', title: t('page.common.operation') },
 ])
 const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archived', 'removed']
+const stateLabel = (value: string) =>
+  value === 'published' ? t('groups.states.published') : t('page.moderation.state.' + value)
+const actionLabel = (action: GroupAction) =>
+  action === 'restore' ? t('groups.actions.restore') : t('page.moderation.actions.' + action)
+const visibilityLabel = (visibility: string) => {
+  const key = 'groups.visibilities.' + visibility
+  return te(key) ? t(key) : visibility
+}
 </script>
 
 <template>
@@ -182,7 +192,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
         :options="
           ['', ...states].map((value) => ({
             value,
-            label: value ? t('page.moderation.state.' + value) : t('page.common.all'),
+            label: value ? stateLabel(value) : t('page.common.all'),
           }))
         "
       />
@@ -193,7 +203,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
       :error="pages.error.value ? errorCode(pages.error.value) : ''"
       :empty="!rows.length"
       retain-rows
-      @retry="pages.refetch()"
+      @retry="retryPages(pages)"
     >
       <Table
         :columns="columns"
@@ -208,11 +218,14 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
             <span class="break-words">{{ record.name }}</span> ·
             <code>{{ record.short_code }}</code>
           </template>
+          <template v-else-if="column.key === 'visibility'">
+            <Tag>{{ visibilityLabel(record.visibility) }}</Tag>
+          </template>
           <template v-else-if="column.key === 'members'">
             {{ record.member_count }} / {{ record.member_limit }}
           </template>
           <Tag v-else-if="column.key === 'state'" :color="stateColor(record.state)">
-            {{ t('page.moderation.state.' + record.state) }}
+            {{ stateLabel(record.state) }}
           </Tag>
           <Button
             v-else-if="column.key === 'actions'"
@@ -243,7 +256,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
         <strong>{{ item.name }}</strong>
         <p class="m-0">
           {{ t('groups.kinds.' + item.kind) }} · {{ t('groups.joinModes.' + item.join_mode) }} ·
-          {{ t('groups.visibilities.' + item.visibility) }} · {{ item.member_count }} /
+          {{ visibilityLabel(item.visibility) }} · {{ item.member_count }} /
           {{ item.member_limit }}
         </p>
         <p v-if="item.tags.length" class="m-0">{{ item.tags.join(' · ') }}</p>
@@ -263,7 +276,7 @@ const states: AdminGroup['state'][] = ['pending', 'published', 'hidden', 'archiv
             :loading="moderate.isPending.value"
             @click="submit(action)"
           >
-            {{ t('page.moderation.actions.' + action) }}
+            {{ actionLabel(action) }}
           </Button>
         </Space>
         <Alert

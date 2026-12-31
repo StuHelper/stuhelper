@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useFormat } from '@stuhelper/vue-core'
+import { useFormat, useRuntime } from '@stuhelper/vue-core'
 import { useToast } from '../../shared/ui/toast'
 import { useReviewReplies, useReview, type Review } from './api'
 import { useAuthorName } from './presentation'
@@ -12,6 +12,7 @@ import ReviewEditor from './ReviewEditor.vue'
 const props = defineProps<{ root: Review; count?: number; composing: boolean; focusId?: string }>()
 const emit = defineEmits<{ compose: [target: Review | undefined]; close: [] }>()
 const { t } = useI18n()
+const { sessionEpoch } = useRuntime()
 const format = useFormat()
 const toast = useToast()
 const authorName = useAuthorName()
@@ -29,6 +30,27 @@ let lastScrolledFocusId = ''
 const thread = useReview(() =>
   (inView.value && props.count) || expanded.value ? props.root.short_code : undefined,
 )
+const syncedThread = shallowRef<typeof thread.data.value>()
+const posted = shallowRef<Review[]>([])
+watch(
+  [sessionEpoch, () => props.root.short_code],
+  () => {
+    syncedThread.value = undefined
+    posted.value = []
+  },
+  { flush: 'sync' },
+)
+watch(
+  [thread.data, thread.isError],
+  ([value, errored]) => {
+    if (errored) syncedThread.value = undefined
+    else if (value !== undefined) syncedThread.value = value
+  },
+  { immediate: true },
+)
+const activeThread = computed(() =>
+  thread.data.value ?? (thread.isError.value ? undefined : syncedThread.value),
+)
 const replies = useReviewReplies(
   () => props.root.short_code,
   () => thread.data.value,
@@ -36,10 +58,13 @@ const replies = useReviewReplies(
 )
 const rows = computed(() => {
   const merged = new Map<string, Review>()
-  for (const row of thread.data.value?.replies ?? []) merged.set(row.id, row)
+  for (const row of activeThread.value?.replies ?? []) merged.set(row.id, row)
   for (const page of replies.data.value?.pages ?? []) {
     for (const row of page.items) merged.set(row.id, row)
     for (const row of page.focused_chain ?? []) merged.set(row.id, row)
+  }
+  for (const row of posted.value) {
+    if (!merged.has(row.id)) merged.set(row.id, row)
   }
   return [...merged.values()]
 })
@@ -140,12 +165,13 @@ watch(
 function submitted(result: Review) {
   toast(t(result.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending'))
   target.value = undefined
-  emit('close')
   if (result.state === 'published') {
+    posted.value = [...posted.value.filter((row) => row.id !== result.id), result]
     expanded.value = true
     lastScrolledFocusId = ''
     focusTargetId.value = result.id
   }
+  emit('close')
 }
 </script>
 
@@ -211,6 +237,7 @@ function submitted(result: Review) {
       <ReviewEditor
         inline
         kind="reply"
+        :leave-query="['tab', 'term', 'teacher', 'course', 'sort', 'review', 'reply', 'write', 'school']"
         :target-id="root.target_id"
         :school-id="root.school"
         :root-code="root.short_code"

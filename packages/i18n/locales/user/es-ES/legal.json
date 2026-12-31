@@ -13,9 +13,10 @@
   "legal.status.published": "Publicado",
   "legal.status.archived": "Archivado",
   "legal.readingGate.title": "Guía de lectura obligatoria",
-  "legal.readingGate.description": "Lee hasta el final y espera a que termine el temporizador antes de confirmar.",
-  "legal.readingGate.scrollHint": "Desplázate hasta el final para habilitar la confirmación.",
+  "legal.readingGate.description": "Lee hasta el final de esta guía y espera a que termine la cuenta regresiva antes de confirmar.",
+  "legal.readingGate.scrollHint": "Desplázate hasta el final y espera a que termine la cuenta regresiva para habilitar la confirmación.",
   "legal.readingGate.waitSeconds": "Sigue leyendo ({seconds}s restantes)",
   "legal.readingGate.confirm": "He leído y confirmo",
-  "legal.readingGate.confirmed": "Lectura confirmada"
+  "legal.readingGate.confirmed": "Lectura confirmada",
+  "legal.status.inEffect": "En vigor"
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -53,59 +55,121 @@ func deleteManaged(ctx context.Context, q *sqlc.Queries, p app.StorageReplicaPro
 
 // Both ordinary replication and drain replacements publish the same way.
 // A terminal response is neither a verified placement nor a retryable failure.
-func putManaged(ctx context.Context, q *sqlc.Queries, p app.StorageReplicaProvider, node app.ReplicaNode, staged *os.File, blobID, key string, size int64, prefix string) (bool, error) {
+func putManaged(ctx context.Context, q *sqlc.Queries, p app.StorageReplicaProvider, node app.ReplicaNode, staged *os.File, blobID, key string, size int64, prefix string) (string, bool, error) {
 	if _, err := staged.Seek(0, io.SeekStart); err != nil {
-		return false, err
+		return "", false, err
 	}
 	id, err := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
 		NodeID: node.NodeID, DriverKind: node.DriverKind, RemoteKey: key, BlobID: blobID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	corrupt := func(code string, cause error) error {
-		return errors.Join(cause, q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: id, ErrCode: prefix + code}))
+		end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return errors.Join(cause, q.MarkStorageReplicaCorrupt(end, sqlc.MarkStorageReplicaCorruptParams{ID: id, ErrCode: prefix + code}))
+	}
+	cleanup := func() (bool, error) {
+		active, err := q.ListActiveBlobReplicas(ctx, blobID)
+		if err != nil {
+			return false, err
+		}
+		// A later lease may already have published the same remote key.
+		if slices.ContainsFunc(active, func(r sqlc.ListActiveBlobReplicasRow) bool {
+			return r.NodeID == node.NodeID && r.PoolKind == "managed" && r.ID != id
+		}) {
+			return false, nil
+		}
+		return removeRemote(ctx, q, p, id, node.NodeID, key)
 	}
 	res, err := p.PutReplica(ctx, node.NodeID, key, staged, size)
 	if retiredUnverified(err) {
-		return false, retire(ctx, q, id, key)
+		return "", false, retire(ctx, q, id, key)
 	}
 	if err != nil {
-		return false, corrupt("put_failed", err)
+		return "", false, corrupt("put_failed", err)
 	}
 	if res.RemoteKey != "" {
 		key = res.RemoteKey
 	}
 	n, retired, err := statManaged(ctx, q, p, id, node.NodeID, key)
 	if retired {
-		return false, err
+		return "", false, err
 	}
 	if err != nil || n != size {
-		retired, cleanupErr := removeRemote(ctx, q, p, id, node.NodeID, key)
+		retired, cleanupErr := cleanup()
 		if retired {
-			return false, cleanupErr
+			return "", false, cleanupErr
 		}
 		if err == nil {
 			err = ErrIntegrity
 		}
-		return false, corrupt("stat_mismatch", errors.Join(err, cleanupErr))
+		return "", false, corrupt("stat_mismatch", errors.Join(err, cleanupErr))
 	}
 	affected, err := q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{ID: id, RemoteKey: key, RemoteRevision: res.RemoteRevision})
-	if err != nil || affected == 0 {
-		_, cleanupErr := removeRemote(ctx, q, p, id, node.NodeID, key)
-		return false, errors.Join(err, cleanupErr)
+	if err != nil {
+		// Unknown commit result. Never remove a possibly published copy.
+		return "", false, err
 	}
-	return true, nil
+	if affected == 0 {
+		_, cleanupErr := cleanup()
+		return "", false, cleanupErr
+	}
+	return key, true, nil
 }
 
-func (e *Extension) restorePrimary(ctx context.Context, q *sqlc.Queries, staged *os.File, blobID, key string, size int64) error {
-	if _, err := staged.Seek(0, io.SeekStart); err != nil {
+func (e *Extension) restorePrimary(ctx context.Context, q *sqlc.Queries, staged *os.File, blobID, key string, size int64) (err error) {
+	if _, err = staged.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	if err := e.Put(ctx, key, staged); err != nil {
+	row, err := q.GetBlobForRead(ctx, blobID)
+	if err != nil {
+		return err
+	}
+	if row.State != "ready" || row.StorageDriver != e.Kind() || row.ObjectKey != key {
+		return ErrStorage
+	}
+	env, err := envelopeFromBlobRow(row)
+	if err != nil {
+		return err
+	}
+	id, err := q.StartPrimaryRepair(ctx, blobID)
+	if err != nil {
+		return err
+	}
+	// The claim prevents GC until this bounded attempt publishes or expires.
+	// On an ambiguous write consult the authoritative blob before cleanup.
+	defer func() {
+		if err == nil {
+			return
+		}
+		end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		current, readErr := q.GetBlobForRead(end, blobID)
+		if readErr != nil {
+			err = errors.Join(err, readErr)
+			return
+		}
+		if current.State == "deleted" || current.State == "deleting" {
+			if delErr := e.Delete(end, key); delErr != nil && !errors.Is(delErr, ErrNotFound) {
+				err = errors.Join(err, delErr)
+			}
+			return
+		}
+		active, readErr := q.ListActiveBlobReplicas(end, blobID)
+		if readErr != nil {
+			err = errors.Join(err, readErr)
+			return
+		}
+		if slices.ContainsFunc(active, func(a sqlc.ListActiveBlobReplicasRow) bool { return a.ID == id && a.State == "syncing" }) {
+			err = errors.Join(err, q.MarkStorageReplicaCorrupt(end, sqlc.MarkStorageReplicaCorruptParams{ID: id, ErrCode: "repair_failed"}))
+		}
+	}()
+	if err = e.Put(ctx, key, staged); err != nil {
 		return err
 	}
 	n, err := e.Stat(ctx, key)
@@ -115,6 +179,16 @@ func (e *Extension) restorePrimary(ctx context.Context, q *sqlc.Queries, staged 
 	if n != size {
 		return ErrIntegrity
 	}
-	_, err = q.UpsertPrimaryStorageReplica(ctx, blobID)
+	rc, err := e.Open(ctx, key)
+	if err != nil {
+		return err
+	}
+	if err = e.verifyRetained(ctx, rc, env); err != nil {
+		return err
+	}
+	n, err = q.MarkStorageReplicaHealthy(ctx, sqlc.MarkStorageReplicaHealthyParams{ID: id, RemoteKey: key})
+	if err == nil && n != 1 {
+		return ErrStorage
+	}
 	return err
 }

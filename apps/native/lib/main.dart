@@ -119,15 +119,46 @@ class _ShellState extends State<_Shell> {
         StuHelperLocalizationsDelegate(extraBundles: extraBundles),
         ...GlobalMaterialLocalizations.delegates,
       ],
-      builder: overlays.isEmpty
-          ? null
-          : (context, child) {
-              var current = child ?? const SizedBox.shrink();
-              for (final buildOverlay in overlays) {
-                current = buildOverlay(context, current);
-              }
-              return current;
-            },
+      builder: (context, child) {
+        var current = child ?? const SizedBox.shrink();
+        for (final buildOverlay in overlays) {
+          current = buildOverlay(context, current);
+        }
+        final s = widget.session;
+        return ListenableBuilder(
+          listenable: Listenable.merge([s.resumeError, s.foreground]),
+          child: current,
+          builder: (context, child) {
+            final error = s.resumeError.value;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Offstage(
+                  offstage: error != null || (s.inSystemPicker && !s.foreground.value),
+                  child: child,
+                ),
+                if (error != null)
+                  Material(
+                    child: SafeArea(
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(context.tr(error)),
+                            FilledButton(
+                              onPressed: s.resume,
+                              child: Text(context.tr('common.retry')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

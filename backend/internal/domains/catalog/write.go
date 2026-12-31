@@ -106,17 +106,17 @@ func (w *Writer) references(ctx context.Context, refs sqlc.CatalogReferencesPara
 	if err := w.allows(r.CampusSlug); err != nil {
 		return "", err
 	}
-	w.campuses[refs.Campus] = r.CampusSlug
+	w.campuses[strings.ToLower(refs.Campus)] = r.CampusSlug
 	return r.CampusSlug, nil
 }
 
 func (w *Writer) CampusSlug(id *string) string {
-	return w.campuses[value(id)]
+	return w.campuses[strings.ToLower(value(id))]
 }
 
 func (w *Writer) CheckCampus(ctx context.Context, id *string) (string, error) {
 	// Slugs cannot change while this writer holds the school's lock.
-	if slug, ok := w.campuses[value(id)]; ok {
+	if slug, ok := w.campuses[strings.ToLower(value(id))]; ok {
 		return slug, nil
 	}
 	return w.references(ctx, sqlc.CatalogReferencesParams{Campus: value(id)})

@@ -106,7 +106,8 @@
     "sh-page-overlay": "/components/sh-page-overlay/index"
   },
   "window": {
-    "navigationStyle": "custom"
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "black"
   },
   "darkmode": true,
   "lazyCodeLoading": "requiredComponents"

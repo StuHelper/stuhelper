@@ -186,7 +186,10 @@ func (s *Session) readGrants(ctx context.Context, q *sqlc.Queries) error {
 }
 
 func Forbidden() *Problem { return NewError(403, "forbidden", "Access denied") }
-func NotFound() *Problem  { return NewError(404, "not_found", "Resource not found") }
+func RecusalRequired() *Problem {
+	return NewError(403, "moderation_recusal_required", "Recusal required: another moderator must handle this item")
+}
+func NotFound() *Problem { return NewError(404, "not_found", "Resource not found") }
 
 func ResourceError(err error) error {
 	if errors.Is(err, pgx.ErrNoRows) {

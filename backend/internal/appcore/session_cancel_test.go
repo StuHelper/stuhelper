@@ -23,6 +23,9 @@ type interruptedSessionDB struct {
 type sessionRow struct{}
 
 func (sessionRow) Scan(dest ...any) error {
+	if _, consent := dest[0].(*bool); consent {
+		return fmt.Errorf("interrupted: %w", context.Canceled)
+	}
 	*dest[0].(*string) = "member"
 	return nil
 }

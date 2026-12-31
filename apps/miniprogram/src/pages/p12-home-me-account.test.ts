@@ -1,9 +1,12 @@
+import { applyPatch } from '../../test/set-data'
+import { canvasBridge, png, previewResponse } from '../../test/preview'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { HttpError } from '@stuhelper/client-core'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import type { Binding, screen } from '../runtime/page'
 import type { Schema } from '../runtime/session'
 import styles from '../app.wxss?raw'
+import notes from '../components/notes.wxml?raw'
 import auth from './auth.wxml?raw'
 import discover from './discover.wxml?raw'
 import feed from './feed.wxml?raw'
@@ -92,7 +95,7 @@ async function mount(
     busy: false,
     query: {},
     setData(data: Record<string, unknown>, done?: () => void) {
-      Object.assign(state, data)
+      applyPatch(state, data)
       done?.()
     },
   })
@@ -508,7 +511,7 @@ it('reprojects real settings and keeps the visible section anchored without repl
 
 it('gives form fields and standalone inputs a full label row in either direction', () => {
   expect(favorites).toMatch(
-    /<t-form-item\b[^>]*\slabel="{{msg\['favorites\.name'\]}}"[^>]*>\s*<t-input\b[^>]*\sdata-field="name"/,
+    /<t-form-item\b[^>]*\slabel="{{msg\['favorites\.name'\]}} · 20"[^>]*>\s*<t-input\b[^>]*\sdata-field="name"/,
   )
   const templates = import.meta.glob<string>('../**/*.wxml', {
     query: '?raw',
@@ -733,7 +736,7 @@ it('separates notification visibility, navigation and receipts while projecting 
   respond(await next('/unread-count', 1), { count: items.length - 1, by_box: {} })
   await opened
   expect(wx.navigateTo).toHaveBeenCalledWith({
-    url: '/subpackages/catalog/homepage?code=1234567890&school=west',
+    url: '/subpackages/catalog/subject?kind=teacher&code=1234567890&school=west',
   })
   expect(requests.filter((request) => request.method !== 'GET')).toHaveLength(1)
   page.onUnload()
@@ -749,8 +752,8 @@ it('requires the live teacher short code and school and never substitutes a UUID
     params: { school: 'west' },
   }
   expect(notificationTarget(row)).toEqual({
-    route: 'homepage',
-    params: { code: row.target_code, school: 'west' },
+    route: 'subject',
+    params: { kind: 'teacher', code: row.target_code, school: 'west' },
   })
   expect(notificationTarget({ ...row, target_code: '' })).toBeUndefined()
   expect(notificationTarget({ ...row, target_code: '999' })).toBeUndefined()
@@ -798,6 +801,51 @@ it('changes the inline home feed without reloading campus data or revealing anon
   page.onUnload()
 })
 
+it('keeps the same cover offscreen through sidebar, compose, school, confirm and challenge exits', async () => {
+  expect(notes).toContain("panel!=='none' || confirm?'covers-hidden':''")
+  expect(styles).toContain('.covers-hidden .xhs-cover canvas { left: -200vw; }')
+  const { page, state, reads, next } = await mount(() => import('./discover'), ['community'])
+  const { beginChallenge } = await import('../runtime/tab-host')
+  const { bridge, canvas, drawImage } = canvasBridge()
+  Object.assign(wx, bridge)
+  respond(await next('/posts'), { items: [{
+    id: 'one', short_code: '1234567890', channel: 'course', state: 'published', body: 'Notes',
+    images: [{ media_asset_id: 'aa', mime_type: 'image/png', size_bytes: png().byteLength }],
+  }] })
+  const photo = await next('/images/aa')
+  for (const [panel, open, close] of [
+    ['sidebar', page.openSidebar, page.closeSidebar],
+    ['compose', page.compose, page.closeCompose],
+    ['school', page.chooseSchool, page.dismissSchool],
+  ] as const) {
+    open.call(page)
+    expect(state.panel).toBe(panel)
+    const id = Number(state.panelId)
+    if (panel === 'sidebar') {
+      photo.success(previewResponse())
+      await vi.waitFor(() => expect(drawImage).toHaveBeenCalledOnce())
+    }
+    close.call(page)
+    expect(state.panel).toBe('leaving')
+    page.panelClosed({ detail: { panel, id } })
+    expect(state.panel).toBe('none')
+    expect(canvas.width).toBe(1)
+  }
+  const finishChallenge = beginChallenge()
+  expect(state.panel).toBe('challenge')
+  finishChallenge()
+  expect(state.panel).toBe('none')
+  page.act({
+    currentTarget: { dataset: { action: 'mode', value: 'explore', confirmText: 'Sure?' } },
+  } as unknown as Parameters<typeof page.act>[0])
+  expect(state.confirm).toBe('Sure?')
+  page.cancel()
+  expect(state.confirm).toBe('')
+  expect(reads('/images/aa')).toHaveLength(1)
+  expect(drawImage).toHaveBeenCalledOnce()
+  page.onUnload()
+})
+
 it('keeps guest discovery and the sidebar free of member reads, including during a challenge', async () => {
   const { page, state, requests } = await mount(() => import('./discover'), ['community'], null)
   const { currentTabHost, beginChallenge } = await import('../runtime/tab-host')
@@ -806,9 +854,11 @@ it('keeps guest discovery and the sidebar free of member reads, including during
   expect(state).toMatchObject({ guest: true, model: { items: [] } })
   page.openSidebar()
   expect(state.panel).toBe('sidebar')
+  const sidebar = { detail: { panel: 'sidebar' as const, id: Number(state.panelId) } }
   expect(currentTabHost()?.hidden).toBe(true)
   const finish = beginChallenge()
   page.closeSidebar()
+  page.panelClosed(sidebar)
   expect(state.panel).toBe('challenge')
   finish()
   expect(currentTabHost()?.hidden).toBe(false)

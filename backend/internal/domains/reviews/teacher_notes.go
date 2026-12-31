@@ -166,17 +166,22 @@ func (a *routes) teacherNotesRoutes() {
 			if err != nil {
 				return err
 			}
+			teacher, err := q.ResolveTeacherByID(ctx, sqlc.ResolveTeacherByIDParams{School: in.School, ID: saved.TeacherID})
+			if err != nil {
+				return err
+			}
 			note = TeacherNote{
-				ID:             saved.ID,
-				TeacherID:      saved.TeacherID,
-				TeacherName:    info.DisplayName,
-				Assessment:     saved.Assessment,
-				ReferencesText: saved.ReferencesText,
-				OfficeHours:    saved.OfficeHours,
-				Revision:       saved.Revision,
-				Mine:           true,
-				CreatedAt:      saved.CreatedAt.Time,
-				UpdatedAt:      saved.UpdatedAt.Time,
+				ID:               saved.ID,
+				TeacherID:        saved.TeacherID,
+				TeacherName:      teacher.Name,
+				TeacherShortCode: teacher.ShortCode,
+				Assessment:       saved.Assessment,
+				ReferencesText:   saved.ReferencesText,
+				OfficeHours:      saved.OfficeHours,
+				Revision:         saved.Revision,
+				Mine:             true,
+				CreatedAt:        saved.CreatedAt.Time,
+				UpdatedAt:        saved.UpdatedAt.Time,
 			}
 			return nil
 		})

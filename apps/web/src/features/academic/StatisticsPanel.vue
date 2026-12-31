@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorCode, useFormat } from '@stuhelper/vue-core'
+import { errorCode, useFormat, useRuntime } from '@stuhelper/vue-core'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import { dimensions, useReviewSummary, type Schema, type Kind } from './api'
 import RatingBands from './RatingBands.vue'
-import { recommendationLevel, dimensionNames } from './ratings/levels'
+import { ratingLevel, dimensionNames } from './ratings/levels'
 import RatingLevel from './ratings/RatingLevel.vue'
 import RatingRadar from './ratings/RatingRadar.vue'
 import RatingDistribution from './ratings/RatingDistribution.vue'
@@ -21,6 +21,7 @@ const props = defineProps<{
   quick?: boolean
 }>()
 const { t } = useI18n()
+const { sessionEpoch } = useRuntime()
 const format = useFormat()
 const ratingText = useRatingText('browse')
 const summary = useReviewSummary(
@@ -28,12 +29,34 @@ const summary = useReviewSummary(
   props.kind,
   () => props.targetId,
 )
-const reviewCount = computed(() => summary.data.value?.review_count ?? 0)
+const syncedSummary = shallowRef<typeof summary.data.value>()
+watch(
+  [sessionEpoch, () => props.schoolId, () => props.kind, () => props.targetId],
+  () => {
+    syncedSummary.value = undefined
+  },
+  { flush: 'sync' },
+)
+watch(
+  [summary.data, summary.isError],
+  ([value, errored]) => {
+    if (errored) syncedSummary.value = undefined
+    else if (value !== undefined) syncedSummary.value = value
+  },
+  { immediate: true },
+)
+const summaryData = computed(() =>
+  summary.data.value ?? (summary.isError.value ? undefined : syncedSummary.value),
+)
+const reviewCount = computed(() =>
+  (props.kind === 'teacher' ? summaryData.value?.rated_count : summaryData.value?.review_count) ??
+  0,
+)
 const reviewCountLabel = computed(() =>
   t('academic.stats.reviews', { count: format.value.number(reviewCount.value) }),
 )
 const recommendation = computed(
-  () => recommendationLevel[summary.data.value?.recommendation ?? 'unrated'],
+  () => ratingLevel(summaryData.value),
 )
 function bands(stats: Schema['ReviewSummary'] | Schema['ReviewTrend']) {
   return dimensions.map((dim) => ({
@@ -44,15 +67,15 @@ function bands(stats: Schema['ReviewSummary'] | Schema['ReviewTrend']) {
           ? Math.round(stats.averages[dim])
           : 0,
     samples: 'rated_count' in stats ? stats.rated_count : stats.review_count,
-    ratio: (stats.averages[dim] - 1) / 4,
+    average: stats.averages[dim],
   }))
 }
 const levels = computed(() =>
-  summary.data.value ? bands(summary.data.value).map((item) => item.level) : [],
+  summaryData.value ? bands(summaryData.value).map((item) => item.level) : [],
 )
 const terms = computed(
   () =>
-    summary.data.value?.terms.map((term) => ({
+    summaryData.value?.terms.map((term) => ({
       id: term.term_id,
       name: term.term_name,
       samples: term.review_count,
@@ -62,13 +85,13 @@ const terms = computed(
     })) ?? [],
 )
 const methods = computed(() =>
-  Object.entries(summary.data.value?.assessment_methods ?? {}).map(([method, count]) => ({
+  Object.entries(summaryData.value?.assessment_methods ?? {}).map(([method, count]) => ({
     method,
     count,
   })),
 )
 const weights = computed(() => {
-  const buckets = summary.data.value?.distribution.recommendation ?? []
+  const buckets = summaryData.value?.distribution.recommendation ?? []
   return buckets.map((count) => (20 * count) / Math.max(1, ...buckets))
 })
 </script>
@@ -78,7 +101,7 @@ const weights = computed(() => {
        with the same five bars each. The page stays short. -->
   <section class="card stats">
     <header v-if="!quick" class="stats-head">
-      <h2>{{ t(kind === 'course' ? 'academic.stats.title' : 'academic.subject.mentorReviews') }}</h2>
+      <h2>{{ t(kind === 'course' ? 'academic.stats.title' : 'academic.subject.teacherCourseReviews') }}</h2>
       <span v-if="reviewCount" class="count" :title="reviewCountLabel" :aria-label="reviewCountLabel">
         {{ format.number(reviewCount) }}
       </span>
@@ -86,13 +109,13 @@ const weights = computed(() => {
     <p v-if="!quick && kind === 'course'" class="subtle scope">{{ t('academic.stats.courseScope') }}</p>
     <AsyncState
       skeleton="bands"
-      :status="summary.isError.value ? 'error' : summary.isPending.value ? 'loading' : 'ready'"
+      :status="summary.isError.value ? 'error' : !summaryData && summary.isPending.value ? 'loading' : 'ready'"
       :error="errorCode(summary.error.value)"
       @retry="summary.refetch()"
     >
-      <template v-if="summary.data.value">
+      <template v-if="summaryData">
         <!-- The verdict in words first; the charts below give the shape and the trend. -->
-        <section v-if="quick" class="card verdict appear" :aria-label="ratingText(0, 0)">
+        <section v-if="quick && recommendation" class="card verdict appear" :aria-label="ratingText(0, 0)">
           <div class="verdict-main">
             <span class="subtle">{{ ratingText(0, 0) }}</span>
             <RatingLevel class="verdict-level" :level="recommendation" />
@@ -110,9 +133,9 @@ const weights = computed(() => {
           </dl>
         </section>
         <RatingBands
-          v-else
+          v-else-if="recommendation"
           bars
-          :bands="bands(summary.data.value)"
+          :bands="bands(summaryData)"
           :school-id="schoolId"
           :samples="false"
         />
@@ -139,7 +162,7 @@ const weights = computed(() => {
             <h3 class="d-title">
               {{ t('browse.recommendationDist') }}
             </h3>
-            <RatingDistribution :weights="weights" :samples="summary.data.value.rated_count" :level="recommendation" />
+            <RatingDistribution :weights="weights" :samples="summaryData.rated_count" :level="recommendation" />
           </section>
           <section v-if="terms.length" class="stack-sm">
             <h3 class="d-title">
@@ -149,7 +172,7 @@ const weights = computed(() => {
           </section>
         </div>
         <p v-else class="subtle">{{ t(reviewCount ? 'academic.stats.fewData' : 'browse.noReviews') }}</p>
-        <section v-if="!quick && terms.length" class="stats-block">
+        <section v-if="!quick && recommendation && terms.length" class="stats-block">
           <h3>
             {{ t('academic.stats.byTerm') }}
             <span class="subtle">

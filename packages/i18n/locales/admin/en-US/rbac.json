@@ -1,6 +1,6 @@
 {
   "scope.school": "School",
-  "scope.global": "Global",
+  "scope.global": "Site-wide",
   "scope.campus": "Campus",
   "scope.module": "Module",
   "scope.group_id": "Group ID",
@@ -11,16 +11,16 @@
   "roles.permissions": "Permissions",
   "roles.create": "New role",
   "roles.edit": "Edit",
-  "roles.delete": "Delete",
-  "roles.confirm": "Deleting {code} also revokes every binding for this role.",
+  "roles.delete": "Delete role",
+  "roles.confirm": "Delete role “{code}”? All grants of this role will be revoked. Grants from other roles are unaffected.",
   "roles.system": "System role",
   "bindings.title": "Role bindings",
   "bindings.create": "Add binding",
   "bindings.revoke": "Revoke binding",
   "bindings.confirm": "Confirm revocation",
   "bindings.user": "Username",
-  "bindings.applyFirst": "Apply the pending filter edits above before adding a binding to avoid granting a broader scope.",
+  "bindings.applyFirst": "Filters have changed. Apply them and check the scope before assigning a role.",
   "bindings.name": "Display name",
-  "bindings.scope": "The new binding uses the applied filters. An asterisk includes all values in that dimension.",
-  "bindings.empty": "No bindings in this scope"
+  "bindings.scope": "This grant uses the applied scope below. A blank filter or * includes every value for that field. Check each one.",
+  "bindings.empty": "No role assignments in this scope."
 }

@@ -345,6 +345,8 @@ func TestCatalogPermissions(t *testing.T) {
 	op.do("POST", "admin/schools/absent/courses", `{"name":"X"}`, 403)
 	op.do("PATCH", "admin/schools/west/courses/00000000-0000-0000-0000-000000000000", `{"revision":1}`, 403)
 	op.headers = map[string]string{"Idempotency-Key": "bad"}
+	op.do("POST", "admin/schools/west/courses", `{"name":"X","reason":"r"}`, 422)
+	op.headers = map[string]string{"Idempotency-Key": "valid-request-key"}
 	op.do("POST", "admin/schools/west/courses", `{"name":"X","reason":"r"}`, 403)
 	op.headers = nil
 	op.do("POST", prefix+"campuses", `{"slug":"new","name":"New","reason":"why"}`, 403)

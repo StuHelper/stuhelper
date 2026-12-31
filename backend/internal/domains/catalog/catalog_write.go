@@ -157,7 +157,7 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 
 type createInput[T any] struct {
 	SchoolPathInput
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body T
 }
 

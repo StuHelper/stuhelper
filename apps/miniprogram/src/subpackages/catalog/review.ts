@@ -1,6 +1,6 @@
 import { HttpError } from '@stuhelper/client-core'
 import { screen, pagination, favorite, violations } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { api, mutation, retryable } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
 import { has } from '../../runtime/routes'
@@ -34,6 +34,8 @@ function displayName(item: Schema['Review']) {
 Page(
   screen('review', (v) => {
     const path = { short_code: v.query.code }
+    const saveDraft = retryable(v.signal)
+    const sendReply = retryable(v.signal)
     let review: Schema['Review']
     const canVote = () =>
       !!session.principal &&
@@ -84,7 +86,17 @@ Page(
         items: data!.items.map((item) => ({ ...item, displayName: displayName(item) })),
       }
     })
-    async function load() {
+    function actions() {
+      const available = reviewActions(review)
+      v.set({
+        edit: available.edit,
+        actions: available.actions.map((action) => ({
+          action,
+          key: action === 'withdraw' && available.expired ? 'academic.review.requestWithdrawal' : labels[action],
+        })),
+      })
+    }
+    async function load(preserve = true) {
       review = own
         ? (
             await api().GET('/api/v1/me/reviews/{id}', {
@@ -101,8 +113,8 @@ Page(
       path.short_code = review.short_code
       if (review.school) v.school = review.school
       if (review.mine) own = review.id
-      selected = undefined
-      const available = reviewActions(review)
+      if (!preserve) selected = undefined
+      actions()
       const discussion = review.state === 'published' && review.kind !== 'reply'
       v.set({
         review,
@@ -110,28 +122,20 @@ Page(
         displayName: displayName(review),
         official: !!review.can_teacher_reply,
         discussion,
-        edit: available.edit,
         items: [],
         more: false,
-        selected: '',
+        selected: selected ?? '',
         categories: violations(),
-        actions: available.actions.map((action) => ({
-          action,
-          key:
-            action === 'withdraw' && available.expired
-              ? 'academic.review.requestWithdrawal'
-              : labels[action],
-        })),
       })
-      v.fill({ reason: '', content: '', category: 'wrong_info' })
+      if (!preserve) v.fill({ reason: '', content: '', category: 'wrong_info' })
       if (discussion) await list()
       else if (v.form.parent) target()
     }
     return {
-      load,
+      load: () => load(),
       more: () => list(true),
       toggleReview: reviewExpansion(v),
-      conflict: load,
+      conflict: () => load(),
       select({ value }) {
         const available = reviewActions(review)
         selected = available.actions.find((a) => a === value)
@@ -160,11 +164,16 @@ Page(
       async apply() {
         if (
           session.principal?.closure_effective_at &&
-          selected !== 'withdraw' &&
-          selected !== 'delete'
+          selected !== 'withdraw'
         )
           return
-        if (!selected || !reviewActions(review).actions.includes(selected)) return
+        const available = reviewActions(review)
+        if (!selected || !available.actions.includes(selected)) {
+          selected = undefined
+          v.set({ selected: '' })
+          actions()
+          return v.done('error.conflict')
+        }
         const body: Schema['ReviewAction'] = {
           action: selected,
           expected_revision: review.revision,
@@ -181,19 +190,22 @@ Page(
           !body.reason
         )
           return v.done('error.invalid')
-        const { data } = await api().POST('/api/v1/reviews/{short_code}/actions', {
+        const result = await api().POST('/api/v1/reviews/{short_code}/actions', {
           signal: v.signal,
           params: { path, ...mutation() },
           body,
         })
         v.done('academic.review.requestSent')
-        if (data?.state === 'deleted') {
+        if (result.data?.state === 'deleted') {
           target()
           return v.back()
         }
-        await load()
+        await load(false)
       },
-      target,
+      target(data) {
+        target(data)
+        if (v.form.parent) v.scroll.revealAnchor('reply-editor', -72)
+      },
       async vote({ vote }) {
         if (!canVote() || !['1', '-1'].includes(vote)) return
         const value = vote === '1' ? 1 : -1
@@ -208,10 +220,7 @@ Page(
         if (!canReply() || official() || !review.school || !review.target_id || !review.id) return
         const body = v.form.body?.trim()
         if (!body) return v.done('error.invalid')
-        await api().POST('/api/v1/me/review-drafts', {
-          signal: v.signal,
-          params: mutation(),
-          body: {
+        const input: Schema['NewDraft'] = {
             kind: 'reply',
             school: review.school,
             target_id: review.target_id,
@@ -219,25 +228,26 @@ Page(
             root_id: review.id,
             parent_id: v.form.parent || review.id,
             payload: { body, signed: !!v.flags.signed },
-          },
-        })
+        }
+        await saveDraft(input, (params) => api().POST('/api/v1/me/review-drafts', {
+          signal: v.signal, params, body: input,
+        }))
         target()
         v.fill({ body: '' }, { signed: false })
         v.done('academic.editor.draftSaved')
       },
       async reply() {
         if (!canReply() || !v.form.body?.trim()) return v.done('error.invalid')
-        const teacherReply = official()
-        await api().POST('/api/v1/reviews/{short_code}/replies', {
-          signal: v.signal,
-          params: { path, ...mutation() },
-          body: {
-            parent_id: v.form.parent || undefined,
-            body: v.form.body,
-            signed: teacherReply || v.flags.signed,
-            teacher_reply: teacherReply || undefined,
-          },
-        })
+        const teacher = official()
+        const input = {
+          parent_id: v.form.parent || undefined,
+          body: v.form.body,
+          signed: teacher ? true : !!v.flags.signed,
+          ...(teacher ? { teacher_reply: true } : {}),
+        }
+        await sendReply([path, input], (params) => api().POST('/api/v1/reviews/{short_code}/replies', {
+          signal: v.signal, params: { path, ...params }, body: input,
+        }))
         target()
         v.fill({ body: '' })
         await load()

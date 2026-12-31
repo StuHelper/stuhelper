@@ -9,6 +9,7 @@ export function useInvalidateModeration() {
         'admin-decision-history',
         'admin-moderation',
         'admin-moderation-summary',
+        'admin-overview',
         'admin-community',
         'admin-resources',
         'admin-resource-detail',

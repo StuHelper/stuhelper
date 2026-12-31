@@ -31,7 +31,7 @@ use stuhelper_core_rs::sha256::{
     sha256_oneshot,
 };
 use stuhelper_core_rs::wiki::{
-    WIKI_MAX_INPUT_BYTES, WIKI_MAX_OUTPUT_BYTES, encode_wiki_index, validate_and_index_wiki,
+    WIKI_MAX_INPUT_BYTES, WIKI_MAX_OUTPUT_BYTES, buffers_overlap, prepare_wiki_index,
 };
 use stuhelper_core_rs::{SH_CORE_ABI_VERSION, SH_CORE_CAPABILITIES, SH_CORE_MAX_ALLOC_BYTES};
 
@@ -68,6 +68,8 @@ pub extern "C" fn sh_core_alloc(byte_len: u32) -> u32 {
     ptr_val as usize as u32
 }
 
+/// # Safety
+/// Use the offset and exact length of an exclusively owned, live `sh_core_alloc` buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_free(ptr_val: u32, byte_len: u32) {
     let len = byte_len as usize;
@@ -83,6 +85,9 @@ pub unsafe extern "C" fn sh_core_free(ptr_val: u32, byte_len: u32) {
     }
 }
 
+/// # Safety
+/// Use live, disjoint host allocations for the SHWK input, output and length word.
+/// The output and length word must be exclusively writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_wiki_index_v1(
     in_ptr: u32,
@@ -99,34 +104,43 @@ pub unsafe extern "C" fn sh_core_wiki_index_v1(
     if len > WIKI_MAX_INPUT_BYTES || out_cap as usize > WIKI_MAX_OUTPUT_BYTES {
         return ShErrorCode::LimitExceeded.as_i32();
     }
-    if !in_memory(in_ptr, len) {
+    if !in_memory(in_ptr, len)
+        || buffers_overlap(
+            in_ptr as usize,
+            len,
+            out_ptr as usize,
+            out_cap as usize,
+            out_len_ptr as usize,
+        )
+    {
         return ShErrorCode::InvalidArg.as_i32();
     }
     let input = unsafe { slice::from_raw_parts(in_ptr as usize as *const u8, len) };
-    let indexed = match validate_and_index_wiki(input, None) {
+    let plan = match prepare_wiki_index(input, None) {
         Ok(v) => v,
         Err(e) => return e.as_i32(),
     };
-    let encoded = match encode_wiki_index(&indexed) {
-        Ok(v) => zeroize::Zeroizing::new(v),
+    let required = match plan.encoded_len() {
+        Ok(v) => v,
         Err(e) => return e.as_i32(),
     };
-    unsafe { *(out_len_ptr as usize as *mut u32) = encoded.len() as u32 };
-    if (out_cap as usize) < encoded.len() {
+    unsafe { *(out_len_ptr as usize as *mut u32) = required as u32 };
+    if (out_cap as usize) < required {
         return ShErrorCode::BufferTooSmall.as_i32();
     }
     if !in_memory(out_ptr, out_cap as usize) {
         return ShErrorCode::InvalidArg.as_i32();
     }
-    let dst = out_ptr as usize as *mut u8;
-    let mut i = 0;
-    while i < encoded.len() {
-        unsafe { *dst.add(i) = encoded[i] };
-        i += 1;
+    // SAFETY: checked, exclusive host storage. The input remains borrowed.
+    let output = unsafe { slice::from_raw_parts_mut(out_ptr as *mut _, required) };
+    match plan.write_into(output) {
+        Ok(()) => ShErrorCode::Ok.as_i32(),
+        Err(e) => e.as_i32(),
     }
-    ShErrorCode::Ok.as_i32()
 }
 
+/// # Safety
+/// Keep the input readable and the digest destination exclusively writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_oneshot(
     in_ptr: u32,
@@ -173,6 +187,8 @@ pub extern "C" fn sh_core_sha256_stream_init() -> u32 {
     ctx as usize as u32
 }
 
+/// # Safety
+/// Use a live, exclusive stream handle and a disjoint readable input chunk.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_update(
     ctx_ptr: u32,
@@ -202,6 +218,8 @@ pub unsafe extern "C" fn sh_core_sha256_stream_update(
     }
 }
 
+/// # Safety
+/// Use a live, exclusive stream handle and a separate writable digest buffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
     ctx_ptr: u32,
@@ -231,6 +249,8 @@ pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
     ShErrorCode::Ok.as_i32()
 }
 
+/// # Safety
+/// Transfer an exclusively owned handle returned by `sh_core_sha256_stream_init` exactly once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx_ptr: u32) {
     if !valid_context(ctx_ptr) {

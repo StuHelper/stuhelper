@@ -1,14 +1,14 @@
 {
   "compare.title": "المقارنة",
-  "compare.description": "قارن حتى 4 مقررات أو أساتذة جنباً إلى جنب عبر الأبعاد الخمسة.",
-  "compare.mobileDescription": "اختر ما يصل إلى 4 مقررات لمقارنة درجات التقييم وعدد التقييمات وفق خمسة معايير.",
+  "compare.description": "قارن خمس درجات وعدد التقييمات لما يصل إلى ٤ مقررات أو ٤ أساتذة.",
+  "compare.mobileDescription": "قارن درجات ٤ مقررات كحد أقصى وعدد تقييماتها.",
   "compare.add": "أضف للمقارنة",
   "compare.added": "مضاف للمقارنة",
   "compare.open": "ابدأ المقارنة",
   "compare.clear": "مسح الكل",
   "compare.empty": "لم تختر أي عناصر للمقارنة بعد",
-  "compare.radarTitle": "مخطط رادار الأبعاد الخمسة",
-  "compare.tableTitle": "تفصيل متوسطات الأبعاد",
+  "compare.radarTitle": "مقارنة الدرجات الخمس",
+  "compare.tableTitle": "متوسط كل معيار",
   "compare.dimension": "البُعد",
   "compare.sampleCount": "عدد التقييمات",
   "compare.recentCourses": "المقررات التي تصفحتها مؤخراً",
@@ -19,5 +19,6 @@
   "compare.emptyHint": "ابحث أعلاه وأضف ما تريد مقارنته، أو اختر «أضف للمقارنة» من صفحة المقرر أو الأستاذ.",
   "compare.mobileEmpty": "ابحث عن المقررات وأضفها إلى المقارنة، أو أضف المقرر من صفحة تفاصيله.",
   "compare.browseCourses": "تصفّح المقررات",
-  "compare.browseTeachers": "تصفّح قائمة الأساتذة"
+  "compare.browseTeachers": "تصفّح قائمة الأساتذة",
+  "compare.full": "تم تحديد 4 عناصر. يرجى إزالة عنصر واحد أولاً."
 }

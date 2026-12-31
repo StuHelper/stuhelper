@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { HttpError } from '@stuhelper/client-core'
 import { useVisibleContent } from '../../shared/composables/visibleContent'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { useScopedQuery, useScopedMutation, errorCode } from '@stuhelper/vue-core'
+import { useRuntime, useScopedQuery, useScopedMutation, errorCode } from '@stuhelper/vue-core'
 import { useToast } from '../../shared/ui/toast'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import PageHeader from '../../shared/ui/PageHeader.vue'
@@ -34,10 +35,17 @@ const detail = useScopedQuery(
   { refetchOnWindowFocus: true },
 )
 const { error, refetch } = detail
-const data = useVisibleContent(detail)
+const visible = useVisibleContent(detail)
+const data = computed(() => {
+  const failure = error.value
+  if (!failure) return visible.value
+  if (failure instanceof HttpError && failure.status < 500) return
+  return detail.data.value?.short_code === code.value ? detail.data.value : undefined
+})
 const post = computed(() => (data.value && !isStub(data.value) ? data.value : undefined))
 const meta = useMeta(() => post.value?.school ?? '')
 const editing = ref(false)
+const { client, sessionEpoch } = useRuntime()
 const statuses = ['open', 'in_progress', 'completed', 'closed'] as const
 const status = useScopedMutation<{ short_code: string; body: Schema['StatusChangeBody'] }>(
   async (http, { short_code, body }, key) => {
@@ -45,7 +53,10 @@ const status = useScopedMutation<{ short_code: string; body: Schema['StatusChang
       params: { path: { short_code }, header: { 'Idempotency-Key': key } },
       body,
     })
-    await refetch()
+    await Promise.all([
+      refetch(),
+      client.invalidateQueries({ queryKey: ['community-comments', sessionEpoch.value, {}, [short_code]] }),
+    ])
   },
 )
 function update(value: string) {
@@ -60,6 +71,9 @@ watch(code, () => {
   editing.value = false
   status.reset()
 })
+watch([post, () => route.hash], ([current, hash]) => {
+  if (current && hash === '#comments') document.getElementById('comments')?.scrollIntoView?.()
+}, { flush: 'post' })
 function refresh() {
   void refetch()
 }
@@ -77,8 +91,9 @@ function saved(r: Receipt) {
       back="/community"
       :back-label="t('community.title')"
     />
+    <ErrorNotice v-if="error && data" :code="errorCode(error)" @retry="refresh" />
     <AsyncState
-      :status="error ? 'error' : data ? 'ready' : 'loading'"
+      :status="data ? 'ready' : error ? 'error' : 'loading'"
       skeleton="detail"
       :error="errorCode(error)"
       @retry="refresh"
@@ -87,7 +102,7 @@ function saved(r: Receipt) {
         <p v-if="post.unavailable_reason" class="notice notice-warning" role="alert">
           {{ t('community.unavailable') }}
         </p>
-        <PostCard :key="post.id" :post="post" detail @changed="refresh">
+        <PostCard :key="post.id" :post="post" detail :refresh="refetch">
           <template #status>
             <AppSelect
               v-if="post.mine && post.mutual_aid"

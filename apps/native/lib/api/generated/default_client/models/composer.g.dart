@@ -19,6 +19,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
       'enrollment_verified',
       'entry_ids',
       'target_id',
+      'teacher_reply_signature',
       'teachers',
       'term_teacher_ids',
       'terms',
@@ -45,6 +46,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
       'enrollment_verified',
       'entry_ids',
       'target_id',
+      'teacher_reply_signature',
       'teachers',
       'term_teacher_ids',
       'terms',
@@ -68,6 +70,7 @@ Composer _$ComposerFromJson(Map<String, dynamic> json) {
         .map((e) => e as String)
         .toList(),
     targetId: json['target_id'] as String,
+    teacherReplySignature: json['teacher_reply_signature'] as String?,
     teachers: (json['teachers'] as List<dynamic>)
         .map((e) => ReviewTeacher.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -93,6 +96,7 @@ Map<String, dynamic> _$ComposerToJson(Composer instance) => <String, dynamic>{
   'enrollment_verified': instance.enrollmentVerified,
   'entry_ids': instance.entryIds,
   'target_id': instance.targetId,
+  'teacher_reply_signature': ?instance.teacherReplySignature,
   'teachers': instance.teachers.map((e) => e.toJson()).toList(),
   'term_teacher_ids': instance.termTeacherIds,
   'terms': instance.terms.map((e) => e.toJson()).toList(),

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { ShieldCheck } from 'lucide-vue-next'
-import { errorCode, isUncertainMutation, useRuntime } from '@stuhelper/vue-core'
+import { errorCode, isUncertainMutation, useRuntime, isolate } from '@stuhelper/vue-core'
 import RequireSignIn from '../account/RequireSignIn.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import MutationNotice from '../../shared/ui/MutationNotice.vue'
@@ -17,7 +17,7 @@ import './openplatform.css'
 
 const { t } = useI18n()
 const route = useRoute()
-const { sessionEpoch } = useRuntime()
+const { sessionEpoch, principal } = useRuntime()
 
 const trimmedParam = (val: unknown) => (typeof val === 'string' ? val.trim() : '')
 const rawParam = (val: unknown) => (typeof val === 'string' ? val : '')
@@ -61,11 +61,13 @@ const selectedScopes = ref<string[]>([])
 const redirectError = ref(false)
 const uncertainSubmit = ref(false)
 let submitSeq = 0
+let initialized = false
 
 watch(
-  () => [sessionEpoch.value, queryParams.value] as const,
+  [sessionEpoch, () => principal.value?.id, () => JSON.stringify(queryParams.value)],
   () => {
     submitSeq++
+    initialized = false
     decide.reset()
     selectedScopes.value = []
     redirectError.value = false
@@ -77,7 +79,11 @@ watch(
 watch(
   () => preview.data.value,
   (next) => {
-    selectedScopes.value = next ? [...next.requested_scopes] : []
+    if (!next) return
+    selectedScopes.value = initialized
+      ? selectedScopes.value.filter((scope) => next.requested_scopes.includes(scope))
+      : [...next.requested_scopes]
+    initialized = true
   },
   { immediate: true },
 )
@@ -155,7 +161,7 @@ function submitDecision(decision: 'approve' | 'deny') {
               {{ preview.data.value.description }}
             </p>
             <p class="m-0 muted">
-              {{ t('openPlatform.authorize.redirectNotice', { uri: preview.data.value.redirect_uri }) }}
+              {{ t('openPlatform.authorize.redirectNotice', { uri: isolate(preview.data.value.redirect_uri) }) }}
             </p>
           </div>
 

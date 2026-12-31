@@ -586,7 +586,7 @@ func TestNotificationRoleDeletion(t *testing.T) {
 	const scope = `,"school":"east","campus":"main","module":"reviews"`
 	memberID := f.root.grant("member", role, scope)
 	otherID := f.root.grant("reporter", role, scope)
-	f.root.do("DELETE", "admin/roles/"+role, "", 204)
+	f.root.do("DELETE", "admin/roles/"+role, `{"expected_revision":1}`, 204)
 	for _, tc := range []struct {
 		who client
 		id  string
@@ -619,7 +619,8 @@ func TestNotificationReviewDecisions(t *testing.T) {
 	decide(`{"action":"append","body":"approved"}`, "approve")
 	findNotice(t, f.notices(f.member, ""), "content.approved", 1)
 	decide(`{"action":"request_delete","reason":"duplicate"}`, "reject")
-	findNotice(t, f.notices(f.member, ""), "content.rejected", 4)
+	findNotice(t, f.notices(f.member, ""), "content.rejected", 3)
+	findNotice(t, f.notices(f.member, ""), "review.delete_rejected", 1)
 	decide(`{"action":"request_delete","reason":"duplicate"}`, "approve")
 	findNotice(t, f.notices(f.member, ""), "content.removed", 1)
 }

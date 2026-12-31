@@ -253,7 +253,7 @@ test('Web • 375×812 subject actions stay in the header and leave content clic
     expect(Object.fromEntries(new URL(result.url()).searchParams)).toEqual({
       target_id: subject.id, target_kind: kind,
     })
-    await expect(page.locator('form.editor h2')).toHaveText(kind === 'course' ? '发布评课' : '写导师评论')
+    await expect(page.locator('form.editor h2')).toHaveText(kind === 'course' ? '发布评课' : '写导师评价')
     await expect(page.locator('.launcher-input')).toHaveCount(0)
   }
 })
@@ -309,7 +309,7 @@ test('Web • the school directory keeps both options after switching west', asy
   }
 })
 
-test('Web • protected review and resource preview', async ({ page }) => {
+test('Web • protected review and download-only resource', async ({ page }) => {
   await prepare(page, 'member', 'zh-CN')
   const school = web + '/api/v1/schools/east'
   const { items: [course] } = await (await page.request.get(school + '/courses?q=MATH101')).json()
@@ -325,7 +325,8 @@ test('Web • protected review and resource preview', async ({ page }) => {
   await expect(page.locator('article.review[data-protected-content]')).toContainText(review.body)
   await page.goto(web + '/resources?school=east')
   await page.getByRole('link', { name: 'Limits and continuity' }).click()
-  await expect(page.locator('.preview[data-protected-content] pre')).toContainText('Lecture 1')
+  await expect(button(page.locator('.resources'), '下载')).toBeVisible()
+  await expect(page.locator('.resources pre, .resources canvas')).toHaveCount(0)
 })
 
 for (const theme of ['light', 'dark']) {
@@ -440,7 +441,7 @@ async function checkAdminRoutes(page, locale, theme, mobile) {
   await page.goto(overview)
   const closures = page.getByTestId('overview-card-closures.actionable')
   await expect(closures.locator('.ant-statistic-title')).toHaveText(
-    locale === 'zh-CN' ? '冷静期注销工单' : 'Actionable account closures',
+    locale === 'zh-CN' ? '冷静期注销工单' : 'Actionable account closures in the cooling-off period',
   )
   await expect(page.locator('main')).not.toContainText('closures.pending')
   await checkAdmin(page, locale, theme)

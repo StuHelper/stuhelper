@@ -16,6 +16,7 @@ const initial = () => ({
   form: {
     section: '',
     channel: 'all',
+    mineChannel: 'all',
     q: '',
     campus: '',
     zone: '',
@@ -74,7 +75,7 @@ Page(
         } : { ...item, avatar: avatarTone(item.id), height: 0 })
         v.set({
           sections: sections(),
-          filterCount: v.form.channel === 'mine' ? 1 :
+          filterCount: v.form.channel === 'mine' ? 1 + Number(!!v.form.zone) + Number(v.form.mineChannel !== 'all') :
             [v.form.campus, v.form.zone, v.form.linkedKind].filter(Boolean).length,
           directory: slotEntries('groups.directory'),
           extra: slotEntries('square.sections'),
@@ -116,7 +117,7 @@ Page(
           photos.clear()
           items = []
           next = undefined
-          queryText = v.form.q.trim()
+          queryText = [...v.form.q.trim()].slice(0, 128).join('')
           project()
         }
         if (
@@ -138,7 +139,14 @@ Page(
                 })
               ).data!
             : channel === 'mine'
-              ? (await api().GET('/api/v1/me/posts', { params: { query }, signal })).data!
+              ? (await api().GET('/api/v1/me/posts', {
+                  params: { query: {
+                    ...query,
+                    zone: zones.find((z) => z === v.form.zone),
+                    channel: channels(specs, v.form.zone).find((c) => c.value === v.form.mineChannel)?.value,
+                  } },
+                  signal,
+                })).data!
               : (
                   await api().GET('/api/v1/schools/{school}/community/posts', {
                     params: {
@@ -157,7 +165,10 @@ Page(
                   })
                 ).data!
         signal.throwIfAborted()
-        const rows = page.items.map((item) =>
+        const visible = section === 'posts' && channel === 'mine'
+          ? page.items.filter((item) => 'mine' in item && item.mine)
+          : page.items
+        const rows = visible.map((item) =>
           'body' in item ? { ...item, body: item.body.slice(0, 320) } : item,
         )
         const ids = rows.filter((row) => 'body' in row && row.state === 'published' &&
@@ -194,11 +205,13 @@ Page(
           sections().find((s) => s.value === (v.query.section || v.form.section))?.value ??
           sections()[0]?.value ??
           ''
-        if (session.principal && v.school && has('community')) await metadata()
+        v.fill({ section })
+        project()
+        if (section === 'posts' && session.principal && v.school && has('community')) await metadata()
         const preset = v.query.mine === '1' ? 'mine' : v.query.channel
         if (preset) {
           picker.reset()
-          v.fill({ campus: '', zone: '', q: '' })
+          v.fill({ campus: '', zone: '', q: '', mineChannel: 'all' })
         }
         const channel = preset || v.form.channel
         v.fill({
@@ -208,7 +221,7 @@ Page(
               ? channel
               : 'all',
         })
-        v.query.mine = v.query.channel = v.query.section = ''
+        if (v.school) v.query.mine = v.query.channel = v.query.section = ''
         await list()
       }
       function interactive(id: string) {
@@ -241,16 +254,23 @@ Page(
           v.drawer(false)
           return list()
         },
-        filter({ section, channel }) {
+        browse: () => list(),
+        async filter({ section, channel }) {
           v.fill({ section: section || v.form.section, channel: channel || v.form.channel })
+          if (section === 'posts' && session.principal && v.school && has('community')) await metadata()
           if (channel === 'mine') {
             picker.reset()
             v.fill({ zone: '', campus: '' })
           }
           return changed()
         },
+        mineChannel({ value }) {
+          if (v.form.channel !== 'mine') return
+          v.fill({ mineChannel: value })
+          return changed()
+        },
         zone({ value }) {
-          v.fill({ zone: value, channel: 'all' })
+          v.fill({ zone: value, channel: v.form.channel === 'mine' ? 'mine' : 'all', mineChannel: 'all' })
           if (!picker.allowed(v.form.linkedKind)) picker.reset()
           return changed()
         },
@@ -263,6 +283,7 @@ Page(
           v.fill({ zone: '', campus: '', channel: 'all', q: '' })
           return changed()
         },
+        retryCover: photos.retry,
         async like({ id }) {
           const post = interactive(id)
           if (!post) return
@@ -278,6 +299,6 @@ Page(
         },
       }
     },
-    { initial },
+    { initial, diffItems: true },
   ),
 )

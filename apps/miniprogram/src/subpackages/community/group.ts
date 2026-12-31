@@ -13,10 +13,11 @@ function rights(group: Schema['Group']) {
   const manager = owner || group.my_role === 'admin'
   const active = !!session.principal && !session.principal.closure_effective_at
   const published = group.state === 'published'
+  const joinMode = group.visibility === 'members_only' ? 'invite_only' : group.join_mode
   const pending =
     published &&
     !group.my_role &&
-    group.join_mode === 'approval' &&
+    joinMode === 'approval' &&
     group.my_request_state === 'pending'
   const manage =
     manager && (published || group.state === 'archived' || (owner && group.state !== 'removed'))
@@ -25,12 +26,13 @@ function rights(group: Schema['Group']) {
     manager,
     manage,
     pending,
+    transferFirst: owner && group.state !== 'archived' && group.member_count > 1,
     canManage: active && manager && published,
     canRevoke: active && manage && (published || owner),
     editable: active && owner && (published || group.state === 'pending'),
     canAppeal: active && owner && (group.state === 'hidden' || group.state === 'removed'),
     canReport: active && published,
-    canJoin: active && published && !group.my_role && group.join_mode !== 'invite_only' && !pending,
+    canJoin: active && published && !group.my_role && joinMode !== 'invite_only' && !pending,
   }
 }
 Page(
@@ -228,6 +230,9 @@ Page(
       load,
       project,
       conflict: load,
+      visibility() {
+        if (v.form.visibility === 'members_only') v.fill({ mode: 'invite_only' })
+      },
       list: () => list(),
       more: () => list(true),
       filter({ value }) {
@@ -235,7 +240,7 @@ Page(
         return list()
       },
       edit() {
-        if (!group || !rights(group).editable) return
+        if (editing || !group || !rights(group).editable) return
         clearCode()
         groupForm(v, group)
         editing = true
@@ -270,7 +275,7 @@ Page(
         if (!reason || [...reason].length > 500 || (!appeal && !category))
           return v.done('error.invalid')
         const path = { id: group.id },
-          body = { kind: reportKind, category, reason }
+          body = appeal ? { kind: 'appeal' as const, reason } : { kind: 'report' as const, category: category!, reason }
         await write(['report', path, body], (headers) =>
           api().POST('/api/v1/groups/{id}/report', { signal, params: { path, ...headers }, body }),
         )
@@ -296,12 +301,13 @@ Page(
         await load()
       },
       async leave() {
-        if (!group?.my_role) return
+        if (!group?.my_role || rights(group).transferFirst) return
+        const wasArchived = group.state === 'archived'
         const path = { id: group.id }
-        await write(['leave', path], (headers) =>
+        const { data } = await write(['leave', path], (headers) =>
           api().POST('/api/v1/groups/{id}/leave', { signal, params: { path, ...headers } }),
         )
-        v.done('groups.left')
+        v.done(data?.state === 'archived' && !wasArchived ? 'groups.archived' : 'groups.left')
         v.back()
       },
       async announce() {

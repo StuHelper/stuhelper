@@ -1,4 +1,13 @@
-import { bufferedResponse, hasNoStore, HttpError, type ChunkDelivery } from './http'
+import { completeAbortSignal } from './abort'
+import {
+  bufferedResponse,
+  DeliveryError,
+  hasNoStore,
+  HttpError,
+  isCompleteExport,
+  type ChunkDelivery,
+  type ResponseHeaders,
+} from './http'
 
 // Only wx.request's fail callback reports a transport failure. Setup, decoding
 // and other JavaScript errors keep their identity and use the internal message.
@@ -48,7 +57,7 @@ function receiveChunks({ kind, consume }: ChunkDelivery) {
     accepted = full && (marker === null || marker === '200') &&
       !h.has('Location') && !h.has('Content-Range') && hasNoStore(h) &&
       (kind === 'export'
-        ? h.get('X-StuHelper-Delivery-Purpose') === 'explicit_export'
+        ? isCompleteExport(statusCode ?? Number(marker), h)
         : h.get('Content-Type')?.split(';')[0].trim().toLowerCase() === 'text/event-stream')
     if (accepted) {
       for (const bytes of waiting) consume(bytes)
@@ -69,6 +78,7 @@ function receiveChunks({ kind, consume }: ChunkDelivery) {
       headers(init)
       if (init.statusCode >= 200 && init.statusCode < 300) {
         if (!hasNoStore(new Headers(init.header))) throw new TypeError('Missing no-store response policy')
+        if (!accepted && kind === 'export') throw new DeliveryError('Invalid export response')
         if (!accepted) throw new HttpError(403, 'forbidden')
         // No chunk support: let the caller parse the final, buffered response.
         if (!total && data?.byteLength > bufferLimit) throw new HttpError(413, 'payload_too_large')
@@ -89,7 +99,8 @@ function receiveChunks({ kind, consume }: ChunkDelivery) {
 export function createWechatTransport(
   wx = (globalThis as typeof globalThis & { wx: WechatNetwork }).wx,
 ) {
-  return async (request: Request, chunks?: ChunkDelivery) => {
+  completeAbortSignal()
+  return async (request: Request, chunks?: ChunkDelivery, onHeaders?: ResponseHeaders) => {
     const { signal, method, url } = request
     signal.throwIfAborted()
     const wireMethod = method === 'PATCH' ? 'POST' : method
@@ -175,7 +186,10 @@ export function createWechatTransport(
       task.onHeadersReceived?.((info) => {
         if (settled) return
         try {
-          challenge = new Headers(info.header).get('X-Guard-Challenge')
+          const headers = new Headers(info.header)
+          challenge = headers.get('X-Guard-Challenge') ?? challenge
+          if (challenge) headers.set('X-Guard-Challenge', challenge)
+          if (info.statusCode !== undefined) onHeaders?.(info.statusCode, headers)
           delivery?.headers(info)
         } catch (error) { stop(error) }
       })

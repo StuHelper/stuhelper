@@ -14,6 +14,7 @@
 /* Product tones are fill colours; link text mixes in the label colour to stay at 4.5:1 in both appearances. */
 .lp-link { display: inline-flex; align-items: center; gap: .125rem; color: color-mix(in srgb, var(--pc, var(--accent)) 75%, var(--label)); font-weight: 600; }
 .lp-link { position: relative; }
+#platform { scroll-margin-block-start: calc(var(--nav-height) + 1rem); }
 .lp-link::after { content: ""; position: absolute; inset: auto 1.25rem -3px 0; height: 1.5px; border-radius: 1px; background: currentColor; opacity: .5; transform: scaleX(0); transform-origin: left; transition: transform .35s var(--ease-out); }
 [dir="rtl"] .lp-link::after { inset-inline: 0 1.25rem; transform-origin: right; }
 .lp-link:hover { text-decoration: none; }

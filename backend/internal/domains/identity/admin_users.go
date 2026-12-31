@@ -217,7 +217,7 @@ func (a *routes) adminUserRoutes() {
 	})
 
 	appcore.Register(a.API, op("GET", "/api/v1/admin/users/{id}/sessions", "listAdminUserSessions"), sessionsRead, func(ctx context.Context, in *appcore.ResourceID) (*output[[]AdminUserSession], error) {
-		if _, err := a.Queries().GetAdminUserDetail(ctx, in.ID); err != nil {
+		if _, err := a.Queries().AdminUserExists(ctx, in.ID); err != nil {
 			return nil, appcore.ResourceError(err)
 		}
 		rows, err := a.Queries().ListUserSessionsAdmin(ctx, in.ID)
@@ -282,7 +282,7 @@ func (a *routes) adminUserRoutes() {
 			if _, err := appcore.AuthorizeInTx(ctx, tx, "sessions.manage", appcore.GlobalScope, in.Body.Value()); err != nil {
 				return appcore.AuditEvent{}, err
 			}
-			if _, err := sqlc.New(tx).GetAdminUserDetail(ctx, in.ID); err != nil {
+			if _, err := sqlc.New(tx).AdminUserExists(ctx, in.ID); err != nil {
 				return appcore.AuditEvent{}, err
 			}
 			n, err := sqlc.New(tx).AdminRevokeAllUserSessions(ctx, in.ID)

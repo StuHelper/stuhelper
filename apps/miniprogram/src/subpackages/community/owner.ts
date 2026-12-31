@@ -18,8 +18,8 @@ export async function myPost(code: string, signal: AbortSignal) {
     const found = page.items.find((p) => p.short_code === code && 'mine' in p && p.mine)
     if (found) return found
     cursor = page.next_cursor
-    if (!cursor || seen.has(cursor)) break
+    if (!page.items.length || !cursor || seen.has(cursor)) break
     seen.add(cursor)
-  } while (seen.size < 10)
+  } while (cursor)
   throw new HttpError(404, 'not_found')
 }

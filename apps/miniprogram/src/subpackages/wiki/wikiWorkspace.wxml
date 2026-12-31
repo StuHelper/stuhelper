@@ -22,7 +22,7 @@
         <t-button wx:if="{{model.create}}" size="small" theme="primary" data-route="wikiEditor" bind:tap="link">{{msg['wiki.new']}}</t-button>
       </view>
       <view class="group" wx:if="{{model.work.length}}">
-        <t-cell wx:for="{{model.work}}" wx:key="key" arrow title="{{item.code}}" description="{{msg[item.state]}}" data-route="wikiEditor" data-code="{{item.code}}" data-proposal="{{item.proposal}}" bind:tap="link"/>
+        <t-cell wx:for="{{model.work}}" wx:key="key" arrow title="{{item.title || item.code}}" description="{{msg[item.state]}} · {{item.date || item.code}}" data-route="wikiEditor" data-code="{{item.code}}" data-proposal="{{item.proposal}}" bind:tap="link"/>
       </view>
       <text wx:if="{{!busy && !error && !model.work.length}}" class="empty">{{msg['common.empty']}}</text>
     </block>

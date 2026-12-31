@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -109,7 +110,7 @@ func (r routes) adminSections(ctx context.Context, in *SchoolPath) (*output[Wiki
 	return reply(out, err)
 }
 func sectionNames(names map[string]string, nav string) ([]byte, error) {
-	if len(names) > 32 || !validField(names["zh-CN"], 200) || strings.ContainsRune(nav, 0) {
+	if len(names) > 32 || !utf8.ValidString(nav) || utf8.RuneCountInString(nav) > 64 || !validField(names["zh-CN"], 200) || strings.ContainsRune(nav, 0) {
 		return nil, app.Invalid()
 	}
 	for k, v := range names {

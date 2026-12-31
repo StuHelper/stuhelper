@@ -52,21 +52,22 @@ AND (sqlc.arg(group_id)::text='*' OR b.group_id=sqlc.arg(group_id))
 ORDER BY b.id;
 
 -- name: Roles :many
-SELECT r.id::text AS id, r.code, r.is_system, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
+SELECT r.id::text AS id, r.code, r.is_system, r.revision, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
 FROM platform.roles r JOIN platform.role_permissions p ON p.role_id=r.id
 GROUP BY r.id ORDER BY r.code;
 
 -- name: LockRole :one
-SELECT id::text,code,is_system FROM platform.roles WHERE id=sqlc.arg(id)::text::uuid FOR UPDATE;
+SELECT id::text,code,is_system,revision FROM platform.roles WHERE id=sqlc.arg(id)::text::uuid FOR UPDATE;
 
 -- name: RolePermissions :one
 SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=sqlc.arg(id)::text::uuid ORDER BY permission)::text[];
 
 -- name: CreateRole :one
-INSERT INTO platform.roles(code) VALUES (sqlc.arg(code)::text) RETURNING id::text;
+INSERT INTO platform.roles(code) VALUES (sqlc.arg(code)::text) RETURNING id::text, revision;
 
--- name: RenameRole :exec
-UPDATE platform.roles SET code=sqlc.arg(code)::text,updated_at=now() WHERE id=sqlc.arg(id)::text::uuid;
+-- name: UpdateRole :one
+UPDATE platform.roles SET code=sqlc.arg(code)::text, revision=revision+1, updated_at=now()
+WHERE id=sqlc.arg(id)::text::uuid RETURNING revision;
 
 -- name: DeleteRolePermissions :exec
 DELETE FROM platform.role_permissions WHERE role_id=sqlc.arg(id)::text::uuid;
@@ -112,3 +113,6 @@ ON CONFLICT (code) DO UPDATE SET is_system=false WHERE platform.roles.is_system;
 
 -- name: LockTemplateRole :one
 SELECT id::text FROM platform.roles WHERE code=sqlc.arg(code)::text AND NOT is_system FOR UPDATE;
+
+-- name: AdminUserExists :one
+SELECT id::text AS id FROM identity.users WHERE id=sqlc.arg(id)::text::uuid;

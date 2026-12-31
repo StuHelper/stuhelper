@@ -25,6 +25,17 @@ func (q *Queries) AddRolePermissions(ctx context.Context, arg AddRolePermissions
 	return err
 }
 
+const adminUserExists = `-- name: AdminUserExists :one
+SELECT id::text AS id FROM identity.users WHERE id=$1::text::uuid
+`
+
+func (q *Queries) AdminUserExists(ctx context.Context, id string) (string, error) {
+	row := q.db.QueryRow(ctx, adminUserExists, id)
+	var id_2 string
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const audit = `-- name: Audit :many
 SELECT id, actor_id, action, target_type, target_id, before_value, after_value, reason, school, campus, module, group_id, created_at FROM platform.audit_logs
 WHERE ($2::timestamptz IS NULL OR
@@ -240,14 +251,19 @@ func (q *Queries) CreateBinding(ctx context.Context, arg CreateBindingParams) (C
 }
 
 const createRole = `-- name: CreateRole :one
-INSERT INTO platform.roles(code) VALUES ($1::text) RETURNING id::text
+INSERT INTO platform.roles(code) VALUES ($1::text) RETURNING id::text, revision
 `
 
-func (q *Queries) CreateRole(ctx context.Context, code string) (string, error) {
+type CreateRoleRow struct {
+	ID       string `json:"id"`
+	Revision int32  `json:"revision"`
+}
+
+func (q *Queries) CreateRole(ctx context.Context, code string) (CreateRoleRow, error) {
 	row := q.db.QueryRow(ctx, createRole, code)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i CreateRoleRow
+	err := row.Scan(&i.ID, &i.Revision)
+	return i, err
 }
 
 const deleteBinding = `-- name: DeleteBinding :execrows
@@ -431,19 +447,25 @@ func (q *Queries) LockBindingUser(ctx context.Context, username string) (LockBin
 }
 
 const lockRole = `-- name: LockRole :one
-SELECT id::text,code,is_system FROM platform.roles WHERE id=$1::text::uuid FOR UPDATE
+SELECT id::text,code,is_system,revision FROM platform.roles WHERE id=$1::text::uuid FOR UPDATE
 `
 
 type LockRoleRow struct {
 	ID       string `json:"id"`
 	Code     string `json:"code"`
 	IsSystem bool   `json:"is_system"`
+	Revision int32  `json:"revision"`
 }
 
 func (q *Queries) LockRole(ctx context.Context, id string) (LockRoleRow, error) {
 	row := q.db.QueryRow(ctx, lockRole, id)
 	var i LockRoleRow
-	err := row.Scan(&i.ID, &i.Code, &i.IsSystem)
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.IsSystem,
+		&i.Revision,
+	)
 	return i, err
 }
 
@@ -458,20 +480,6 @@ func (q *Queries) LockTemplateRole(ctx context.Context, code string) (string, er
 	return id, err
 }
 
-const renameRole = `-- name: RenameRole :exec
-UPDATE platform.roles SET code=$1::text,updated_at=now() WHERE id=$2::text::uuid
-`
-
-type RenameRoleParams struct {
-	Code string `json:"code"`
-	ID   string `json:"id"`
-}
-
-func (q *Queries) RenameRole(ctx context.Context, arg RenameRoleParams) error {
-	_, err := q.db.Exec(ctx, renameRole, arg.Code, arg.ID)
-	return err
-}
-
 const rolePermissions = `-- name: RolePermissions :one
 SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=$1::text::uuid ORDER BY permission)::text[]
 `
@@ -484,7 +492,7 @@ func (q *Queries) RolePermissions(ctx context.Context, id string) ([]string, err
 }
 
 const roles = `-- name: Roles :many
-SELECT r.id::text AS id, r.code, r.is_system, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
+SELECT r.id::text AS id, r.code, r.is_system, r.revision, array_agg(p.permission ORDER BY p.permission)::text[] AS permissions
 FROM platform.roles r JOIN platform.role_permissions p ON p.role_id=r.id
 GROUP BY r.id ORDER BY r.code
 `
@@ -493,6 +501,7 @@ type RolesRow struct {
 	ID          string   `json:"id"`
 	Code        string   `json:"code"`
 	IsSystem    bool     `json:"is_system"`
+	Revision    int32    `json:"revision"`
 	Permissions []string `json:"permissions"`
 }
 
@@ -509,6 +518,7 @@ func (q *Queries) Roles(ctx context.Context) ([]RolesRow, error) {
 			&i.ID,
 			&i.Code,
 			&i.IsSystem,
+			&i.Revision,
 			&i.Permissions,
 		); err != nil {
 			return nil, err
@@ -574,4 +584,21 @@ func (q *Queries) Settings(ctx context.Context, scopeSchool string) ([]SettingsR
 		return nil, err
 	}
 	return items, nil
+}
+
+const updateRole = `-- name: UpdateRole :one
+UPDATE platform.roles SET code=$1::text, revision=revision+1, updated_at=now()
+WHERE id=$2::text::uuid RETURNING revision
+`
+
+type UpdateRoleParams struct {
+	Code string `json:"code"`
+	ID   string `json:"id"`
+}
+
+func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (int32, error) {
+	row := q.db.QueryRow(ctx, updateRole, arg.Code, arg.ID)
+	var revision int32
+	err := row.Scan(&revision)
+	return revision, err
 }

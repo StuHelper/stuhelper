@@ -12,6 +12,7 @@ class RoleView {
     required this.isSystem,
     required this.permissions,
     required this.reserved,
+    required this.revision,
   });
 
   factory RoleView.fromJson(Map<String, Object?> json) => _$RoleViewFromJson(json);
@@ -31,5 +32,27 @@ class RoleView {
   @JsonKey(required: true, disallowNullValue: true)
   final bool reserved;
 
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: RoleView._read_revision,
+    toJson: RoleView._write_revision,
+  )
+  final int revision;
+
+  static int _read_revision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_revision(int value) => value;
+
   Map<String, Object?> toJson() => _$RoleViewToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

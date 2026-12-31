@@ -18,7 +18,7 @@ import WikiProposal from './WikiProposal.vue'
 
 const props = defineProps<{ school: string; code: string }>()
 const { t } = useI18n()
-const { http, principal, denialEpoch, client } = useRuntime()
+const { http, principal, denialEpoch, sessionEpoch, client } = useRuntime()
 const router = useRouter()
 const toast = useToast()
 const format = useFormat()
@@ -114,23 +114,24 @@ watch(direct, () => {
   review.value = false
 })
 watch(
-  denialEpoch,
+  sessionEpoch,
   () => {
     context.value = draft.value = undefined
     deleting.value = undefined
     Object.assign(form, emptyForm)
     saved = { ...form }
-    failure.value = errorText('forbidden')
   },
   { flush: 'sync' },
 )
-
 async function load(keepText = false, afterWithdrawal = false) {
+  const epoch = sessionEpoch.value
+  const denial = denialEpoch.value
   const { data } = await http.api().GET('/api/v1/schools/{school}/wiki/pages/{short_code}/edit-context', {
     params: { path: path() },
     signal,
   })
   signal.throwIfAborted()
+  if (epoch !== sessionEpoch.value || denial !== denialEpoch.value) return
   const latest = data!
   const previous = context.value
   context.value = latest

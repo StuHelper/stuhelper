@@ -26,7 +26,7 @@ afterEach(() => {
   history.replaceState({}, '', '/')
 })
 
-async function mountWeb(path: string, respond?: (endpoint: string, url: URL) => Response | Promise<Response> | undefined) {
+async function mountWeb(path: string, respond?: (endpoint: string, url: URL, request: Request) => Response | Promise<Response> | undefined) {
   history.replaceState({}, '', path)
   document.cookie = 'stuhelper_csrf=test; Path=/'
   vi.stubGlobal('scrollTo', vi.fn())
@@ -37,7 +37,7 @@ async function mountWeb(path: string, respond?: (endpoint: string, url: URL) => 
     const url = new URL(request.url)
     requests.push(url)
     const endpoint = url.pathname.slice('/api/v1/'.length)
-    const response = respond?.(endpoint, url)
+    const response = respond?.(endpoint, url, request)
     if (response) return response
     if (endpoint === 'auth/session') return Response.json(user)
     if (endpoint === 'system/capabilities') return Response.json({ enabled: capabilities })
@@ -62,6 +62,7 @@ async function mountWeb(path: string, respond?: (endpoint: string, url: URL) => 
         'academic.draft.context': 'Source {school} / {target}',
         'academic.draft.targetUnavailable': 'Target unavailable',
       } },
+      'me.shortcuts': ['/me/blocked', extra[1].to, extra[2].to],
       meNavItems: [...extra, { to: '/me/blocked', label: 'me.title' }],
       routes: [
         ...extra.map(({ to }) => ({
@@ -193,7 +194,7 @@ it('retains the mobile launcher even on other routes with a code', async () => {
   expect(host.querySelector('.has-review-launcher .launcher-fab')).not.toBeNull()
   expect(host.querySelector('.launcher-secondary')).toBeNull()
   expect(runtime.router.getRoutes().filter(({ meta }) => meta.hasLocalComposeAction)
-    .map(({ meta }) => meta.kind).sort()).toEqual(['course', 'teacher'])
+    .map(({ meta }) => meta.kind ?? meta.section).sort()).toEqual(['community', 'course', 'teacher'])
 })
 
 it.each([[320, 'en-US'], [375, 'ar-EG']] as const)('separates lesson fields at %ipx and formats the school date in %s', async (width, locale) => {
@@ -250,6 +251,7 @@ it('keeps every allowed phone and sidebar link, scrolls focused and active links
   const allowed = [...meLinks.filter((link) => !link.capability || capabilities.includes(link.capability)), ...extra]
   const paths = (selector: string) => [...host.querySelectorAll<HTMLAnchorElement>(selector)].map((a) => a.pathname).sort()
   await vi.waitFor(() => expect(paths('.phone-menu a')).toEqual(allowed.slice(1).map((link) => link.to).sort()))
+  expect(paths('.me-shortcuts a')).toEqual(['/me/schedule', extra[1].to, extra[2].to].sort())
   expect(paths('.me-nav a')).toEqual(allowed.map((link) => link.to).sort())
   await runtime.router.push(extra[0].to)
   await vi.waitFor(() => expect(paths('.me-nav a[aria-current="page"]')).toEqual([extra[0].to]))
@@ -274,4 +276,254 @@ it('keeps every allowed phone and sidebar link, scrolls focused and active links
   await nextTick()
   expect(last.getAttribute('aria-current')).toBe('page')
   expect(nav.scrollTop + nav.clientHeight).toBeGreaterThan(last.offsetTop + last.offsetHeight)
+})
+
+const zh = messages.initial['zh-CN']
+const chooseButton = (root: ParentNode, key: string) =>
+  [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === zh[key])!
+function typeInto(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  input.value = value
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+const catalogCode = '1234567890'
+const courseFixture = {
+  course: { id: 'c1', name: 'Systems', short_code: catalogCode, aliases: [] },
+  school: schools[1], teachers: [],
+}
+const coursePath = '/courses/' + catalogCode + '?school=west'
+
+it.each([false, true])('F02-001 targets only the unscheduled enrollment, reverse=%s', async (reverse) => {
+  const rows = [
+    { course_id: 'c1', id: 'without', term_id: 'term', course_name: 'Systems', source: 'manual' },
+    { course_id: 'c1', id: 'scheduled', term_id: 'term', course_name: 'Systems', class_id: 'class', source: 'manual' },
+  ]
+  const { host, requests } = await mountWeb(coursePath, (endpoint) => {
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+    if (endpoint === 'me/enrollments') return Response.json(reverse ? [...rows].reverse() : rows)
+    if (endpoint.endsWith('/offerings')) return Response.json([{
+      id: 'offer', term_id: 'term', term_name: 'Spring',
+      classes: [{ id: 'class', name: 'Monday', teachers: [], schedules: [] }],
+    }])
+  })
+  await vi.waitFor(() => expect(host.querySelectorAll('.offerings-panel .btn-ghost')).toHaveLength(2))
+  expect(host.querySelector('.offerings-panel a')?.getAttribute('href')).toContain('school=west')
+  host.querySelector<HTMLButtonElement>('.offering-term-head button')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.confirm-sheet')?.textContent).toContain(zh['schedule.noClass']))
+  chooseButton(document, 'common.confirm').click()
+  await vi.waitFor(() => expect(requests.some((u) => u.pathname.endsWith('/enrollments/without'))).toBe(true))
+  expect(requests.some((u) => u.pathname.endsWith('/enrollments/scheduled'))).toBe(false)
+})
+
+it('F02-003 E01-031 retries the failed term request, not a schedule for an empty term', async () => {
+  let terms = 0
+  const { host, requests } = await mountWeb('/me/schedule?school=west', (endpoint) => {
+    if (endpoint === 'schools/west/terms') return ++terms === 1
+      ? Response.json({ code: 'invalid' }, { status: 422 })
+      : Response.json([{ id: 'spring', name: 'Spring' }])
+    if (endpoint === 'me/schedule') return Response.json({ items: [] })
+  })
+  await vi.waitFor(() => expect(host.querySelector('main [role=alert] button')).toBeTruthy())
+  expect(terms).toBe(1)
+  host.querySelector<HTMLButtonElement>('main [role=alert] button')!.click()
+  await vi.waitFor(() => expect(requests.some((u) => u.pathname.endsWith('/me/schedule') && u.searchParams.get('term_id') === 'spring')).toBe(true))
+  expect(terms).toBe(2)
+  expect(chooseButton(host, 'schedule.exportIcs').disabled).toBe(true)
+})
+
+it('F02-004 E01-032 invalidates both selections while the empty search is pending', async () => {
+  const empty = deferred<Response>()
+  const { host, requests } = await mountWeb('/me/schedule?school=west', (endpoint, url) => {
+    if (endpoint.endsWith('/terms')) return Response.json([{ id: 'spring', name: 'Spring' }])
+    if (endpoint === 'me/schedule') return Response.json({ items: [] })
+    if (endpoint.endsWith('/courses')) return url.searchParams.get('q') ? empty.promise : Response.json({ items: [courseFixture.course] })
+  })
+  await vi.waitFor(() => expect(chooseButton(host, 'schedule.addCourse')?.disabled).toBe(false))
+  chooseButton(host, 'schedule.addCourse').click()
+  await vi.waitFor(() => expect(document.querySelector('.pick-item')).toBeTruthy())
+  document.querySelector<HTMLButtonElement>('.pick-item')!.click()
+  await vi.waitFor(() => expect(chooseButton(document, 'schedule.enroll').disabled).toBe(false))
+  typeInto(document.querySelector('.sheet input[type=search]')!, 'missing')
+  await nextTick()
+  expect(chooseButton(document, 'schedule.enroll').disabled).toBe(true)
+  empty.resolve(Response.json({ items: [] }))
+  await vi.waitFor(() => expect(document.querySelector('.sheet')?.textContent).toContain(zh['search.noMatch']))
+  expect(chooseButton(document, 'schedule.enroll').disabled).toBe(true)
+  expect(requests.some((u) => u.pathname.endsWith('/enrollments'))).toBe(false)
+})
+
+it('F02-005 clears stale feedback and ignores an enrollment result after changing school', async () => {
+  const result = deferred<Response>()
+  let writes = 0
+  const { host, runtime } = await mountWeb('/me/schedule?school=west', (endpoint) => {
+    if (endpoint.endsWith('/terms')) return Response.json([{ id: 'spring', name: 'Spring' }])
+    if (endpoint === 'me/schedule') return Response.json({ items: [] })
+    if (endpoint.endsWith('/courses')) return Response.json({ items: [courseFixture.course] })
+    if (endpoint === 'me/enrollments') { writes++; return result.promise }
+  })
+  await vi.waitFor(() => expect(chooseButton(host, 'schedule.addCourse')?.disabled).toBe(false))
+  chooseButton(host, 'schedule.addCourse').click()
+  await vi.waitFor(() => expect(document.querySelector('.pick-item')).toBeTruthy())
+  document.querySelector<HTMLButtonElement>('.pick-item')!.click()
+  await vi.waitFor(() => expect(chooseButton(document, 'schedule.enroll').disabled).toBe(false))
+  chooseButton(document, 'schedule.enroll').click()
+  await vi.waitFor(() => expect(writes).toBe(1))
+  await runtime.router.replace('/me/schedule?school=east')
+  result.resolve(Response.json({ id: 'new' }))
+  await vi.waitFor(() => expect(runtime.client.isMutating()).toBe(0))
+  expect(host.textContent).not.toContain(zh['academic.offerings.added'])
+  expect(document.querySelector('.pick-list')).toBeNull()
+})
+
+it('F03-001 E01-018 F03-002 F03-003 F01-004 scopes the tray and keeps the mobile launcher inside navigation', async () => {
+  localStorage.setItem('stuhelper.compare.v1', JSON.stringify([{ ...courseFixture.course, kind: 'course', school: 'west' }]))
+  const { host, runtime } = await mountWeb(coursePath, (endpoint) => {
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+  })
+  await vi.waitFor(() => expect(chooseButton(host, 'compare.add')).toBeTruthy())
+  expect(host.querySelector('.compare-tray')).toBeNull()
+  chooseButton(host, 'compare.add').click()
+  await nextTick()
+  expect(host.querySelector('main > .compare-tray')?.textContent).toContain('Systems')
+  await runtime.router.push('/search?school=west')
+  await vi.waitFor(() => expect(host.querySelector('.tabbar .launcher-fab')).toBeTruthy())
+  expect(host.querySelector('.compare-tray .tray-x')?.getAttribute('aria-label')).toContain('Systems')
+  runtime.confirmSession({ ...runtime.principal.value!, id: 'second' }, runtime.csrf())
+  await nextTick()
+  expect(host.querySelector('.compare-tray')).toBeNull()
+  expect(localStorage.getItem('stuhelper.compare.v1')).not.toContain('Systems')
+})
+
+it('F01-003 F04-002 passes school to the launcher and consumes a write intent after permissions resolve', async () => {
+  const { host, runtime } = await mountWeb('/search?school=west', (endpoint) => {
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+  })
+  await vi.waitFor(() => expect(host.querySelector('.launcher-fab')).toBeTruthy())
+  host.querySelector<HTMLButtonElement>('.launcher-fab')!.click()
+  await vi.waitFor(() => expect(document.querySelector('.launcher a')?.getAttribute('href')).toContain('school=west'))
+  await runtime.router.push(coursePath + '&write=1')
+  await vi.waitFor(() => expect(host.querySelector('form.editor')).toBeTruthy())
+  expect(runtime.router.currentRoute.value.query).toEqual({ school: 'west' })
+})
+
+it('E01-039 E01-040 freezes teacher correction inputs until the original receipt arrives', async () => {
+  const receipt = deferred<Response>()
+  let submissions = 0
+  const { host, runtime } = await mountWeb('/me/teacher-homepage/' + catalogCode, (endpoint, _url, request) => {
+    if (endpoint.startsWith('catalog/teachers/')) return Response.json({
+      teacher: { ...courseFixture.course, short_code: endpoint.split('/').at(-1) }, school: schools[1], courses: [],
+    })
+    if (endpoint.endsWith('/homepage')) return Response.json({ can_manage: true })
+    if (request.method === 'GET' && endpoint.endsWith('/homepage/requests')) return Response.json([])
+    if (endpoint.endsWith('/requests')) { submissions++; return receipt.promise }
+  })
+  await vi.waitFor(() => expect(host.querySelector('.rule-row input.input')).toBeTruthy())
+  typeInto(host.querySelector('textarea')!, 'correction')
+  host.querySelector('main form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await nextTick()
+  expect(submissions).toBe(0)
+  typeInto(host.querySelector('.rule-row input.input')!, 'lecturer')
+  host.querySelector('main form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await nextTick()
+  expect(host.querySelector('main fieldset:disabled')).toBeTruthy()
+  await vi.waitFor(() => expect(submissions).toBe(1))
+  receipt.resolve(Response.json({ id: 'receipt' }))
+  await vi.waitFor(() => expect(runtime.client.isMutating()).toBe(0))
+  expect(host.querySelector('main fieldset:disabled')).toBeNull()
+  expect(host.textContent).toContain(zh['teacherHomepage.requestSubmitted'])
+})
+
+it('keeps a selected term and even week on back, with a term-wide list', async () => {
+  const { host, runtime } = await mountWeb('/me/schedule?school=west&term=spring', (endpoint) => {
+    if (endpoint === 'schools/west/terms') return Response.json([
+      { id: 'fall', name: 'Fall' }, { id: 'spring', name: 'Spring' },
+    ])
+    if (endpoint === 'me/schedule') return Response.json({ items: [{
+      enrollment: { id: 'e', course_id: 'c1', teachers: [], source: 'synced' },
+      course_short_code: catalogCode, course_name: 'Systems',
+      meetings: [{ id: 'm', weekday: 1, start_period: 1, end_period: 2, weeks: [2] }],
+    }] })
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+  })
+  const { router } = runtime
+  await vi.waitFor(() => expect(router.currentRoute.value.query.week).toBe('1'))
+  host.querySelectorAll<HTMLButtonElement>('.week-stepper button')[1].click()
+  await vi.waitFor(() => expect(host.querySelector('.week a')).toBeTruthy())
+  await router.push(coursePath)
+  router.back()
+  await vi.waitFor(() => expect(host.querySelector('.week a')?.textContent).toContain('Systems'))
+  expect(router.currentRoute.value.query).toMatchObject({ school: 'west', term: 'spring', view: 'grid', week: '2' })
+  chooseButton(host, 'schedule.viewList').click()
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['schedule.allTerm']))
+  expect(host.querySelector('.week-stepper')).toBeNull()
+  expect(router.currentRoute.value.query).toMatchObject({ view: 'list', week: '2' })
+})
+
+it('does not request private history or render the correction form for an unbound teacher', async () => {
+  const { host, requests } = await mountWeb('/me/teacher-homepage/' + catalogCode, (endpoint) => {
+    if (endpoint.startsWith('catalog/teachers/')) return Response.json({
+      teacher: courseFixture.course, school: schools[1], courses: [],
+    })
+    if (endpoint.endsWith('/homepage')) return Response.json({ can_manage: false })
+  })
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['teacherHomepage.bindingRequired']))
+  expect(host.querySelector('.rule-row, main fieldset')).toBeNull()
+  expect(requests.some((url) => url.pathname.endsWith('/homepage/requests'))).toBe(false)
+})
+
+it('does not replay a kept-alive restricted search under the next school', async () => {
+  const searches: Request[] = []
+  const pending = deferred<Response>()
+  const { host, runtime } = await mountWeb('/search?school=west&q=old', (endpoint, url, request) => {
+    if (endpoint === 'system/capabilities') return Response.json({ enabled: [...capabilities, 'search'] })
+    if (endpoint === 'search') {
+      searches.push(request)
+      return pending.promise
+    }
+    if (endpoint === 'schools/west/courses') return denied()
+    if (endpoint === 'schools/east') return Response.json({ departments: [{ id: 'dept', name: 'Sciences' }] })
+    if (endpoint === 'schools/east/courses') return Response.json({ items: [courseFixture.course] })
+  })
+  await vi.waitFor(() => expect(searches.length).toBe(1))
+  await runtime.router.push('/campus?school=west')
+  await vi.waitFor(() => expect(host.querySelector('main .access-notice')).toBeTruthy())
+  expect(host.textContent).not.toContain(zh['academic.directory.empty'])
+  await runtime.router.replace('/campus?school=east')
+  pending.resolve(denied())
+  await vi.waitFor(() => {
+    expect(host.textContent).toContain('Systems')
+    expect(host.textContent).toContain('Sciences')
+  })
+  expect(searches).toHaveLength(1)
+  expect(host.querySelector('main [role=alert]')).toBeNull()
+})
+
+it('returns keyboard focus to the course that opened the quick view', async () => {
+  const { host } = await mountWeb('/courses?school=west', (endpoint) => {
+    if (endpoint === 'schools/west') return Response.json({ slug: 'west', departments: [], categories: [], natures: [], campuses: [] })
+    if (endpoint === 'schools/west/courses') return Response.json({
+      items: [{ ...courseFixture.course, course_code: 'CS101', credits: 2 }], total: 1,
+      facets: { departments: [], categories: [] },
+    })
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+  })
+  await vi.waitFor(() => expect(host.querySelector('.peek')).toBeTruthy())
+  const opener = host.querySelector<HTMLButtonElement>('.peek')!
+  opener.focus()
+  opener.click()
+  await vi.waitFor(() => expect(document.querySelector('.d-drawer')).toBeTruthy())
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await vi.waitFor(() => expect(document.querySelector('.d-drawer')).toBeNull())
+  await vi.waitFor(() => expect(document.activeElement).toBe(opener))
+})
+
+it('shows one explanation in place of empty rating bars', async () => {
+  const { host } = await mountWeb(coursePath, (endpoint) => {
+    if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
+    if (endpoint.endsWith('/reviews/summary')) return Response.json({
+      recommendation: 'unrated', review_count: 1, rated_count: 1, averages: {}, terms: [],
+    })
+  })
+  await vi.waitFor(() => expect(host.querySelector('.stats')?.textContent).toContain(zh['academic.stats.fewData']))
+  expect(host.querySelectorAll('.band-bar')).toHaveLength(0)
+  expect(host.querySelector('.stats')?.textContent).not.toContain(zh['academic.ratings.insufficient'])
 })

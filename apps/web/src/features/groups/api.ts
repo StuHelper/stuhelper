@@ -118,6 +118,7 @@ export function useGroup(code: () => string) {
       ).data!
     },
     () => (/^[1-9]\d{9}$/.test(code()) ? code() : null),
+    { refetchOnWindowFocus: true },
   )
 }
 
@@ -238,7 +239,7 @@ export function useJoinByInvite() {
 
 export function useLeaveGroup() {
   return useGroupMutation<string, GroupReceipt>(
-    ['groups-browse', 'groups-mine', 'group-detail', 'group-members'],
+    ['groups-browse', 'groups-mine'],
     async (http, id, key) =>
       (
         await http.api().POST('/api/v1/groups/{id}/leave', {
@@ -331,14 +332,15 @@ export function useDeleteAnnouncement() {
 
 export function useReportGroup() {
   return useGroupMutation<
-    { id: string; kind: 'report' | 'appeal'; category?: string; reason: string },
+    { id: string; kind: 'report' | 'appeal'; category?: import('../moderation/categories').ViolationCategory; reason: string },
     GroupReceipt
-  >(['group-detail'], async (http, { id, kind, category, reason }, key) =>
-    (
+  >(['group-detail'], async (http, { id, kind, category, reason }, key) => {
+    if (kind === 'report' && !category) throw new HttpError(422, 'invalid')
+    return (
       await http.api().POST('/api/v1/groups/{id}/report', {
         params: { path: { id }, header: { 'Idempotency-Key': key } },
-        body: { kind, category: category || undefined, reason },
+        body: kind === 'report' ? { kind, category: category!, reason } : { kind, reason },
       })
-    ).data!,
-  )
+    ).data!
+  })
 }

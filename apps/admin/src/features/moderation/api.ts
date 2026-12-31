@@ -52,7 +52,7 @@ export function useDirectModeration() {
 
 export type Task = Schema['Task']
 export type Decision = Schema['DecideInputBody']
-export type ModerationScope = { school: string; campus?: string; module?: string; group_id?: string }
+export type ModerationScope = { school: string; allSchools?: boolean; campus?: string; module?: string; group_id?: string }
 export type ModerationFilter = {
   module: string
   group_id?: string
@@ -63,7 +63,7 @@ export type ModerationFilter = {
 }
 
 export function isModerationScopeReady(mode: 'queue' | 'content', scope: ModerationScope) {
-  return Boolean(scope.school || (mode === 'queue' && scope.module))
+  return Boolean(scope.school || (mode === 'queue' && (scope.module || scope.allSchools)))
 }
 
 export function queryScope(scope: ModerationScope) {
@@ -159,11 +159,12 @@ export function useDecisionDetail(id: string, queue: boolean) {
   )
 }
 
-export function useDecisionHistory(id: string) {
+export function useDecisionHistory(id: string, revision: number, enabled: () => boolean) {
   const adapter = useDirectModeration()
   return useScopedPages({
     name: 'admin-decision-history',
-    args: () => id,
+    args: () => [id, revision],
+    enabled,
     load: async (api, before_id) => {
       const data = await adapter.history(api, id, before_id)
       return { items: data.items, next_cursor: data.next_id ?? '' }

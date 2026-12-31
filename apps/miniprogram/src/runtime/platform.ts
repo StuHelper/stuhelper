@@ -5,8 +5,11 @@ import 'core-js/actual/url-search-params'
 import 'core-js/actual/dom-exception'
 import 'core-js/actual/object/has-own'
 import 'fast-text-encoding'
+import './abort-support'
 import 'abortcontroller-polyfill/dist/abortcontroller-polyfill-only'
 import 'whatwg-fetch'
+
+Reflect.deleteProperty(globalThis, '__FORCE_INSTALL_ABORTCONTROLLER_POLYFILL')
 
 // openapi-fetch uses instanceof for every body, even on JSON-only calls.
 // Multipart is deliberately unavailable: all binary writes use HttpClient.upload.

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/rust_core_ffi.dart';
 import 'package:stuhelper_native/core/wiki_index.dart';
+import 'package:stuhelper_native/ffi/core_bindings.gen.dart' show CoreBindings;
 
 String _hex(Uint8List bytes) =>
     bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
@@ -22,8 +23,75 @@ String? _locateCoreFfiLib() {
   return null;
 }
 
+class _RecordingBindings extends CoreBindings {
+  _RecordingBindings(super.dynamicLibrary);
+
+  final calls = <({int input, int capacity, int written, int code})>[];
+
+  // The generated binding uses the C symbol name.
+  @override
+  // ignore: non_constant_identifier_names
+  int sh_core_wiki_index_v1(
+    ffi.Pointer<ffi.Uint8> input,
+    int length,
+    ffi.Pointer<ffi.Uint8> output,
+    int capacity,
+    ffi.Pointer<ffi.Uint32> written,
+    ffi.Pointer<ShCancelToken> token,
+  ) {
+    final code = super.sh_core_wiki_index_v1(
+      input,
+      length,
+      output,
+      capacity,
+      written,
+      token,
+    );
+    calls.add((
+      input: length,
+      capacity: capacity,
+      written: written.value,
+      code: code,
+    ));
+    return code;
+  }
+}
+
 void main() {
   final libPath = _locateCoreFfiLib();
+
+  test('indexes 100 headings in a single real native call', () {
+    final nodes = <WikiStructureNodeMeta>[
+      const WikiStructureNodeMeta(index: 0, parentIndex: -1, type: 'document'),
+    ];
+    for (var i = 0; i < 100; i++) {
+      final index = nodes.length;
+      nodes.add(
+        WikiStructureNodeMeta(
+          index: index,
+          parentIndex: 0,
+          type: 'heading',
+          level: 2,
+          anchor: 'section-🌍-h$i',
+        ),
+      );
+      nodes.add(
+        WikiStructureNodeMeta(
+          index: index + 1,
+          parentIndex: index,
+          type: 'text',
+        ),
+      );
+    }
+    final bindings = _RecordingBindings(ffi.DynamicLibrary.open(libPath!));
+    final result = RustCoreFfi.fromBindings(bindings).indexWiki(nodes);
+    expect(bindings.calls, [
+      (input: 4014, capacity: 4006, written: 4006, code: shOk),
+    ]);
+    expect(result.blocks, hasLength(100));
+    expect(result.headings, hasLength(100));
+    expect(result.headings.last.anchor, 'section-🌍-h99');
+  });
 
   test(
     'loads real libstuhelper_core_ffi.so and verifies SHA-256 & Wiki ABI',

@@ -25,6 +25,7 @@ export type WebhookDeliveryPage = Schema['WebhookDeliveryPage']
 export const oauthScopes = [
   'profile:read',
   'catalog:read',
+  'public_reviews:read',
   'groups:read',
   'schedule:read',
   'offline_access',
@@ -47,12 +48,12 @@ export interface AuthorizeQueryParams {
   code_challenge_method: 'S256'
 }
 
-export function isSafeOAuthRedirect(raw: string): boolean {
+export function isSafeOAuthRedirect(raw: string, clientType?: OAuthApp['client_type']): boolean {
   try {
     const u = new URL(raw)
     if (!u.hostname || u.username || u.password || u.hash) return false
     if (u.protocol === 'https:') return true
-    if (u.protocol !== 'http:') return false
+    if (clientType === 'confidential' || u.protocol !== 'http:') return false
     return (
       u.hostname === 'localhost' ||
       u.hostname === '[::1]' ||
@@ -203,6 +204,7 @@ export type WebhookActionResult =
   | { kind: 'delete'; webhookId: string }
 
 export function useWebhookAction() {
+  const invalidateWebhooks = useInvalidateKeys(['openplatform-webhooks'])
   const invalidate = useInvalidateKeys(['openplatform-webhooks', 'openplatform-deliveries'])
   return useScopedMutation<WebhookActionInput, WebhookActionResult>(async (http, input, key) => {
     switch (input.kind) {
@@ -259,7 +261,7 @@ export function useWebhookAction() {
         } catch (error) {
           if (!(error instanceof HttpError && error.status === 404)) throw error
         } finally {
-          await invalidate()
+          await invalidateWebhooks()
         }
         return { kind: 'delete', webhookId: input.webhookId }
       }

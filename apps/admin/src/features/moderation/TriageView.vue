@@ -167,7 +167,7 @@ function resetSchoolFilters() {
 function apply() {
   filters.value = false
   void router.replace({
-    query: { ...draft.value },
+    query: { school: draft.value.school, campus: draft.value.campus, module: draft.value.module, group_id: draft.value.group_id },
   })
 }
 async function move(step: number) {

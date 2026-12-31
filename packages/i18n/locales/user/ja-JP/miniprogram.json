@@ -1,10 +1,16 @@
 {
-  "mp.bind": "WeChat 連携コード（任意）",
+  "mp.bind": "WeChat連携コード（任意）",
   "mp.previous": "前へ",
   "mp.skip": "スキップ",
   "mp.exportFile": "ファイルを書き出す",
-  "mp.receipt": "審査の受付番号",
+  "mp.receipt": "審査受付番号",
   "mp.upvote": "賛成",
   "mp.downvote": "反対",
-  "mp.compare": "授業を比較"
+  "mp.compare": "比較",
+  "mp.postTitle": "タイトル（120文字まで）",
+  "mp.favorited": "保存済み",
+  "mp.badge.student": "在校生",
+  "mp.badge.teacher": "教員",
+  "mp.badge.alumni": "卒業生",
+  "mp.badge.newcomer": "新入生"
 }

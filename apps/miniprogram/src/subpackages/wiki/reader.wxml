@@ -1,3 +1,4 @@
+<import src="./inline.wxml"/>
 <view class="card" wx:if="{{model.showToc}}">
   <text class="link" wx:for="{{model.toc}}" wx:key="id" style="padding-inline-start: {{(item.level - 1) * 24}}rpx;" data-action="jump" data-anchor="{{item.anchor}}" bind:tap="act">{{item.text}}</text>
 </view>

@@ -521,6 +521,25 @@ func (q *Queries) LockFavoriteFolder(ctx context.Context, arg LockFavoriteFolder
 	return revision, err
 }
 
+const lockFavoriteSchool = `-- name: LockFavoriteSchool :one
+SELECT s.slug FROM core.schools s JOIN (
+    SELECT school_id FROM core.courses WHERE $1::text='course' AND id=$2::text::uuid
+    UNION ALL SELECT school_id FROM core.teachers WHERE $1::text='teacher' AND id=$2::text::uuid
+        ) original ON original.school_id=s.id FOR SHARE OF s
+`
+
+type LockFavoriteSchoolParams struct {
+	Kind   string `json:"kind"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) LockFavoriteSchool(ctx context.Context, arg LockFavoriteSchoolParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockFavoriteSchool, arg.Kind, arg.Target)
+	var slug string
+	err := row.Scan(&slug)
+	return slug, err
+}
+
 const lockFavoriteTeacher = `-- name: LockFavoriteTeacher :one
 SELECT coalesce(canonical_id,id)::text FROM core.teachers WHERE id=$1::text::uuid FOR SHARE
 `

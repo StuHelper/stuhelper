@@ -10,14 +10,10 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
-	"time"
 
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/catalog"
-	"github.com/StuHelper/stuhelper/backend/internal/domains/storage"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/StuHelper/stuhelper/backend/internal/pdfpreview"
-	"github.com/StuHelper/stuhelper/backend/internal/testdb"
 	"github.com/StuHelper/stuhelper/backend/internal/testpdf"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -27,7 +23,7 @@ func TestPDFPageQuery(t *testing.T) {
 	// Exercise Huma's parameter binding and Resolve together, without storage.
 	a := app.NewAPI(app.Config{})
 	policy := app.RoutePolicy{Auth: app.Public, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Exempt}
-	app.Register(a, op("GET", "/parse/{short_code}/{file_id}", "parsePDFPage"), policy, func(ctx context.Context, in *memberFile) (*out[int], error) {
+	app.Register(a, op("GET", "/parse/{version_id}/{file_id}", "parsePDFPage"), policy, func(ctx context.Context, in *AdminFile) (*out[int], error) {
 		if (in.controller != nil) != (in.PDFPage > 0) {
 			t.Fatal("only a paged preview should receive the HTTP deadline controller")
 		}
@@ -52,7 +48,7 @@ func TestPDFPageQuery(t *testing.T) {
 		{"pdf_page=10001", "", -1},
 		{"pdf_page=%ZZ", "", -1},
 	} {
-		r := httptest.NewRequest("GET", "/parse/1234567890/00000000-0000-4000-8000-000000000001?"+tc.query, nil)
+		r := httptest.NewRequest("GET", "/parse/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000001?"+tc.query, nil)
 		if tc.span != "" {
 			r.Header.Set("Range", tc.span)
 		}
@@ -69,7 +65,7 @@ func TestPDFPageQuery(t *testing.T) {
 }
 
 func TestPDFPageContractIsPreviewOnly(t *testing.T) {
-	for _, id := range []string{"previewResourceFile", "downloadResourceFile", "previewAdminResourceFile", "previewManagedResourceFile", "downloadResourcePackage"} {
+	for _, id := range []string{"downloadResourceFile", "previewAdminResourceFile", "previewManagedResourceFile", "downloadResourcePackage"} {
 		for status, response := range streamOp("/", id).Responses {
 			want := id != "downloadResourceFile" && id != "downloadResourcePackage" && status == "200"
 			header := response.Headers[pdfPagesHeader]
@@ -83,7 +79,7 @@ func TestPDFPageContractIsPreviewOnly(t *testing.T) {
 	}
 }
 
-func TestPDFPageAdmission(t *testing.T) {
+func TestPDFPageSourceLimits(t *testing.T) {
 	e := &Extension{}
 	o := object{}
 	for _, tc := range []struct {
@@ -93,14 +89,9 @@ func TestPDFPageAdmission(t *testing.T) {
 	}{
 		{"text/plain", 10, 415},
 		{"application/pdf", pdfpreview.MaxSourceBytes + 1, 413},
-		{"application/pdf", 10, 429},
 	} {
 		o.MimeType, o.SizeBytes = tc.mime, tc.size
-		if tc.want == 429 {
-			pdfSlot.Lock()
-			defer pdfSlot.Unlock()
-		}
-		resp, err := e.servePDFPage(t.Context(), nil, "previewResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
+		resp, err := e.servePDFPage(t.Context(), nil, "previewAdminResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
 		var status huma.StatusError
 		if resp != nil || !errors.As(err, &status) || status.GetStatus() != tc.want {
 			t.Fatalf("%+v: %v", tc, err)
@@ -113,95 +104,13 @@ func TestPDFPageCanceledBeforeTransfer(t *testing.T) {
 	cancel()
 	o := object{}
 	o.MimeType, o.SizeBytes = "application/pdf", 10
-	resp, err := (&Extension{}).servePDFPage(ctx, nil, "previewResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
+	resp, err := (&Extension{}).servePDFPage(ctx, nil, "previewAdminResourceFile", lookup{}, o, PDFPageInput{PDFPage: 1})
 	if resp != nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled request reached the transfer: %v", err)
 	}
-	if !pdfSlot.TryLock() {
-		t.Fatal("canceled wait retained the PDF slot")
-	}
-	pdfSlot.Unlock()
 }
 
-type pdfTransferBody struct {
-	*bytes.Reader
-	closed   int
-	finished chan app.FileTransferOutcome
-}
-
-func (r *pdfTransferBody) Close() error { r.closed++; return nil }
-
-func (r *pdfTransferBody) TransformFile(ctx context.Context, _ app.FileTransferInput, _ func() (io.ReadCloser, error)) (*app.FileTransferResult, bool, error) {
-	if !pdfpreview.Warm() {
-		return nil, true, errors.New("transfer reserved before PDF initialization")
-	}
-	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 30*time.Second {
-		return nil, true, errors.New("unexpected PDF transfer budget")
-	}
-	return &app.FileTransferResult{
-		Body: r, Size: r.Size(),
-		OnFinish: func(_ context.Context, outcome app.FileTransferOutcome) { r.finished <- outcome },
-	}, true, nil
-}
-
-func TestPDFPageAdmissionReleasedWithoutBody(t *testing.T) {
-	b := app.New(nil, &catalog.Extension{})
-	db := testdb.Open(t, b, app.Config{DevSeed: true, Origins: "http://localhost:5173"}, nil)
-	e := &Extension{Storage: storage.NewAt(db.Config.StorageRoot)}
-	if err := e.Seed(t.Context(), db.Owner); err != nil {
-		t.Fatal(err)
-	}
-	api, err := b.Build(db.Config, db.Runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var id string
-	if err := db.Owner.QueryRow(t.Context(), "SELECT id::text FROM core.resource_files").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	o, err := resolve(t.Context(), api.Queries(), lookup{id: id})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Use the published fixture for the real revocation check and supply the PDF via the hook.
-	o.MimeType = "application/pdf"
-	body := &pdfTransferBody{Reader: bytes.NewReader(testpdf.TwoPages("")), finished: make(chan app.FileTransferOutcome, 1)}
-	api.RegisterFileTransferHook(body)
-	policy := app.RoutePolicy{Auth: app.Public, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Exempt}
-	app.Register(api, op("GET", "/render", "renderWithoutStream"), policy, func(ctx context.Context, in *PDFPageInput) (*out[bool], error) {
-		resp, err := e.servePDFPage(ctx, api, "previewResourceFile", lookup{id: id}, o, *in)
-		return reply(resp != nil, err)
-	})
-	w := httptest.NewRecorder()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	api.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/render?pdf_page=1", nil))
-	if w.Code != 200 || !bytes.Equal(bytes.TrimSpace(w.Body.Bytes()), []byte("true")) {
-		t.Fatal(w.Code, w.Body)
-	}
-	// A handler can exit before Huma invokes resp.Body.
-	if !pdfSlot.TryLock() {
-		t.Fatal("render slot retained by an unstarted response")
-	}
-	pdfSlot.Unlock()
-	if body.closed != 1 {
-		t.Fatalf("source closed %d times", body.closed)
-	}
-	cancel()
-	select {
-	case result := <-body.finished:
-		if result != (app.FileTransferOutcome{Aborted: true, Status: 499}) {
-			t.Fatal(result)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("abandoned response did not finish the transfer")
-	}
-}
-
-func TestPDFPageUsesOnlyTransformedBytes(t *testing.T) {
-	// The original blob is deliberately unavailable. Never retry it if the
-	// authorized transformation is invalid, too large or fails integrity.
-	e := &Extension{}
+func TestPDFPageSourceIntegrity(t *testing.T) {
 	data := []byte("not a PDF")
 	size := int64(len(data))
 	for _, tc := range []struct {
@@ -213,35 +122,22 @@ func TestPDFPageUsesOnlyTransformedBytes(t *testing.T) {
 		{size + 1, objectstore.ErrIntegrity},
 		{pdfpreview.MaxSourceBytes + 1, pdfpreview.ErrTooLarge},
 	} {
-		res := &app.FileTransferResult{Body: &pdfTransferBody{Reader: bytes.NewReader(data)}, Size: tc.size}
-		page, err := e.renderPDFPage(t.Context(), nil, object{}, res, 1)
+		page, err := renderPDFPage(t.Context(), io.NopCloser(bytes.NewReader(data)), tc.size, 1)
 		if !errors.Is(err, tc.want) || page.PNG != nil {
 			t.Fatalf("size %d: %v", tc.size, err)
 		}
 	}
 }
 
-func TestPDFPageStreamAndFinish(t *testing.T) {
+func TestPDFPageStream(t *testing.T) {
 	data := testpdf.TwoPages("")
 	for _, abort := range []bool{false, true} {
 		ctx, cancel := context.WithCancel(t.Context())
-		body := &pdfTransferBody{Reader: bytes.NewReader(data)}
-		var results []app.FileTransferOutcome
-		res := &app.FileTransferResult{Body: body, Size: body.Size(), OnFinish: func(ctx context.Context, result app.FileTransferOutcome) {
-			if ctx.Err() != nil || body.closed != 1 {
-				t.Error("invalid finish lifecycle")
-			}
-			results = append(results, result)
-		}}
-		// No storage driver is available to reopen the untransformed blob.
-		page, err := (&Extension{}).renderPDFPage(ctx, nil, object{}, res, 2)
+		src := io.NopCloser(bytes.NewReader(data))
+		page, err := renderPDFPage(ctx, src, int64(len(data)), 2)
 		if err != nil {
 			cancel()
 			t.Fatal(err)
-		}
-		if body.closed != 1 || res.Body != nil {
-			cancel()
-			t.Fatal("stream still owns the PDF source")
 		}
 		img := bytes.Clone(page.PNG)
 		config, err := png.DecodeConfig(bytes.NewReader(img))
@@ -249,9 +145,9 @@ func TestPDFPageStreamAndFinish(t *testing.T) {
 			cancel()
 			t.Fatal(config, err)
 		}
-		stream := streamPDFPage(ctx, 2, page, func(n int64, err error) { finish(ctx, res, n, err) })
+		stream := streamPDFPage(ctx, 2, page)
 		w := httptest.NewRecorder()
-		op := streamOp("/", "previewResourceFile")
+		op := streamOp("/", "previewAdminResourceFile")
 		c := humachi.NewContext(&op, httptest.NewRequestWithContext(ctx, "GET", "/", nil), w)
 		if abort {
 			cancel()
@@ -265,18 +161,14 @@ func TestPDFPageStreamAndFinish(t *testing.T) {
 			stream.Body(c)
 		}()
 		cancel()
-		want := app.FileTransferOutcome{Completed: true, Status: 200, BytesWritten: int64(len(img))}
-		if abort {
-			want = app.FileTransferOutcome{Aborted: true, Status: 499}
-		}
-		if len(results) != 1 || results[0] != want || body.closed != 1 {
-			t.Fatalf("outcome: %+v, want %+v, closes: %d", results, want, body.closed)
-		}
 		if abort {
 			if w.Body.Len() != 0 {
 				t.Fatal("canceled preview wrote bytes")
 			}
 			continue
+		}
+		if !bytes.Equal(page.PNG, make([]byte, len(img))) {
+			t.Fatal("stream retained rendered data")
 		}
 		h := w.Header()
 		if w.Code != 200 || h.Get("Content-Type") != "image/png" || h.Get("Accept-Ranges") != "none" ||

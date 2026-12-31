@@ -1,9 +1,9 @@
 {
   "capability.feedback": "Feedback Tickets",
-  "feedback.title": "Feedback & Support",
-  "feedback.description": "Submit bug reports, suggestions, or inquiries and track staff replies.",
+  "feedback.title": "Feedback and appeals",
+  "feedback.description": "Report a problem, send a suggestion or appeal a decision. Check replies here.",
   "feedback.newTicket": "New ticket",
-  "feedback.empty": "You have not submitted any tickets yet.",
+  "feedback.empty": "No feedback or appeals yet. Tell us here if you need help.",
   "feedback.detailTitle": "Ticket Details",
   "feedback.category": "Category",
   "feedback.subject": "Subject",
@@ -24,7 +24,7 @@
   "feedback.states.new": "New",
   "feedback.states.processing": "In progress",
   "feedback.states.resolved": "Resolved",
-  "feedback.states.spam": "Spam",
-  "feedback.attachmentRejected": "The attachment failed the check.",
+  "feedback.states.spam": "Archived as spam",
+  "feedback.attachmentRejected": "The attachment failed checks and can’t be opened.",
   "feedback.attachmentUnavailable": "This attachment isn’t available for download right now."
 }

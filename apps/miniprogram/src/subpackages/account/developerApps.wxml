@@ -10,11 +10,11 @@
     </view>
     <view wx:elif="{{model.mode==='secret'}}" class="card">
       <text class="title">{{msg['openPlatform.developers.oneTimeSecretTitle']}}</text>
-      <text class="muted" style="direction: ltr;">{{model.label}}</text>
+      <text class="muted" style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;">{{model.label}}</text>
       <text wx:if="{{model.replay}}" class="notice">{{msg[model.replay]}}</text>
       <block wx:else>
         <text class="notice">{{msg['openPlatform.developers.oneTimeSecretHint']}}</text>
-        <text wx:if="{{model.secret}}" class="body" style="direction: ltr;" user-select>{{model.secret}}</text>
+        <text wx:if="{{model.secret}}" class="body" style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;" user-select>{{model.secret}}</text>
         <t-button wx:else theme="primary" data-action="reveal" bind:tap="act" disabled="{{busy}}">{{msg['openPlatform.developers.showSecret']}}</t-button>
         <t-button wx:if="{{model.secret}}" theme="primary" data-action="copy" bind:tap="act" disabled="{{busy}}">{{msg['openPlatform.common.copy']}}</t-button>
       </block>
@@ -36,7 +36,7 @@
           <text class="title grow">{{item.name}}</text>
           <text class="tag {{item.state==='active'?'good':'warn'}}">{{msg['openPlatform.states.'+item.state]}}</text>
         </view>
-        <text user-select class="muted" style="direction: ltr;">{{item.client_id}}</text>
+        <text user-select class="muted" style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;">{{item.client_id}}</text>
         <text class="tag">{{msg['openPlatform.clientTypes.'+item.client_type]}}</text>
         <text wx:if="{{item.description}}">{{item.description}}</text>
         <text wx:if="{{item.reason}}" class="notice">{{item.reason}}</text>
@@ -89,7 +89,7 @@
         <t-button wx:if="{{!closing}}" theme="primary" data-action="createHook" disabled="{{busy}}" bind:tap="act"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['openPlatform.webhooks.add']}}</view></t-button>
         <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.webhooks.empty']}}</text>
         <view class="card" wx:for="{{model.items}}" wx:key="id">
-          <text class="strong" style="direction: ltr;">{{item.url}}</text>
+          <text class="strong" style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;">{{item.url}}</text>
           <text class="tag {{item.enabled?'good':''}}">{{msg[item.enabled?'openPlatform.webhooks.enabled':'openPlatform.webhooks.disabled']}}</text>
           <text wx:if="{{item.description}}">{{item.description}}</text>
           <view class="row">
@@ -118,7 +118,7 @@
       </view>
       <block wx:elif="{{model.mode==='deliveries'}}">
         <text class="title">{{msg['openPlatform.webhooks.deliveries']}}</text>
-        <text class="muted" style="direction: ltr;">{{model.label}}</text>
+        <text class="muted" style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;">{{model.label}}</text>
         <text class="error" wx:if="{{model.pollError}}">{{msg['error.network']}}</text>
         <text class="empty" wx:if="{{!error && !busy && !model.items.length}}">{{msg['openPlatform.webhooks.emptyDeliveries']}}</text>
         <view class="card" wx:for="{{model.items}}" wx:key="id">
@@ -142,7 +142,7 @@
             <text class="muted">{{item.created}}</text>
           </view>
           <text>{{item.reason}}</text>
-          <text user-select style="direction: ltr;">{{item.user_ref}}</text>
+          <text user-select style="direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere;">{{item.user_ref}}</text>
           <view class="row">
             <text class="tag info" wx:for="{{item.scopes}}" wx:for-item="scope" wx:key="*this">{{msg['openPlatform.scopes.'+scope] || scope}}</text>
           </view>

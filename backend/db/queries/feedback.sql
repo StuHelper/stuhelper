@@ -102,7 +102,8 @@ SELECT
 FROM platform.feedback_tickets t
 LEFT JOIN identity.users rep ON rep.id = t.reporter_id
 LEFT JOIN identity.users asg ON asg.id = t.assignee_id
-WHERE (sqlc.arg(state)::text = '' OR t.state = sqlc.arg(state)::text)
+WHERE (sqlc.arg(state)::text = '' OR t.state = sqlc.arg(state)::text
+       OR (sqlc.arg(state)::text='open' AND t.state IN ('new','processing')))
   AND (sqlc.arg(source)::text = '' OR t.source = sqlc.arg(source)::text)
   AND (sqlc.arg(assignee_id)::text = '' OR t.assignee_id = nullif(sqlc.arg(assignee_id)::text, '')::uuid)
   AND (NOT sqlc.arg(suspicious_only)::boolean OR t.suspicious = true)
@@ -218,3 +219,13 @@ LIMIT 100 FOR UPDATE SKIP LOCKED;
 
 -- name: DeleteFeedbackTicket :exec
 DELETE FROM platform.feedback_tickets WHERE id = sqlc.arg(id)::text::uuid;
+
+-- name: TouchMemberFeedbackTicket :exec
+UPDATE platform.feedback_tickets SET revision=revision+1,updated_at=now() WHERE id=sqlc.arg(id)::text::uuid;
+
+-- name: RecoverInterruptedFeedbackDeliveries :exec
+UPDATE platform.feedback_messages SET delivery_state='unknown'
+WHERE direction='outbound' AND delivery_state='sending' AND created_at < now()-interval '15 minutes';
+
+-- name: DeleteExpiredFeedbackTickets :exec
+DELETE FROM platform.feedback_tickets WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[]);

@@ -2,8 +2,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { RouterView } from 'vue-router'
-import { createShell } from '@stuhelper/vue-core'
+import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
+import { answerConfirm, question } from '../../shared/ui/confirm'
 import GroupDetailView from './GroupDetailView.vue'
 
 let stop: (() => void) | undefined
@@ -88,7 +89,7 @@ async function mountDetail(code = '8511111111', expectedName = 'Algorithms Study
     Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
       b.textContent?.includes(text),
     )
-  return { host, zh, router: app.config.globalProperties.$router, findTab, findBtn }
+  return { host, zh, runtime: app.runWithContext(useRuntime), router: app.config.globalProperties.$router, findTab, findBtn }
 }
 
 it('ignores late invite creation response after switching away from invites tab', async () => {
@@ -148,6 +149,8 @@ it('retries archive action rather than edit form when archive fails with uncerta
   nameInput.dispatchEvent(new Event('input', { bubbles: true }))
 
   findBtn(document.querySelector('[role="dialog"]')!, zh['groups.archiveAction'])!.click()
+  expect(question.value?.message).toBe(zh['groups.archiveHint'])
+  answerConfirm(true)
   await vi.waitFor(() => expect(document.body.textContent).toContain(zh['common.retryOriginal']))
   findBtn(document.querySelector('[role="dialog"]')!, zh['common.retryOriginal'])!.click()
 
@@ -208,7 +211,7 @@ it('shows Join button instead of requestPending when join_mode is open', async (
   expect(host.textContent).not.toContain(zh['groups.requestPending'])
 })
 
-it('synchronously leaves invites tab when group transitions to removed', async () => {
+it('E02-002 requires transfer for multi-member owners and hides invites on removal', async () => {
   let groupState: 'published' | 'removed' = 'published'
   let inviteGets = 0
   stubGroupFetch((r, url) => {
@@ -223,11 +226,16 @@ it('synchronously leaves invites tab when group transitions to removed', async (
     }
   })
 
-  const { host, zh, findTab, findBtn } = await mountDetail()
+  const { host, zh, findTab, findBtn, router } = await mountDetail()
   findTab(zh['groups.tabs.invites'])!.click()
   await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeTruthy())
 
-  findBtn(host, zh['groups.leave'])!.click()
+  expect(findBtn(host, zh['groups.transferFirst'])).toBeTruthy()
+  expect([...host.querySelectorAll('button')].some(btn => btn.textContent?.trim() === zh['groups.leave'])).toBe(false)
+  groupState = 'removed'
+  await router.push('/groups/8522222222')
+  await router.push('/groups/8511111111')
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['groups.states.removed']))
   await vi.waitFor(() => expect(host.querySelector('[data-testid="invite-create-form"]')).toBeNull())
   expect(findTab(zh['groups.tabs.announcements'])?.getAttribute('aria-selected')).toBe('true')
   const count = inviteGets
@@ -255,6 +263,8 @@ it('invalidates announcements when delete retry returns 404 and resets state acr
   const { host, zh, router, findTab, findBtn } = await mountDetail()
   await vi.waitFor(() => expect(host.textContent).toContain('Already Deleted'))
   findBtn(host, zh['groups.deleteAction'])!.click()
+  expect(question.value?.message).toContain('Already Deleted')
+  answerConfirm(true)
   await vi.waitFor(() => expect(host.textContent).toContain(zh['common.retryOriginal']))
   findBtn(host, zh['common.retryOriginal'])!.click()
   await vi.waitFor(() => expect(host.textContent).not.toContain('Already Deleted'))
@@ -271,4 +281,152 @@ it('invalidates announcements when delete retry returns 404 and resets state acr
   findTab(zh['groups.tabs.invites'])!.click()
   await vi.waitFor(() => expect(host.querySelector('input[name="invite-max-uses"]')).toBeTruthy())
   expect(host.querySelector<HTMLInputElement>('input[name="invite-max-uses"]')!.value).toBe('20')
+})
+
+it('F06-002 F06-003 confirms sole-owner archival and returns to the directory without a post-leave detail read', async () => {
+  let leaves = 0
+  let staleReads = 0
+  stubGroupFetch((request, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code)) {
+      if (leaves) staleReads++
+      return Response.json({ ...sampleGroup, member_count: 1 })
+    }
+    if (request.method === 'POST' && url.pathname.endsWith('/leave')) {
+      leaves++
+      return Response.json({ id: sampleGroup.id, state: 'archived' })
+    }
+  })
+  const { host, zh, router, findBtn } = await mountDetail()
+  expect(host.querySelector('a[href="/groups"]')?.textContent).toContain(zh['groups.backToList'])
+  findBtn(host, zh['groups.leave'])!.click()
+  await vi.waitFor(() => expect(question.value?.message).toBe(zh['groups.archiveAndLeaveHint']))
+  expect(question.value?.confirmLabel).toBe(zh['groups.archiveAndLeave'])
+  answerConfirm(false)
+  expect(leaves).toBe(0)
+  findBtn(host, zh['groups.leave'])!.click()
+  await vi.waitFor(() => expect(question.value).toBeTruthy())
+  answerConfirm(true)
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/groups'))
+  expect(leaves).toBe(1)
+  expect(staleReads).toBe(0)
+})
+
+it.each(['admin', 'owner'])('E02-001 B05-003 checks the archived invite action for %s', async (role) => {
+  stubGroupFetch((_, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code))
+      return Response.json({ ...sampleGroup, my_role: role, mine: role === 'owner', state: 'archived' })
+    if (url.pathname.endsWith('/invites'))
+      return Response.json({ items: [{ id: 'a', code_prefix: 'code-prefix', expires_at: '2026-12-31T00:00:00Z', max_uses: 3, used_count: 1 }] })
+  })
+  const { host, zh, findTab, findBtn } = await mountDetail()
+  findTab(zh['groups.tabs.invites'])!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain('code-prefix'))
+  expect(!!findBtn(host, zh['groups.revoke'])).toBe(role === 'owner')
+})
+
+it('E02-003 F06-004 refuses an empty member limit or a silently refreshed revision', async () => {
+  let revision = 3
+  let patches = 0
+  stubGroupFetch((r, url) => {
+    if (r.method === 'PATCH') patches++
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code))
+      return Response.json({ ...sampleGroup, revision })
+  })
+  const { host, zh, findBtn, runtime } = await mountDetail()
+  findBtn(host, zh['groups.edit'])!.click()
+  await vi.waitFor(() => expect(document.querySelector('.sheet input[type=number]')).toBeTruthy())
+  const limit = document.querySelector<HTMLInputElement>('.sheet input[type=number]')!
+  limit.value = ''
+  limit.dispatchEvent(new Event('input'))
+  expect(limit.checkValidity()).toBe(false)
+  const submit = () => limit.closest('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  submit()
+  limit.value = '80'
+  limit.dispatchEvent(new Event('input'))
+  revision++
+  await runtime.client.invalidateQueries({ queryKey: ['group-detail'] })
+  await vi.waitFor(() => expect(document.querySelector('.sheet [role=alert]')?.textContent).toContain(zh['error.conflict']))
+  submit()
+  expect(limit.value).toBe('80')
+  expect(patches).toBe(0)
+})
+
+it('H-07 allows the owner of an archived group to leave directly without transfer or archive prompts', async () => {
+  let leaves = 0
+  stubGroupFetch((request, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code)) {
+      return Response.json({ ...sampleGroup, state: 'archived', member_count: 2 })
+    }
+    if (request.method === 'POST' && url.pathname.endsWith('/leave')) {
+      leaves++
+      return Response.json({ id: sampleGroup.id, state: 'archived' })
+    }
+  })
+  const { host, zh, router, findBtn } = await mountDetail()
+  expect(findBtn(host, zh['groups.transferFirst'])).toBeUndefined()
+  findBtn(host, zh['groups.leave'])!.click()
+  expect(question.value).toBeUndefined()
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/groups'))
+  expect(leaves).toBe(1)
+})
+
+it('H-24 displays invite-only for members_only groups and confirms cancelling pending requests on switch', async () => {
+  const patches: Record<string, unknown>[] = []
+  stubGroupFetch(async (request, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code)) {
+      return Response.json({ ...sampleGroup, visibility: 'members_only', join_mode: 'approval' })
+    }
+    if (url.pathname.endsWith('/groups/' + sampleGroup.id) && request.method === 'PATCH') {
+      patches.push((await request.json()) as Record<string, unknown>)
+      return Response.json({ id: sampleGroup.id, state: 'published', revision: 4 })
+    }
+  })
+  const { host, zh } = await mountDetail()
+  expect(host.textContent).toContain(zh['groups.joinModes.invite_only'])
+  expect(host.textContent).not.toContain(zh['groups.joinModes.approval'])
+  expect(patches).toHaveLength(0)
+})
+
+it('keeps the open member list and owner actions in sync on leave and refocus', async () => {
+  const items = [{ user_id: 'u1', role: 'owner', display_name: 'Owner' }]
+  stubGroupFetch((_, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code))
+      return Response.json({ ...sampleGroup, member_count: items.length })
+    if (url.pathname.endsWith('/members')) return Response.json({ items })
+  })
+  const { host, zh, findBtn, findTab } = await mountDetail()
+  findTab(zh['groups.tabs.members'])!.click()
+  await vi.waitFor(() => expect(host.querySelector('article strong')?.textContent).toBe('Owner'))
+  items.push({ user_id: 'u2', role: 'member', display_name: 'New member' })
+  findBtn(host, zh['groups.leave'])!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain('New member'))
+  expect(host.textContent).toContain('2 / 200')
+  expect(findBtn(host, zh['groups.transferFirst'])).toBeTruthy()
+  expect(question.value).toBeFalsy()
+  items[1] = { user_id: 'u3', role: 'member', display_name: 'Replacement' }
+  window.dispatchEvent(new Event('focus'))
+  await vi.waitFor(() => expect(host.textContent).toContain('Replacement'))
+  items.pop()
+  window.dispatchEvent(new Event('focus'))
+  await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(1))
+  expect(host.textContent).toContain('1 / 200')
+  expect(findBtn(host, zh['groups.leave'])).toBeTruthy()
+})
+
+it('uses fresh membership before proposing archival and after opening the member list', async () => {
+  let count = 1
+  stubGroupFetch((_, url) => {
+    if (url.pathname.endsWith('/groups/' + sampleGroup.short_code))
+      return Response.json({ ...sampleGroup, member_count: count })
+    if (url.pathname.endsWith('/members'))
+      return Response.json({ items: [{ user_id: 'u1', role: 'owner', display_name: 'Owner' }] })
+  })
+  const { host, zh, findBtn, findTab } = await mountDetail()
+  count = 2
+  findBtn(host, zh['groups.leave'])!.click()
+  await vi.waitFor(() => expect(findBtn(host, zh['groups.transferFirst'])).toBeTruthy())
+  expect(question.value).toBeFalsy()
+  count = 1
+  findTab(zh['groups.tabs.members'])!.click()
+  await vi.waitFor(() => expect(findBtn(host, zh['groups.leave'])).toBeTruthy())
 })

@@ -252,7 +252,7 @@ it('merges extraHeaders without overriding built-ins and refreshes them on chall
       return new Response('img', { headers: { 'Content-Type': 'text/plain' } })
     }
     if (url.pathname.endsWith('/calendar.ics')) {
-      return new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar', 'X-StuHelper-Delivery-Purpose': 'explicit_export' } })
+      return new Response('BEGIN:VCALENDAR', { headers: { 'Content-Type': 'text/calendar', 'Cache-Control': 'no-store', 'X-StuHelper-Delivery-Purpose': 'explicit_export' } })
     }
     return Response.json({ id: 'ok' })
   })
@@ -295,7 +295,7 @@ it('blocks missing, ambiguous or memory-only export authorization', async () => 
     if (purpose) headers.set('X-StuHelper-Delivery-Purpose', purpose)
     const { client } = setup({ transport: async () => new Response('private', { headers }) })
     const path = '/api/v1/me/schedule/terms/01950000-0000-7000-8000-000000000001/calendar.ics'
-    await expect(client.downloadBlob(path, new AbortController().signal)).rejects.toMatchObject({ status: 403 })
+    await expect(client.downloadBlob(path, new AbortController().signal)).rejects.toMatchObject({ name: 'DeliveryError' })
   }
 })
 
@@ -447,7 +447,7 @@ it.each([['memory_only',false],['public_cacheable',false],['explicit_export',tru
       parseAs: 'arrayBuffer',
     })
     if (permitted) await pending
-    else await expect(pending).rejects.toMatchObject({ status: 403, code: 'forbidden' })
+    else await expect(pending).rejects.toMatchObject({ name: 'DeliveryError' })
     expect(written).toEqual(permitted ? [1,2] : [])
   },
 )

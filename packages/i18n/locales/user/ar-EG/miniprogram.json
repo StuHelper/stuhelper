@@ -3,8 +3,14 @@
   "mp.previous": "السابق",
   "mp.skip": "تخطّي",
   "mp.exportFile": "تصدير الملف",
-  "mp.receipt": "الرقم المرجعي لطلب المراجعة",
+  "mp.receipt": "رقم المراجعة",
   "mp.upvote": "أوافق",
   "mp.downvote": "لا أوافق",
-  "mp.compare": "مقارنة المقررات"
+  "mp.compare": "مقارنة",
+  "mp.postTitle": "العنوان (بحد أقصى 120 حرفًا)",
+  "mp.favorited": "تم الحفظ",
+  "mp.badge.student": "طالب مقيد",
+  "mp.badge.teacher": "عضو هيئة تدريس",
+  "mp.badge.alumni": "خريج",
+  "mp.badge.newcomer": "طالب مستجد"
 }

@@ -96,8 +96,19 @@ func TestWave2WP10TeacherDisclosureAndHistory(t *testing.T) {
 	if !decode[reviews.Review](t, m.do("GET", path, "", 200)).CanTeacherReply || decode[reviews.Review](t, reader.do("GET", path, "", 200)).CanTeacherReply {
 		t.Fatal("capability mismatch")
 	}
+	composer := reviewList + "/composer?target_kind=course&target_id=" + r.TargetID
+	preview := composer + "&teacher_reply=true"
+	if decode[reviews.Composer](t, m.do("GET", composer, "", 200)).TeacherReplySignature != "" ||
+		decode[reviews.Composer](t, reader.do("GET", preview, "", 200)).TeacherReplySignature != "" {
+		t.Fatal("signature returned outside the teacher's own reply editor")
+	}
+	if got := decode[reviews.Composer](t, m.do("GET", preview, "", 200)).TeacherReplySignature; got != "Professor Example · Science · F" {
+		t.Fatal(got)
+	}
 	vt.deny = true
 	m.do("POST", path+"/replies", `{"body":"No anonymous bypass"}`, 403)
+	m.do("POST", path+"/replies", `{"body":"Denied teacher","teacher_reply":true,"signed":true}`, 403)
+	f.count(0, "SELECT count(*) FROM core.reviews WHERE root_id=$1", r.ID)
 	vt.deny = false
 	rep := decode[reviews.Review](t, m.do("POST", path+"/replies", `{"body":"Faculty answer"}`, 200))
 	if !rep.TeacherReply || !rep.Signed || rep.TeacherID != info.TeacherIDs[0] || rep.TeacherName != info.DisplayName || rep.TeacherDepartment != info.Department || rep.TeacherGender != "F" || !rep.ShowTeacherBadge || rep.Author == nil || rep.Author.DisplayName != info.DisplayName {
@@ -120,6 +131,9 @@ func TestWave2WP10TeacherDisclosureAndHistory(t *testing.T) {
 	info.Department = ""
 	info.ShowTeacherBadge = false
 	vt.byUser[uid] = info
+	if got := decode[reviews.Composer](t, m.do("GET", preview, "", 200)).TeacherReplySignature; got != "Professor Example · F" {
+		t.Fatal(got)
+	}
 	for _, got := range []reviews.Review{
 		decode[reviews.ReviewDetail](t, reader.do("GET", path, "", 200)).Replies[0],
 		decode[reviews.ReviewPage](t, reader.do("GET", reviewList+"?kind=reply", "", 200)).Items[0],
@@ -138,6 +152,7 @@ func TestWave2WP10TeacherDisclosureAndHistory(t *testing.T) {
 		t.Fatal(got)
 	}
 	m.do("POST", path+"/replies", `{"body":"Cannot disclose"}`, 403)
+	f.count(1, "SELECT count(*) FROM core.reviews WHERE root_id=$1", r.ID)
 }
 
 func TestWave2WP10Closure(t *testing.T) {
@@ -449,7 +464,7 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
 		t.Fatal(d)
 	}
-	root.do("PUT", "admin/schools/east/classes/"+class.ID+"/schedules", `{"schedules":[{"weekday":1,"weeks":[1,2],"start_period":2,"end_period":2,"location":"B"},{"weekday":1,"weeks":[1],"start_period":1,"end_period":1,"location":"A"},{"weekday":2,"weeks":[1],"start_period":1,"end_period":1,"location":"C"}]}`, 200)
+	root.do("PUT", "admin/schools/east/classes/"+class.ID+"/schedules", fmt.Sprintf(`{"expected_revision":%d,"schedules":[{"weekday":1,"weeks":[1,2],"start_period":2,"end_period":2,"location":"B"},{"weekday":1,"weeks":[1],"start_period":1,"end_period":1,"location":"A"},{"weekday":2,"weeks":[1],"start_period":1,"end_period":1,"location":"C"}]}`, class.Revision), 200)
 	d := readNextClassDay(t, m)
 	if d.State != "available" || d.Date == nil || *d.Date != monday.Format(time.DateOnly) || d.TimeZone != "Asia/Shanghai" || len(d.Items) != 2 {
 		t.Fatal(d)
@@ -489,7 +504,7 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 	offering := decode[[]catalog.TermOffering](t, m.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+term, "", 200))[0]
 	manual := offering.Classes[0].ID
 	schedules := "admin/schools/east/classes/" + manual + "/schedules"
-	root.do("PUT", schedules, fmt.Sprintf(`{"schedules":[{"weekday":%[1]d,"weeks":[1],"start_period":3,"end_period":3},{"weekday":%[1]d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday), 200)
+	updated := decode[catalog.CourseClass](t, root.do("PUT", schedules, fmt.Sprintf(`{"expected_revision":%[2]d,"schedules":[{"weekday":%[1]d,"weeks":[1],"start_period":3,"end_period":3},{"weekday":%[1]d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday, offering.Classes[0].Revision), 200))
 	enrolled := decode[catalog.UserEnrollment](t, m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","course_id":%q,"term_id":%q,"class_id":%q}`, f.course.ID, term, manual), 200))
 	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
 		t.Fatal(d)
@@ -524,7 +539,7 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 		t.Fatal(d)
 	}
 	f.exec("UPDATE core.terms SET ends_on=$2::text::date WHERE id=$1", term, today.Format(time.DateOnly))
-	root.do("PUT", schedules, fmt.Sprintf(`{"schedules":[{"weekday":%d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday), 200)
+	root.do("PUT", schedules, fmt.Sprintf(`{"expected_revision":%d,"schedules":[{"weekday":%d,"weeks":[1],"start_period":1,"end_period":1}]}`, updated.Revision, weekday), 200)
 	if d := readNextClassDay(t, m); d.State != "empty" || d.Date != nil || len(d.Items) != 0 || d.TimeZone != zone ||
 		d.TodayDate != today.Format(time.DateOnly) || len(d.TodayItems) != 1 ||
 		d.TomorrowDate != today.AddDate(0, 0, 1).Format(time.DateOnly) || len(d.TomorrowItems) != 0 {

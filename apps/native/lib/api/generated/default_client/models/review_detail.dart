@@ -25,6 +25,8 @@ class ReviewDetail {
     required this.body,
     required this.campus,
     this.campusId,
+    required this.canAppeal,
+    required this.canRepublish,
     required this.canTeacherReply,
     required this.createdAt,
     required this.disclosures,
@@ -99,6 +101,12 @@ class ReviewDetail {
 
   @JsonKey(name: "campus_id", disallowNullValue: true, includeIfNull: false)
   final String? campusId;
+
+  @JsonKey(name: "can_appeal", required: true, disallowNullValue: true)
+  final bool canAppeal;
+
+  @JsonKey(name: "can_republish", required: true, disallowNullValue: true)
+  final bool canRepublish;
 
   @JsonKey(name: "can_teacher_reply", required: true, disallowNullValue: true)
   final bool canTeacherReply;

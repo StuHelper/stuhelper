@@ -79,16 +79,7 @@ type blobWriter struct {
 func (w *blobWriter) put(ctx context.Context, tx pgx.Tx, img *sourceImage) (string, error) {
 	driver, class := w.Kind(), w.ProtectionClassFor("wiki_image")
 	q := sqlc.New(tx)
-	existing, err := q.LockMediaBlob(ctx, sqlc.LockMediaBlobParams{Driver: driver, ProtectionClass: class, Sha: img.SHA256})
-	if err == nil {
-		if existing.State != "ready" {
-			return "", app.Conflict()
-		}
-		return existing.ID, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
+	var err error
 	size := img.SizeBytes
 	if class == objectstore.ProtectionRestricted {
 		size, err = objectstore.SHCEStoredSize(size)
@@ -97,13 +88,16 @@ func (w *blobWriter) put(ctx context.Context, tx pgx.Tx, img *sourceImage) (stri
 		}
 	}
 	b, err := q.CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{Driver: driver, ProtectionClass: class, Sha: img.SHA256, Size: img.SizeBytes, StoredSize: size, Mime: img.ContentType})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", app.Conflict()
+	}
 	if err != nil {
 		return "", err
 	}
 	if err = os.MkdirAll(w.Staging(), 0700); err != nil {
 		return "", err
 	}
-	src, err := os.CreateTemp(w.Staging(), "wiki-*")
+	src, err := objectstore.CreateStagingTemp(w.Staging(), "wiki-*")
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +109,7 @@ func (w *blobWriter) put(ctx context.Context, tx pgx.Tx, img *sourceImage) (stri
 		return "", err
 	}
 	if class == objectstore.ProtectionRestricted {
-		dst, err := os.CreateTemp(w.Staging(), "wiki-enc-*")
+		dst, err := objectstore.CreateStagingTemp(w.Staging(), "wiki-enc-*")
 		if err != nil {
 			return "", err
 		}

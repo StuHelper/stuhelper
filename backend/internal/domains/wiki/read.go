@@ -157,13 +157,15 @@ func (e *Extension) Register(api *app.API) {
 	e.api = api
 	r := routes{api, e}
 	read := app.RoutePolicy{Auth: app.Member, Cache: app.CachePrivateETag, Guard: app.Protected, Consent: app.Required, EligibilityAction: "content.enter"}
+	adminRead := read
+	adminRead.EligibilityBypass = &app.EligibilityBypass{Module: "wiki", Permissions: []string{moderate, manage}}
 	get := func(path, id string) app.Operation { return app.Operation{Method: "GET", Path: path, OperationID: id} }
 	app.Register(api, get(base+"/sections", "listSchoolWikiSections"), read, r.sections)
-	app.Register(api, get(base+"/tree", "getSchoolWikiTree"), read, r.tree)
+	app.Register(api, get(base+"/tree", "getSchoolWikiTree"), adminRead, r.tree)
 	app.Register(api, get(base+"/recent", "listSchoolWikiRecent"), read, r.recent)
 	app.Register(api, get(pagePath, "getSchoolWikiPage"), read, r.page)
 	app.Register(api, get(pagePath+"/backlinks", "listSchoolWikiBacklinks"), read, r.backlinks)
-	app.Register(api, get(base+"/search", "searchSchoolWiki"), read, r.search)
+	app.Register(api, get(base+"/search", "searchSchoolWiki"), adminRead, r.search)
 	read.Cache = app.CacheNoStore
 	app.Register(api, imageOperation(imagePath, "getSchoolWikiRevisionImage"), read, r.image)
 	r.registerEditing(read)
@@ -297,12 +299,32 @@ type position struct {
 	Rank      int32
 }
 
-func (r routes) cursor(ctx context.Context, in RecentInput, code, query string) (app.Codec[position], position, error) {
-	scope, err := json.Marshal([]any{app.Current(ctx).ID, in.Filters, in.Limit, code, query})
+func (r routes) cursor(ctx context.Context, in RecentInput, operation, code, query string) (app.Codec[position], position, error) {
+	scope, err := json.Marshal([]any{app.Current(ctx).ID, operation, in.Filters, in.Limit, code, query})
 	c := app.Codec[position]{Key: []byte(r.Config().CursorKey), Scope: "wiki:" + string(scope), MaxBytes: 2900}
 	pos := position{Rank: -1}
 	if err == nil && in.Cursor != "" {
 		pos, err = c.Decode(in.Cursor)
+		if err == nil {
+			switch operation {
+			case "history":
+				if pos.Rank < 1 {
+					err = app.Invalid()
+				}
+			case "search":
+				if pos.ID == "" || pos.Rank < 0 || pos.Label == "" {
+					err = app.Invalid()
+				}
+			case "reports":
+				if pos.ID == "" {
+					err = app.Invalid()
+				}
+			default:
+				if pos.ID == "" || pos.Time.IsZero() {
+					err = app.Invalid()
+				}
+			}
+		}
 	}
 	return c, pos, err
 }
@@ -313,7 +335,11 @@ func (r routes) backlinks(ctx context.Context, in *backlinksInput) (*output[Wiki
 	return r.entries(ctx, RecentInput{Filters: Filters{SchoolPath: in.SchoolPath}, Paging: in.Paging}, in.Code)
 }
 func (r routes) entries(ctx context.Context, in RecentInput, code string) (*output[WikiEntries], error) {
-	c, pos, err := r.cursor(ctx, in, code, "")
+	operation := "recent"
+	if code != "" {
+		operation = "backlinks"
+	}
+	c, pos, err := r.cursor(ctx, in, operation, code, "")
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +384,7 @@ func (r routes) search(ctx context.Context, in *searchInput) (*output[WikiSearch
 		return nil, app.Invalid()
 	}
 	query := strings.Join(words, " ")
-	c, pos, err := r.cursor(ctx, in.RecentInput, "", query)
+	c, pos, err := r.cursor(ctx, in.RecentInput, "search", "", query)
 	if err != nil {
 		return nil, err
 	}

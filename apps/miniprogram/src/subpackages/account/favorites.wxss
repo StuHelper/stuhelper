@@ -2,9 +2,5 @@
   height: 34vh;
 }
 .selection {
-  position: fixed;
-  left: var(--space-page);
-  right: var(--space-page);
-  z-index: 2;
   box-shadow: var(--shadow-float);
 }

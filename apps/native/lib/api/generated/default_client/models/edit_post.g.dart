@@ -44,7 +44,7 @@ EditPost _$EditPostFromJson(Map<String, dynamic> json) {
         .toList(),
     mutualAid: json['mutual_aid'] == null
         ? null
-        : MutualAid.fromJson(json['mutual_aid'] as Map<String, dynamic>),
+        : MutualAidInput.fromJson(json['mutual_aid'] as Map<String, dynamic>),
     tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
     title: json['title'] as String?,
   );

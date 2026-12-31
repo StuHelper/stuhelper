@@ -3,9 +3,9 @@ import { createHash } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import { instantiateWiki } from '../test/wiki-wasm'
 import {
-  createCoreWasmClient, decodeWikiIndex, encodeWikiStructure,
+  createCoreWasmClient, decodeWikiIndex, encodeWikiStructure, utf8Encode,
   SH_ERR_ABI_MISMATCH, SH_ERR_INVALID_STRUCTURE, SH_ERR_LIMIT_EXCEEDED,
-  SH_ERR_BUFFER_TOO_SMALL, SH_ERR_INVALID_ARG,
+  SH_ERR_BUFFER_TOO_SMALL, SH_ERR_INVALID_ARG, SH_OK,
   type CoreWasmExports, type WikiStructureNodeInput,
 } from './core-wasm'
 
@@ -22,6 +22,49 @@ async function core() {
   const { instance } = await instantiateWiki()
   return instance.exports as unknown as CoreWasmExports
 }
+
+it.each([
+  ['lone high surrogate', '\ud800'],
+  ['lone low surrogate', '\udc00'],
+  ['reversed pair', '\udc00\ud800'],
+  ['trailing high surrogate', 'end-\udbff'],
+  ['high surrogate before text', '\ud800a'],
+  ['valid emoji', '\ud83c\udf0d'],
+])('encodes %s like TextEncoder, including the SHWK byte length', (_, value) => {
+  const expected = new TextEncoder().encode(value)
+  expect(utf8Encode(value)).toEqual(expected)
+  const input = encodeWikiStructure([root, { ...article[1], anchor: value }])
+  // SHWK header, root and heading each occupy 12 bytes before the anchor.
+  expect(new DataView(input.buffer).getUint16(34, true)).toBe(expected.length)
+  expect(input.subarray(36)).toEqual(expected)
+})
+
+it('indexes 100 headings in a single real WASM call', async () => {
+  const nodes: WikiStructureNodeInput[] = [root]
+  for (let i = 0; i < 100; i++) {
+    const index = nodes.length
+    nodes.push({ index, parent_index: 0, type: 'heading', level: 2, anchor: `section-🌍-h${i}` })
+    nodes.push({ index: index + 1, parent_index: index, type: 'text' })
+  }
+  const wasm = await core()
+  const calls: { input: number; capacity: number; written: number; code: number }[] = []
+  const client = createCoreWasmClient({
+    ...wasm,
+    sh_core_wiki_index_v1(...args) {
+      const [, input, , capacity, outLen] = args
+      const code = wasm.sh_core_wiki_index_v1(...args)
+      const written = new DataView(wasm.memory.buffer).getUint32(outLen, true)
+      calls.push({ input, capacity, written, code })
+      return code
+    },
+  })
+  const result = client.indexWiki(nodes)
+  expect(calls).toEqual([{ input: 4014, capacity: 4006, written: 4006, code: SH_OK }])
+  expect(result.blocks).toHaveLength(100)
+  expect(result.headings).toHaveLength(100)
+  expect(result.headings[99].anchor).toBe('section-🌍-h99')
+  expect(client.activeAllocations()).toBe(0)
+})
 
 it('executes real SHA-256 and SHWK -> SHWI, wiping every allocation before free', async () => {
   const wasm = await core()

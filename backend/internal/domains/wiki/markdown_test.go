@@ -163,3 +163,24 @@ func TestLongHeadingAnchors(t *testing.T) {
 		t.Fatal("truncated separators must not trail the anchor")
 	}
 }
+
+func TestHeadingLinksRoundTrip(t *testing.T) {
+	for _, title := range []string{strings.Repeat("a", 240), strings.Repeat("a", 241), strings.Repeat("中", 27)} {
+		anchors := anchors{}
+		for range 2 {
+			anchor := anchors.unique(title)
+			p := &sourcePage{WikiImportPage: app.WikiImportPage{SourcePath: "test.md", SourceKey: "test"}}
+			link, err := p.resolve("#"+anchor, false, &snapshot{})
+			if err != nil {
+				t.Fatal(anchor, err)
+			}
+			d, err := render("[text](wiki://1234567890" + link.fragment + ")")
+			if err != nil || len(d.Links) != 1 || d.Links[0].Fragment != anchor {
+				t.Fatal(anchor, err)
+			}
+		}
+	}
+	if _, err := render("[text](wiki://1234567890#" + strings.Repeat("a", 241) + ")"); err == nil {
+		t.Fatal("accepted an oversized decoded anchor")
+	}
+}

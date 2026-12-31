@@ -5,7 +5,7 @@ import { api, http, mutation } from '../../runtime/http'
 import { t, ui } from '../../runtime/i18n'
 import { session, type Schema } from '../../runtime/session'
 import { campusSchools, switchCampus } from './campusSchool'
-import { meetingTime, projectGrid, weekCalendar, weekData } from './scheduleWeek'
+import { structured, meetingTime, projectGrid, weekCalendar, weekData } from './scheduleWeek'
 
 const initial = () => ({
   form: { term: '', day: '0', q: '' },
@@ -69,6 +69,7 @@ Page(
       let pendingDrop: Schema['ScheduleItem'] | undefined
       let results: Schema['CourseItem'][] = []
       let classes: Schema['CourseClass'][] = []
+      let courseQuery = '', courseCursor: string | undefined
       let picked = ''
       let choice = ''
       let adding = false
@@ -84,11 +85,13 @@ Page(
       function project() {
         const day = Number(v.form.day)
         const current = weekCalendar(timetable, next, grid.max)
-        const rows = items.filter(
-          (item) =>
-            (mode === 'list' || grid.pending.has(item.enrollment.id)) &&
-            (!day || item.meetings.some((m) => m.weekday === day)),
-        )
+        const rows = items.flatMap((item) => {
+          if (mode === 'grid' && !grid.pending.has(item.enrollment.id)) return []
+          const meetings = item.meetings.filter((m) => (!day || m.weekday === day) &&
+            (mode === 'list' || (!structured(m) && (!m.weeks?.some((n) => n >= 1 && n <= 60) || m.weeks.includes(week)))))
+          if (!meetings.length && (day || item.meetings.length)) return []
+          return [{ ...item, meetings }]
+        })
         const number = new Intl.NumberFormat(ui.loadedLocale)
         v.set({
           actions: slotEntries('schedule.actions'),
@@ -180,6 +183,11 @@ Page(
           timetable = undefined
         }
         grid = weekData(items, timetable)
+        const end = Date.parse(terms.find((row) => row.id === term_id)?.ends_on ?? '')
+        const start = Date.parse(timetable?.week_one_start ?? '')
+        if (Number.isFinite(end - start))
+          grid.max = Math.max(grid.max, Math.min(60, 1 + Math.floor((end - start) / 604800000)))
+        else grid.max = Math.max(grid.max, weekCalendar(timetable, next, 60).week)
         loadedTerm = term_id
         week = resetWeek ? weekCalendar(timetable, next, grid.max).week : Math.min(week, grid.max)
         project()
@@ -190,16 +198,20 @@ Page(
         await loadTerm(false)
       }
       const canAdd = () => activeTerm() && !session.principal?.closure_effective_at
-      async function searchCourses() {
+      async function searchCourses(more = false) {
         if (!canAdd() || !adding) return
+        const query = v.form.q.trim()
+        if (more && (!courseCursor || query !== courseQuery)) return
         clearChoice()
         const { data } = await api().GET('/api/v1/schools/{school}/courses', {
-          params: { path: { school }, query: { q: v.form.q.trim() || undefined, limit: 15 } },
+          params: { path: { school }, query: { q: query || undefined, cursor: more ? courseCursor : undefined, limit: 15 } },
           signal,
         })
         signal.throwIfAborted()
-        results = data!.items
-        v.set({ results: results.map(({ id, name, course_code }) => ({ id, name, course_code })) })
+        courseQuery = query
+        courseCursor = data!.next_cursor
+        results = more ? [...results, ...data!.items] : data!.items
+        v.set({ moreCourses: !!courseCursor, results: results.map(({ id, name, course_code }) => ({ id, name, course_code })) })
       }
 
       return {
@@ -212,7 +224,13 @@ Page(
           })
           terms = data ?? []
           const selected = v.form.term || v.query.term_id
-          const term = terms.find((item) => item.id === selected) ?? terms[0]
+          await loadNext()
+          const today = next?.today_date || new Date().toISOString().slice(0, 10)
+          const active = terms.filter((row) => row.status === 'active')
+          const term = terms.find((item) => item.id === selected) ??
+            active.find((row) => row.starts_on <= today && today <= row.ends_on) ??
+            active.filter((row) => row.starts_on <= today).sort((a, b) => b.starts_on.localeCompare(a.starts_on))[0] ??
+            active.at(-1) ?? terms[0]
           choosingTerm = false
           v.set({
             terms: terms.map((item) => ({ value: item.id, label: item.name })),
@@ -220,7 +238,6 @@ Page(
             choosingTerm,
           })
           v.fill({ term: term?.id ?? '' })
-          await loadNext()
           await loadTerm()
         },
         project,
@@ -311,10 +328,18 @@ Page(
           await searchCourses()
         },
         cancelAdd: closeAdd,
-        searchCourses,
+        searchCourses: () => searchCourses(),
+        moreCourses: () => searchCourses(true),
+        changedQuery() {
+          if (v.form.q.trim() === courseQuery) return
+          results = []
+          courseCursor = undefined
+          clearChoice()
+          v.set({ results: [], moreCourses: false })
+        },
         async chooseCourse({ course }) {
           const row = results.find((c) => c.id === course)
-          if (!canAdd() || !adding || !row?.short_code) return
+          if (!canAdd() || !adding || v.form.q.trim() !== courseQuery || !row?.short_code) return
           clearChoice()
           const term_id = v.form.term
           const { data } = await api().GET(
@@ -349,7 +374,7 @@ Page(
             !canAdd() ||
             !course ||
             !/^[\w-]{1,80}$/.test(course) ||
-            (adding && (!results.some((c) => c.id === course) || picked !== course))
+            (adding && (v.form.q.trim() !== courseQuery || !results.some((c) => c.id === course) || picked !== course))
           )
             return
           const cls = classes.find((c) => c.id === choice)

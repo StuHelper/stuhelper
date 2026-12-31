@@ -3,7 +3,11 @@
   <sh-navbar heading="{{msg[model.titleKey] || ''}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <block wx:if="{{ready && !error && model.subject}}">
+    <block wx:if="{{ready && model.subject}}">
+      <view wx:if="{{model.sectionError}}" class="card error">
+        <text>{{msg['error.internal']}}</text>
+        <t-button size="small" data-action="retrySections" bind:tap="act">{{msg['common.retry']}}</t-button>
+      </view>
       <view class="hero">
         <view class="row">
           <text class="tag info" wx:if="{{model.subject.course_code}}">{{model.subject.course_code}}</text>
@@ -20,7 +24,7 @@
         <text wx:for="{{model.facts}}" wx:key="*this" user-select class="muted">{{item}}</text>
         <view class="tools">
           <text wx:if="{{model.kind==='course' && !closing}}" class="chip" data-action="offerings" bindtap="act">{{msg['schedule.enroll']}}</text>
-          <text wx:if="{{!closing && caps.reviews}}" class="chip selected" data-route="editor" bindtap="link" data-kind="{{model.kind}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{model.kind==='course'?msg['compose.review']:msg['academic.subject.writeMentor']}}</text>
+          <text wx:if="{{!closing && caps.reviews}}" class="chip selected" data-route="editor" data-name="{{model.subject.name}}" bindtap="link" data-kind="{{model.kind}}" data-id="{{model.subject.id}}" data-school="{{model.school.slug}}">{{model.kind==='course'?msg['compose.review']:msg['academic.subject.writeMentor']}}</text>
           <text wx:if="{{caps.reviews}}" class="chip" data-route="compare" data-kind="{{model.kind}}" data-school="{{model.school.slug}}" data-id="{{model.subject.id}}" bindtap="link">{{msg['compare.add']}}</text>
           <text wx:if="{{model.kind==='teacher' && (model.homepage.can_manage || model.homepage.profile && !closing)}}" class="chip" data-route="homepage" data-school="{{model.school.slug}}" data-code="{{model.subject.short_code}}" bindtap="link">{{model.homepage.can_manage?msg['teacherHomepage.manageSelf']:msg['teacherHomepage.complaint']}}</text>
         </view>
@@ -101,8 +105,8 @@
                 <text wx:for="{{cls.teachers}}" wx:key="id" class="link" data-kind="teacher" data-code="{{item.short_code}}" bindtap="link">{{item.name}}</text>
                 <text wx:for="{{cls.schedules}}" wx:key="id" class="caption">{{item.time_text}} {{item.location}}</text>
               </view>
-              <t-button wx:if="{{!item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" data-cls="{{cls.id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
-              <text wx:elif="{{item.enrolled}}" class="muted">{{msg['academic.offerings.inSchedule']}}</text>
+              <t-button wx:if="{{!cls.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" data-cls="{{cls.id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
+              <text wx:elif="{{cls.enrolled}}" class="muted">{{msg['academic.offerings.inSchedule']}}</text>
             </view>
             <t-button wx:if="{{!item.classes.length && !item.enrolled && !closing}}" data-action="enroll" data-term="{{item.term_id}}" bind:tap="act" size="small" theme="primary">{{msg['academic.offerings.addToSchedule']}}</t-button>
           </view>
@@ -118,9 +122,9 @@
         </view>
         <view class="card" wx:if="{{model.editable && !closing}}">
           <text class="title">{{msg['academic.teacherNotes.edit']}}</text>
-          <t-textarea autosize value="{{form.assessment}}" placeholder="{{msg['academic.teacherNotes.assessment']}}" data-field="assessment" bind:change="change"/>
-          <t-textarea autosize value="{{form.references}}" placeholder="{{msg['academic.teacherNotes.references']}}" data-field="references" bind:change="change"/>
-          <t-textarea autosize value="{{form.hours}}" placeholder="{{msg['academic.teacherNotes.officeHours']}}" data-field="hours" bind:change="change"/>
+          <t-textarea autosize value="{{form.assessment}}" placeholder="{{msg['academic.teacherNotes.assessment']}}" data-field="assessment" disabled="{{busy}}" bind:change="change"/>
+          <t-textarea autosize value="{{form.references}}" placeholder="{{msg['academic.teacherNotes.references']}}" data-field="references" disabled="{{busy}}" bind:change="change"/>
+          <t-textarea autosize value="{{form.hours}}" placeholder="{{msg['academic.teacherNotes.officeHours']}}" data-field="hours" disabled="{{busy}}" bind:change="change"/>
           <t-button data-action="note" bind:tap="act" size="small">{{msg['common.save']}}</t-button>
           <t-button wx:if="{{model.hasNote}}" data-action="deleteNote" data-confirm="academic.teacherNotes.confirmDelete" bind:tap="act" size="small">{{msg['common.delete']}}</t-button>
         </view>

@@ -87,13 +87,14 @@ test('Web • campus, directories, detail, search, private cache and Arabic RTL'
   await button(page, '按学院').click()
   await expect(page.locator('.group-head')).toContainText('数学系')
   const courseLink = page.locator('.masonry .line a')
-  const coursePath = await courseLink.getAttribute('href')
+  const courseHref = await courseLink.getAttribute('href')
+  const coursePath = new URL(courseHref, web).pathname
   expect(coursePath).toMatch(/^\/courses\/[1-9]\d{9}$/)
   const url = web + '/api/v1/catalog' + coursePath
   const initial = page.waitForResponse(url)
   await expect(courseLink).toBeVisible()
   await courseLink.click()
-  await expect(page).toHaveURL(web + coursePath)
+  await expect(page).toHaveURL(web + courseHref)
   const tag = (await initial).headers().etag
   expect(tag).toMatch(/^"[0-9a-f]{64}"$/)
   const headers = { 'If-None-Match': tag, 'Accept-Language': 'zh-CN' }
@@ -237,7 +238,7 @@ test('Admin • school structure, course revisions, lifecycle, merge and canonic
     await createStructure({ kind, name, path: 'taxonomies' })
   }
   await page.getByRole('navigation').getByText('目录维护').click()
-  await selectOption(page.getByTestId('catalog-status'), /^启用$/)
+  await selectOption(page.getByTestId('catalog-status'), /^已启用$/)
   await expect(page.locator('tbody')).toContainText('高等数学')
   const drawer = page.locator('.ant-drawer-content:visible')
   const row = (name) => page.getByRole('row').filter({ hasText: name })
@@ -279,7 +280,7 @@ test('Admin • school structure, course revisions, lifecycle, merge and canonic
   await drawer.getByRole('tab', { name: '生命周期与合并' }).click()
   await button(drawer, '停用').click()
   await expect(sourceRow).toHaveCount(0)
-  await selectOption(page.getByTestId('catalog-status'), /^停用$/)
+  await selectOption(page.getByTestId('catalog-status'), /^已停用$/)
   await button(sourceRow, '编辑').click()
   await drawer.getByRole('tab', { name: '生命周期与合并' }).click()
   await selectOption(drawer.locator('.ant-tabs-tabpane-active'), 'Navigation Basics')

@@ -39,7 +39,7 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     await page.getByTestId('screening-nickname-rule').locator('.ant-select-selector').click()
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option')
-      .filter({ hasText: /Refer/i })
+      .filter({ hasText: /Send for review/i })
       .first()
       .click()
     await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0)
@@ -48,7 +48,7 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     await page.getByTestId('screening-avatar-rule').locator('.ant-select-selector').click()
     await page
       .locator('.ant-select-dropdown:visible .ant-select-item-option')
-      .filter({ hasText: /Refer/i })
+      .filter({ hasText: /Send for review/i })
       .first()
       .click()
     await expect(page.locator('.ant-select-dropdown:visible')).toHaveCount(0)
@@ -157,21 +157,17 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     expect(bioRes.status()).toBe(200)
     expect((await bioRes.json()).bio).toBe('Bio saved after avatar approval')
 
-    // 4) Member toggles fine-grained privacy + group card consent & verifies Arabic RTL 360px.
+    // 4) Member toggles fine-grained privacy (group card hidden in pure open-core per H-22) & verifies Arabic RTL 360px.
     await member.goto(web + '/me/privacy')
     const showReviews = member.getByTestId('privacy-show_reviews')
-    const groupSchool = member.getByTestId('group-card-school')
     await expect(showReviews).toBeChecked()
-    await expect(groupSchool).not.toBeChecked()
+    await expect(member.getByTestId('group-card-school')).toHaveCount(0)
     const privSave = response(member, 'PATCH', 'profile/me')
     await showReviews.click()
     expect((await privSave).status()).toBe(200)
-    const gcSave = response(member, 'PATCH', 'profile/me')
-    await groupSchool.click()
-    expect((await gcSave).status()).toBe(200)
     await member.reload()
     await expect(member.getByTestId('privacy-show_reviews')).not.toBeChecked()
-    await expect(member.getByTestId('group-card-school')).toBeChecked()
+    await expect(member.getByTestId('group-card-school')).toHaveCount(0)
     await member.setViewportSize({ width: 360, height: 780 })
     await changeLanguage(member, 'ar-EG')
     await noOverflow(member)
@@ -209,7 +205,8 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     const userDrawer = page.locator('.ant-drawer-content:visible')
     await expect(userDrawer).toContainText('@member')
     // H3: Session drawer renders active session rows with created_at / expires_at and zero RangeError crashes.
-    await expect(userDrawer.locator('tbody tr.ant-table-row').first()).toContainText('web')
+    await expect(userDrawer).toContainText(/#\d+\s*·\s*web/)
+    await expect(userDrawer).toContainText('Expires at')
     const revokedAll = page.waitForResponse(
       (r) => r.request().method() === 'POST' && r.url().endsWith('/sessions/revoke-all'),
     )

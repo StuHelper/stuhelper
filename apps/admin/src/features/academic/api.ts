@@ -86,14 +86,23 @@ export function useAdminTerms() {
 export type Status = 'all' | 'active' | 'inactive' | 'merged'
 export function useCatalogPages(options: {
   kind: () => Kind
-  query: () => { campus?: string; q?: string; status: Status }
+  reviewSchool?: () => string | undefined
+  query: () => { campus?: string; department_id?: string; q?: string; status: Status }
 }) {
   const { school, allows } = useCatalogAccess()
   const pages = useScopedPages<Schema['CoursesPage'] | Schema['TeachersPage']>({
     name: 'admin-catalog',
-    args: () => [options.kind(), options.query()],
-    enabled: () => !!school.value && allows('catalog.read', options.query().campus),
+    args: () => [options.kind(), options.query(), options.reviewSchool?.()],
+    enabled: () => !!options.reviewSchool?.() || (!!school.value && allows('catalog.read', options.query().campus)),
     load: async (api, cursor) => {
+      const reviewSchool = options.reviewSchool?.()
+      if (reviewSchool && (school.value !== reviewSchool || !allows('catalog.read', options.query().campus))) {
+        const { campus, q, department_id } = options.query()
+        const params = { path: { school: reviewSchool }, query: { campus, q, department_id, cursor } }
+        return options.kind() === 'course'
+          ? (await api().GET('/api/v1/schools/{school}/courses', { params })).data!
+          : (await api().GET('/api/v1/schools/{school}/teachers', { params })).data!
+      }
       const params = { path: { school: school.value }, query: { ...options.query(), cursor } }
       if (options.kind() === 'course')
         return (await api().GET('/api/v1/admin/schools/{school}/courses', { params })).data!

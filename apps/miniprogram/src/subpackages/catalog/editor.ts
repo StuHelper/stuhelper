@@ -1,7 +1,7 @@
 import { draftExpiry, reviewActions } from './actions'
 import { allowed } from '../../runtime/routes'
 import { screen, pagination, options } from '../../runtime/page'
-import { retryable, api, mutation } from '../../runtime/http'
+import { retryable, api } from '../../runtime/http'
 import { session, type Schema } from '../../runtime/session'
 import { t } from '../../runtime/i18n'
 import { HttpError } from '@stuhelper/client-core'
@@ -58,7 +58,7 @@ const initial = () => ({
     official: false,
     withdrawn: false,
     isCourse: false,
-    hasAssessment: false,
+    canRepublish: false,
     terms: [],
     teachers: [],
     enrollmentOptions: [],
@@ -84,6 +84,7 @@ Page(
     let target_kind: 'course' | 'teacher' = v.query.kind === 'teacher' ? 'teacher' : 'course'
     let school = v.school
     let writable = false
+    let official = false
     let conflict = false
     let latest: Schema['ReviewDraft'] | undefined
     const sameDraft = (row: Schema['ReviewDraft']) =>
@@ -96,6 +97,21 @@ Page(
       row.root_id === draft.root_id &&
       row.parent_id === draft.parent_id
     const publish = retryable(v.signal)
+    const createDraft = retryable(v.signal)
+    v.signal.addEventListener('abort', () => wx.disableAlertBeforeUnload?.({}))
+    function enrollmentFor(term: string, initial?: string) {
+      if (!composer) return
+      const matches = term === composer.enrolled_term_id
+      const locked = matches && composer.enrollment_verified
+      const status = matches ? composer.enrollment_status ?? 'unknown' : 'unknown'
+      const choices = matches ? ['enrolled', 'not_enrolled', 'unknown'] : ['not_enrolled', 'unknown']
+      v.fill({ enrollment: !locked && initial && choices.includes(initial) ? initial : status })
+      v.set({
+        prefilled: matches && !!term && !draft,
+        enrollmentLocked: locked,
+        enrollmentOptions: options('academic.enrollment.status.', choices),
+      })
+    }
     let publication: { id: string; revision: number; payload: string } | undefined
     function syncTeachers(ids: string[]) {
       v.fill(
@@ -134,14 +150,14 @@ Page(
       const common = {
         title: isReply() ? undefined : title,
         body,
-        signed: !!(review?.teacher_reply || v.flags.signed),
+        signed: official || !!v.flags.signed,
       }
       if ([...title].length > 200 || [...body].length > 20000) throw new HttpError(422, 'invalid')
       if (target_kind === 'teacher' || isReply()) return common
       if (dimensions.some((k) => v.form[k] && !/^[1-5]$/.test(v.form[k])))
         throw new HttpError(422, 'invalid')
       const method = methods.find((value) => value === v.form.assessment)
-      if (v.form.assessment && !method) throw new HttpError(422, 'invalid')
+      if (v.form.assessment && v.form.assessment !== 'none' && !method) throw new HttpError(422, 'invalid')
       return {
         ...common,
         grade: grade(v.form),
@@ -159,6 +175,12 @@ Page(
         ),
       }
     }
+    async function newDraft() {
+      const body = { ...base(), school, payload: payload() }
+      return createDraft(body, (params) => api().POST('/api/v1/me/review-drafts', {
+        signal: v.signal, params, body,
+      }))
+    }
     async function save(publish = false) {
       const saved = draft
         ? (
@@ -172,13 +194,7 @@ Page(
               },
             })
           ).data!
-        : (
-            await api().POST('/api/v1/me/review-drafts', {
-              signal: v.signal,
-              params: mutation(),
-              body: { ...base(), school, payload: payload() },
-            })
-          ).data!
+        : (await newDraft()).data!
       v.signal.throwIfAborted()
       // The target projection may disappear between the composer read and the PATCH.
       if (
@@ -199,8 +215,28 @@ Page(
       draftContext(saved)
       return saved
     }
+    let picked = ''
+    const criteria = () => JSON.stringify([v.form.pickKind, v.form.q.trim()])
+    function applyPayload(p: Schema['DraftPayload']) {
+      v.fill(
+        {
+          title: p.title ?? '',
+          body: p.body ?? '',
+          term: p.term_id ?? '',
+          assessment: p.assessment_method ?? 'none',
+          enrollment: p.enrollment_status ?? composer?.enrollment_status ?? 'unknown',
+          scale: p.grade?.scale ?? 'none',
+          score: p.grade && 'value' in p.grade ? String(p.grade.value) : '',
+          ...Object.fromEntries(dimensions.map((k) => [k, String(p.ratings?.[k] ?? '')])),
+        },
+        { signed: official || !!p.signed },
+      )
+      enrollmentFor(v.form.term, p.enrollment_status)
+      syncTeachers(p.teacher_ids ?? [])
+    }
     const pick = pagination<Schema['CourseItem'] | Schema['TeacherItem']>(v, async (cursor) => {
-      const params = { path: { school }, query: { q: v.form.q || undefined, cursor } }
+      if (!cursor) picked = criteria()
+      const params = { path: { school }, query: { q: v.form.q.trim() || undefined, cursor } }
       return v.form.pickKind === 'teacher'
         ? (await api().GET('/api/v1/schools/{school}/teachers', { params, signal: v.signal }))
             .data!
@@ -223,7 +259,7 @@ Page(
           showRecent: true,
         })
       },
-      more: () => pick(true),
+      more: () => pick(criteria() === picked),
       conflict() {
         if (!draft || !writable) return
         conflict = true
@@ -247,10 +283,6 @@ Page(
       },
       keepMine() {
         if (!conflict || !latest || !draft || !writable) return
-        const previous = draft.payload.teacher_ids ?? []
-        const current = payload().teacher_ids ?? []
-        if (previous.length === current.length && current.every((id) => previous.includes(id)))
-          syncTeachers(latest.payload.teacher_ids ?? [])
         draft = latest
         draftContext(draft)
         resolveConflict()
@@ -259,25 +291,13 @@ Page(
         if (!conflict || !latest || !writable) return
         draft = latest
         const p = draft.payload
-        v.fill(
-          {
-            title: p.title ?? '',
-            body: p.body ?? '',
-            term: p.term_id ?? '',
-            assessment: p.assessment_method ?? '',
-            enrollment: p.enrollment_status ?? composer?.enrollment_status ?? 'unknown',
-            scale: p.grade?.scale ?? 'none',
-            score: p.grade && 'value' in p.grade ? String(p.grade.value) : '',
-            ...Object.fromEntries(dimensions.map((k) => [k, String(p.ratings?.[k] ?? '')])),
-          },
-          { signed: !!p.signed },
-        )
-        syncTeachers(p.teacher_ids ?? [])
+        v.saved()
+        applyPayload(p)
         draftContext(draft)
         resolveConflict()
       },
       async load() {
-        if (conflict) return
+        if (conflict || writable) return
         writable = false
         composer = undefined
         if (
@@ -335,17 +355,18 @@ Page(
             return draftContext(draft, true)
           draftContext(draft)
         }
+        official = review?.kind === 'reply' && !!review.can_teacher_reply
         const p = review ?? draft?.payload
         const template =
           target_kind === 'course'
             ? t('academic.editor.courseTemplate')
             : t('academic.editor.mentorTemplate')
         v.set({
-          assessments: options('academic.assessment.methods.', methods),
-          hasAssessment: !!review?.assessment_method,
+          assessments: [{ value: 'none', label: t('academic.grade.scales.none') }, ...options('academic.assessment.methods.', methods)],
+          canRepublish: !!review?.can_republish,
           isCourse: target_kind === 'course' && !isReply(),
           kind: review?.kind || draft?.kind || base().kind,
-          official: !!review?.teacher_reply,
+          official,
           withdrawn: review?.state === 'withdrawn',
           scales: options('academic.grade.scales.', [
             'none',
@@ -364,7 +385,7 @@ Page(
           binary: options('academic.grade.two.', ['pass', 'fail']),
         })
         v.fill({
-          assessment: p?.assessment_method || '',
+          assessment: p?.assessment_method || 'none',
           scale: p?.grade?.scale || 'none',
           score: p?.grade && 'value' in p.grade ? String(p.grade.value) : '',
         })
@@ -391,6 +412,10 @@ Page(
           if (data.target_id && data.target_id !== target_id)
             throw new HttpError(404, 'not_found')
           composer = data
+          if (!draft) v.set({
+            context: v.query.name || target_id,
+            drafts: data.draft_ids?.length ?? 0,
+          })
           v.set({
             ineligible: data.eligible === false,
             prefilled: !draft && !!data.enrolled_term_id,
@@ -429,10 +454,11 @@ Page(
             ...Object.fromEntries(dimensions.map((k) => [k, String(p?.ratings?.[k] ?? '')])),
           },
           {
-            signed: !!p?.signed,
+            signed: official || !!p?.signed,
             ...Object.fromEntries(prefillTeachers.map((id) => [id, true])),
           },
         )
+        if (composer?.enrolled_term_id) enrollmentFor(prefillTerm, p?.enrollment_status)
         v.set({ edit: !!review, dimensions })
         writable = true
       },
@@ -448,6 +474,7 @@ Page(
         v.set({ teachers: teachersFor(v.form.term) })
       },
       term() {
+        enrollmentFor(v.form.term)
         v.set({ teachers: teachersFor(v.form.term) })
         v.fill({}, Object.fromEntries(composer!.teachers.map(({ id }) => [id, false])))
       },
@@ -457,6 +484,7 @@ Page(
       async save() {
         if (!writable || review || conflict || session.principal?.closure_effective_at) return
         await save()
+        v.saved()
         v.done('academic.editor.draftSaved')
       },
       async publish({ mode }) {
@@ -487,6 +515,15 @@ Page(
             ))
         )
           throw new HttpError(422, 'invalid')
+        const missing = dimensions.filter((k) => !ratings?.[k])
+        if (target_kind === 'course' && !isReply() && (missing.length || !term_id)) {
+          const items = [
+            ...(!term_id ? [t('academic.editor.term')] : []),
+            ...missing.map((key) => t('academic.ratings.' + key + '.label')),
+          ]
+          v.set({ missing: t('academic.editor.missing', { items: items.join(', ') }) }, () =>
+            v.scroll.revealAnchor(!term_id ? 'term' : 'rating-' + missing[0], -100))
+        } else v.set({ missing: '' })
         if (
           target_kind === 'course' &&
           !isReply() &&
@@ -499,31 +536,38 @@ Page(
         const fields = {
           title,
           body,
-          grade,
-          assessment_method,
+          ...(grade ? { grade } : review && target_kind === 'course' && !isReply() ? { clear_grade: true } : {}),
+          ...(assessment_method ? { assessment_method } : review && target_kind === 'course' && !isReply() ? { clear_assessment: true } : {}),
           ratings: ratings as Schema['NewReview']['ratings'],
           signed,
         }
-        if (review?.state === 'withdrawn') {
-          await api().POST('/api/v1/reviews/{short_code}/actions', {
-            signal: v.signal,
-            params: { path: { short_code: review.short_code }, ...mutation() },
-            body: {
-              action: mode === 'save' ? 'save_withdrawn' : 'republish',
+        const saveWithdrawal = review?.state === 'withdrawn' && mode === 'save'
+        if (review?.state === 'withdrawn' && !saveWithdrawal && !review.can_republish)
+          return v.done('error.conflict')
+        if (review) {
+          const path = { short_code: review.short_code }
+          const expected_revision = review.revision
+          if (review.state === 'withdrawn') {
+            const body: Schema['ReviewAction'] = {
+              action: saveWithdrawal ? 'save_withdrawn' : 'republish',
               input: fields,
-              expected_revision: review.revision,
-            },
-          })
-        } else if (review)
-          await api().PATCH('/api/v1/reviews/{short_code}', {
-            signal: v.signal,
-            params: { path: { short_code: review.short_code } },
-            body: { ...fields, expected_revision: review.revision },
-          })
-        else if (draft) {
+              expected_revision,
+            }
+            await publish([path, body], (params) => api().POST('/api/v1/reviews/{short_code}/actions', {
+              signal: v.signal, params: { path, ...params }, body,
+            }))
+          } else {
+            await api().PATCH('/api/v1/reviews/{short_code}', {
+              signal: v.signal,
+              params: { path },
+              body: { ...fields, expected_revision },
+            })
+          }
+        } else if (draft) {
+          const serialized = JSON.stringify(payload())
           if (
             !publication ||
-            publication.payload !== JSON.stringify(payload()) ||
+            publication.payload !== serialized ||
             publication.id !== draft.id ||
             publication.revision !== draft.revision
           ) {
@@ -532,14 +576,13 @@ Page(
             publication = {
               id: saved.id,
               revision: saved.revision,
-              payload: JSON.stringify(payload()),
+              payload: serialized,
             }
           }
           const { id, revision } = publication
-          await publish(publication, (params) => api().POST('/api/v1/me/review-drafts/{id}/publish', {
-            signal: v.signal,
-            params: { path: { id }, ...params },
-            body: { expected_revision: revision },
+          const body = { expected_revision: revision }
+          await publish([id, body], (params) => api().POST('/api/v1/me/review-drafts/{id}/publish', {
+            signal: v.signal, params: { path: { id }, ...params }, body,
           }))
         } else {
           const body = { ...base(), ...fields, enrollment_status, teacher_ids, term_id }
@@ -548,8 +591,9 @@ Page(
           }))
         }
         writable = false
+        v.saved()
         v.back()
       },
     }
-  }, { initial }),
+  }, { initial, keepDraft: true }),
 )

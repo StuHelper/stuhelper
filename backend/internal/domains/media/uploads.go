@@ -250,7 +250,7 @@ func (e *Extension) storeProfileAvatar(ctx context.Context, a *app.API, userID, 
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp(dir, "avatar-*")
+	f, err := objectstore.CreateStagingTemp(dir, "avatar-*")
 	if err != nil {
 		return "", err
 	}
@@ -388,7 +388,7 @@ func (e *Extension) append(ctx context.Context, a *app.API, opID string, in *chu
 		if err != nil {
 			var problem *app.Problem
 			terminal := errors.As(err, &problem) && problem.Status < 500
-			if !completing && !terminal {
+			if (!completing || errors.Is(err, errStorageWrite)) && !terminal {
 				restored, restoreErr := restoreChunk(cleanup, pool, u.ID, in.Offset, dirty)
 				if restoreErr != nil {
 					err = errors.Join(err, restoreErr)

@@ -268,3 +268,27 @@ html, body, .ant-typography, .ant-btn, .ant-input, .ant-select, .ant-table, .ant
     scroll-behavior: auto !important;
   }
 }
+
+/* Text over tinted surfaces uses foreground contrast independently of button fills. */
+html .ant-btn.ant-btn-link:not(.ant-btn-dangerous):enabled,
+html .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+html .ant-select .ant-select-selection-item,
+html .ant-statistic .ant-statistic-title {
+  color: var(--foreground);
+}
+
+.ant-btn.ant-btn-link:not(.ant-btn-dangerous):enabled {
+  text-decoration: underline;
+  text-decoration-color: var(--primary);
+  text-underline-offset: 3px;
+}
+
+html .ant-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 600;
+  text-shadow: none;
+}
+
+.credits-field .ant-space-item {
+  min-width: 0;
+  max-width: 100%;
+}

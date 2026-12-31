@@ -104,5 +104,14 @@ export function setTheme(theme: string) {
   if (!['light', 'dark', 'system'].includes(theme)) return
   wx.setStorageSync('theme', theme)
   ui.theme = theme
+  updateStatusBar()
   listeners.forEach((fn) => fn())
+}
+
+export function updateStatusBar(system = wx.getAppBaseInfo?.().theme) {
+  const dark = (ui.theme === 'system' ? system : ui.theme) === 'dark'
+  wx.setNavigationBarColor?.({
+    frontColor: dark ? '#ffffff' : '#000000',
+    backgroundColor: dark ? '#141416' : '#ffffff',
+  })
 }

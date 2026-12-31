@@ -53,19 +53,24 @@ class _TicketsState extends State<_Tickets> {
       return;
     }
     composing = true;
-    final epoch = s.accountGeneration;
+    final owner = (s.sessionEpoch, s.http.principal, s.accountGeneration);
+    bool sameOwner() =>
+        s.member &&
+        !s.closing &&
+        owner == (s.sessionEpoch, s.http.principal, s.accountGeneration);
     try {
       final ticket = await _message(context, correction: correction);
       if (!mounted ||
           ticket == null ||
-          epoch != s.accountGeneration ||
-          !s.member ||
+          !sameOwner() ||
           !s.foreground.value ||
           !context.allowed('feedbackDetail')) {
         return;
       }
       await context.push<void>(context.route('feedbackDetail', {'id': ticket}));
-      if (mounted && epoch == s.accountGeneration) setState(() => generation++);
+      if (mounted && sameOwner()) {
+        setState(() => generation++);
+      }
     } finally {
       composing = false;
     }
@@ -180,6 +185,7 @@ Future<String?> _message(
   context: c,
   useSafeArea: true,
   isScrollControlled: true,
+  enableDrag: false,
   builder: (_) => _Message(ticket: id, correction: correction),
 );
 
@@ -201,7 +207,26 @@ class _MessageState extends State<_Message> {
   var category = CreateFeedbackTicketRequestCategory.general;
   PreviewCancellation? upload;
   double? progress;
-  bool sending = false, initialized = false;
+  bool sending = false, initialized = false, closed = false, confirming = false;
+  bool get dirty =>
+      subject.text.isNotEmpty ||
+      body.text.isNotEmpty ||
+      files.isNotEmpty ||
+      category != CreateFeedbackTicketRequestCategory.general ||
+      upload != null;
+  Future<void> leave() async {
+    if (sending || confirming) return;
+    confirming = true;
+    try {
+      if (dirty && !await confirm(context, 'common.leaveUnsaved')) return;
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
+    } finally {
+      confirming = false;
+    }
+  }
+
   bool get active =>
       mounted &&
       session.foreground.value &&
@@ -211,6 +236,7 @@ class _MessageState extends State<_Message> {
       session.capabilities.contains('feedback');
   bool get valid =>
       active &&
+      !closed &&
       upload == null &&
       !sending &&
       body.text.trim().isNotEmpty &&
@@ -265,7 +291,10 @@ class _MessageState extends State<_Message> {
     final op = PreviewCancellation();
     setState(() => upload = op);
     try {
-      final file = await session.picker.pick(image: image);
+      final file = await session.runSystemPicker(
+        () => session.picker.pick(image: image),
+        cancel: op.cancelToken,
+      );
       if (!active || !op.active || file == null) return;
       if (file.size < 1 || file.name.isEmpty) throw const FormatException();
       final asset = await session.http.upload(
@@ -335,8 +364,7 @@ class _MessageState extends State<_Message> {
     } catch (error) {
       if (!mounted || !active) return;
       if (id == null || statusOf(error) != 409) rethrow;
-      context.toast('error.conflict');
-      Navigator.of(context).pop(id);
+      setState(() => closed = true);
     } finally {
       if (mounted) setState(() => sending = false);
     }
@@ -352,7 +380,10 @@ class _MessageState extends State<_Message> {
     }
     final create = widget.ticket == null;
     return PopScope(
-      canPop: !sending,
+      canPop: !sending && !dirty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) unawaited(leave());
+      },
       child: SingleChildScrollView(
         padding: EdgeInsetsDirectional.fromSTEB(
           16,
@@ -368,9 +399,10 @@ class _MessageState extends State<_Message> {
             trailing: IconButton(
               icon: const ShIcon(ShIconName.x),
               tooltip: c.tr('common.cancel'),
-              onPressed: sending ? null : () => Navigator.of(c).pop(),
+              onPressed: sending ? null : leave,
             ),
           ),
+          if (closed) Text(c.tr('error.conflict')),
           if (create) ...[
             Choice(
               c.tr('feedback.category'),
@@ -396,6 +428,7 @@ class _MessageState extends State<_Message> {
           ],
           TextFormField(
             controller: body,
+            readOnly: closed,
             minLines: 4,
             maxLines: 10,
             maxLength: 20000,
@@ -425,7 +458,7 @@ class _MessageState extends State<_Message> {
               onPressed: upload!.cancel,
               child: Text(c.tr('common.cancel')),
             ),
-          ] else
+          ] else if (!closed)
             Wrap(
               children: [
                 Run(

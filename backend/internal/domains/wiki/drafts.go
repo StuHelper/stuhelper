@@ -287,7 +287,7 @@ func (r routes) saveDraft(ctx context.Context, in *saveDraftInput) (*output[Wiki
 		if err != nil {
 			return err
 		}
-		if b.Rebase != "" && b.Rebase != p.ActiveRevisionID {
+		if b.Rebase != "" && !strings.EqualFold(b.Rebase, p.ActiveRevisionID) {
 			return changed("base_changed")
 		}
 		if err = activate(ctx, tx, p, doc); err != nil {

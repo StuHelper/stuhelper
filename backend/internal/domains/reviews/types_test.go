@@ -35,3 +35,19 @@ func TestReviewValidation(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestExplicitGradeAndAssessmentClear(t *testing.T) {
+	r := Review{Grade: &Grade{Scale: "percent", Value: float64(87)}, AssessmentMethod: "mixed"}
+	if err := r.apply(EditReview{}); err != nil || r.Grade == nil || r.AssessmentMethod == "" {
+		t.Fatal("omission should preserve values", err)
+	}
+	if err := r.apply(EditReview{Grade: r.Grade, ClearGrade: true}); err != ErrInvalid {
+		t.Fatal(err)
+	}
+	if err := r.apply(EditReview{AssessmentMethod: &r.AssessmentMethod, ClearAssessment: true}); err != ErrInvalid {
+		t.Fatal(err)
+	}
+	if err := r.apply(EditReview{ClearGrade: true, ClearAssessment: true}); err != nil || r.Grade != nil || r.AssessmentMethod != "" {
+		t.Fatal(r, err)
+	}
+}

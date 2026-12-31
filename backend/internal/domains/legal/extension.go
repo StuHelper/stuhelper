@@ -342,6 +342,8 @@ func (e *Extension) Register(a *app.API) {
 				st.StartedAt = &started
 				st.AvailableAt = &avail
 			}
+		} else if !errors.Is(aerr, pgx.ErrNoRows) {
+			return nil, app.ResourceError(aerr)
 		}
 		return reply(st, nil)
 	})
@@ -395,6 +397,7 @@ func (e *Extension) Register(a *app.API) {
 				RequireReread:   doc.RereadVersion != "",
 				RereadVersion:   doc.RereadVersion,
 				MinReadSeconds:  minReadSec,
+				Confirmed:       doc.Confirmed,
 				StartedAt:       &started,
 				AvailableAt:     &avail,
 			}
@@ -543,7 +546,7 @@ func (e *Extension) Register(a *app.API) {
 
 	app.Register(a, op("POST", adminBase+"/documents/{slug}/versions", "createAdminLegalDraft"), adminPolicy, func(ctx context.Context, in *struct {
 		Slug string `path:"slug" pattern:"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"`
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Version       string                   `json:"version" minLength:"1" maxLength:"64"`
 			RequireReread bool                     `json:"require_reread,omitempty"`

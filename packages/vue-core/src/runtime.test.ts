@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { deferred } from '../../test-utils/deferred'
 import { useI18n } from 'vue-i18n'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, watch } from 'vue'
 import { onlineManager } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
 import { DenialCancellation, HttpError, purgeQueryCache } from '@stuhelper/client-core'
@@ -752,12 +752,13 @@ it('clears stale 403 authError when queryKey changes to a disabled query', async
 describe('useScopedMutation idempotency retry reuse', () => {
   function mountMutation<T extends MutationInput>(
     run: (http: ReturnType<typeof useRuntime>['http'], input: T, key: string) => Promise<void>,
+    options?: Parameters<typeof useScopedMutation<T>>[1],
   ) {
     let runtime!: ReturnType<typeof useRuntime>
     let mut!: ReturnType<typeof useScopedMutation<T>>
     const root = defineComponent(() => {
       runtime = useRuntime()
-      mut = useScopedMutation(run)
+      mut = useScopedMutation(run, options)
       return () => h('div')
     })
     const app = createShell(
@@ -769,6 +770,181 @@ describe('useScopedMutation idempotency retry reuse', () => {
     app.mount(document.createElement('div'))
     return { runtime, mut, unmount: () => app.unmount() }
   }
+
+  it.each([false, true])('never executes queued writes or callbacks after session clear (synchronous reset %s)', async (reset) => {
+    const run = vi.fn(async () => {})
+    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() }
+    const ctx = mountMutation<void>(run)
+    const stop = reset ? watch(ctx.runtime.sessionEpoch, () => ctx.mut.reset(), { flush: 'sync' }) : undefined
+    try {
+      const first = ctx.mut.mutateAsync(undefined, callbacks)
+      ctx.mut.mutate(undefined, callbacks)
+      const last = ctx.mut.mutateAsync(undefined, callbacks)
+      ctx.runtime.clearSession(false)
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+      await expect(last).rejects.toMatchObject({ name: 'AbortError' })
+      expect(run).not.toHaveBeenCalled()
+      for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled()
+      await ctx.mut.mutateAsync(undefined, callbacks)
+      expect(run).toHaveBeenCalledOnce()
+      expect(callbacks.onSuccess).toHaveBeenCalledOnce()
+      expect(callbacks.onSettled).toHaveBeenCalledOnce()
+      expect(callbacks.onError).not.toHaveBeenCalled()
+    } finally {
+      stop?.()
+      ctx.unmount()
+    }
+  })
+
+  it('does not rebind a detached write to the next session or consume its invocation', async () => {
+    const seen: string[] = []
+    const ctx = mountMutation<string>(async (_, id) => { seen.push(id) })
+    try {
+      const first = ctx.mut.mutateAsync('old')
+      ctx.mut.reset()
+      ctx.runtime.clearSession(false)
+      const next = ctx.mut.mutateAsync('new')
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+      await next
+      expect(seen).toEqual(['new'])
+    } finally { ctx.unmount() }
+  })
+
+  it.each(['success', 'error'])('suppresses per-call callbacks on a late %s', async (outcome) => {
+    const started = deferred<void>()
+    const finish = deferred<void>()
+    const ctx = mountMutation<void>(async () => {
+      started.resolve()
+      return finish.promise
+    })
+    const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onSettled: vi.fn() }
+    try {
+      const result = ctx.mut.mutateAsync(undefined, callbacks)
+      await started.promise
+      ctx.runtime.clearSession(false)
+      if (outcome === 'success') finish.resolve()
+      else finish.reject(new Error('late'))
+      await expect(result).rejects.toBeDefined()
+      for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled()
+    } finally { ctx.unmount() }
+  })
+
+  it('captures independent JSON snapshots and passes the public variables to callbacks', async () => {
+    const seen: number[] = []
+    const ctx = mountMutation<{ nested: { value: number } }>(async (_, input) => {
+      seen.push(input.nested.value)
+    })
+    const input = ref({ nested: { value: 1 } })
+    const success = vi.fn()
+    const settled = vi.fn()
+    try {
+      const first = ctx.mut.mutateAsync(input.value)
+      input.value.nested.value++
+      const next = ctx.mut.mutateAsync(input.value, { onSuccess: success, onSettled: settled })
+      input.value.nested.value++
+      await Promise.all([first, next])
+      expect(seen).toEqual([1, 2])
+      expect(ctx.mut.variables.value).toEqual({ nested: { value: 2 } })
+      expect(success.mock.calls[0][1]).toEqual(ctx.mut.variables.value)
+      expect(settled.mock.calls[0][2]).toEqual(ctx.mut.variables.value)
+    } finally { ctx.unmount() }
+  })
+
+  it.each([[0, true], [408, true], [409, false], [429, false], [503, true], ['abort', false]] as const)(
+    'classifies %s consistently for manual retries', async (status, reuse) => {
+      const keys: string[] = []
+      const ctx = mountMutation<string>(async (_, _input, key) => {
+        keys.push(key)
+        if (keys.length === 1)
+          throw status === 'abort' ? new DOMException('Cancelled', 'AbortError') : new HttpError(status, 'failed')
+      })
+      try {
+        await expect(ctx.mut.mutateAsync('one')).rejects.toBeDefined()
+        await ctx.mut.mutateAsync('one')
+        expect(keys[0] === keys[1]).toBe(reuse)
+      } finally { ctx.unmount() }
+    },
+  )
+
+  it('binds sensitive closure retries to a non-secret edit revision', async () => {
+    let revision = 0
+    const keys: string[] = []
+    const ctx = mountMutation<void>(async (_http, _input, key) => {
+      keys.push(key)
+      throw new HttpError(408, 'timeout')
+    }, { sensitive: true, retryIdentity: () => revision })
+    try {
+      await expect(ctx.mut.mutateAsync()).rejects.toMatchObject({ status: 408 })
+      await expect(ctx.mut.mutateAsync()).rejects.toMatchObject({ status: 408 })
+      revision++
+      await expect(ctx.mut.mutateAsync()).rejects.toMatchObject({ status: 408 })
+      expect(keys[0]).toBe(keys[1])
+      expect(keys[1]).not.toBe(keys[2])
+      expect(ctx.mut.variables.value).toBeUndefined()
+    } finally { ctx.unmount() }
+  })
+
+  it('uses fresh keys for unversioned void closures without caching secrets in MutationCache', async () => {
+    let reason = 'private-first'
+    const keys: string[] = []
+    const ctx = mountMutation<void>(async (http, _input, key) => {
+      await http.api().PUT('/api/v1/admin/policies/{key}', {
+        params: { path: { key: 'one' }, header: { 'Idempotency-Key': key } },
+        body: { expected_revision: 1, reason, value: true },
+      })
+    }, { sensitive: true })
+    vi.stubGlobal('fetch', async (request: Request) => {
+      keys.push(request.headers.get('Idempotency-Key')!)
+      throw new TypeError('network')
+    })
+    const send = async () => {
+      await expect(ctx.mut.mutateAsync()).rejects.toThrow('network')
+      for (const mutation of ctx.runtime.client.getMutationCache().getAll())
+        expect(JSON.stringify(mutation.state)).not.toContain('private-')
+    }
+    try {
+      await send()
+      reason = 'private-edited'
+      await send()
+      expect(keys[0]).toBeTruthy()
+      expect(keys[1]).not.toBe(keys[0])
+    } finally {
+      ctx.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not let a late unhandled denial purge the new session', async () => {
+    const started = deferred<void>()
+    const finish = deferred<void>()
+    const ctx = mountMutation<string>(async () => {
+      started.resolve()
+      return finish.promise
+    })
+    try {
+      const result = ctx.mut.mutateAsync('old')
+      await started.promise
+      expect(ctx.mut.variables.value).toBe('old')
+      ctx.runtime.clearSession(false)
+      ctx.runtime.client.setQueryData(['next'], 'new')
+      finish.reject(new HttpError(403, 'forbidden'))
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' })
+      expect(ctx.runtime.client.getQueryData(['next'])).toBe('new')
+      expect(ctx.mut.variables.value).toBeUndefined()
+    } finally { ctx.unmount() }
+  })
+
+  it('checks the session again between success and settled callbacks', async () => {
+    const ctx = mountMutation<string>(async () => {})
+    const settled = vi.fn()
+    try {
+      await ctx.mut.mutateAsync('ok', {
+        onSuccess: () => ctx.runtime.clearSession(false),
+        onSettled: settled,
+      })
+      expect(settled).not.toHaveBeenCalled()
+    } finally { ctx.unmount() }
+  })
 
   it.each(['network', '503'])(
     'reuses the write key after a concurrent preview denial and %s',
@@ -1170,8 +1346,14 @@ describe('runtime boundaries', () => {
         expect(rt.http.cache.size).toBe(0)
         expect(rt.client.getQueryCache().getAll().every((q) => q.state.data === undefined)).toBe(true)
         expect(batch.direct.error.value).toBeInstanceOf(HttpError)
-        expect(batch.directory.error.value).toBeInstanceOf(DenialCancellation)
-        expect(batch.ordinary.error.value).toBeInstanceOf(DenialCancellation)
+        expect(batch.directory.cancellation.value).toBeInstanceOf(DenialCancellation)
+        expect(batch.ordinary.cancellation.value).toBeInstanceOf(DenialCancellation)
+        for (const sibling of [batch.directory, batch.ordinary]) {
+          expect(sibling.error.value).toBeUndefined()
+          expect(sibling.isError.value).toBe(false)
+          expect(rt.client.getQueryState(sibling.queryKey.value)?.error).toBe(sibling.cancellation.value)
+        }
+        expect(batch.direct.isError.value).toBe(true)
         const key = batch.directory.queryKey.value
         expect(key[2]).toEqual({ principal: user.id, locale: 'zh-CN' })
         expect(batch.counts()).toEqual({ schools: 1, reads: 1, checks: 1 })
@@ -1181,7 +1363,7 @@ describe('runtime boundaries', () => {
         expect(batch.counts()).toEqual({ schools: 2, reads: 1, checks: 1 })
         expect(batch.adjacent).toHaveBeenCalledOnce()
         expect(batch.optOut).toHaveBeenCalledOnce()
-        expect(batch.ordinary.error.value).toBeInstanceOf(DenialCancellation)
+        expect(batch.ordinary.cancellation.value).toBeInstanceOf(DenialCancellation)
         await rt.router.replace('/?school=east')
         expect(batch.directory.queryKey.value).toEqual(key)
         expect(batch.counts().schools).toBe(2)
@@ -1231,7 +1413,7 @@ describe('runtime boundaries', () => {
             batch.visible.value = true
             batch.args.value = 0
             await nextTick()
-            expect(batch.directory.error.value).toBeInstanceOf(DenialCancellation)
+            expect(batch.directory.cancellation.value).toBeInstanceOf(DenialCancellation)
           }
         } finally {
           batch.close()
@@ -1275,7 +1457,7 @@ describe('runtime boundaries', () => {
         await writer.write(new TextEncoder().encode(JSON.stringify({ ...user, id: 'superseded' })))
         await expect(batch.rt.http.preview('/api/v1/groups/images/abc', new AbortController().signal))
           .rejects.toMatchObject({ status: 403 })
-        await writer.close()
+        await expect(writer.closed).rejects.toMatchObject({ name: 'AbortError' })
         await vi.waitFor(() => expect(batch.counts().checks).toBe(2))
         expect(batch.rt.principal.value?.id).toBe(user.id)
         expect(batch.counts().schools).toBe(2)
@@ -2001,7 +2183,7 @@ it('preserves a saved locale on transient failure, restores direction and allows
 })
 
 it('rebinds a mounted binary preview after revocation, retry and URL changes', async () => {
-  const url = ref('/api/v1/resources/1234567890/files/abc/preview')
+  const url = ref('/api/v1/admin/resources/versions/1234567890/files/abc/preview')
   const first = deferred<Blob>()
   let rt!: ReturnType<typeof useRuntime>
   let preview!: ReturnType<typeof useBinaryPreview>
@@ -2031,7 +2213,7 @@ it('rebinds a mounted binary preview after revocation, retry and URL changes', a
     expect(preview.text.value).toBe('retry')
     rt.http.clear()
     expect(preview.text.value).toBe('')
-    url.value = '/api/v1/resources/1234567890/files/def/preview'
+    url.value = '/api/v1/admin/resources/versions/1234567890/files/def/preview'
     await vi.waitFor(() => expect(preview.text.value).toBe('changed'))
     url.value = ''
     await preview.load()
@@ -2679,4 +2861,28 @@ it('preserves newer uncertain Idempotency-Key when an older pre-reset mutation s
       app.unmount()
     }
   }
+})
+
+it('aborts the active challenge panel on shell unmount even when its handler never settles', async () => {
+  const opened = deferred<AbortSignal>()
+  const page = defineComponent(() => () => h('div'))
+  const app = createShell(page, [{ path: '/', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': {} }, { extensions: [{
+      id: 'guard',
+      guardChallengeHandler: async (_, ctx) => {
+        opened.resolve(ctx!.signal)
+        return new Promise(() => {})
+      },
+    }] })
+  vi.stubGlobal('fetch', async () =>
+    new Response(null, { status: 403, headers: { 'X-Guard-Challenge': 'mode=member' } }))
+  app.mount(document.createElement('div'))
+  try {
+    const pending = app.runWithContext(() => useRuntime().http.api().GET('/api/v1/schools'))
+    const signal = await opened.promise
+    expect(signal.aborted).toBe(false)
+    app.unmount()
+    expect(signal.aborted).toBe(true)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+  } finally { vi.unstubAllGlobals() }
 })

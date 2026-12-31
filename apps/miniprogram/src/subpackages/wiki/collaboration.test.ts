@@ -673,3 +673,18 @@ it.each(['draft', 'revision', 'unsaved'])('resolves a newly referenced live imag
   )
   binding.onUnload()
 })
+
+it('E07-020 restores an unsaved wiki edit only after checking editing rights again', async () => {
+  const { binding, fill, perform, clearViews } = await mount('wikiEditor', {}, () => undefined)
+  fill({ title: 'Unpublished', markdown: 'Original markdown' })
+  await perform('edited')
+  binding.onHide()
+  clearViews('background')
+  const { session } = await import('../../runtime/session')
+  session.foreground = true
+  binding.onShow()
+  await vi.waitFor(() => expect(binding.context?.form.markdown).toBe('Original markdown'))
+  expect(binding.context?.form.title).toBe('Unpublished')
+  binding.onUnload()
+  expect(binding.draft).toBeUndefined()
+})

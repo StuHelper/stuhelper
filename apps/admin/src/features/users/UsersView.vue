@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { retryPages } from '../../shared/editing'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -129,13 +130,23 @@ const columns = computed(() => [
   { key: 'actions', title: t('page.common.operation') },
 ])
 
-const sessionColumns = computed(() => [
-  { dataIndex: 'client_kind', title: t('users.clientKind') },
-  { dataIndex: 'device_label', title: t('users.device') },
-  { key: 'created_at', title: t('users.sessionCreatedAt') },
-  { key: 'expires_at', title: t('users.sessionExpiresAt') },
-  { key: 'actions', title: t('page.common.operation') },
-])
+const revoking = computed(() => revokeOne.isPending.value || revokeAll.isPending.value)
+const canRevoke = computed(() => canManageSessions.value && !revoking.value &&
+  !sessions.error.value && !!sessions.data.value?.length && (!!principal.value?.is_super_admin || !!reason.value.trim()))
+const sessionTime = (date: string) => format.value.dateTime(date, { dateStyle: 'medium', timeStyle: 'medium' })
+const sessionLabel = (item: Schema['AdminUserSession'], index: number) =>
+  ['#' + (index + 1), item.client_kind, item.device_label || t('page.common.notProvided'), sessionTime(item.created_at)].join(' · ')
+function revoke(index?: number) {
+  if (!canRevoke.value || !sessions.data.value || !detail.data.value) return
+  const input = { userId: selectedId.value, reason: reason.value.trim() || undefined }
+  const item = index != null ? sessions.data.value[index] : undefined
+  const done = () => { if (selectedId.value === input.userId) reason.value = '' }
+  if (index == null) {
+    revokeAll.mutate(input, { onSuccess: done })
+  } else if (item) {
+    revokeOne.mutate({ ...input, sessionId: item.id }, { onSuccess: done })
+  }
+}
 
 const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
 </script>
@@ -165,7 +176,7 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
       :error="pages.error.value ? errorCode(pages.error.value) : ''"
       :empty="!rows.length"
       retain-rows
-      @retry="pages.refetch()"
+      @retry="retryPages(pages)"
     >
       <Table
         :columns="columns"
@@ -209,7 +220,7 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
       :open="!!selectedId"
       :title="detail.data.value ? `@${detail.data.value.username}` : t('users.detailTitle')"
       :width="640"
-      @close="selectedId = ''"
+      @close="!revoking && (selectedId = '')"
     >
       <LoadState
         :status="detail.error.value ? 'error' : detail.data.value ? 'ready' : 'loading'"
@@ -240,7 +251,9 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
             </DescriptionsItem>
           </Descriptions>
 
-          <template v-if="canReadSessions">
+          <LoadState v-if="canReadSessions"
+            :status="sessions.error.value ? 'error' : sessions.isPending.value ? 'loading' : 'ready'"
+            :empty="!sessions.data.value?.length" :error="errorCode(sessions.error.value)" @retry="sessions.refetch()">
             <div class="flex items-center justify-between">
               <h3 class="m-0 text-base font-semibold">{{ t('users.sessionsTitle') }}</h3>
               <Button
@@ -248,8 +261,8 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
                 danger
                 size="small"
                 :loading="revokeAll.isPending.value"
-                :disabled="!principal?.is_super_admin && !reason.trim()"
-                @click="revokeAll.mutate({ userId: selectedId, reason: reason.trim() || undefined })"
+                :disabled="!canRevoke"
+                @click="revoke()"
               >
                 {{ t('users.revokeAllSessions') }}
               </Button>
@@ -260,40 +273,14 @@ const statuses: UserItem['status'][] = ['active', 'closing', 'disabled']
               type="error"
               :message="errorText(revokeOne.error.value ?? revokeAll.error.value)"
             />
-            <Table
-              :columns="sessionColumns"
-              :data-source="sessions.data.value ?? []"
-              row-key="id"
-              :pagination="false"
-              size="small"
-            >
-              <template #bodyCell="{ column, record }">
-                <template v-if="column.key === 'created_at'">
-                  {{ record.created_at ? format.dateTime(record.created_at) : '—' }}
-                </template>
-                <template v-else-if="column.key === 'expires_at'">
-                  {{ record.expires_at ? format.dateTime(record.expires_at) : '—' }}
-                </template>
-                <Button
-                  v-else-if="column.key === 'actions' && canManageSessions"
-                  danger
-                  type="link"
-                  size="small"
-                  :loading="revokeOne.isPending.value"
-                  :disabled="!principal?.is_super_admin && !reason.trim()"
-                  @click="
-                    revokeOne.mutate({
-                      userId: selectedId,
-                      sessionId: record.id,
-                      reason: reason.trim() || undefined,
-                    })
-                  "
-                >
-                  {{ t('users.revokeSession') }}
-                </Button>
-              </template>
-            </Table>
-          </template>
+            <div v-for="(item, index) in sessions.data.value" :key="item.id" class="grid gap-2 rounded-lg border p-3 [overflow-wrap:anywhere]">
+              <strong>{{ sessionLabel(item, index) }}</strong>
+              <div>{{ t('users.sessionExpiresAt') }} · {{ sessionTime(item.expires_at) }}</div>
+              <Button v-if="canManageSessions" danger size="small" :disabled="!canRevoke" @click="revoke(index)">
+                {{ t('users.revokeSession') }}
+              </Button>
+            </div>
+          </LoadState>
         </div>
       </LoadState>
     </Drawer>

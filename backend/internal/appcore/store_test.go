@@ -118,6 +118,12 @@ func TestStore(t *testing.T) {
 	if p := read("east"); p.Configured != nil || p.Revision != 0 {
 		t.Fatal(p)
 	}
+	if _, err = writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "missing-school", Change: Change{Value: "flagged", School: "absent", Reason: "invalid scope"}}); err == nil {
+		t.Fatal("policy for a missing school was accepted")
+	}
+	if _, err = owner.Exec(ctx, "INSERT INTO core.schools(slug,name) VALUES('east','East')"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = writer.Update(ctx, UpdateOptions{Actor: actor, Key: key, Idempotency: "school-key", Change: Change{Value: "flagged", School: "east", Reason: "override"}, RequireReason: true}); err != nil {
 		t.Fatal(err)
 	}

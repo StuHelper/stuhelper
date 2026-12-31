@@ -101,6 +101,14 @@ extension CampusContext on BuildContext {
     }
   }
 
+  void finishPage([String? fallback]) {
+    if (canPop()) {
+      pop();
+    } else {
+      go(fallback ?? '/campus');
+    }
+  }
+
   void toast(String key) => ScaffoldMessenger.of(this)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(tr(key))));
@@ -176,7 +184,7 @@ class _RunState extends State<Run> {
 
   @override
   void dispose() {
-    unawaited(_export?.cancel());
+    if (_export?.inSystemPicker != true) unawaited(_export?.cancel());
     super.dispose();
   }
 
@@ -184,25 +192,50 @@ class _RunState extends State<Run> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (widget.exportAction != null && !TickerMode.valuesOf(context).enabled) {
-      unawaited(_export?.cancel());
+      if (_export?.inSystemPicker != true) unawaited(_export?.cancel());
     }
   }
 
   bool busy = false;
   Future<void> run() async {
     if (busy) return;
+    final panel = context.findAncestorStateOfType<_EditingPanelState>();
+    if (panel != null && !panel.start()) return;
     setState(() => busy = true);
     try {
       final export = widget.exportAction;
       if (export == null) {
         await NativeRouteBody.run(context, widget.action!);
       } else {
-        final intent = _export = UserExport();
+        final s = context.session;
+        final owner = (
+          s.sessionEpoch,
+          s.http.principal,
+          s.schoolEpoch,
+          s.denialEpoch,
+        );
+        final route = ModalRoute.of(context);
+        bool valid() =>
+            s.member &&
+            !s.closing &&
+            route?.isActive != false &&
+            owner ==
+                (s.sessionEpoch, s.http.principal, s.schoolEpoch, s.denialEpoch);
+        final intent = _export = UserExport(
+          runSystemPicker: (open) =>
+              s.runSystemPicker<void>(open, waitForForeground: false),
+          authorizeSave: () async {
+            if (!valid()) return false;
+            if (!s.foreground.value && !await s.awaitForeground()) return false;
+            return valid() && s.foreground.value;
+          },
+        );
         await NativeRouteBody.run(context, () => export(intent));
       }
     } catch (e) {
       if (mounted) context.toast(problemKey(e));
     } finally {
+      panel?.finish();
       _export = null;
       if (mounted) setState(() => busy = false);
     }
@@ -278,8 +311,8 @@ class _RunState extends State<Run> {
           style: TextButton.styleFrom(
             foregroundColor: widget.color ?? context.secondary,
             minimumSize: widget.compact
-                ? const Size(28, 22)
-                : const Size(40, 40),
+                ? const Size(44, 44)
+                : const Size(48, 48),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             padding: widget.compact
                 ? EdgeInsets.zero
@@ -336,6 +369,7 @@ class _LoadState<T> extends State<Load<T>> {
   Future<T>? future;
   int? authorization;
   bool protect = false;
+
   Future<T> start() {
     final route = context.findAncestorWidgetOfExactType<NativeRouteBody>();
     protect = widget.protectedContent ?? route?.protectedContent ?? false;
@@ -349,11 +383,7 @@ class _LoadState<T> extends State<Load<T>> {
   }
 
   void refresh() {
-    if (mounted) {
-      setState(() {
-        future = null;
-      });
-    }
+    if (mounted) setState(() => future = null);
   }
 
   @override
@@ -416,7 +446,10 @@ class _LoadState<T> extends State<Load<T>> {
         builder: (c, _, _) {
           if (authorization != context.session.denialEpoch) {
             return wrap(
-              TextButton(onPressed: refresh, child: Text(c.tr('common.retry'))),
+              TextButton(
+                onPressed: refresh,
+                child: Text(c.tr('common.retry')),
+              ),
             );
           }
           final child = display();
@@ -431,6 +464,44 @@ class _LoadState<T> extends State<Load<T>> {
 }
 
 typedef Slice<T> = ({List<T> items, String? next});
+
+/// Cursor navigation for a chooser inside an already scrolling form.
+/// Only the displayed page is materialized. Replacing the query resets it.
+class ChoicePages<T> extends StatefulWidget {
+  const ChoicePages(this.fetch, this.display, {super.key});
+  final Future<Slice<T>> Function(String?) fetch;
+  final Widget Function(List<T>) display;
+  @override
+  State<ChoicePages<T>> createState() => _ChoicePagesState<T>();
+}
+
+class _ChoicePagesState<T> extends State<ChoicePages<T>> {
+  final cursors = <String?>[null];
+  @override
+  Widget build(BuildContext c) => Load<Slice<T>>(
+    () => widget.fetch(cursors.last),
+    (page, _) => StackList([
+      widget.display(page.items),
+      if (cursors.length > 1 || page.next?.isNotEmpty == true)
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            if (cursors.length > 1)
+              TextButton(
+                onPressed: () => setState(cursors.removeLast),
+                child: Text(c.tr('common.back')),
+              ),
+            if (page.next?.isNotEmpty == true && !cursors.contains(page.next))
+              TextButton(
+                onPressed: () => setState(() => cursors.add(page.next)),
+                child: Text(c.tr('common.next')),
+              ),
+          ],
+        ),
+    ]),
+    key: ValueKey(cursors.last),
+  );
+}
 
 class Pages<T> extends StatefulWidget {
   const Pages(
@@ -447,6 +518,7 @@ class Pages<T> extends StatefulWidget {
     this.onError,
     this.onLoaded,
     this.emptyKey = 'common.empty',
+    this.emptyBuilder,
   });
   final int columns;
 
@@ -460,6 +532,7 @@ class Pages<T> extends StatefulWidget {
   final ValueChanged<Object?>? onError;
   final VoidCallback? onLoaded;
   final String emptyKey;
+  final WidgetBuilder? emptyBuilder;
   final Future<Slice<T>> Function(String?) fetch;
   final Widget Function(T, VoidCallback) tile;
   @override
@@ -486,26 +559,53 @@ class _PagesState<T> extends State<Pages<T>> {
             (route.sensitive || route.schoolScoped || route.protectedContent)) {
       owner = context.session;
       owner!.sensitive.addListener(invalidate);
+      owner!.reconfirmed.addListener(recover);
+      owner!.foreground.addListener(recover);
     }
     load(initial: true);
   }
 
+  bool discarded = false;
+  void recover() {
+    final s = owner;
+    if (s == null || !discarded || !s.foreground.value || !s.member) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !discarded ||
+          !s.foreground.value ||
+          !s.member ||
+          !TickerMode.valuesOf(context).enabled ||
+          ModalRoute.isCurrentOf(context) == false ||
+          context.findAncestorWidgetOfExactType<ShPageScaffold>()?.active ==
+              false) {
+        return;
+      }
+      discarded = false;
+      unawaited(s.http.recover(() => load(reset: true)));
+    });
+  }
+
   void invalidate() {
     if (version == owner?.denialEpoch) return;
+    discarded = discarded || rows.isNotEmpty;
     setState(() {
       rows.clear();
       cursor = null;
+      seenCursors.clear();
     });
   }
 
   @override
   void dispose() {
     owner?.sensitive.removeListener(invalidate);
+    owner?.reconfirmed.removeListener(recover);
+    owner?.foreground.removeListener(recover);
     super.dispose();
   }
 
   Future<void> load({bool reset = false, bool initial = false}) async {
     if (!reset && loading) return;
+    discarded = false;
     final id = ++generation;
     version = owner?.denialEpoch;
     setState(() {
@@ -593,7 +693,9 @@ class _PagesState<T> extends State<Pages<T>> {
           }
           if (columns == 1) {
             var tile = widget.tile(rows[index], refresh);
-            if (widget.ranked case final rank?) tile = rank(index, tile);
+            if (widget.ranked case final rank?) {
+              tile = rank(index, tile);
+            }
             if (widget.grouped) {
               return ShGroupItem(
                 first: index == 0,
@@ -647,7 +749,18 @@ class _PagesState<T> extends State<Pages<T>> {
             child: row,
           );
         }
-        if (loading) return const ShCardSkeleton();
+        if (loading) {
+          if (masonry != null || columns > 1) {
+            return const Row(
+              spacing: 7,
+              children: [
+                Expanded(child: ShCardSkeleton()),
+                Expanded(child: ShCardSkeleton()),
+              ],
+            );
+          }
+          return ShCardSkeleton(compact: widget.grouped);
+        }
         if (rawError != null && statusOf(rawError) == 403) {
           return ShErrorCard(rawError!, refresh);
         }
@@ -664,7 +777,10 @@ class _PagesState<T> extends State<Pages<T>> {
             child: Text(c.tr('common.loadMore')),
           );
         }
-        if (rows.isEmpty) return ShEmptyState(c.tr(widget.emptyKey));
+        if (rows.isEmpty) {
+          return widget.emptyBuilder?.call(c) ??
+              ShEmptyState(c.tr(widget.emptyKey));
+        }
         return const SizedBox.shrink();
       },
     );
@@ -771,11 +887,19 @@ class ShLabeledField extends StatelessWidget {
 }
 
 class Choice<T> extends StatelessWidget {
-  const Choice(this.label, this.value, this.options, this.select, {super.key});
+  const Choice(
+    this.label,
+    this.value,
+    this.options,
+    this.select, {
+    super.key,
+    this.enabled = true,
+  });
   final String label;
   final T? value;
   final Map<T, String> options;
   final ValueChanged<T> select;
+  final bool enabled;
   @override
   Widget build(BuildContext context) => ShLabeledField(
     label,
@@ -790,9 +914,11 @@ class Choice<T> extends StatelessWidget {
             child: Text(e.value, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
       ],
-      onChanged: (v) {
-        if (v != null) select(v);
-      },
+      onChanged: enabled
+          ? (v) {
+              if (v != null) select(v);
+            }
+          : null,
     ),
   );
 }
@@ -804,12 +930,15 @@ class Input extends StatelessWidget {
     super.key,
     this.initial = '',
     this.multiline = false,
+    this.readOnly = false,
     this.secret = false,
     this.inlineIcon,
     this.submit,
+    this.validator,
   });
+  final FormFieldValidator<String>? validator;
   final String label, initial;
-  final bool multiline, secret;
+  final bool multiline, secret, readOnly;
   final ShIconName? inlineIcon;
   final ValueChanged<String> onChanged;
   final ValueChanged<String>? submit;
@@ -833,6 +962,11 @@ class _InputFieldState extends State<_InputField> {
     final input = widget.input;
     return TextFormField(
       initialValue: input.initial,
+      validator: input.validator,
+      autovalidateMode: input.validator == null
+          ? null
+          : AutovalidateMode.onUserInteraction,
+      readOnly: input.readOnly,
       obscureText: input.secret && !reveal,
       enableSuggestions: !input.secret,
       autocorrect: !input.secret,
@@ -873,6 +1007,89 @@ class _InputFieldState extends State<_InputField> {
       onFieldSubmitted: input.submit,
     );
   }
+}
+
+Future<void> editPanel(BuildContext context, String title, Widget child) =>
+    showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      enableDrag: false,
+      builder: (_) => _EditingPanel(title, child),
+    );
+
+class _EditingPanel extends StatefulWidget {
+  const _EditingPanel(this.title, this.child);
+  final String title;
+  final Widget child;
+  @override
+  State<_EditingPanel> createState() => _EditingPanelState();
+}
+
+class _EditingPanelState extends State<_EditingPanel> {
+  late final _owner = (
+    context.session.sessionEpoch,
+    context.session.http.principal,
+  );
+  bool dirty = false, confirming = false, sending = false;
+
+  bool start() {
+    final s = context.session;
+    if (sending ||
+        !s.member ||
+        s.closing ||
+        !s.foreground.value ||
+        _owner != (s.sessionEpoch, s.http.principal)) {
+      return false;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => sending = true);
+    return true;
+  }
+
+  void finish() {
+    if (mounted) setState(() => sending = false);
+  }
+
+  Future<void> leave() async {
+    if (sending || confirming || !dirty) return;
+    confirming = true;
+    try {
+      if (await confirm(context, 'common.leaveUnsaved') &&
+          mounted &&
+          ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context);
+      }
+    } finally {
+      confirming = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => PopScope(
+    canPop: !dirty && !sending,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) unawaited(leave());
+    },
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(c).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: AbsorbPointer(
+          absorbing: sending,
+          child: Form(
+            onChanged: () {
+              if (!dirty) setState(() => dirty = true);
+            },
+            child: StackList([
+              Text(widget.title, style: Theme.of(c).textTheme.titleLarge),
+              widget.child,
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 Future<void> panel(BuildContext context, String title, Widget child) =>
@@ -1251,7 +1468,7 @@ class ShFilterButton extends StatelessWidget {
       : TextButton(
           style: TextButton.styleFrom(
             backgroundColor: count > 0 ? c.soft : c.tokens.surfaceSunken,
-            minimumSize: const Size(0, 36),
+            minimumSize: const Size(44, 44),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
             ),

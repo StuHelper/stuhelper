@@ -12,6 +12,8 @@ PatchReviewInputBody _$PatchReviewInputBodyFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'assessment_method',
       'body',
+      'clear_assessment',
+      'clear_grade',
       'disclosures',
       'expected_revision',
       'grade',
@@ -23,6 +25,8 @@ PatchReviewInputBody _$PatchReviewInputBodyFromJson(Map<String, dynamic> json) {
     disallowNullValues: const [
       'assessment_method',
       'body',
+      'clear_assessment',
+      'clear_grade',
       'disclosures',
       'expected_revision',
       'ratings',
@@ -35,6 +39,8 @@ PatchReviewInputBody _$PatchReviewInputBodyFromJson(Map<String, dynamic> json) {
       json['assessment_method'],
     ),
     body: json['body'] as String?,
+    clearAssessment: json['clear_assessment'] as bool?,
+    clearGrade: json['clear_grade'] as bool?,
     disclosures: (json['disclosures'] as List<dynamic>?)
         ?.map((e) => e as String)
         .toList(),
@@ -59,6 +65,8 @@ Map<String, dynamic> _$PatchReviewInputBodyToJson(
     instance.assessmentMethod,
   ),
   'body': ?instance.body,
+  'clear_assessment': ?instance.clearAssessment,
+  'clear_grade': ?instance.clearGrade,
   'disclosures': ?instance.disclosures,
   'expected_revision': ?PatchReviewInputBody._write_expectedRevision(
     instance.expectedRevision,

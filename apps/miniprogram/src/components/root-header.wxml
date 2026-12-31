@@ -1,9 +1,11 @@
-<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" unread-known="{{unreadKnown}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" compare="{{caps.reviews && caps.catalog}}" member="{{!guest}}" filters="{{ready && !error && !guest && !missingSchool && (routeName==='catalog' || (routeName==='feed' && form.section==='posts'))}}" filter-count="{{model.filterCount}}" data-action="filters" bind:filter="act" bind:menu="openSidebar" bind:measure="measureNavbar" searchable="{{searchable}}" hero="{{routeName==='me'}}" bind:choose="chooseSchool">
-  <view class="xhs-nav-tabs line grow" wx:if="{{routeName==='discover'}}">
+<sh-navbar style="direction: {{dir}};" heading="{{heading}}" page-name="{{routeName}}" school="{{schoolName}}" dir="{{dir}}" unread="{{unread}}" unread-known="{{unreadKnown}}" bells="{{bells}}" schedule="{{scheduleEnabled}}" compare="{{caps.reviews && caps.catalog}}" member="{{!guest}}" filters="{{ready && !error && !guest && !missingSchool && (routeName==='catalog' || (routeName==='feed' && form.section==='posts'))}}" filter-count="{{model.filterCount || 0}}" data-action="filters" bind:filter="act" bind:menu="openSidebar" bind:measure="measureNavbar" searchable="{{searchable}}" hero="{{routeName==='me'}}" bind:choose="chooseSchool">
+  <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}" wx:if="{{routeName==='discover'}}">
+    <view class="strip-row xhs-nav-tabs">
     <view class="xhs-nav-tab {{!form.explore?'selected':''}}" data-action="mode" data-value="campus" bindtap="act">{{msg['mobile.campus']}}<view wx:if="{{!form.explore}}" class="tab-mark"/></view>
     <view wx:if="{{caps.community && eligibility}}" class="xhs-nav-tab" data-route="feed" data-section="posts" bindtap="link">{{msg['nav.discover']}}</view>
     <view wx:elif="{{caps.community}}" class="xhs-nav-tab {{form.explore?'selected':''}}" data-action="mode" data-value="explore" bindtap="act">{{msg['nav.discover']}}<view wx:if="{{form.explore}}" class="tab-mark"/></view>
-  </view>
+    </view>
+  </scroll-view>
   <block wx:elif="{{routeName==='catalog' || routeName==='feed'}}">
     <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}" scroll-into-view="nav-{{routeName==='catalog'?form.kind:form.section}}">
       <view class="strip-row xhs-nav-tabs {{routeName==='catalog'?'study-tabs':''}}">

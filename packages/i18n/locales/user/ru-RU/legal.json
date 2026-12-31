@@ -13,9 +13,10 @@
   "legal.status.published": "Опубликовано",
   "legal.status.archived": "В архиве",
   "legal.readingGate.title": "Обязательное руководство",
-  "legal.readingGate.description": "Прочитайте текст до конца и дождитесь окончания таймера для подтверждения.",
-  "legal.readingGate.scrollHint": "Прокрутите до конца текста, чтобы подтвердить.",
+  "legal.readingGate.description": "Прочитайте руководство до конца и дождитесь окончания обратного отсчёта перед подтверждением.",
+  "legal.readingGate.scrollHint": "Прокрутите текст до конца и дождитесь окончания обратного отсчёта, чтобы подтвердить.",
   "legal.readingGate.waitSeconds": "Продолжайте чтение (осталось {seconds} с)",
   "legal.readingGate.confirm": "Я прочитал(а) и подтверждаю",
-  "legal.readingGate.confirmed": "Чтение подтверждено"
+  "legal.readingGate.confirmed": "Чтение подтверждено",
+  "legal.status.inEffect": "Действует"
 }

@@ -1,8 +1,6 @@
 # 移动端性能测试方法、设备验收与审查清单
 
-本文规范公开核心移动端（Flutter 原生应用与微信小程序）的统一真机性能采集口径、设备验收记录数据模型、功能设计卡必填模板以及两轮独立审查检查项。
-
-Phase 0A 仅交付规范文档、机器规格与自动校验门禁；真实设备冷启动、帧率与内存基线采集归属 **Phase 0B（尚待执行，`required`）**。`spec/mobile/performance.json` 中标注 `metricKind: "target"` 的性能数值均为待达成目标预算，任何报告不得将目标预算写成已达成的实测结果。
+先选择用户操作和对照版本，再采集冷启动、帧耗时与内存。报告应把设备读数、自动化结果和[性能目标](../../spec/mobile/performance.json)分开。Phase 0A 是建立规范的历史节点，真机基线须绑定实际制品。
 
 ## 用户端功能验收
 
@@ -12,7 +10,7 @@ Phase 0A 仅交付规范文档、机器规格与自动校验门禁；真实设�
 | --- | --- |
 | 首页与课表 | 访客查看产品，登录选校，从院系目录进入课程或教师，跨周查看调课和冲突，手动选课后导出日历。切校后核对最近浏览和课程归属。 |
 | 学习 | 分学校、校区、学期和对象筛选，查看样本量与五维分布，对比课程和教师。编辑评价、草稿冲突、撤回、回复、投票与取消。 |
-| 资料 | 按目录与动态属性查找，多文件上传去重和取消，确认指定版本许可，保存、送审、撤回和申诉。预览与单件、批量下载分别核对交付用途。 |
+| 资料 | 按目录与动态属性查找，多文件上传去重和取消，确认指定版本许可，保存、送审、撤回和申诉。普通用户下载后查看，核对单件和批量下载用途。审核员按权限预览待审文件，核对内存交付和清理。 |
 | 广场 | 按频道与关联对象筛选，带图编辑、点赞、收藏、回复、处理本人不可见评论。通过邀请码和申请入群，管理成员、公告、转让及归档。 |
 | 百科 | 选择板块、校区和父项，新建或编辑词条，补全链接、上传图片、预览、保存冲突与手工合并。比较两个版本，按权限直发或送审，在个人工作区查看、撤回与清理。 |
 | 我的 | 预览公开主页，修改头像与公开字段，查看设备并撤销会话，查看法律版本以及注销冷静期操作。按分类管理收藏，通知标读后定位对象，反馈补件及按权限审核。 |
@@ -48,30 +46,45 @@ Phase 0A 仅交付规范文档、机器规格与自动校验门禁；真实设�
 
 ## 2. 设备验收记录字段模型
 
-Linux CI 无法替代真实 GPU、Keystore/Keychain/HUKS、系统推送通道、签名 HAP/IPA/APK 与微信客户端渲染表现。凡启用新渲染模式、新原生能力或发布候选版本，均须提交与当前提交哈希及制品摘要绑定的设备验收记录，**严禁复用上一版本或不同制品的测试证据**。微信小程序验收记录必须同时登记微信客户端版本、基础库版本与实际观测渲染器：
+启用新渲染模式、原生能力或发布候选版本时，用同一台设备、同一场景比较两份制品。记录提交、制品摘要和脱敏证据，微信另填客户端、基础库与实测渲染器。以下为记录示例，零值只作占位。每个指标单独登记，保留原始样本以便复算。
 
 ```json
 {
   "schema_version": 1,
-  "public_commit": "<40位公开核心提交SHA>",
-  "artifact_digest": "sha256:<安装包或构建产物摘要>",
+  "device_model": "<机型及内存档>",
   "platform": "android | ios | ohos | wechat_miniprogram | web",
   "os_version": "例如 Android 15 / iOS 18.2 / HarmonyOS 5.0.5",
   "sdk_revision": "例如 Flutter 3.50.4 / WeChat DevTools",
   "wechat_client_version": "仅微信小程序必填，例如 8.0.50 / OHOS 1.0.10",
   "base_library_version": "仅微信小程序必填，例如 3.8.12 / 3.11.3",
   "renderer_observed": "impeller_vulkan | impeller_gles | impeller_metal | skia_gles | skyline | webview | unknown",
-  "device_class": "mainstream | low_memory | high_refresh",
+  "device_class": "mainstream | low_memory",
+  "refresh_hz": 120,
+  "network": "fixed | constrained | offline",
+  "dataset": "<合成数据版本>",
   "locale": "zh-CN | ar-EG | ...",
   "theme": "light | dark | system",
   "scenario": "cold_start_signed_in | wiki_scroll_long | push_cold_open | ...",
-  "sample_count": 50,
-  "baseline": { "p50_ms": 0, "p95_ms": 0 },
-  "candidate": { "p50_ms": 0, "p95_ms": 0 },
+  "metric": "frame_raster_us",
+  "unit": "us",
+  "baseline": {
+    "public_commit": "<基线 SHA>", "artifact_digest": "sha256:<基线摘要>",
+    "sample_count": 0, "repetitions": 5, "p50": 0, "p95": 0,
+    "frames_total": 0, "frames_over_budget": 0,
+    "memory_before_bytes": 0, "memory_after_bytes": 0
+  },
+  "candidate": {
+    "public_commit": "<候选 SHA>", "artifact_digest": "sha256:<候选摘要>",
+    "sample_count": 0, "repetitions": 5, "p50": 0, "p95": 0,
+    "frames_total": 0, "frames_over_budget": 0,
+    "memory_before_bytes": 0, "memory_after_bytes": 0
+  },
   "result": "pass | fail",
   "evidence_digest": "sha256:<脱敏日志或采集报告摘要>"
 }
 ```
+
+滚动按实际刷新周期计算 `frames_over_budget / frames_total`。内存测试把 `repetitions` 改为 20，按内存类别分别填写进出前后读数，差值取后者减前者。冷启动以毫秒记录分位数和有效样本数。删除不适用的字段，缺测项标明原因。
 
 ## 3. 功能设计卡必填模板（移动端与跨语言切片）
 
@@ -82,10 +95,10 @@ Linux CI 无法替代真实 GPU、Keystore/Keychain/HUKS、系统推送通道、
 3. **本切片明确的非目标**：逐项列出本切片不修改、不提前引入的模块与能力。
 4. **权威契约与修改边界**：指明本切片对应的 `spec/mobile/*.json` 约束编号、允许改动的目录与禁止越界的依赖方向。
 5. **开源组件选型核查表**：逐项列出 `能力项 | 候选开源组件或官方 SDK | 维护状态 | 许可证 | 采用结论`。
-6. **身份、学校、语言、权限与敏感数据生命周期**：说明五类作用域代际（`sessionEpoch`/`cacheEpoch`/`schoolEpoch`/`denialEpoch`/`sensitiveGeneration`）的清理行为；涉及推送、生物识别或受保护媒体时，追加「系统锁屏 | 通知中心 | 厂商通道 | 应用后台 | 退出登录后」五列可见性核查表。
+6. **生命周期**。分别触发换号、清缓存、切校、拒绝和敏感页面销毁，说明 `sessionEpoch`、`cacheEpoch`、`schoolEpoch`、`denialEpoch`、`sensitiveGeneration` 何时变化，哪些请求应取消、哪些结果不能回写。涉及推送、生物识别或受保护媒体时，另列系统锁屏、通知中心、厂商通道、应用后台和退出登录后的可见性。
 7. **唯一允许新增的依赖**：列明新增包或工具名称、锁定方式与许可合规性，禁止附带无关传递依赖。
 8. **失败场景与先写的失败测试**：列明网络失败、权限拒绝、能力缺失、并发竞态与损坏输入等负例，先编写能稳定失败的测试。
-9. **生成物与生成命令顺序**：列明受影响的契约文件、`make generate` 执行顺序与 `git diff --exit-code` 校验项。
+9. **生成顺序**。列出契约修改、`make generate`、`git diff --exit-code` 和 `git ls-files --others --exclude-standard`，核对跟踪文件和新增生成物。
 10. **性能与包体积预算**：引用 `spec/mobile/performance.json` 中对应的目标条目，说明对冷启动、帧率、内存、主包/分包与 CI 耗时的影响。
 11. **真实设备验收要求**：列出必须完成的真机平台、客户端与基础库或系统版本、RTL/暗色主题与验收记录绑定要求。
 12. **回退方式与启用条件**：说明发生异常时的安全停用或回退路径（如页面级 Skyline 退回 WebView，或构建配置回滚）及正式启用前置条件。
@@ -100,7 +113,7 @@ Linux CI 无法替代真实 GPU、Keystore/Keychain/HUKS、系统推送通道、
 
 1. **安全与隐私边界**：是否存在 `no-store` 或受保护媒体进入复用缓存或写入明文磁盘（经服务端授权且由用户主动触发的受控显式导出例外须遵守交付后清理要求）、未降采样解码、`401/403` 或 `304 + no-store` 缓存残留、跨账号或跨学校或过期 `cacheEpoch` 迟到结果回写、推送明文泄露、同意前初始化推送或本地生物识别绕过服务端鉴权？
 2. **Open-Core 单向边界**：
-   - 公开核心仓代码、文档、规格、测试与检查脚本中不得出现仓外兄弟仓库路径、下游扩展命名空间或外部工作区依赖（由公开核心 `MOB-OC-01` 通用边界检查覆盖）；
+   - 单向依赖要求适用于整个公开仓。代码、文档、规格、测试和脚本均不得引用兄弟仓库路径、下游命名空间或外部工作区。`MOB-OC-01` 只扫描清单指定的 31 个文件，CI 另用 [open-core.test.mjs](../../scripts/open-core.test.mjs) 核对包清单、构建配置和工作流，未覆盖的改动仍须审查依赖方向。
    - 公开核心仓的完整构建独立性由脱离下游仓库的独立检出构建与全套检查（`.github/workflows/ci.yml` 与 `make check`）验证；
    - 特定下游业务名称的跨仓防泄漏扫描由下游扩展仓在验证流程中只读检查公开核心文件，公开核心脚本自身不得枚举实际下游私有标识。
 3. **跨语言 ABI 与 WASM 约束**：是否存在 panic 跨 FFI 边界、绕过取消接口直接写入标志、在阻塞计算入口误标 `isLeaf: true`、违反内存所有权、向微信小程序主包引入 WASM 二进制、设置 `independent: true`、引入自由全局 `WebAssembly` 或绕过严格 MVP 二进制校验？

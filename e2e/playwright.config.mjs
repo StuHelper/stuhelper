@@ -21,9 +21,10 @@ export default defineConfig({
   testDir: '.',
   testMatch: ssoOnly ? 'sso.spec.mjs' : '*.spec.mjs',
   testIgnore: ssoOnly ? [] : ['sso.spec.mjs'],
+  forbidOnly: true,
   workers: 1,
   reporter: 'list',
-  outputDir: '../test-results/' + process.env.E2E_SPEC,
+  outputDir: (process.env.E2E_RESULTS_ROOT || '../test-results') + '/' + process.env.E2E_SPEC,
   use: { screenshot: 'only-on-failure', trace: 'retain-on-failure' },
   webServer: [
     {

@@ -29,7 +29,7 @@ type out[T any] struct{ Body T }
 func reply[T any](v T, err error) (*out[T], error) { return &out[T]{v}, app.ResourceError(err) }
 
 type Mutation struct {
-	Key string `header:"Idempotency-Key" required:"true"`
+	Key string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 }
 type FavoriteFolder struct {
 	ID       string `json:"id" format:"uuid"`

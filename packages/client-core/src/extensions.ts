@@ -57,6 +57,11 @@ export interface ClientExtension {
   routes?: ClientRoute[]
   meNavItems?: MeNavItem[]
   profileSections?: ProfileSectionSlot[]
+  groupCardCapability?: string
+  teacherDisclosures?: (
+    api: ReturnType<HttpClient['forQuery']>,
+    school: string,
+  ) => Promise<readonly string[]>
   communityTargets?: Record<string, {
     label: string
     search: (

@@ -1,22 +1,20 @@
-# 共享 Rust 纯计算内核规范
+# 共享 Rust 计算内核
 
-本文定义公开核心仓共享 Rust 纯计算内核的职责边界、Cargo 工作区拓扑、Phase 1A 与 Phase 2 的准入模块，以及永久禁止进入 Rust 的模块清单。
+## 1. 什么工作适合放进内核
 
-## 1. 职责边界与单一算法来源原则
+以 Wiki 为例。页面先确认用户可以读取指定修订，只把节点关系、类型、层级和锚点交给内核。Rust 返回块和标题索引。页面确认账号、学校和修订仍有效，再绘制正文并处理跳转。
 
-移动端与 Web 共享计算层遵循以下划分原则：
+新增模块须能用有界输入复现结果，给出需要跨端共享的理由和可比较的测试向量。依赖登录、网络、图片授权、系统交互或排版的步骤留在宿主。Flutter 通过 [C ABI](abi.md) 调用，Web 和微信使用 [WASM](wasm.md)。
 
-- **异步准备确定性纯计算规则**由单一 Rust 计算内核实现，经薄 C ABI 供 Flutter 原生端调用，经裸 WebAssembly 线性内存接口供微信小程序与 Web 调用。
-- **高频同步 UI 绘制、组件状态、本地化排版与平台交互**留在各端宿主薄适配层（Flutter / 微信 WXML+WXSS / Vue）。
-- **按平台完成制品验收后再删除重复副本**：凡经本规范准入、完成跨端黄金向量校验的模块，**在任一目标平台删除原有 TypeScript 或 Dart 生产算法副本之前，该平台必须先完成对应原生动态/静态库或 WASM 制品的真实链接、宿主装配、运行时加载与设备验收**（状态：`required`，Phase 1A/1B）。严禁在 Android、iOS 或 OpenHarmony NEXT 的原生库尚不可用时提前删除 Dart 实现。
+移除某个平台的旧实现前，该平台必须通过链接、宿主装配、运行时加载、向量一致性与设备验收。各平台单独记录结果。
 
-## 2. Open-Core 独立 Cargo Workspace 与防符号冲突
+## 2. Rust 工作区
 
-公开核心仓维护独立的 Rust 工作区，不引用下游仓库（状态：`required`，Phase 1A）：
+公开核心维护独立的 Cargo 工作区（`Cargo.toml`），不依赖外部工作区。
 
 ```text
 stuhelper/
-├── rust-toolchain.toml          # 锁定稳定版工具链与 wasm32-unknown-unknown 目标
+├── rust-toolchain.toml          # 锁定 Rust，构建脚本选择 wasm32v1-none
 ├── Cargo.toml                   # workspace 仅包含公开核心 crate
 ├── Cargo.lock                   # 公开核心独立锁定依赖
 └── crates/
@@ -28,10 +26,10 @@ stuhelper/
 ### 许可证与特性开关约束
 
 - **许可证**：公开核心仓新增的自研 Rust crate 统一沿用本仓库既有 **`AGPL-3.0`** 许可证；引入的第三方纯计算依赖须满足宽松开源许可（如 `MIT`、`Apache-2.0`、`BSD-3-Clause`）并登记于 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)。
-- **`ffi-exports` 默认特性与最终符号核验**：若纯计算库 crate 自身承载导出封装，所有 `#[no_mangle] pub extern "C"` 符号必须受默认特性 `ffi-exports` 控制（或独立拆分在 `stuhelper-core-ffi` 中）。下游工作区复用 `stuhelper-core-rs` 时以 `default-features = false` 引入；同时由于 Cargo 特性统一（feature unification）可能导致其他传递路径重新开启默认特性，构建校验必须对最终解析的依赖特性及产出二进制的导出符号表（`nm` / `readelf`）执行实测核验，杜绝 iOS 静态库链接期的 `duplicate symbol` 错误。
+- `stuhelper-core-rs` 提供纯计算，C 导出位于 `stuhelper-core-ffi`。其他工作区引用计算库时设置 `default-features = false`。核对最终解析的 `ffi-exports` 特性和制品符号表，避免其他依赖重新启用特性，造成 iOS 静态链接时重复定义。
 - **禁止依赖列表**：公开核心 Rust 工作区的 `Cargo.lock` 禁止引入 `tokio`、`async-std`、`reqwest`、`hyper`、`ureq`、`image`、文件监听或任何网络/持久化数据库运行时依赖。
 
-## 3. 公开核心 Phase 1A 本阶段必须实现的模块
+## 3. 已接入的计算
 
 ### 3.1 Wiki Flat-AST 结构校验、索引与语义块切分（`wiki_index_v1`）
 
@@ -39,43 +37,33 @@ Go 后端 `backend/internal/domains/wiki/markdown.go` 解析 Markdown 并投影�
 
 `crates/stuhelper-core-rs/tests/wiki_vectors.json` 存放跨端结构索引和单次、分块 SHA-256 向量。Go 测试同时检查真实 Markdown 投影与测试专用的结构参考结果。Rust、Linux Dart FFI、Dart 校验路径和真实 WASM 比较完整语义块、标题索引和深度。Go 解析根深度为 1，解析深度 64 的引用样例投影为客户端深度 63。客户端根深度为 0，额外用合成结构验证 64 层通过、65 层拒绝。
 
-**核心职责与输出模型**：
+### 输入与返回格式
 
-```text
-WikiStructureIndex
-  node_count
-  parent[]
-  depth[]
-  first_child[]
-  next_sibling[]
-  subtree_end[]
-  block_ranges[]
-  heading_node_ids[]
-  heading_to_block[]
-  table_shapes[]
-```
+`SHWK` v1 输入只包含结构元数据。每份已授权修订准备一次索引，重绘时复用。内核分几次线性遍历校验连续索引、唯一的 `document` 根、真实前序关系和表格规模，再计算子树边界、生成语义块与标题。仅检查 `parent < index` 无法保证子树连续。
 
-1. 单次线性扫描完成连续节点索引、唯一 `document` 根节点、真实前序遍历关系（禁止仅凭 `parent < index` 假设子树连续）、`20,000` 节点上限与深度上限验证。
-2. 校验稀疏表格展示放大上限，沿用并锁定现有 `columns * rows.length > 20000` 拒绝边界（源码见 `apps/native/lib/features/wiki/ast_renderer.dart:229`），并补齐跨语言黄金测试向量，防止补齐空单元格导致渲染节点数超出上限。
-3. 输出顶层语义块区间、标题到语义块映射（支持 Flutter `SliverList.builder` 虚拟化与两步锚点定位、小程序按窗口分批 `setData`、Web 大文档按需挂载）；允许对超长单个列表或表格继续细分。
-4. 支持仅传入结构元数据，避免将大段正文文本、图片地址或身份信息整份复制进入内核；每份已授权修订只计算一次结构索引，禁止在视图重绘周期内重复调用。
-5. **宿主侧图片校验边界**：同校、同页、同修订的修订图片清单与 MIME 绑定校验（`revisionImage` / `manifest` 核对）保留在各端宿主层，内核不处理 HTTP 地址或鉴权清单。
+序列化实现（`crates/stuhelper-core-rs/src/wiki.rs`）与 TypeScript 读取器（`packages/client-core/src/core-wasm.ts`）使用 `SHWI` v1。多字节字段按小端序编码。
 
-**必须通过黄金向量锁定的两项边界差异**：
+| 区段 | 布局与宿主读到的值 |
+|---|---|
+| 16 字节头 | 魔数、版本、`maxDepth`、块数和标题数 |
+| `blocks` | 每条 12 字节，含 `rootNodeIndex`、`endNodeIndex`、`kind`、`level` 和 `flags` |
+| `headings` | 每条有 12 字节固定部分和变长 UTF-8 锚点。`nodeIndex` 定位标题，`blockIndex` 指向所在块，`level` 表示标题层级 |
 
-- **根节点深度口径差异**：Go 后端 `backend/internal/domains/wiki/markdown.go` 在进入根节点时深度自增为 `1`，而现有 Flutter 与小程序渲染器均以根节点深度 `0` 开始。实现 `wiki_index_v1` 时不得直接沿用相同深度数值，须先统一根节点深度定义，并依据 Go 后端实际可生成的 Flat-AST 构造跨语言边界测试向量，明确区分 Markdown 解析深度与投影后节点深度。
-- **不可用站内链接的三端既有可见策略**：
-  - Web（`apps/web/src/features/wiki/wiki.test.ts:111-149`）：保留不可用 Wiki 链接的纯文本标签，移除交互与嵌套图片；
-  - 微信小程序（`apps/miniprogram/src/subpackages/wiki/ast.test.ts`）：显示统一不可用占位文案并隐藏嵌套内容；
-  - Flutter 原生端（`apps/native/lib/features/wiki/ast_renderer.dart:177-180`）：渲染统一本地化不可用占位文案 `c.tr('wiki.unavailable')`。
-  - Phase 1A 统一结构校验与索引不得擅自更改三端既有的内容可见策略；内核仅输出结构索引与安全操作标记，最终文本展示与跳转仍由各端宿主按既有契约执行。
+子树边界供内部计算。宿主只从上述输出构造 `WikiStructureIndex`，用它实现 Flutter 列表与两步锚点定位、小程序分窗更新或 Web 按需挂载。输入和输出各限 4 MiB，最多 20,000 个节点、64 层深度。稀疏表格按展开后最多 20,000 个单元校验，可在 Flutter 渲染器（`apps/native/lib/features/wiki/ast_renderer.dart`） 搜索 `columns * rows.length`。
 
-### 3.2 统一 SHA-256 计算原语（单次与流式）
+### 由宿主决定的可见性
 
-**引入依据**：提供基于 RustCrypto `sha2`（MIT OR Apache-2.0）的标准单次摘要与流式增量状态机（`init` / `update` / `finalize` / `free`，状态内存占用约百字节级）。
+图片仍须匹配当前学校、页面、修订和清单中的 MIME。遇到无权打开的站内链接时，[Web 测试](../../apps/web/src/features/wiki/wiki.test.ts)要求保留纯文本标签、移除交互和嵌套图片。[小程序](../../apps/miniprogram/src/subpackages/wiki/ast.test.ts)与 Flutter 显示本地化的不可用占位并隐藏嵌套内容。结构索引不授予读取或跳转权限。
 
-- **Phase 1A 首批调用方**：为公开核心 OIDC PKCE `S256`（以及需要标准 SHA-256 原语的其他调用方）提供统一无状态计算实现，避免引入零调用方的死代码。
-- **Web 现状与 Phase 2 移动端上传预检扩展**：后端 `backend/internal/domains/media/uploads.go` 已支持请求体携带 `expected_sha256` 与 `reuse_existing` 实现去重免传。Web 端当前在 `apps/web/src/features/resources/Editor.vue:169-185` 已对 `≤ 16 MiB` 的资料文件通过 `crypto.subtle.digest` 计算摘要并提交去重，超过 `16 MiB` 时跳过摘要直接流式上传；移动端尚未接入，原因在于 Flutter `PickedFile`（`apps/native/lib/platform/file_bridge.dart`）目前仅暴露单次消费的 `Stream<Uint8List>`，未承诺文件可重读。Phase 2 待文件选择接口补齐可重读能力声明、长度与稳定性核验后，再对可重读文件启用 Rust 流式整文件 SHA-256 预检（连续字节流摘要，禁止拼接各分块独立摘要冒充整文件哈希；不可重读文件继续直接流式上传，禁止为此创建明文临时副本）。
+### 3.2 单次与流式 SHA-256
+
+计算库使用 RustCrypto `sha2`，支持单次摘要和 `init → update → finalize → free` 流程。流式路径对连续文件字节计算整文件摘要。服务端收到 `expected_sha256` 和 `reuse_existing` 后决定是否允许免传。
+
+| 客户端 | 实际路径 |
+|---|---|
+| [微信小程序](../../apps/miniprogram/src/subpackages/resources/upload.ts) | 不超过 16 MiB 且支持 `WXWebAssembly` 时尝试 WASM 流式预检。拿到摘要才申请免传。超限、能力缺失或预检失败时正常上传，用户取消时终止 |
+| Web（`apps/web/src/features/resources/Editor.vue`） | 不超过 16 MiB 时用 Web Crypto 预检，大文件直接上传 |
+| Flutter（`apps/native/lib/platform/file_bridge.dart`） | `PickedFile` 只保证流能读一次，直接上传。可重读能力、长度和内容稳定性验证完成前，不为预检创建明文临时副本。登录 PKCE 仍由 Dart 计算 |
 
 ## 4. 公开核心 Phase 2 候选模块（状态：`deferred`）
 
@@ -93,8 +81,8 @@ WikiStructureIndex
 | **`SHCE v1` 存储加密与客户端解密** | `backend/internal/objectstore/shce.go` 与 `backend/internal/domains/storage/blobs.go` 属于服务端静态加密与密钥托管边界；向客户端下发对象密钥会破坏交付审计、内容改写与即时撤权模型 |
 | **HTTP 客户端、网络栈与异步运行时（Tokio 等）** | 客户端已有统一生成的 `StuHelperApiClient` 与 `@stuhelper/client-core`；引入第二套传输层会破坏 ETag、重试、取消、TLS 策略与微信小程序沙箱兼容 |
 | **认证、刷新轮换与会话状态机** | 必须与宿主页面生命周期、安全存储、`TokenFamilyID` 单次并发刷新、`401/403` 清理和路由重建紧耦合 |
-| **五维评分聚合、推荐档位与宿主 ICU 本地化展示** | 评分统计与平均值聚合位于 Go `backend/internal/domains/reviews/read.go:253-315`（依赖底层物化统计查询），`backend/internal/academic/academic.go` 中的 `academic.Band()` 仅负责推荐档位映射；`packages/client-core/src/display.ts` 与 `rating_display.dart` 为高频同步 UI 映射且依赖宿主 `Intl` / CLDR 数据，迁入 Rust 会导致同步渲染阻塞或引入庞大本地化数据包 |
-| **图像编解码与像素降采样（如 `image` crate）** | Flutter `ResizeImage` 与 `ui.instantiateImageCodec` 直接复用平台原生解码能力，无需额外引入图像编解码库体积；若在 Rust 解码再拷贝整帧 RGBA 像素至 Dart 后上传 GPU，可能同时保留额外的完整 RGBA 缓冲区，增加峰值内存与二进制体积 |
+| **评分与本地化** | 评课读取（`backend/internal/domains/reviews/read.go`）汇总评分，`academic.Band` 负责档位映射。日期、数字与译文依赖宿主的 Intl 和 CLDR |
+| **图像编解码和降采样** | Flutter 使用 `ResizeImage` 与 `instantiateImageCodecWithSize`，避免在 Rust 和 Dart 同时持有整帧 RGBA |
 | **原生系统能力与 UI 视图层** | 推送、生物识别、安全存储、导航、无障碍与 RTL 排版必须使用 Kotlin/Swift/ArkTS 与宿主 UI 框架 |
 | **Go 后端领域逻辑** | 权限、事务锁序、审核状态机、审计日志与 River 异步作业永久由 Go + PostgreSQL 18 承担 |
 

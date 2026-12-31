@@ -315,3 +315,15 @@ it('never mounts an invalid or stale Wiki revision and accepts a later valid one
   page.value = fixture()
   await vi.waitFor(() => expect(host.querySelector('h1#part-1')).toBeTruthy())
 })
+
+it('F07-001 keeps the requested historical revision while following a section anchor', async () => {
+  const { host, rt } = renderPage()
+  await rt.router.replace({ path: '/schools/east/wiki/p/' + code + '/history', query: { revision } })
+  await vi.waitFor(() => expect(host.querySelector('a.anchor')).toBeTruthy())
+  const anchor = host.querySelector<HTMLAnchorElement>('a.anchor')!
+  expect(new URL(anchor.href).searchParams.get('revision')).toBe(revision)
+  expect(anchor.hash).toBe('#part-1')
+  await rt.router.push(anchor.pathname + anchor.search + anchor.hash)
+  expect(rt.router.currentRoute.value.query.revision).toBe(revision)
+  expect(host.querySelector('#part-1')).toBeTruthy()
+})

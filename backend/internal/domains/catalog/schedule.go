@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -130,7 +131,7 @@ type ClassScheduleInput struct {
 func normalizeScheduleInput(in ClassScheduleInput) (sqlc.InsertClassScheduleParams, error) {
 	loc := strings.TrimSpace(in.Location)
 	text := strings.TrimSpace(in.TimeText)
-	if len(loc) > 200 || len(text) > 256 {
+	if utf8.RuneCountInString(loc) > 200 || utf8.RuneCountInString(text) > 256 {
 		return sqlc.InsertClassScheduleParams{}, ErrInvalid
 	}
 	hasAnyStructured := in.Weekday != nil || in.StartPeriod != nil || in.EndPeriod != nil || len(in.Weeks) > 0
@@ -270,7 +271,7 @@ func loadScheduleForUser(ctx context.Context, q *sqlc.Queries, uid, school, term
 	var tb *Timetable
 	if termID != "" {
 		trow, terr := q.GetTermTimetableByTermID(ctx, termID)
-		if terr == nil && trow.Revision > 0 {
+		if terr == nil && trow.Revision > 0 && (school == "" || school == trow.School) {
 			decoded, derr := decodeTimetableRow(trow.SchoolID, trow.TermID, trow.WeekOneStart, trow.Timezone, trow.Periods, trow.Revision, nil)
 			if derr == nil {
 				tb = &decoded
@@ -282,6 +283,15 @@ func loadScheduleForUser(ctx context.Context, q *sqlc.Queries, uid, school, term
 		tb = items[0].Timetable
 	}
 	return ScheduleResponse{Items: items, Timetable: tb}, nil
+}
+
+// Replacements share the class revision with metadata edits. Initial assignments
+// and schedules are part of class creation and must leave its revision at one.
+func advanceClassRevision(ctx context.Context, q *sqlc.Queries, cur sqlc.LockCourseClassRow) (CourseClass, error) {
+	if err := q.AdvanceCourseClassRevision(ctx, sqlc.AdvanceCourseClassRevisionParams{SchoolID: cur.SchoolID, ID: cur.ID}); err != nil {
+		return CourseClass{}, err
+	}
+	return decode[CourseClass](q.GetCourseClassDetail(ctx, sqlc.GetCourseClassDetailParams{SchoolID: cur.SchoolID, ID: cur.ID}))
 }
 
 func replaceClassAssignmentsTx(ctx context.Context, q *sqlc.Queries, schoolID, classID string, items []ClassAssignmentInput) error {

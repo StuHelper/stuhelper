@@ -14,18 +14,23 @@ export function useBinaryPreview(
   let session: AbortSignal | undefined
   const text = ref(''),
     image = ref(''),
-    failure = ref('')
+    failure = ref(''),
+    pageFailure = ref('')
   const canvas = ref<HTMLCanvasElement>()
   const page = ref(1),
     pages = ref(0),
-    loading = ref(true)
+    loading = ref(true),
+    textLoaded = ref(false)
   let controller: AbortController | undefined
+  let pageErrorActive = false
   function clear() {
     session?.removeEventListener('abort', revoke)
     controller?.abort()
     loading.value = false
+    textLoaded.value = false
     if (image.value) URL.revokeObjectURL(image.value)
-    image.value = text.value = failure.value = ''
+    image.value = text.value = failure.value = pageFailure.value = ''
+    pageErrorActive = false
     if (canvas.value) canvas.value.width = 0
     pages.value = 0
     page.value = 1
@@ -52,7 +57,19 @@ export function useBinaryPreview(
           page,
           canvas,
           signal,
-          (e) => (failure.value = errorCode(e)),
+          (e) => {
+            const code = errorCode(e)
+            pageFailure.value = code
+            failure.value = code
+            pageErrorActive = true
+          },
+          () => {
+            pageFailure.value = ''
+            if (pageErrorActive) {
+              failure.value = ''
+              pageErrorActive = false
+            }
+          },
         )
         signal.throwIfAborted()
         pages.value = count
@@ -61,9 +78,13 @@ export function useBinaryPreview(
         const content = await blob.text()
         signal.throwIfAborted()
         text.value = content
+        textLoaded.value = true
       }
     } catch (error) {
-      if (!signal.aborted) failure.value = errorCode(error)
+      if (!signal.aborted) {
+        pageErrorActive = false
+        failure.value = errorCode(error)
+      }
     } finally {
       if (!signal.aborted) loading.value = false
     }
@@ -75,5 +96,5 @@ export function useBinaryPreview(
   }
   watch(resource, load, { immediate: true })
   onBeforeUnmount(clear)
-  return { text, image, failure, canvas, page, pages, loading, load, clear }
+  return { text, textLoaded, image, failure, pageFailure, canvas, page, pages, loading, load, clear }
 }

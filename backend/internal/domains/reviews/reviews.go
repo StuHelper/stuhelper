@@ -114,6 +114,10 @@ type ReviewTargetInput struct {
 	TargetID   string `query:"target_id" format:"uuid"`
 	TargetCode string `query:"target_code" pattern:"^[1-9][0-9]{9}$"`
 }
+type composerInput struct {
+	ReviewTargetInput
+	TeacherReply bool `query:"teacher_reply"`
+}
 type summaryInput struct {
 	ReviewTargetInput
 	TeacherID string `query:"teacher_id" format:"uuid"`
@@ -212,8 +216,8 @@ func (a *routes) reviewRoutes() {
 		items, err := reviewService(ctx, a.Queries()).Summaries(ctx, sqlc.ReviewStatsParams{School: in.School, Kind: in.TargetKind, Ids: ids})
 		return contentOutput(ReviewSummaries{Items: items}, err)
 	})
-	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), composer, func(ctx context.Context, in *ReviewTargetInput) (*output[Composer], error) {
-		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in.School, in.TargetKind, in.TargetID, in.TargetCode, a.API))
+	appcore.Register(a.API, op("GET", schoolReviews+"/composer", "getReviewComposer"), composer, func(ctx context.Context, in *composerInput) (*output[Composer], error) {
+		return contentOutput(reviewService(ctx, a.Queries()).Composer(ctx, in, a.API))
 	})
 	appcore.Register(a.API, op("GET", reviewPath, "getReview"), read, func(ctx context.Context, in *ShortCodeInput) (*output[ReviewDetail], error) {
 		var detail ReviewDetail
@@ -266,7 +270,7 @@ func (a *routes) reviewRoutes() {
 
 type replyInput struct {
 	ShortCodeInput
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body ReviewReply
 }
 type patchReviewInput struct {
@@ -278,7 +282,7 @@ type patchReviewInput struct {
 }
 type reviewActionInput struct {
 	ShortCodeInput
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body ReviewAction
 }
 type voteInput struct {
@@ -319,7 +323,7 @@ func (a *routes) reviewWrites(p appcore.RoutePolicy) {
 }
 
 type newDraftInput struct {
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body NewDraft
 }
 type editDraftInput struct {
@@ -332,7 +336,7 @@ type editDraftInput struct {
 }
 type publishDraftInput struct {
 	appcore.ResourceID
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body appcore.ExpectedRevision
 }
 
@@ -459,6 +463,6 @@ func (in ShortCodeInput) EligibilitySchool(ctx context.Context, a *appcore.API) 
 
 type createInput[T any] struct {
 	SchoolPathInput
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body T
 }

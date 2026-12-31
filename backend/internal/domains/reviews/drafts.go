@@ -273,6 +273,9 @@ func (w Writer) PublishWithSync(ctx context.Context, id string, expected int32, 
 		if e != nil {
 			return r, e
 		}
+		if parent.TargetID != d.TargetID || parent.TargetKind != d.TargetKind {
+			return r, ErrConflict
+		}
 		r, err = w.replyTo(ctx, parent, c)
 	} else {
 		r, err = w.CreateWithSync(ctx, d.School, NewReview{Kind: d.Kind, TargetID: d.TargetID, TargetKind: d.TargetKind, TermID: p.TermID, TeacherIDs: p.TeacherIDs, EnrollmentStatus: p.EnrollmentStatus, ReviewContent: c}, syncRes)

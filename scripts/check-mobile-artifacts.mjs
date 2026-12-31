@@ -132,7 +132,7 @@ export function auditElf(b, target) {
       align > 0 && Number.isInteger(Math.log2(align)) && offset % align === va % align,
       'Invalid PT_LOAD alignment',
     )
-    loads.push({ offset, va, size, align })
+    loads.push({ offset, va, size, align, flags: u32(p + 4) })
   }
   assert(loads.length > 0 && dynamic, 'Missing PT_LOAD or PT_DYNAMIC')
   function section(i) {
@@ -142,6 +142,7 @@ export function auditElf(b, target) {
       i,
       name: u32(p),
       type: u32(p + 4),
+      flags: u64(p + 8),
       va: u64(p + 16),
       offset: u64(p + 24),
       size: u64(p + 32),
@@ -215,6 +216,13 @@ export function auditElf(b, target) {
         info === 0x12 && code.type === 1 && u64(p + 8) >= code.va && u64(p + 8) < code.va + code.size,
         'ABI export is not a defined global function',
       )
+      const address = u64(p + 8)
+      const size = Math.max(1, u64(p + 16))
+      assert((code.flags & 6) === 6 && size <= code.size - (address - code.va),
+        'ABI function must be in an allocated executable section')
+      assert(loads.some(l => (l.flags & 1) && address >= l.va &&
+        size <= l.size - (address - l.va) && code.offset + (address - code.va) === l.offset + (address - l.va)),
+        'ABI function lacks executable PT_LOAD mapping')
       exported.push(name)
     }
   }

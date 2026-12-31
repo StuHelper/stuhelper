@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { LockKeyhole } from 'lucide-vue-next'
 import QuickModeration from '../moderation/QuickModeration.vue'
+import { useAuthorResource, canEditResource } from './author'
 import { useVisibleContent } from '../../shared/composables/visibleContent'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import { computed, ref, watch } from 'vue'
@@ -12,7 +14,6 @@ import {
   useRuntime,
   errorCode,
 } from '@stuhelper/vue-core'
-import type { paths } from '@stuhelper/client-core'
 import type { Schema } from '../../shared/school'
 import { violationCategories } from '../moderation/categories'
 import AsyncState from '../../shared/ui/AsyncState.vue'
@@ -20,7 +21,6 @@ import PageHeader from '../../shared/ui/PageHeader.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
-import Preview from './Preview.vue'
 import { download } from './api'
 import './resources.css'
 const route = useRoute(),
@@ -43,45 +43,15 @@ const r = useVisibleContent(detail)
 function refresh() {
   void refetch()
 }
+const author = useAuthorResource(() => r.value?.mine ? code.value : '')
 const index = ref(0)
 watch(code, () => (index.value = 0))
 const file = computed(() => r.value?.version.files[index.value])
-const previewPath = '/api/v1/resources/{short_code}/files/{file_id}/preview' satisfies keyof paths
-const downloadPath = '/api/v1/resources/{short_code}/files/{file_id}/download' satisfies keyof paths
-function fileURL(path: typeof previewPath | typeof downloadPath) {
-  return path.replace('{short_code}', encodeURIComponent(code.value))
-    .replace('{file_id}', encodeURIComponent(file.value?.id ?? ''))
-}
-const { sessionEpoch, principal } = useRuntime()
+const { sessionEpoch } = useRuntime()
 const locked = computed(() => {
   const grant = r.value?.entitlement
   return grant?.unlocked === false && !grant.covered_by_plan
 })
-// Keep the denial outside Preview across a cache purge. A transient absence
-// of detail data is not a change of selection or access.
-const deniedPreview = ref<string>()
-const previewKey = computed(() => {
-  const resource = r.value
-  if (!resource || !file.value) return
-  const grant = resource.entitlement
-  return [
-    sessionEpoch.value,
-    principal.value?.id,
-    resource.id,
-    resource.version.id,
-    file.value.id,
-    resource.access,
-    grant?.unlocked,
-    grant?.covered_by_plan,
-  ].join(':')
-})
-watch(previewKey, (key) => {
-  if (key && key !== deniedPreview.value) deniedPreview.value = undefined
-})
-function retryPreview() {
-  if (locked.value) refresh()
-  else deniedPreview.value = undefined
-}
 const downloadFile = useScopedMutation<{ code: string; fileId: string }>(
   async (http, target) => {
     const signal = http.binarySignal
@@ -94,13 +64,13 @@ const downloadFile = useScopedMutation<{ code: string; fileId: string }>(
     if (data?.download_path) download(data.download_path)
   },
 )
-function onDownloadClick(event: MouseEvent) {
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
-  event.preventDefault()
+function onDownloadClick() {
   if (!file.value || downloadFile.isPending.value) return
   downloadFile.mutate({ code: code.value, fileId: file.value.id })
 }
 const receipt = ref('')
+const receiptEl = ref<HTMLElement>()
+watch(receipt, () => receiptEl.value?.scrollIntoView?.({ block: 'center' }), { flush: 'post' })
 watch([code, sessionEpoch], () => { receipt.value = '' })
 const dialog = ref(false),
   reason = ref(''),
@@ -123,7 +93,7 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
 </script>
 <template>
   <div class="resources appear">
-    <p v-if="receipt" class="notice notice-success" role="status">{{ t('resources.receipt') }} <bdi>{{ receipt }}</bdi></p>
+    <p v-if="receipt" ref="receiptEl" class="notice notice-success" role="status">{{ t('resources.receipt') }} <bdi>{{ receipt }}</bdi></p>
     <AsyncState
       :status="error ? 'error' : r ? 'ready' : 'loading'"
       :error="errorCode(error)"
@@ -137,8 +107,8 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
             <QuickModeration module="resources" :target="r" />
           </template>
           <div class="muted">
-            {{ r.course_name }} · <bdi>{{ r.uploader ?? t('common.unknown') }}</bdi> ·
-            {{ r.version.tags?.join(' · ') }}
+            {{ r.course_name }} · <bdi>{{ r.uploader ?? t('common.unknown') }}</bdi
+            ><template v-if="r.version.tags?.length"> · {{ r.version.tags.join(' · ') }}</template>
           </div>
         </PageHeader>
         <p>{{ r.version.description }}</p>
@@ -169,32 +139,22 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
           <template v-if="file"
             ><div class="line split">
               <small>{{ file.mime_type }} · {{ format.bytes(file.size_bytes) }}</small
-              ><a
-                class="btn btn-primary"
-                :href="fileURL(downloadPath)"
-                download
+              ><button
+                v-if="!locked" class="btn btn-primary" type="button"
+                :disabled="downloadFile.isPending.value"
                 :aria-busy="downloadFile.isPending.value || undefined"
                 @click="onDownloadClick"
-                >{{ t('resources.download') }}</a
+                >{{ t('resources.download') }}</button
               >
             </div>
             <ErrorNotice
-              v-if="downloadFile.error.value"
+              v-if="!locked && downloadFile.error.value"
               :code="errorCode(downloadFile.error.value)"
               :retryable="false"
             />
-            <ErrorNotice
-              v-if="locked || deniedPreview === previewKey"
-              :code="locked ? 'entitlement_required' : 'forbidden'"
-              @retry="retryPreview"
-            />
-            <Preview
-              v-else
-              :key="previewKey"
-              :file="file"
-              :url="fileURL(previewPath)"
-              @forbidden="deniedPreview = previewKey"
-            />
+            <div v-if="locked" class="notice" role="status">
+              <span class="row"><LockKeyhole aria-hidden="true" />{{ t('resources.locked') }}</span>
+            </div>
           </template>
         </section>
         <div class="line">
@@ -211,11 +171,14 @@ const send = useScopedMutation<Schema['RequestBody']>(async (http, body, key) =>
             {{ t(r.mine ? 'resources.delete_request' : 'resources.report') }}
           </button>
           <RouterLink
-            v-if="r.mine"
+            v-if="r.mine && author.data.value && canEditResource(author.data.value)"
             class="btn"
             :to="{ path: '/resources/' + code + '/edit', query: { school: r.school } }"
             >{{ t('resources.edit') }}</RouterLink
           >
+          <RouterLink v-if="r.mine && author.data.value?.version.state === 'pending'"
+            :to="{ path: '/me/resources', query: { school: r.school } }">{{ t('resources.pendingEditHint') }}</RouterLink>
+          <ErrorNotice v-if="author.error.value" :code="errorCode(author.error.value)" @retry="author.refetch()" />
           <span v-if="send.isSuccess.value">{{ t('resources.sent') }}</span>
         </div>
         <SheetDialog

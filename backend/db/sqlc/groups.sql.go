@@ -1121,32 +1121,28 @@ func (q *Queries) ListGroupAnnouncements(ctx context.Context, arg ListGroupAnnou
 }
 
 const listGroupInvites = `-- name: ListGroupInvites :many
-SELECT
-    id::text AS id,
-    code_prefix,
-    max_uses,
-    used_count,
-    expires_at,
-    revoked_at,
-    created_at,
-    (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses)::boolean AS is_active
-FROM core.group_invites
-WHERE group_id = $1::text::uuid
-  AND (
-      $2::text = ''
-      OR ((revoked_at IS NULL AND expires_at > now() AND used_count < max_uses), created_at, id)
-         < ($3::boolean, $4::timestamptz, $2::text::uuid)
-  )
-ORDER BY (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses) DESC, created_at DESC, id DESC
-LIMIT $5::int
+WITH ranked AS (
+ SELECT i.id, i.group_id, i.created_by, i.code_prefix, i.code_hash, i.max_uses, i.used_count, i.expires_at, i.revoked_at, i.created_at, anchor.as_of,
+  (i.revoked_at IS NULL AND i.expires_at > anchor.as_of AND i.used_count < i.max_uses)::boolean AS is_active
+ FROM core.group_invites i
+ CROSS JOIN (SELECT coalesce($5::timestamptz,statement_timestamp())::timestamptz AS as_of) anchor
+ WHERE i.group_id=$6::text::uuid
+)
+SELECT id::text AS id,code_prefix,max_uses,used_count,expires_at,revoked_at,created_at,is_active,as_of
+FROM ranked
+WHERE $1::text='' OR (is_active,created_at,id)
+ < ($2::boolean,$3::timestamptz,nullif($1::text,'')::uuid)
+ORDER BY is_active DESC,created_at DESC,id DESC
+LIMIT $4::int
 `
 
 type ListGroupInvitesParams struct {
-	GroupID    string             `json:"group_id"`
 	LastID     string             `json:"last_id"`
 	LastActive bool               `json:"last_active"`
 	LastTime   pgtype.Timestamptz `json:"last_time"`
 	PageSize   int32              `json:"page_size"`
+	AsOf       pgtype.Timestamptz `json:"as_of"`
+	GroupID    string             `json:"group_id"`
 }
 
 type ListGroupInvitesRow struct {
@@ -1158,15 +1154,19 @@ type ListGroupInvitesRow struct {
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	IsActive   bool               `json:"is_active"`
+	AsOf       pgtype.Timestamptz `json:"as_of"`
 }
 
+// Freeze the active-first ranking for the entire cursor traversal. Clients
+// still receive the real expiry and revocation times.
 func (q *Queries) ListGroupInvites(ctx context.Context, arg ListGroupInvitesParams) ([]ListGroupInvitesRow, error) {
 	rows, err := q.db.Query(ctx, listGroupInvites,
-		arg.GroupID,
 		arg.LastID,
 		arg.LastActive,
 		arg.LastTime,
 		arg.PageSize,
+		arg.AsOf,
+		arg.GroupID,
 	)
 	if err != nil {
 		return nil, err
@@ -1184,6 +1184,7 @@ func (q *Queries) ListGroupInvites(ctx context.Context, arg ListGroupInvitesPara
 			&i.RevokedAt,
 			&i.CreatedAt,
 			&i.IsActive,
+			&i.AsOf,
 		); err != nil {
 			return nil, err
 		}
@@ -1521,6 +1522,7 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
+    g.pre_moderation_state,
     g.decision_reason,
     g.revision,
     g.created_at,
@@ -1533,28 +1535,29 @@ FOR UPDATE OF g
 `
 
 type LockGroupRow struct {
-	ID             string             `json:"id"`
-	ShortCode      string             `json:"short_code"`
-	SchoolID       string             `json:"school_id"`
-	CampusID       string             `json:"campus_id"`
-	School         string             `json:"school"`
-	Campus         string             `json:"campus"`
-	SchoolActive   bool               `json:"school_active"`
-	CreatorID      string             `json:"creator_id"`
-	OwnerID        string             `json:"owner_id"`
-	Kind           string             `json:"kind"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Tags           []string           `json:"tags"`
-	JoinMode       string             `json:"join_mode"`
-	Visibility     string             `json:"visibility"`
-	MemberLimit    int32              `json:"member_limit"`
-	MemberCount    int32              `json:"member_count"`
-	State          string             `json:"state"`
-	DecisionReason string             `json:"decision_reason"`
-	Revision       int32              `json:"revision"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                 string             `json:"id"`
+	ShortCode          string             `json:"short_code"`
+	SchoolID           string             `json:"school_id"`
+	CampusID           string             `json:"campus_id"`
+	School             string             `json:"school"`
+	Campus             string             `json:"campus"`
+	SchoolActive       bool               `json:"school_active"`
+	CreatorID          string             `json:"creator_id"`
+	OwnerID            string             `json:"owner_id"`
+	Kind               string             `json:"kind"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Tags               []string           `json:"tags"`
+	JoinMode           string             `json:"join_mode"`
+	Visibility         string             `json:"visibility"`
+	MemberLimit        int32              `json:"member_limit"`
+	MemberCount        int32              `json:"member_count"`
+	State              string             `json:"state"`
+	PreModerationState string             `json:"pre_moderation_state"`
+	DecisionReason     string             `json:"decision_reason"`
+	Revision           int32              `json:"revision"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
 func (q *Queries) LockGroup(ctx context.Context, id string) (LockGroupRow, error) {
@@ -1579,6 +1582,7 @@ func (q *Queries) LockGroup(ctx context.Context, id string) (LockGroupRow, error
 		&i.MemberLimit,
 		&i.MemberCount,
 		&i.State,
+		&i.PreModerationState,
 		&i.DecisionReason,
 		&i.Revision,
 		&i.CreatedAt,
@@ -1947,6 +1951,11 @@ func (q *Queries) SyncGroupTasks(ctx context.Context, arg SyncGroupTasksParams) 
 const transitionGroupState = `-- name: TransitionGroupState :one
 UPDATE core.groups
 SET
+    pre_moderation_state = CASE
+        WHEN $1::text IN ('hidden', 'removed') AND state IN ('published', 'archived') THEN state
+        WHEN $1::text IN ('published', 'archived') THEN ''
+        ELSE pre_moderation_state
+    END,
     state = $1::text,
     decision_reason = $2::text,
     revision = revision + 1,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import ts from 'typescript-eslint'
+import compiler from 'typescript'
 import { parseForESLint } from 'vue-eslint-parser'
 import { diff, read, root, tiers } from './i18n-diff.mjs'
 
@@ -61,12 +62,68 @@ export function stripComments(text, filePath = 'source.ts') {
   return result + text.slice(offset)
 }
 
-export function extractStaticKeys(source) {
+// Read finite branches from syntax nodes, never from display text that
+// happens to contain an example call. Dynamic branches remain dynamic.
+function expressionKeys(source, keys, bindingsOnly = false) {
+  const ast = compiler.createSourceFile('source.ts', source, compiler.ScriptTarget.Latest)
+  function collect(node, requireDot = false) {
+    if (!node) return
+    if (compiler.isStringLiteralLike(node)) {
+      if (/^[\w.-]+$/.test(node.text) && !node.text.endsWith('.') && (!requireDot || node.text.includes('.'))) keys.add(node.text)
+    } else if (compiler.isConditionalExpression(node)) {
+      collect(node.whenTrue, requireDot)
+      collect(node.whenFalse, requireDot)
+    } else if (compiler.isBinaryExpression(node) &&
+      [compiler.SyntaxKind.QuestionQuestionToken, compiler.SyntaxKind.BarBarToken].includes(node.operatorToken.kind)) {
+      collect(node.left, requireDot)
+      collect(node.right, requireDot)
+    } else if (compiler.isParenthesizedExpression(node) || compiler.isAsExpression(node) ||
+      compiler.isNonNullExpression(node) || compiler.isSatisfiesExpression(node)) collect(node.expression, requireDot)
+  }
+  function visit(node) {
+    if (compiler.isElementAccessExpression(node) && ['i18n', 'msg'].includes(node.expression.name?.text ?? node.expression.text))
+      collect(node.argumentExpression)
+    if (!bindingsOnly && compiler.isCallExpression(node) && ['t', '$t', 'tr'].includes(node.expression.name?.text ?? node.expression.text))
+      collect(node.arguments[0])
+    if (!bindingsOnly && compiler.isPropertyAssignment(node) && compiler.isIdentifier(node.name) &&
+        ['titleKey', 'title', 'tab', 'shortcut', 'label'].includes(node.name.text)) collect(node.initializer, true)
+    compiler.forEachChild(node, visit)
+  }
+  visit(ast)
+}
+
+function templateKeys(source, keys, bindingsOnly = false) {
+  for (const [, expression] of source.matchAll(/\{\{([\s\S]*?)\}\}/g))
+    expressionKeys('(' + expression + ')', keys, bindingsOnly)
+}
+
+export function extractStaticKeys(source, path = 'source.ts') {
   const keys = new Set()
-  // A metadata field starts an argument or property, unlike the middle of a ternary.
-  const pattern = /(?:\b(?:msg|i18n)\s*\[|\b(?:t|tr)\s*\(|\$t\s*\(|(?:^|[({,])\s*(?:titleKey|title|tab|shortcut|label)\s*:)\s*(['"`])([\w.-]+)\1/g
-  for (const [, , key] of source.matchAll(pattern)) {
-    if (!key.endsWith('.')) keys.add(key)
+  if (path.endsWith('.vue') || path.endsWith('.html')) {
+    const { ast } = parseForESLint(source, { filePath: path, parser: ts.parser, sourceType: 'module' })
+    for (const statement of ast.body) expressionKeys(source.slice(...statement.range), keys)
+    // Vue expressions are already parsed and decoded by vue-eslint-parser.
+    function visit(node) {
+      if (!node || typeof node !== 'object') return
+      if (node.type === 'VExpressionContainer' && node.expression) {
+        expressionKeys('(' + source.slice(...node.expression.range) + ')', keys)
+        return
+      }
+      if (node.type === 'VElement') {
+        node.startTag.attributes.forEach(a => visit(a.value))
+        node.children.forEach(visit)
+      }
+    }
+    visit(ast.templateBody)
+  } else if (path.endsWith('.wxml') || source.trimStart().startsWith('{{')) {
+    templateKeys(source, keys)
+  } else {
+    // Dart's raw string prefix is not part of the quoted literal in TS.
+    const dart = path.endsWith('.dart') || /AppRouteMeta\(|\br['"]/.test(source)
+    if (dart) {
+      for (const [, , key] of source.matchAll(/\b(?:titleKey|title|tab|shortcut|label)\s*:\s*(['"])([\w.-]+)\1/g)) keys.add(key)
+    }
+    expressionKeys(dart ? source.replace(/\br'[^'\n]*'|\br"[^"\n]*"/g, "''") : source, keys)
   }
   // Route metadata may select the title in a conditional or a Dart map.
   for (const [, choices] of source.matchAll(/\btitleKeysByKind\s*:\s*\{([^{}]*)\}/g)) {
@@ -107,14 +164,12 @@ export function checkLocale(source, translated, path) {
 
 export function checkWxmlBindings(text, bundle, path) {
   const source = stripComments(text, path)
-  // Ignore string literals inside bindings. A dictionary lookup returns raw text.
-  const lookup = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:msg|i18n)\s*\[\s*(['"])([\w.-]+)\1\s*\]/g
-  for (const [, expression] of source.matchAll(/\{\{([\s\S]*?)\}\}/g)) {
-    for (const [, , key] of expression.matchAll(lookup)) {
-      if (!key) continue
-      const token = bundle[key]?.match(/\{[\w.-]+\}/)?.[0]
-      assert(!token, path + ': raw WXML binding ' + key + ' exposes ' + token)
-    }
+  const keys = new Set()
+  templateKeys(source, keys, true)
+  for (const key of keys) {
+    assert(Object.hasOwn(bundle, key), path + ': missing ' + key)
+    const token = bundle[key].match(/\{[\w.-]+\}/)?.[0]
+    assert(!token, path + ': raw WXML binding ' + key + ' exposes ' + token)
   }
 }
 
@@ -128,7 +183,7 @@ function sourceReferences(path, source) {
     else if (key.includes('.')) literals.add(key)
   }
   const wxml = path.endsWith('.wxml') ? source : undefined
-  return { path, keys: extractStaticKeys(source), literals, prefixes, wxml }
+  return { path, keys: extractStaticKeys(source, path), literals, prefixes, wxml }
 }
 
 export function* scanSources(dir) {

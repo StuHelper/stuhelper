@@ -61,7 +61,7 @@ function openEdit() {
 }
 
 function submit() {
-  if (save.isPending.value) return
+  if (save.isPending.value || remove.isPending.value) return
   save.mutate(
     {
       assessment: assessment.value.trim() || undefined,
@@ -78,7 +78,7 @@ function submit() {
 }
 
 function deleteMine() {
-  if (remove.isPending.value) return
+  if (remove.isPending.value || save.isPending.value) return
   remove.mutate(undefined, {
     onSuccess: () => {
       editing.value = false
@@ -93,6 +93,7 @@ watch(() => [props.school, props.code], () => {
 </script>
 
 <template>
+  <ErrorNotice v-if="query.error.value && !query.data.value" :code="errorCode(query.error.value)" @retry="query.refetch()" />
   <section
     v-if="query.data.value && (query.data.value.items.length || query.data.value.can_edit)"
     class="card stack teacher-notes"
@@ -148,7 +149,7 @@ watch(() => [props.school, props.code], () => {
     <SheetDialog
       :open="editing"
       :title="t('academic.teacherNotes.edit')"
-      @close="!save.isPending.value && (editing = false)"
+      @close="!save.isPending.value && !remove.isPending.value && (editing = false)"
     >
       <form class="stack" @submit.prevent="submit">
         <label class="field">
@@ -171,7 +172,7 @@ watch(() => [props.school, props.code], () => {
             class="btn btn-primary"
             type="submit"
             :disabled="
-              save.isPending.value ||
+              save.isPending.value || remove.isPending.value ||
               (!assessment.trim() && !referencesText.trim() && !officeHours.trim())
             "
           >
@@ -181,7 +182,7 @@ watch(() => [props.school, props.code], () => {
             v-if="query.data.value?.items.some((n) => n.mine)"
             class="btn btn-danger"
             type="button"
-            :disabled="remove.isPending.value"
+            :disabled="remove.isPending.value || save.isPending.value"
             @click="deleteMine"
           >
             <Trash2 :size="14" aria-hidden="true" />

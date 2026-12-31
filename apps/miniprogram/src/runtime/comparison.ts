@@ -74,11 +74,11 @@ export function comparison(v: View, translate: typeof t) {
         else expanded.add(i)
         project()
       },
-      diffPage({ index }: Record<string, string>) {
+      diffPage({ index }: Record<string, string>, scroll = true) {
         const i = Number(index)
         if (!Number.isInteger(i) || i < 0 || i >= pages.length) return
         show(i)
-        v.scroll.revealAnchor('wiki-diff', -96)
+        if (scroll) v.scroll.revealAnchor('wiki-diff', -96)
       },
     },
   }

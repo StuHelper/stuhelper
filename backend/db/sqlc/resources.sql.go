@@ -435,7 +435,8 @@ func (q *Queries) CheckPackageFile(ctx context.Context, arg CheckPackageFilePara
 }
 
 const clearResourceDraft = `-- name: ClearResourceDraft :exec
-UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now(),title=CASE
+UPDATE core.resources SET pending_version_id=NULL,revision=revision+1,updated_at=now(),
+    directory_id=CASE WHEN active_version_id IS NULL THEN NULL ELSE directory_id END,title=CASE
     WHEN active_version_id IS NULL THEN '-' ELSE title END,state=CASE WHEN active_version_id IS NULL THEN 'removed' ELSE state END
     WHERE id=$1::text::uuid
 `
@@ -859,21 +860,19 @@ SELECT jsonb_build_object(
  'course_id',r.course_id,'course_name',c.name,'teacher_id',r.teacher_id,'term_id',r.term_id,'directory_id',r.directory_id,
  'state',r.state,'revision',r.revision,'mine',r.uploader_id=$1::text::uuid,'title',r.title,'ordered_at',r.updated_at,
  'uploader',CASE WHEN u.status<>'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at>now()) THEN u.username END,
- 'versions',(SELECT coalesce(jsonb_agg(to_jsonb(v)||jsonb_build_object('files',coalesce((
+ 'versions',jsonb_build_array(to_jsonb(v)||jsonb_build_object('files',coalesce((
  SELECT jsonb_agg(jsonb_build_object('id',f.id,'display_name',f.display_name,'mime_type',a.mime_type,'size_bytes',
     a.size_bytes,'sha256',a.sha256,
  'media_asset_id',CASE WHEN r.uploader_id=$1::text::uuid THEN a.id END) ORDER BY f.sort_order)
- FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]'))
-    ORDER BY v.version_no DESC),'[]')
- FROM (SELECT v.id, v.resource_id, v.version_no, v.state, v.category_id, v.title, v.description, v.tags, v.attributes, v.origin_kind, v.origin_source, v.origin_author, v.origin_license, v.decision_reason, v.submitted_at, v.created_at, v.access, v.upload_license_version, v.upload_license_digest, v.upload_license_confirmed_at FROM core.resource_versions v WHERE v.resource_id=r.id
- AND v.state NOT IN ('draft','removed') ORDER BY v.version_no DESC LIMIT 1) v)
+ FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id WHERE f.version_id=v.id),'[]')))
 )::jsonb
 FROM core.resources r JOIN identity.users u ON u.id=r.uploader_id JOIN core.schools s ON s.id=r.school_id
 JOIN core.courses c ON c.id=r.course_id LEFT JOIN core.campuses p ON p.id=r.campus_id
-WHERE r.state<>'draft' AND EXISTS (SELECT FROM core.resource_versions v WHERE v.resource_id=r.id
-    AND v.state NOT IN ('draft','removed')) AND ($2::text='' OR s.slug=$2::text) AND ($3::text=''
+JOIN LATERAL (SELECT rv.id, rv.resource_id, rv.version_no, rv.state, rv.category_id, rv.title, rv.description, rv.tags, rv.attributes, rv.origin_kind, rv.origin_source, rv.origin_author, rv.origin_license, rv.decision_reason, rv.submitted_at, rv.created_at, rv.access, rv.upload_license_version, rv.upload_license_digest, rv.upload_license_confirmed_at FROM core.resource_versions rv WHERE rv.resource_id=r.id
+    AND rv.state NOT IN ('draft','removed') ORDER BY rv.version_no DESC LIMIT 1) v ON true
+WHERE r.state<>'draft' AND ($2::text='' OR s.slug=$2::text) AND ($3::text=''
     OR p.slug=$3::text) AND ($4::text='' OR r.state=$4::text) AND ($5::text=''
-    OR strpos(lower(r.title||' '||r.short_code),lower($5::text))>0) AND ($6::text='' OR (r.updated_at,
+    OR strpos(lower(v.title||' '||r.short_code),lower($5::text))>0) AND ($6::text='' OR (r.updated_at,
     r.id)<($7::timestamptz,nullif($6::text,'')::uuid)) ORDER BY r.updated_at DESC,r.id DESC
     LIMIT $8::int
 `

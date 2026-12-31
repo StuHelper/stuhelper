@@ -92,7 +92,7 @@ page, .sh-page, .sh-tabbar {
   --c-red: rgba(255, 36, 66, 1);
   --c-purple: rgba(175, 82, 222, 1);
   --control-edge: inset 0px 0.5px 0px 0px rgba(255, 255, 255, 0.7);
-  --label-3: rgba(142, 142, 147, 1);
+  --label-3: rgba(104, 104, 112, 1);
   --accent-fill: rgba(45, 91, 255, 1);
   --warning-soft: rgba(255, 149, 0, 0.14);
   --shadow-card: 0px 0px 0px 0.5px rgba(0, 0, 0, 0.04), 0px 1px 3px 0px rgba(0, 0, 0, 0.03);
@@ -108,14 +108,19 @@ page, .sh-page, .sh-tabbar {
   --c-pink: rgba(255, 45, 85, 1);
   --c-gray: rgba(142, 142, 147, 1);
   --accent-fill-hover: rgba(36, 72, 216, 1);
-  --badge-fill: rgba(255, 36, 66, 1);
+  --on-accent-fill: rgba(255, 255, 255, 1);
+  --rating-fill: rgba(161, 79, 0, 1);
+  --on-rating: rgba(255, 255, 255, 1);
+  --danger-fill: rgba(215, 0, 21, 1);
+  --on-danger: rgba(255, 255, 255, 1);
+  --badge-fill: rgba(219, 23, 57, 1);
   --success-soft: rgba(52, 199, 89, 0.13);
   --surface-sunken: rgba(242, 242, 245, 1);
   --surface-tint: rgba(238, 243, 255, 1);
   --border-subtle: rgba(0, 0, 0, 0.04);
   --avatar-bg: rgba(36, 82, 214, 1);
   --rating-gold: rgba(217, 119, 6, 1);
-  --rating-text: rgba(217, 119, 6, 1);
+  --rating-text: rgba(161, 79, 0, 1);
   --rating-soft: rgba(254, 247, 230, 1);
   --badge-dot: rgba(255, 36, 66, 1);
   --on-badge: rgba(255, 255, 255, 1);
@@ -204,7 +209,12 @@ page, .sh-page, .sh-tabbar {
   --c-pink: rgba(255, 45, 85, 1);
   --c-gray: rgba(142, 142, 147, 1);
   --accent-fill-hover: rgba(45, 91, 255, 1);
-  --badge-fill: rgba(255, 36, 66, 1);
+  --on-accent-fill: rgba(255, 255, 255, 1);
+  --rating-fill: rgba(251, 191, 36, 1);
+  --on-rating: rgba(23, 23, 28, 1);
+  --danger-fill: rgba(255, 105, 97, 1);
+  --on-danger: rgba(23, 23, 28, 1);
+  --badge-fill: rgba(219, 23, 57, 1);
   --success-soft: rgba(48, 209, 88, 0.17);
   --surface-sunken: rgba(36, 36, 40, 1);
   --surface-tint: rgba(27, 35, 58, 1);
@@ -284,7 +294,7 @@ page.light, .sh-page.light, .sh-tabbar.light {
   --c-red: rgba(255, 36, 66, 1);
   --c-purple: rgba(175, 82, 222, 1);
   --control-edge: inset 0px 0.5px 0px 0px rgba(255, 255, 255, 0.7);
-  --label-3: rgba(142, 142, 147, 1);
+  --label-3: rgba(104, 104, 112, 1);
   --accent-fill: rgba(45, 91, 255, 1);
   --warning-soft: rgba(255, 149, 0, 0.14);
   --shadow-card: 0px 0px 0px 0.5px rgba(0, 0, 0, 0.04), 0px 1px 3px 0px rgba(0, 0, 0, 0.03);
@@ -300,14 +310,19 @@ page.light, .sh-page.light, .sh-tabbar.light {
   --c-pink: rgba(255, 45, 85, 1);
   --c-gray: rgba(142, 142, 147, 1);
   --accent-fill-hover: rgba(36, 72, 216, 1);
-  --badge-fill: rgba(255, 36, 66, 1);
+  --on-accent-fill: rgba(255, 255, 255, 1);
+  --rating-fill: rgba(161, 79, 0, 1);
+  --on-rating: rgba(255, 255, 255, 1);
+  --danger-fill: rgba(215, 0, 21, 1);
+  --on-danger: rgba(255, 255, 255, 1);
+  --badge-fill: rgba(219, 23, 57, 1);
   --success-soft: rgba(52, 199, 89, 0.13);
   --surface-sunken: rgba(242, 242, 245, 1);
   --surface-tint: rgba(238, 243, 255, 1);
   --border-subtle: rgba(0, 0, 0, 0.04);
   --avatar-bg: rgba(36, 82, 214, 1);
   --rating-gold: rgba(217, 119, 6, 1);
-  --rating-text: rgba(217, 119, 6, 1);
+  --rating-text: rgba(161, 79, 0, 1);
   --rating-soft: rgba(254, 247, 230, 1);
   --badge-dot: rgba(255, 36, 66, 1);
   --on-badge: rgba(255, 255, 255, 1);
@@ -395,7 +410,12 @@ page.dark, .sh-page.dark, .sh-tabbar.dark {
   --c-pink: rgba(255, 45, 85, 1);
   --c-gray: rgba(142, 142, 147, 1);
   --accent-fill-hover: rgba(45, 91, 255, 1);
-  --badge-fill: rgba(255, 36, 66, 1);
+  --on-accent-fill: rgba(255, 255, 255, 1);
+  --rating-fill: rgba(251, 191, 36, 1);
+  --on-rating: rgba(23, 23, 28, 1);
+  --danger-fill: rgba(255, 105, 97, 1);
+  --on-danger: rgba(23, 23, 28, 1);
+  --badge-fill: rgba(219, 23, 57, 1);
   --success-soft: rgba(48, 209, 88, 0.17);
   --surface-sunken: rgba(36, 36, 40, 1);
   --surface-tint: rgba(27, 35, 58, 1);
@@ -442,3 +462,5 @@ page.dark, .sh-page.dark, .sh-tabbar.dark {
   --avatar-6-bg: rgba(39, 26, 58, 1);
   --profile-wash: rgba(20, 25, 38, 1);
 }
+.badge { --c-red: var(--badge-fill); }
+.micro-tag.strong, .micro-tag.gold { --rating-gold: var(--rating-text); }

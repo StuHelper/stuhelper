@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"html"
 	"strings"
 	"testing"
 	"time"
@@ -179,5 +180,115 @@ func TestTickHomepageRefreshSchedulesMultiDayPerMonth(t *testing.T) {
 	}
 	if n := countRuns(); n != 2 {
 		t.Fatalf("expected deduplicated run within day 15 window, got %d", n)
+	}
+}
+
+func TestHomepageMixedContactVisibility(t *testing.T) {
+	t.Parallel()
+	profile := &sqlc.GetEffectiveTeacherHomepageProfileRow{
+		Name:          "Instructor",
+		ExtraFields:   []byte(`[{"label":"Department","value":"Lab 13812345678@faculty.example / 010-82310001"},{"label":"联系方式","value":"010-82310002/desk@faculty.example"}]`),
+		Sections:      []byte(`[{"title":"联系方式","html":"<p>office&#64;faculty.example / <b>010-82310003</b></p>"}]`),
+		BiographyHtml: `<p>电话/邮箱：<b>010-82310002</b>/<em>desk&#64;faculty.example</em> <a href="mailto:desk@faculty.example">邮件</a></p>`,
+		ResearchHtml:  "<p>Lab 010&nbsp;8231&nbsp;0002</p>",
+	}
+	media := []sqlc.ListTeacherHomepageBodyAssetsRow{
+		{Field: "biography", Title: "咨询电话 010-82310002", LinkUrl: "TeL:010-82310002"},
+		{Field: "research", Title: "邮箱 desk@faculty.example", LinkUrl: "mAiLtO:desk@faculty.example"},
+		{Field: "research", Title: "Guide", LinkUrl: "https://faculty.example/guide"},
+		{Field: "research", Title: "Contact", LinkUrl: "https://faculty.example/contact?email=desk%40faculty.example"},
+	}
+	allow := loadedAllowlist{AllowedFields: defaultHomepageAllowedFields()}
+	for _, tc := range []struct{ email, phone bool }{{true, false}, {false, true}, {false, false}, {true, true}} {
+		ctrl := loadedControls{PageVisibility: "visible"}
+		if !tc.email {
+			ctrl.Rules = append(ctrl.Rules, HomepageFieldRule{Field: HomepageFieldSelector{Field: "email"}, Hidden: true})
+		}
+		if !tc.phone {
+			ctrl.Rules = append(ctrl.Rules, HomepageFieldRule{Field: HomepageFieldSelector{Field: "phone"}, Hidden: true})
+		}
+		for _, reveal := range []bool{false, true} {
+			got := renderTeacherHomepage("east", "1000000001", profile, media, ctrl, allow, reveal)
+			if got.Profile == nil || got.ContactsAvailable != (tc.email || tc.phone) {
+				t.Fatalf("%+v reveal=%t: %+v", tc, reveal, got)
+			}
+			p := got.Profile
+			if strings.Contains(p.BiographyHTML, "desk@faculty.example") != (reveal && tc.email) {
+				t.Fatalf("%+v reveal=%t bio=%s", tc, reveal, p.BiographyHTML)
+			}
+			if strings.Contains(p.BiographyHTML, "010-82310002") != (reveal && tc.phone) {
+				t.Fatalf("%+v reveal=%t bio=%s", tc, reveal, p.BiographyHTML)
+			}
+			if strings.Contains(html.UnescapeString(p.ResearchHTML), "010\u00a08231\u00a00002") != (reveal && tc.phone) {
+				t.Fatalf("%+v reveal=%t research=%s", tc, reveal, p.ResearchHTML)
+			}
+			if len(p.BodyMedia) != 4 {
+				t.Fatalf("expected 4 media items, got %+v", p.BodyMedia)
+			}
+			wantLinks := []bool{reveal && tc.phone, reveal && tc.email, true, reveal && tc.email}
+			for i, wantVisible := range wantLinks {
+				wantURL := ""
+				if wantVisible {
+					wantURL = media[i].LinkUrl
+				}
+				if p.BodyMedia[i].LinkURL != wantURL {
+					t.Fatalf("%+v reveal=%t item %d link=%q want=%q", tc, reveal, i, p.BodyMedia[i].LinkURL, wantURL)
+				}
+			}
+		}
+	}
+}
+
+func TestHomepageNumericURLsNotCleared(t *testing.T) {
+	t.Parallel()
+	const (
+		sourceURL = "https://faculty.edu.cn/teachers/20230101"
+		pdfURL    = "https://faculty.example.edu/archive/20260301/papers.pdf"
+	)
+	profile := &sqlc.GetEffectiveTeacherHomepageProfileRow{
+		Name:          "李教授",
+		SourceUrl:     sourceURL,
+		ExtraFields:   []byte(`[{"label":"归档","value":"` + pdfURL + `"}]`),
+		BiographyHtml: `<p>http://faculty.edu.cn/teachers/89765432 查看 <a href="` + pdfURL + `">20260301 论文归档</a> 与 <a href="` + sourceURL + `">官方主页</a></p>`,
+	}
+	media := []sqlc.ListTeacherHomepageBodyAssetsRow{
+		{Field: "biography", Title: "课程大纲", LinkUrl: pdfURL},
+	}
+	allow := loadedAllowlist{AllowedFields: append(defaultHomepageAllowedFields(), HomepageFieldSelector{Field: "fields", Label: "归档"})}
+	for _, hidePhone := range []bool{false, true} {
+		ctrl := loadedControls{PageVisibility: "visible"}
+		if hidePhone {
+			ctrl.Rules = []HomepageFieldRule{{Field: HomepageFieldSelector{Field: "phone"}, Hidden: true}}
+		}
+		for _, reveal := range []bool{false, true} {
+			got := renderTeacherHomepage("east", "1000000001", profile, media, ctrl, allow, reveal)
+			if got.Profile == nil {
+				t.Fatalf("hidePhone=%t reveal=%t: nil profile", hidePhone, reveal)
+			}
+			if got.ContactsAvailable {
+				t.Fatalf("hidePhone=%t reveal=%t: numeric URLs falsely flagged contacts_available", hidePhone, reveal)
+			}
+			if got.Profile.SourceURL != sourceURL {
+				t.Fatalf("hidePhone=%t reveal=%t: SourceURL=%q want=%q", hidePhone, reveal, got.Profile.SourceURL, sourceURL)
+			}
+			if len(got.Profile.BodyMedia) != 1 || got.Profile.BodyMedia[0].LinkURL != pdfURL {
+				t.Fatalf("hidePhone=%t reveal=%t: BodyMedia=%+v want LinkURL=%q", hidePhone, reveal, got.Profile.BodyMedia, pdfURL)
+			}
+			if len(got.Profile.ExtraFields) != 1 || got.Profile.ExtraFields[0].Value != pdfURL {
+				t.Fatalf("lost numeric URL in extra fields: %+v", got.Profile.ExtraFields)
+			}
+			if got.Profile.BiographyHTML != profile.BiographyHtml {
+				t.Fatalf("hidePhone=%t reveal=%t: links stripped from BiographyHTML=%q", hidePhone, reveal, got.Profile.BiographyHTML)
+			}
+		}
+	}
+}
+
+func TestHomepageDatesBesidePhones(t *testing.T) {
+	t.Parallel()
+	var contacts bool
+	got := maskContactsText("20240229 归档，电话：20260301，https://faculty.edu/87654321,010-82310001，https://faculty.edu/20260301电话:010-82310002，20260230", nil, false, &contacts)
+	if !contacts || got != "20240229 归档，电话：***，https://faculty.edu/87654321,***，https://faculty.edu/20260301电话:***，***" {
+		t.Fatalf("unexpected masked text %q, contacts=%t", got, contacts)
 	}
 }

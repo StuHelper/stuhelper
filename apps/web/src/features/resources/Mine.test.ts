@@ -120,6 +120,8 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
 
   await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(4))
   const [editCard, firstCard, pubCard, rejCard] = [...host.querySelectorAll('article')]
+  expect(editCard.textContent).toContain(zh['resources.pending'])
+  expect(editCard.textContent).not.toContain(zh['resources.published'])
   const findButton = (el: Element, text: string) =>
     [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
 
@@ -170,6 +172,7 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
   await vi.waitFor(() =>
     expect(findButton(host.querySelector('article')!, zh['resources.withdrawWithDraft'])).toBeDefined(),
   )
+  expect(host.querySelector('article')?.textContent).toContain(zh['resources.draft'])
   findButton(host.querySelector('article')!, zh['resources.withdrawWithDraft'])!.click()
   await vi.waitFor(() => {
     expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawWithDraft'])

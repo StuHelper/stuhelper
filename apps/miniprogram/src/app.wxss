@@ -4,7 +4,7 @@
 page,
 .sh-page,
 .sh-tabbar {
-  --dock-space: calc(var(--dock-height) + max(4px, var(--safe-bottom) - 16px));
+  --dock-space: calc(var(--dock-height) + max(4px, var(--safe-bottom)));
   --td-brand-color: var(--accent);
   --td-brand-color-light: var(--accent-soft);
   --td-bg-color-page: var(--bg);
@@ -676,11 +676,11 @@ sh-icon { display: inline-flex; flex-direction: row; flex: none; vertical-align:
 .xhs-nav-tabs { justify-content: center; align-items: center; gap: 15px; }
 .study-tabs { gap: 8px; }
 .study-tabs .xhs-nav-tab { font-size: 14px; }
-.xhs-nav-tab { position: relative; flex: none; font-size: 15px; font-weight: 400; line-height: 38px; color: var(--c-gray); }
+.xhs-nav-tab { position: relative; flex: none; font-size: 15px; font-weight: 400; line-height: 38px; color: var(--label-2); }
 .xhs-nav-tab.selected { color: var(--label); font-weight: 500; }
 .xhs-subtabs { background: var(--surface); border-bottom: 0.5px solid var(--separator); }
 .xhs-subtabs .strip-row { box-sizing: border-box; padding-inline: 12px; gap: 18px; }
-.xhs-subtab { position: relative; flex: none; line-height: 36px; color: var(--label-3); font-weight: 400; }
+.xhs-subtab { position: relative; flex: none; line-height: 36px; color: var(--label-2); font-weight: 400; }
 .xhs-subtab.selected { color: var(--label); font-weight: 500; }
 .xhs-subtab.selected .tab-mark { width: 16px; height: 2px; margin-left: -8px; }
 .section-heading { padding: 0 3px 5px; }
@@ -712,7 +712,7 @@ sh-icon { display: inline-flex; flex-direction: row; flex: none; vertical-align:
 .file-pdf { background: linear-gradient(145deg,#ff5e3a,#ff3b30); }
 .file-pptx { background: linear-gradient(145deg,#ff9f0a,#ff6a00); }
 .file-zip { background: linear-gradient(145deg,#5856d6,#2d5bff); }
-.file-docx { background: linear-gradient(145deg,#32ade6,#2d5bff); }
+.file-docx { background: linear-gradient(145deg,#166697,#2448c8); }
 .file-other { background: linear-gradient(145deg,#34c759,#0d9467); }
 .quick-rail-card { display: flex; flex-direction: row; padding: 9px 2px; }
 .quick-rail-card .shortcut { gap: 4px; font-weight: 400; }
@@ -738,25 +738,29 @@ sh-icon { display: inline-flex; flex-direction: row; flex: none; vertical-align:
 .xhs-feed-grid { display: flex; flex-direction: row; align-items: flex-start; gap: 5px; padding: 5px 4px 8px; margin-inline: calc(-1 * var(--space-page)); }
 .xhs-feed-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .xhs-note { border-radius: 7px; overflow: hidden; }
-.xhs-cover { position: relative; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; padding: 9px; color: #fff; }
-.xhs-cover-course { background: linear-gradient(145deg,#2d5bff,#5856d6 60%,#7a4de8); }
-.xhs-cover-campus { background: linear-gradient(150deg,#ff9500,#ff5e3a 58%,#ff2d55); }
-.xhs-cover-resource { background: linear-gradient(145deg,#0d9467,#34c759); }
-.xhs-cover-market { background: linear-gradient(155deg,#af52de,#5856d6); }
+.xhs-cover { position: relative; z-index: 0; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; padding: 9px; color: #fff; }
+.xhs-cover-course { background: linear-gradient(145deg,#2448c8,#4441b0 60%,#6135bd); }
+.xhs-cover-campus { background: linear-gradient(150deg,#a45200,#b63921 58%,#ba1437); }
+.xhs-cover-resource { background: linear-gradient(145deg,#086547,#197235); }
+.xhs-cover-market { background: linear-gradient(155deg,#8034a5,#4441b0); }
 .xhs-cover-team { background: linear-gradient(145deg,#32ade6,#2d5bff); }
-.xhs-cover-review { background: linear-gradient(145deg,#ff2d55,#ff6a00); }
+.xhs-cover-review { background: linear-gradient(145deg,#ba1437,#ad3f00); }
 .xhs-cover.mini { height: 66px; padding: 7px 8px; }
 .mini .xhs-highlight { -webkit-line-clamp: 1; }
 .xhs-cover.photo { aspect-ratio: 1.1; }
-.xhs-cover canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
-.xhs-cover .between, .xhs-highlight { position: relative; font-weight: 500; }
+.xhs-cover canvas { position: absolute; z-index: 0; top: 0; left: 0; width: 100%; height: 100%; }
+/* Keep native canvases mounted and measurable for in-flight draws while a panel covers the feed. */
+.covers-hidden .xhs-cover canvas { left: -200vw; }
+.xhs-cover .between, .xhs-highlight { position: relative; z-index: 1; font-weight: 500; }
 .xhs-cover .between { font-size: 10px; }
 .xhs-cover-chip { padding: 2px 5px; border-radius: 4px; background: rgba(0,0,0,0.24); }
-.photo .xhs-cover-chip { background: rgba(0,0,0,0.42); }
+.retry-cover { position: relative; z-index: 1; align-self: flex-end; min-height: 32px; line-height: 32px; }
+.photo .xhs-cover-chip { background: rgba(0,0,0,0.65); }
 .xhs-note-body { padding: 7px 8px 8px; gap: 5px; }
 .xhs-note-title { font-size: 13px; font-weight: 500; line-height: 1.35; }
 .xhs-ref { border-radius: 4px; font-size: 10px; padding: 2px 5px; }
-.xhs-byline { font-size: 11px; gap: 4px; color: var(--label-3); }
+.xhs-byline { font-size: 12px; gap: 4px; color: var(--label-2); }
+.xhs-byline .note-action { display: flex; flex-direction: row; justify-content: center; align-items: center; min-width: 40px; min-height: 40px; }
 .xhs-byline .avatar { width: 16px; height: 16px; font-size: 9px; }
 .liked { color: var(--c-red); }
 
@@ -774,7 +778,7 @@ sh-icon { display: inline-flex; flex-direction: row; flex: none; vertical-align:
 .login-hero .brand { padding: 15px 18px 32px; }
 .login-hero .emblem { width: 48px; height: 48px; border-radius: 14px; }
 .login-hero .headline { font-size: 21px; font-weight: 600; }
-.sh-page > .login-sheet { margin-top: -14px; position: relative; border-radius: 18px 18px 0 0; background: var(--surface); padding: 20px 18px; min-height: 72vh; --td-button-medium-height: 44px; --td-button-border-radius: var(--pill); }
+.sh-page > .login-sheet { margin-top: -14px; position: relative; border-radius: 18px 18px 0 0; background: var(--surface); padding: 20px 18px calc(20px + var(--safe-bottom)); min-height: 72vh; --td-button-medium-height: 44px; --td-button-border-radius: var(--pill); }
 
 /* The drawer opens from the leading edge. Closed layers pass taps through. */
 .sb-mask, .xhs-sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 110; }

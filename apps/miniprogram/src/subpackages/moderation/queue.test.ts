@@ -120,6 +120,8 @@ async function mount(triage = false, mime = 'application/pdf') {
       attachments: [file],
     },
   }
+  const abortRequest = vi.fn()
+  let hold = false
   let confirmed: Schema['Principal'] | undefined
   let denial = 0,
     details = 0
@@ -134,6 +136,8 @@ async function mount(triage = false, mime = 'application/pdf') {
     request(o: WechatRequestOptions) {
       queries.push(o.url)
       const path = new URL(o.url).pathname
+      if (hold && (path.endsWith('/decisions') || path.endsWith('/author-reveal')))
+        return { abort: () => { abortRequest(); o.fail({ errMsg: 'request:fail abort' }) } }
       if (path === file.preview_url || path.endsWith('/images/abc')) {
         const reply = mime.startsWith('text/') ? previewResponse(new TextEncoder().encode('hello').buffer, mime) : previewResponse()
         queueMicrotask(() => o.success({ ...reply, header: { ...reply.header, 'X-StuHelper-PDF-Pages': '3' } }))
@@ -200,6 +204,7 @@ async function mount(triage = false, mime = 'application/pdf') {
   return {
     page,
     state,
+    holdRequests() { hold = true }, abortRequest,
     session,
     http,
     clearSession,
@@ -501,5 +506,20 @@ it('lets the server scope all-school reads and displays text without writing a f
   const summary = queries.filter((url) => url.includes('/moderation/summary')).at(-1)!
   expect(new URL(summary).searchParams.has('school')).toBe(false)
   expect(state.model).toMatchObject({ first: true, preview: null })
+  page.onUnload()
+})
+
+it.each(['reveal', 'submit'])('E07-008 cancels an in-flight %s on navigation', async (name) => {
+  const { page, state, queries, holdRequests, abortRequest } = await mount(true)
+  await page.perform('tasks')
+  await page.perform('select', { value: 'reject' })
+  page.context!.fill({ reason: 'Evidence' })
+  holdRequests()
+  const pending = page.perform(name)
+  await vi.waitFor(() => expect(queries.at(-1)).toContain(name === 'reveal' ? '/author-reveal' : '/decisions'))
+  page.onHide()
+  await pending
+  expect(abortRequest).toHaveBeenCalledOnce()
+  expect(state.model).toEqual({})
   page.onUnload()
 })

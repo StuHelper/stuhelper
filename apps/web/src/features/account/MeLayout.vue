@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../../shared/ui/PageHeader.vue'
-import { useMeLinks } from './links'
+import { meGroups, useMeLinks } from './links'
 import RequireSignIn from './RequireSignIn.vue'
 
 // Shared frame of the personal center: one heading, section links and the
@@ -27,6 +27,9 @@ const current = (to: string) =>
   covers(to) &&
   !links.value.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
 const links = useMeLinks()
+const sections = computed(() => [{ id: undefined, title: 'me.title' }, ...meGroups]
+  .map(({ id, title }) => ({ title, links: links.value.filter((link) => link.group === id) }))
+  .filter((section) => section.links.length))
 const nav = ref<HTMLElement>()
 const moreAbove = ref(false)
 const moreBelow = ref(false)
@@ -66,21 +69,21 @@ watch(
     <div class="me-sidebar">
       <ChevronUp v-if="moreAbove" class="me-scroll-up" aria-hidden="true" />
       <nav ref="nav" class="me-nav" :aria-label="t('me.title')" @scroll.passive="measure">
-        <p class="me-nav-title">
-          {{ t('me.title') }}
-        </p>
-        <RouterLink
-          v-for="link in links"
-          :key="link.to"
-          :to="link.to"
-          :aria-current="current(link.to) ? 'page' : undefined"
-          @focus="reveal($event.target)"
-        >
-          <span class="icon-tile" :style="{ '--tile': link.tile }">
-            <component :is="link.icon" aria-hidden="true" />
-          </span>
-          <span class="nav-label">{{ t(link.label) }}</span>
-        </RouterLink>
+        <template v-for="section in sections" :key="section.title">
+          <p class="me-nav-title">{{ t(section.title) }}</p>
+          <RouterLink
+            v-for="link in section.links"
+            :key="link.to"
+            :to="route.query.school && ['/me/schedule', '/me/resources'].includes(link.to) ? { path: link.to, query: { school: route.query.school } } : link.to"
+            :aria-current="current(link.to) ? 'page' : undefined"
+            @focus="reveal($event.target)"
+          >
+            <span class="icon-tile" :style="{ '--tile': link.tile }">
+              <component :is="link.icon" aria-hidden="true" />
+            </span>
+            <span class="nav-label">{{ t(link.label) }}</span>
+          </RouterLink>
+        </template>
       </nav>
       <ChevronDown v-if="moreBelow" class="me-scroll-down" aria-hidden="true" />
     </div>
@@ -103,13 +106,15 @@ watch(
   </div>
 </template>
 <style scoped>
+.me-content { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .me { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
 .me-sidebar { position: sticky; inset-block-start: calc(var(--nav-height) + 1.5rem); }
 .me-scroll-up, .me-scroll-down { position: absolute; inset-inline: 0; margin-inline: auto; width: 1.25rem; height: 1.25rem; color: var(--label-2); pointer-events: none; }
 .me-scroll-up { inset-block-end: 100%; }
 .me-scroll-down { inset-block-start: 100%; }
 .me-nav { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-block-size: calc(100dvh - var(--nav-height) - 3.5rem); overflow-y: auto; scrollbar-width: thin; padding-block-end: 1rem; scroll-padding-block-end: 1rem; }
-.me-nav-title { padding: 0 .625rem .625rem; color: var(--label-3); font-size: .8125rem; font-weight: 550; }
+.me-nav-title:not(:first-child) { margin-block-start: .625rem; border-block-start: 1px solid var(--separator); padding-block-start: .75rem; }
+.me-nav-title { padding: 0 .625rem .375rem; color: var(--label-3); font-size: .8125rem; font-weight: 550; }
 .me-nav a { display: flex; align-items: center; gap: .625rem; min-height: 42px; padding: .375rem .625rem; border-radius: var(--pill); color: var(--label); font-size: .9375rem; transition: background-color .15s; }
 .me-nav .nav-label { overflow-wrap: anywhere; }
 .me-nav a:hover { background: var(--fill); text-decoration: none; }
@@ -118,6 +123,13 @@ watch(
 .me-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .me-nav .icon-tile { width: 26px; height: 26px; border-radius: 7px; }
 .me-nav .icon-tile svg { width: 16px; height: 16px; }
+@media (min-width: 761px) and (max-width: 960px) {
+  .me { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .me-sidebar { position: static; min-width: 0; }
+  .me-nav { display: flex; max-width: 100%; overflow-x: auto; padding-block: .25rem; }
+  .me-nav a { flex: none; }
+  .me-nav-title, .me-scroll-up, .me-scroll-down { display: none; }
+}
 /* On phones the overview page is the menu, as in iOS Settings. */
 /* The desktop sidebar already provides the way back to the personal center. */
 @media (min-width: 761px) { .me-content > :deep(.page-header > .page-back[href="/me"]) { display: none; } }

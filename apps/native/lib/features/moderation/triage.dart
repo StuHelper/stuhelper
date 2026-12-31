@@ -82,9 +82,11 @@ class _TriageState extends State<ModerationTriageScreen> {
     try {
       final result = await s.api.listWikiModerationSections(school: school);
       if (current(v)) {
-        sections[school] = {
-          for (final item in result.items) 'wiki.${item.id}': item,
-        };
+        setState(
+          () => sections[school] = {
+            for (final item in result.items) 'wiki.${item.id}': item,
+          },
+        );
       }
     } on Exception {
       // A missing label must not prevent review of an authorized task.
@@ -214,8 +216,9 @@ class _TriageState extends State<ModerationTriageScreen> {
             for (final option in scopes)
               if (option.groupId.isNotEmpty) option.school,
           };
-          await Future.wait(schools.map((school) => loadSections(school, v)));
-          if (!current(v)) return;
+          for (final school in schools) {
+            unawaited(loadSections(school, v));
+          }
         }
       }
       if (position == null || position >= rows.length && after != null) {
@@ -328,7 +331,7 @@ class _TriageState extends State<ModerationTriageScreen> {
 
   Future<void> preview(Attachment file) async {
     final v = version;
-    _previewCancel?.cancel();
+    clearAttachment();
     final request = _previewCancel = PreviewCancellation();
     final captured = s.captureRead(scope.school, file.previewUrl!, v);
     final bytes = await s.http.preview(
@@ -395,7 +398,11 @@ class _TriageState extends State<ModerationTriageScreen> {
           await s.api.moderateCommunityComment(
             id: id,
             idempotencyKey: key,
-            body: body,
+            body: CommentModeration(
+              action: CommentModerationAction.fromJson(action),
+              expectedRevision: rev,
+              reason: text,
+            ),
           );
         } else {
           await s.api.moderateCommunityPost(
@@ -431,14 +438,26 @@ class _TriageState extends State<ModerationTriageScreen> {
         } else if (module == 'reviews') {
           await s.api.moderateReview(id: id, idempotencyKey: key, body: body);
         } else {
-          await s.api.moderateResource(id: id, idempotencyKey: key, body: body);
+          await s.api.moderateResource(
+            id: id,
+            idempotencyKey: key,
+            body: ResourceModeration(
+              action: ResourceModerationAction.fromJson(action),
+              expectedRevision: rev,
+              category: code,
+              reason: text,
+            ),
+          );
         }
       }
       if (!mounted || !current(v)) return;
       context.toast('quick.saved');
     } catch (e) {
       if (!mounted || !current(v)) return;
-      if (statusOf(e) != 409) rethrow;
+      if (statusOf(e) != 409) {
+        context.toast(problemKey(e));
+        return;
+      }
       context.toast('error.conflict');
       if (!direct) {
         loading = false;
@@ -664,6 +683,9 @@ class _TriageState extends State<ModerationTriageScreen> {
       bottomNavigationBar: !canAct || direct && actions.isEmpty
           ? null
           : SafeArea(
+              minimum: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(c).bottom,
+              ),
               child: Wrap(
                 alignment: WrapAlignment.center,
                 children: [
@@ -797,6 +819,11 @@ Widget _caseCard(BuildContext c, TaskDetail data, String board) {
             '${c.tr('academic.review.reason')} · ${data.reason}',
         ].join('\n'),
       ),
+      for (final message in data.messages ?? const <ModerationAppealMessage>[])
+        Tile(
+          c.tr('feedback.categories.appeal'),
+          caption: '${c.date(message.createdAt)}\n${message.body}',
+        ),
       Tile(
         preview.title,
         caption: [

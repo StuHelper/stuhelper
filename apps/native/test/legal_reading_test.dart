@@ -93,7 +93,7 @@ void main() {
       ).toPlainText();
       expect(content, contains('Read & keep'));
       expect(content, contains('1. A\nB\n2. C'));
-      expect(content, contains('D  E'));
+      expect(content, contains('D  │  E'));
       expect(content, contains('Details (https://example.org/)'));
     },
   );

@@ -44,11 +44,11 @@ type createTermCourseBody struct {
 type updateTermCourseBody struct {
 	appcore.ReasonInput
 	appcore.ExpectedRevision
-	DepartmentID *string `json:"department_id,omitempty" format:"uuid"`
-	CategoryID   *string `json:"category_id,omitempty" format:"uuid"`
-	NatureID     *string `json:"nature_id,omitempty" format:"uuid"`
-	ExternalRef  *string `json:"external_ref,omitempty" maxLength:"128"`
-	Status       *string `json:"status,omitempty" enum:"active,inactive"`
+	DepartmentID optionalValue[string] `json:"department_id,omitempty" format:"uuid"`
+	CategoryID   optionalValue[string] `json:"category_id,omitempty" format:"uuid"`
+	NatureID     optionalValue[string] `json:"nature_id,omitempty" format:"uuid"`
+	ExternalRef  *string               `json:"external_ref,omitempty" maxLength:"128"`
+	Status       *string               `json:"status,omitempty" enum:"active,inactive"`
 }
 
 type createCourseClassBody struct {
@@ -66,12 +66,12 @@ type createCourseClassBody struct {
 type updateCourseClassBody struct {
 	appcore.ReasonInput
 	appcore.ExpectedRevision
-	CampusID    *string `json:"campus_id,omitempty" format:"uuid"`
-	ClassCode   *string `json:"class_code,omitempty" maxLength:"64"`
-	Name        *string `json:"name,omitempty" minLength:"1" maxLength:"120"`
-	Capacity    *int32  `json:"capacity,omitempty" minimum:"0" maximum:"10000"`
-	ExternalRef *string `json:"external_ref,omitempty" maxLength:"128"`
-	Status      *string `json:"status,omitempty" enum:"active,inactive"`
+	CampusID    optionalValue[string] `json:"campus_id,omitempty" format:"uuid"`
+	ClassCode   *string               `json:"class_code,omitempty" maxLength:"64"`
+	Name        *string               `json:"name,omitempty" minLength:"1" maxLength:"120"`
+	Capacity    optionalValue[int32]  `json:"capacity,omitempty" minimum:"0" maximum:"10000"`
+	ExternalRef *string               `json:"external_ref,omitempty" maxLength:"128"`
+	Status      *string               `json:"status,omitempty" enum:"active,inactive"`
 }
 
 type createManualEnrollmentBody struct {
@@ -128,7 +128,7 @@ func (a *routes) scheduleRoutes() {
 	})
 
 	appcore.Register(a.API, op("POST", "/api/v1/me/enrollments", "createMyEnrollment"), memberProtected, func(ctx context.Context, in *struct {
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body createManualEnrollmentBody
 	}) (*output[UserEnrollment], error) {
 		uid := appcore.Current(ctx).ID
@@ -359,7 +359,7 @@ func (a *routes) scheduleRoutes() {
 
 	appcore.Register(a.API, op("PUT", adminTermPath+"/timetable", "putAdminTimetable"), adminManage, func(ctx context.Context, in *struct {
 		SchoolTermInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body putTimetableBody
 	}) (*output[Timetable], error) {
 		b := in.Body
@@ -376,6 +376,7 @@ func (a *routes) scheduleRoutes() {
 		}
 		uid := appcore.Current(ctx).ID
 		var termRow sqlc.ResolveSchoolTermRow
+		var cur sqlc.LockTimetableRow
 		res, err := appcore.RunAuthorized(ctx, appcore.ReplayOptions{
 			Pool:    a.Pool(),
 			Scope:   "timetable.put:" + uid + ":" + in.School + ":" + in.TermID,
@@ -394,26 +395,27 @@ func (a *routes) scheduleRoutes() {
 				if err != nil {
 					return err
 				}
+				q := sqlc.New(tx)
+				if _, err := q.LockTerm(ctx, sqlc.LockTermParams{School: in.School, ID: termRow.TermID}); err != nil {
+					return err
+				}
+				cur, err = q.LockTimetable(ctx, sqlc.LockTimetableParams{
+					SchoolID: termRow.SchoolID,
+					TermID:   termRow.TermID,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
 				_, err = appcore.AuthorizeInTx(ctx, tx, catalogManage, in.AuthorizationScope(), reason)
 				return err
 			},
 		}, func(tx pgx.Tx) (Timetable, error) {
 			q := sqlc.New(tx)
 			var before any
-			cur, err := q.LockTimetable(ctx, sqlc.LockTimetableParams{
-				SchoolID: termRow.SchoolID,
-				TermID:   termRow.TermID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				if b.ExpectedRevision != 0 {
-					return Timetable{}, ErrConflict
-				}
-			} else if err != nil {
-				return Timetable{}, err
-			} else {
-				if cur.Revision != b.ExpectedRevision {
-					return Timetable{}, ErrConflict
-				}
+			if cur.Revision != b.ExpectedRevision {
+				return Timetable{}, ErrConflict
+			}
+			if cur.Revision != 0 {
 				u := cur.UpdatedAt.Time
 				if prev, derr := decodeTimetableRow(cur.SchoolID, cur.TermID, cur.WeekOneStart, cur.Timezone, cur.Periods, cur.Revision, &u); derr == nil {
 					before = prev
@@ -491,7 +493,7 @@ func (a *routes) scheduleRoutes() {
 
 	appcore.Register(a.API, op("POST", adminTermPath+"/offerings", "createAdminTermCourse"), adminManage, func(ctx context.Context, in *struct {
 		SchoolTermInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body createTermCourseBody
 	}) (*output[TermOffering], error) {
 		b := in.Body
@@ -595,14 +597,14 @@ func (a *routes) scheduleRoutes() {
 			}
 			before := cur
 			dept, cat, nat, ext, st := cur.DepartmentID, cur.CategoryID, cur.NatureID, cur.ExternalRef, cur.Status
-			if b.DepartmentID != nil {
-				dept = *b.DepartmentID
+			if b.DepartmentID.Sent {
+				dept = value(b.DepartmentID.Value)
 			}
-			if b.CategoryID != nil {
-				cat = *b.CategoryID
+			if b.CategoryID.Sent {
+				cat = value(b.CategoryID.Value)
 			}
-			if b.NatureID != nil {
-				nat = *b.NatureID
+			if b.NatureID.Sent {
+				nat = value(b.NatureID.Value)
 			}
 			if b.ExternalRef != nil {
 				ext = strings.TrimSpace(*b.ExternalRef)
@@ -655,7 +657,7 @@ func (a *routes) scheduleRoutes() {
 	appcore.Register(a.API, op("POST", adminSchoolPath+"/offerings/{offering_id}/classes", "createAdminCourseClass"), adminManage, func(ctx context.Context, in *struct {
 		SchoolPathInput
 		OfferingID string `path:"offering_id" format:"uuid"`
-		Key        string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key        string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body       createCourseClassBody
 	}) (*output[CourseClass], error) {
 		b := in.Body
@@ -768,8 +770,8 @@ func (a *routes) scheduleRoutes() {
 			}
 			before := cur
 			campus, code, name, capVal, ext, st := cur.CampusID, cur.ClassCode, cur.Name, cur.Capacity, cur.ExternalRef, cur.Status
-			if b.CampusID != nil {
-				campus = *b.CampusID
+			if b.CampusID.Sent {
+				campus = value(b.CampusID.Value)
 				if campus != "" {
 					refs, err := q.CatalogReferences(ctx, sqlc.CatalogReferencesParams{SchoolID: cur.SchoolID, Campus: campus})
 					if err != nil {
@@ -789,8 +791,11 @@ func (a *routes) scheduleRoutes() {
 					return appcore.AuditEvent{}, ErrInvalid
 				}
 			}
-			if b.Capacity != nil {
-				capVal = pgtype.Int4{Int32: *b.Capacity, Valid: true}
+			if b.Capacity.Sent {
+				capVal = pgtype.Int4{}
+				if b.Capacity.Value != nil {
+					capVal = pgtype.Int4{Int32: *b.Capacity.Value, Valid: true}
+				}
 			}
 			if b.ExternalRef != nil {
 				ext = strings.TrimSpace(*b.ExternalRef)
@@ -832,6 +837,7 @@ func (a *routes) scheduleRoutes() {
 		ID   string `path:"id" format:"uuid"`
 		Body struct {
 			appcore.ReasonInput
+			appcore.ExpectedRevision
 			Assignments []ClassAssignmentInput `json:"assignments" maxItems:"50" nullable:"false"`
 		}
 	}) (*output[CourseClass], error) {
@@ -848,10 +854,13 @@ func (a *routes) scheduleRoutes() {
 			if _, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, in.AuthorizationScope(), in.Body.Reason); err != nil {
 				return appcore.AuditEvent{}, err
 			}
+			if cur.Revision != in.Body.Expected {
+				return appcore.AuditEvent{}, ErrConflict
+			}
 			if err := replaceClassAssignmentsTx(ctx, q, cur.SchoolID, cur.ID, in.Body.Assignments); err != nil {
 				return appcore.AuditEvent{}, err
 			}
-			out, err = decode[CourseClass](q.GetCourseClassDetail(ctx, sqlc.GetCourseClassDetailParams{SchoolID: cur.SchoolID, ID: cur.ID}))
+			out, err = advanceClassRevision(ctx, q, cur)
 			return appcore.AuditEvent{
 				Action: "catalog.class.assignments.replace",
 				Kind:   "course_class",
@@ -868,6 +877,7 @@ func (a *routes) scheduleRoutes() {
 		ID   string `path:"id" format:"uuid"`
 		Body struct {
 			appcore.ReasonInput
+			appcore.ExpectedRevision
 			Schedules []ClassScheduleInput `json:"schedules" maxItems:"100" nullable:"false"`
 		}
 	}) (*output[CourseClass], error) {
@@ -884,10 +894,13 @@ func (a *routes) scheduleRoutes() {
 			if _, err := appcore.AuthorizeInTx(ctx, tx, catalogManage, in.AuthorizationScope(), in.Body.Reason); err != nil {
 				return appcore.AuditEvent{}, err
 			}
+			if cur.Revision != in.Body.Expected {
+				return appcore.AuditEvent{}, ErrConflict
+			}
 			if err := replaceClassSchedulesTx(ctx, q, cur.SchoolID, cur.ID, in.Body.Schedules); err != nil {
 				return appcore.AuditEvent{}, err
 			}
-			out, err = decode[CourseClass](q.GetCourseClassDetail(ctx, sqlc.GetCourseClassDetailParams{SchoolID: cur.SchoolID, ID: cur.ID}))
+			out, err = advanceClassRevision(ctx, q, cur)
 			return appcore.AuditEvent{
 				Action: "catalog.class.schedules.replace",
 				Kind:   "course_class",

@@ -105,7 +105,7 @@ func TestR1aLegalCMSImmutabilitySanitizationAndVariables(t *testing.T) {
 		"reason":             "release v2026-02",
 	})
 	root.do("POST", "admin/legal/documents/terms/versions/v2026-02/publish", string(pubBody), 200)
-	root.do("DELETE", "admin/legal/documents/terms/versions/v2026-02", "", 409)
+	root.do("DELETE", "admin/legal/documents/terms/versions/v2026-02", `{"reason":"cannot delete published"}`, 409)
 
 	// Mutating variable later does NOT alter already-published HTML!
 	root.do("PUT", "admin/legal/variables/support_email", `{"expected_revision":1,"description":"Updated","value":"new@stuhelper.example","reason":"rotate"}`, 200)
@@ -113,7 +113,7 @@ func TestR1aLegalCMSImmutabilitySanitizationAndVariables(t *testing.T) {
 	if len(affected) == 0 || affected[0].Slug != "terms" || len(affected[0].Versions) != 2 || strings.Join(affected[0].Versions[0].ChangedVariables, ",") != "support_email" || len(affected[0].Versions[1].ChangedVariables) != 0 {
 		t.Fatal("variable change did not identify only affected versions")
 	}
-	root.do("DELETE", "admin/legal/variables/support_email", "", 204)
+	root.do("DELETE", "admin/legal/variables/support_email", `{"reason":"cleanup"}`, 204)
 	detail := decode[legal.AdminLegalVersionDetail](t, root.do("GET", "admin/legal/documents/terms/versions/v2026-02", "", 200))
 	if strings.Join(detail.ChangedVariables, ",") != "support_email" {
 		t.Fatal("deleted variable missing from change list")
@@ -146,7 +146,9 @@ func TestR1aReviewFAQReadingGateAndClosureConsentArchive(t *testing.T) {
 	member.do("POST", "auth/consents", defaultConsentsBody, 200)
 
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
-	terms := decode[[]struct{ ID string `json:"id"` }](t, member.do("GET", "schools/east/terms", "", 200))
+	terms := decode[[]struct {
+		ID string `json:"id"`
+	}](t, member.do("GET", "schools/east/terms", "", 200))
 	var teacherID string
 	if err := owner.QueryRow(t.Context(), `SELECT teacher_id::text FROM core.course_teachers WHERE course_id=$1 LIMIT 1`, courses.Items[0].ID).Scan(&teacherID); err != nil {
 		t.Fatal(err)

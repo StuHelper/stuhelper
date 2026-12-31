@@ -17,7 +17,7 @@ func RegisteredErrorCodes() []string {
 		"unauthorized", "forbidden", "not_found", "consent_required", "csrf", "invalid", "conflict",
 		"internal", "guard_challenge", "rate_limited", "payload_too_large", "unsupported_media_type",
 		"range_not_satisfiable", "eligibility_required", "entitlement_required", "reading_required",
-		"schedule_incomplete", "encryption_unavailable",
+		"schedule_incomplete", "encryption_unavailable", "moderation_recusal_required",
 		"wiki_base_changed", "wiki_draft_changed", "wiki_page_changed", "wiki_task_stale",
 	}
 }

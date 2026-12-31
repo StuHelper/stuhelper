@@ -1,4 +1,4 @@
-import { HttpError } from '@stuhelper/client-core'
+import { DeliveryError, HttpError } from '@stuhelper/client-core'
 import { api, http, mutation, origin } from './http'
 import { onClear, session, type Schema } from './session'
 
@@ -243,7 +243,7 @@ export class PreviewFiles {
         response.status !== 200 ||
         response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export'
       )
-        throw new HttpError(403, 'forbidden')
+        throw new DeliveryError('Invalid export response')
       if (!written && data?.byteLength) write(new Uint8Array(data))
       if (!written) throw new HttpError(400, 'invalid')
       signal.throwIfAborted()

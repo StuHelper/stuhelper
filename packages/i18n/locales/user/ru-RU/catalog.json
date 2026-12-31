@@ -15,6 +15,6 @@
   "catalog.unassigned": "Без кафедры",
   "study.pickSubject": "Выберите курс или преподавателя для отзыва",
   "study.reviews": "Отзывы",
-  "study.search": "Курс, лектор, файл, код",
+  "study.search": "Курс, преподаватель, материал или код",
   "study.studentAssessment": "Формы контроля по отзывам студентов"
 }

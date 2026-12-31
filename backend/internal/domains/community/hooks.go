@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -63,7 +64,7 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 		})
 	})
 }
-func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
+func (e *Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	// Include liked threads and parents of affected comments in the same
 	// ordered lock set as LockTargets, before touching images or replies.
 	q := sqlc.New(tx)
@@ -79,8 +80,17 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 	if err := q.RemoveUserCommunityLikes(ctx, uid); err != nil {
 		return err
 	}
+	links, err := app.ClosingCommunityLinks(ctx, tx, uid)
+	if err != nil {
+		return err
+	}
 	if err := q.WithdrawUserCommunityPosts(ctx, uid); err != nil {
 		return err
+	}
+	for _, event := range links {
+		if err = e.api.NotifyContentLifecycle(ctx, tx, event); err != nil {
+			return err
+		}
 	}
 	return moderation.UpdateTasks(tx, func() error {
 		return q.CloseCommunityTasks(ctx, uid)

@@ -57,6 +57,7 @@ SELECT
     g.member_limit,
     g.member_count,
     g.state,
+    g.pre_moderation_state,
     g.decision_reason,
     g.revision,
     g.created_at,
@@ -122,6 +123,11 @@ WHERE id = sqlc.arg(id)::text::uuid;
 -- name: TransitionGroupState :one
 UPDATE core.groups
 SET
+    pre_moderation_state = CASE
+        WHEN sqlc.arg(state)::text IN ('hidden', 'removed') AND state IN ('published', 'archived') THEN state
+        WHEN sqlc.arg(state)::text IN ('published', 'archived') THEN ''
+        ELSE pre_moderation_state
+    END,
     state = sqlc.arg(state)::text,
     decision_reason = sqlc.arg(decision_reason)::text,
     revision = revision + 1,
@@ -488,23 +494,20 @@ VALUES (
 RETURNING id::text AS id, code_prefix, max_uses, used_count, expires_at, created_at;
 
 -- name: ListGroupInvites :many
-SELECT
-    id::text AS id,
-    code_prefix,
-    max_uses,
-    used_count,
-    expires_at,
-    revoked_at,
-    created_at,
-    (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses)::boolean AS is_active
-FROM core.group_invites
-WHERE group_id = sqlc.arg(group_id)::text::uuid
-  AND (
-      sqlc.arg(last_id)::text = ''
-      OR ((revoked_at IS NULL AND expires_at > now() AND used_count < max_uses), created_at, id)
-         < (sqlc.arg(last_active)::boolean, sqlc.arg(last_time)::timestamptz, sqlc.arg(last_id)::text::uuid)
-  )
-ORDER BY (revoked_at IS NULL AND expires_at > now() AND used_count < max_uses) DESC, created_at DESC, id DESC
+-- Freeze the active-first ranking for the entire cursor traversal. Clients
+-- still receive the real expiry and revocation times.
+WITH ranked AS (
+ SELECT i.*, anchor.as_of,
+  (i.revoked_at IS NULL AND i.expires_at > anchor.as_of AND i.used_count < i.max_uses)::boolean AS is_active
+ FROM core.group_invites i
+ CROSS JOIN (SELECT coalesce(sqlc.narg(as_of)::timestamptz,statement_timestamp())::timestamptz AS as_of) anchor
+ WHERE i.group_id=sqlc.arg(group_id)::text::uuid
+)
+SELECT id::text AS id,code_prefix,max_uses,used_count,expires_at,revoked_at,created_at,is_active,as_of
+FROM ranked
+WHERE sqlc.arg(last_id)::text='' OR (is_active,created_at,id)
+ < (sqlc.arg(last_active)::boolean,sqlc.arg(last_time)::timestamptz,nullif(sqlc.arg(last_id)::text,'')::uuid)
+ORDER BY is_active DESC,created_at DESC,id DESC
 LIMIT sqlc.arg(page_size)::int;
 
 -- name: LockGroupInviteByHash :one

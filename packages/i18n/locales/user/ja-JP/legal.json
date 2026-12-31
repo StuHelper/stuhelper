@@ -13,9 +13,10 @@
   "legal.status.published": "公開中",
   "legal.status.archived": "アーカイブ済み",
   "legal.readingGate.title": "投稿前の必読ガイド",
-  "legal.readingGate.description": "最後までスクロールしてお読みいただき、カウントダウン終了後に確認してください。",
-  "legal.readingGate.scrollHint": "確認を有効にするには末尾までスクロールしてください。",
+  "legal.readingGate.description": "ガイドの最後までスクロールしてお読みいただき、カウントダウン終了後に確認してください。",
+  "legal.readingGate.scrollHint": "最後までスクロールし、カウントダウンが終わるまでお待ちください。",
   "legal.readingGate.waitSeconds": "あと {seconds} 秒お読みください",
   "legal.readingGate.confirm": "内容を確認しました",
-  "legal.readingGate.confirmed": "確認が完了しました"
+  "legal.readingGate.confirmed": "確認が完了しました",
+  "legal.status.inEffect": "現在有効"
 }

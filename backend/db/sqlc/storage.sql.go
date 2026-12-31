@@ -105,14 +105,17 @@ WHERE b.id = $4::text::uuid
   AND b.protection_class = 'restricted'
   AND b.state = 'ready'
 ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    id = EXCLUDED.id,
     driver_kind = EXCLUDED.driver_kind,
     remote_key = EXCLUDED.remote_key,
     remote_revision = '',
     stored_size_bytes = EXCLUDED.stored_size_bytes,
     state = 'syncing',
     last_error_code = '',
-    updated_at = now()
+    updated_at = statement_timestamp()
 WHERE core.storage_replicas.state IN ('corrupt', 'deleted')
+   OR (core.storage_replicas.state='syncing'
+       AND core.storage_replicas.updated_at < statement_timestamp()-interval '30 minutes')
 RETURNING id::text
 `
 
@@ -187,7 +190,8 @@ SELECT
     driver_kind,
     remote_key,
     stored_size_bytes,
-    state
+    state,
+    (state='syncing' AND updated_at<statement_timestamp()-interval '30 minutes')::boolean AS lease_expired
 FROM core.storage_replicas
 WHERE blob_id = $1::text::uuid
   AND state NOT IN ('deleted','retired_unverified')
@@ -202,6 +206,7 @@ type ListActiveBlobReplicasRow struct {
 	RemoteKey       string `json:"remote_key"`
 	StoredSizeBytes int64  `json:"stored_size_bytes"`
 	State           string `json:"state"`
+	LeaseExpired    bool   `json:"lease_expired"`
 }
 
 func (q *Queries) ListActiveBlobReplicas(ctx context.Context, blobID string) ([]ListActiveBlobReplicasRow, error) {
@@ -221,6 +226,7 @@ func (q *Queries) ListActiveBlobReplicas(ctx context.Context, blobID string) ([]
 			&i.RemoteKey,
 			&i.StoredSizeBytes,
 			&i.State,
+			&i.LeaseExpired,
 		); err != nil {
 			return nil, err
 		}
@@ -233,6 +239,18 @@ func (q *Queries) ListActiveBlobReplicas(ctx context.Context, blobID string) ([]
 }
 
 const listDrainingReplicas = `-- name: ListDrainingReplicas :many
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.pool_kind = 'managed'
+  AND r.state = 'draining'
+  AND ($1::text = '' OR r.node_id = $1::text)
+ORDER BY r.updated_at, r.id LIMIT $2::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -255,11 +273,8 @@ SELECT
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
 LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
-WHERE r.pool_kind = 'managed'
-  AND r.state = 'draining'
-  AND ($1::text = '' OR r.node_id = $1::text)
-ORDER BY r.id ASC
-LIMIT $2::int
+JOIN attempted a ON a.id=r.id
+ORDER BY r.updated_at, r.id
 `
 
 type ListDrainingReplicasParams struct {
@@ -288,6 +303,8 @@ type ListDrainingReplicasRow struct {
 	HeaderSha256    string `json:"header_sha256"`
 }
 
+// Rotate the oldest attempts first, including unsuccessful ones. Only a
+// successful verifier advances verified_at.
 func (q *Queries) ListDrainingReplicas(ctx context.Context, arg ListDrainingReplicasParams) ([]ListDrainingReplicasRow, error) {
 	rows, err := q.db.Query(ctx, listDrainingReplicas, arg.NodeID, arg.BatchLimit)
 	if err != nil {
@@ -378,6 +395,17 @@ func (q *Queries) ListHealthyBlobReplicas(ctx context.Context, blobID string) ([
 }
 
 const listOrphanReplicasForGC = `-- name: ListOrphanReplicasForGC :many
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+WHERE r.state NOT IN ('deleted','retired_unverified')
+  AND b.state IN ('deleting', 'deleted')
+  AND ($1::text = '' OR r.blob_id = nullif($1::text, '')::uuid)
+ORDER BY r.updated_at, r.id LIMIT $2::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -387,11 +415,8 @@ SELECT
     r.remote_key
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
-WHERE r.state NOT IN ('deleted','retired_unverified')
-  AND b.state IN ('deleting', 'deleted')
-  AND ($1::text = '' OR r.blob_id = nullif($1::text, '')::uuid)
+JOIN attempted a ON a.id=r.id
 ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
-LIMIT $2::int
 `
 
 type ListOrphanReplicasForGCParams struct {
@@ -408,6 +433,8 @@ type ListOrphanReplicasForGCRow struct {
 	RemoteKey  string `json:"remote_key"`
 }
 
+// Rotate the oldest attempts first, including unsuccessful ones. Only a
+// successful verifier advances verified_at.
 func (q *Queries) ListOrphanReplicasForGC(ctx context.Context, arg ListOrphanReplicasForGCParams) ([]ListOrphanReplicasForGCRow, error) {
 	rows, err := q.db.Query(ctx, listOrphanReplicasForGC, arg.BlobID, arg.BatchLimit)
 	if err != nil {
@@ -436,6 +463,18 @@ func (q *Queries) ListOrphanReplicasForGC(ctx context.Context, arg ListOrphanRep
 }
 
 const listReplicasForVerification = `-- name: ListReplicasForVerification :many
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.state = 'healthy'
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ORDER BY r.updated_at, r.id LIMIT $1::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -456,11 +495,8 @@ SELECT
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
 JOIN core.storage_envelopes e ON e.blob_id = b.id
-WHERE r.state = 'healthy'
-  AND b.protection_class = 'restricted'
-  AND b.state = 'ready'
-ORDER BY r.verified_at ASC NULLS FIRST, r.id ASC
-LIMIT $1::int
+JOIN attempted a ON a.id=r.id
+ORDER BY r.updated_at, r.id
 `
 
 type ListReplicasForVerificationRow struct {
@@ -482,6 +518,8 @@ type ListReplicasForVerificationRow struct {
 	HeaderSha256    string `json:"header_sha256"`
 }
 
+// Rotate the oldest attempts first, including unsuccessful ones. Only a
+// successful verifier advances verified_at.
 func (q *Queries) ListReplicasForVerification(ctx context.Context, batchLimit int32) ([]ListReplicasForVerificationRow, error) {
 	rows, err := q.db.Query(ctx, listReplicasForVerification, batchLimit)
 	if err != nil {
@@ -653,7 +691,7 @@ SET state = 'healthy',
     last_error_code = '',
     updated_at = now()
 WHERE id = $3::text::uuid
-  AND state IN ('syncing', 'corrupt', 'healthy')
+  AND state='syncing'
 `
 
 type MarkStorageReplicaHealthyParams struct {
@@ -727,6 +765,29 @@ type RetireStorageReplicaParams struct {
 func (q *Queries) RetireStorageReplica(ctx context.Context, arg RetireStorageReplicaParams) error {
 	_, err := q.db.Exec(ctx, retireStorageReplica, arg.RemoteKey, arg.ID)
 	return err
+}
+
+const startPrimaryRepair = `-- name: StartPrimaryRepair :one
+WITH live AS MATERIALIZED (
+ SELECT b.id, b.storage_driver, b.object_key, b.sha256, b.size_bytes, b.protection_class, b.stored_size_bytes, b.mime_type, b.ref_count, b.state, b.created_at, b.updated_at FROM core.media_blobs b WHERE b.id=$1::text::uuid
+ AND b.state='ready' AND b.protection_class='restricted' FOR UPDATE
+)
+INSERT INTO core.storage_replicas(blob_id,pool_kind,node_id,driver_kind,remote_key,stored_size_bytes,state)
+SELECT id,'primary','primary',storage_driver,object_key,stored_size_bytes,'syncing' FROM live
+ON CONFLICT (blob_id,pool_kind,node_id) DO UPDATE SET
+ id=excluded.id,state='syncing',updated_at=statement_timestamp(),last_error_code=''
+WHERE core.storage_replicas.state IN ('healthy','corrupt','deleted')
+ OR (core.storage_replicas.state='syncing' AND core.storage_replicas.updated_at<statement_timestamp()-interval '30 minutes')
+RETURNING id::text
+`
+
+// Claim a ready blob before writing to the immutable primary key. A fresh
+// replica ID fences late completions from earlier attempts.
+func (q *Queries) StartPrimaryRepair(ctx context.Context, blobID string) (string, error) {
+	row := q.db.QueryRow(ctx, startPrimaryRepair, blobID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const storageNodeReplicaStats = `-- name: StorageNodeReplicaStats :one

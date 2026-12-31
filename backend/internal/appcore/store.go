@@ -160,7 +160,7 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 	def := s.registry.defs[opts.Key]
 	b, err := json.Marshal(in.Value)
 	in.Reason = strings.TrimSpace(in.Reason)
-	if err != nil || def == nil || (!def.Describe().School && in.School != "") || in.Expected < 0 || (opts.RequireReason && in.Reason == "") {
+	if err != nil || def == nil || (in.School != "" && !ValidSchoolSlug(in.School)) || (!def.Describe().School && in.School != "") || in.Expected < 0 || (opts.RequireReason && in.Reason == "") {
 		return Revision{}, Invalid()
 	}
 	if _, err = def.decode(b); err != nil {
@@ -172,6 +172,14 @@ func (s *Store) Update(ctx context.Context, opts UpdateOptions) (Revision, error
 	var before []byte
 	var rev int64
 	optsReplay := ReplayOptions{Pool: s.pool, Scope: opts.Actor + ":policy:" + opts.Key, Key: opts.Idempotency, Request: in, Authorize: func(tx pgx.Tx) error {
+		if in.School != "" {
+			if _, err := sqlc.New(tx).LockSchoolShare(ctx, in.School); err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return Invalid()
+				}
+				return err
+			}
+		}
 		// Serialize first insertion too, when there is no policy row to lock yet.
 		if err := sqlc.New(tx).LockPolicyKey(ctx, in.School+":"+opts.Key); err != nil {
 			return err

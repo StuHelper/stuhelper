@@ -6,7 +6,7 @@ import type { components } from '@stuhelper/client-core'
 import { useErrorText, useRuntime, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import PatrolReview from './PatrolReview.vue'
 type Schema = components['schemas']
-const props = defineProps<{ school: string; sections: Schema['WikiSectionCount'][] }>()
+const props = defineProps<{ school: string; sections: Schema['ModerationSection'][] }>()
 const { principal } = useRuntime()
 const { t, locale } = useI18n()
 const errorText = useErrorText()
@@ -34,7 +34,9 @@ const boards = computed(() =>
   props.sections.filter(
     (s) =>
       principal.value?.is_super_admin ||
-      grants.value.some((g) => g.group_id === '*' || g.group_id === 'wiki.' + s.id),
+      grants.value.some((g) =>
+        (!campus.value || g.campus === '*' || g.campus === campus.value) &&
+        (g.group_id === '*' || g.group_id === 'wiki.' + s.id)),
   ),
 )
 const campuses = computed(

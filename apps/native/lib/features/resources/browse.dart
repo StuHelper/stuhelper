@@ -59,13 +59,18 @@ Widget _coursePicker(
       c,
       c.tr('browse.searchCourses'),
       Filtered.form(
-        (q) => Load(
-          () => api.listSchoolCourses(
-            school: school,
-            q: q.isEmpty ? null : q,
-            limit: 20,
-          ),
-          (page, _) => Builder(
+        (q) => ChoicePages<CourseItem>(
+          key: ValueKey((school, q)),
+          (cursor) async {
+            final page = await api.listSchoolCourses(
+              cursor: cursor,
+              school: school,
+              q: q.isEmpty ? null : String.fromCharCodes(q.runes.take(128)),
+              limit: 20,
+            );
+            return (items: page.items, next: page.nextCursor);
+          },
+          (items) => Builder(
             builder: (d) => StackList([
               if (optional)
                 ListTile(
@@ -75,8 +80,8 @@ Widget _coursePicker(
                     d.pop();
                   },
                 ),
-              if (page.items.isEmpty) Text(d.tr('common.noOptionMatch')),
-              for (final item in page.items)
+              if (items.isEmpty) Text(d.tr('common.noOptionMatch')),
+              for (final item in items)
                 ListTile(
                   title: Text(item.name),
                   subtitle: Text(item.courseCode),
@@ -186,6 +191,7 @@ class _BrowseState extends State<_Browse> {
   void reset() => update(() {
     course = courseName = directory = category = field = value = null;
     query = '';
+    sort = BrowseResourcesSort.recent;
     searchKey++;
   });
 
@@ -235,81 +241,105 @@ class _BrowseState extends State<_Browse> {
           ),
         ],
       ),
-      Choice(c.tr('browse.sort'), sort, {
-        BrowseResourcesSort.recent: c.tr('resources.recent'),
-        BrowseResourcesSort.title: c.tr('resources.name'),
-      }, (s) => update(() => sort = s)),
-      Choice<String>(
-        c.tr('resources.category'),
-        category ?? '',
-        {'': all, ...categories(c, meta)},
-        (id) => update(() {
-          category = id.isEmpty ? null : id;
-          field = value = null;
-        }),
+      ExpansionTile(
+        key: ValueKey((searchKey, 'filters')),
+        initiallyExpanded: course != null || category != null,
+        title: Text(c.tr('common.filters')),
+        subtitle: Text(
+          [
+            c.tr(
+              sort == BrowseResourcesSort.recent
+                  ? 'resources.recent'
+                  : 'resources.name',
+            ),
+            if (current != null) _name(c, current.names),
+            ?value,
+            ?courseName,
+          ].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        children: [
+          Choice(c.tr('browse.sort'), sort, {
+            BrowseResourcesSort.recent: c.tr('resources.recent'),
+            BrowseResourcesSort.title: c.tr('resources.name'),
+          }, (s) => update(() => sort = s)),
+          Choice<String>(
+            c.tr('resources.category'),
+            category ?? '',
+            {'': all, ...categories(c, meta)},
+            (id) => update(() {
+              category = id.isEmpty ? null : id;
+              field = value = null;
+            }),
+          ),
+          if (fields.isNotEmpty)
+            Choice<String>(
+              c.tr('common.filters'),
+              field ?? '',
+              {
+                '': all,
+                for (final item in fields) item.key: _name(c, item.names),
+              },
+              (v) => update(() {
+                field = v.isEmpty ? null : v;
+                value = null;
+              }),
+            ),
+          if (attribute != null)
+            if (attribute.type == AttributeFieldType.choice)
+              Choice<String>(_name(c, attribute.names), value ?? '', {
+                '': all,
+                for (final x in attribute.choices ?? <String>[]) x: x,
+              }, (x) => update(() => value = x.isEmpty ? null : x))
+            else
+              ShSearchField(
+                key: ValueKey((category, field)),
+                hint: _name(c, attribute.names),
+                initial: value ?? '',
+                onSubmit: (x) => update(() => value = x.isEmpty ? null : x),
+              ),
+          if (course != null && courseName == null)
+            Load(
+              key: ValueKey(course),
+              () => session.api.listSchoolCourses(
+                school: school,
+                id: course,
+                limit: 1,
+              ),
+              (page, _) => _coursePicker(
+                c,
+                school,
+                course,
+                page.items.firstOrNull?.name,
+                selectCourse,
+                optional: true,
+              ),
+            )
+          else
+            _coursePicker(
+              c,
+              school,
+              course,
+              courseName,
+              selectCourse,
+              optional: true,
+            ),
+          if (course != null)
+            _directoryPicker(
+              c,
+              school,
+              course!,
+              directory,
+              (id) => update(() => directory = id),
+              optional: true,
+            ),
+        ],
       ),
-      if (fields.isNotEmpty)
-        Choice<String>(
-          c.tr('common.filters'),
-          field ?? '',
-          {'': all, for (final item in fields) item.key: _name(c, item.names)},
-          (v) => update(() {
-            field = v.isEmpty ? null : v;
-            value = null;
-          }),
-        ),
-      if (attribute != null)
-        if (attribute.type == AttributeFieldType.choice)
-          Choice<String>(_name(c, attribute.names), value ?? '', {
-            '': all,
-            for (final x in attribute.choices ?? <String>[]) x: x,
-          }, (x) => update(() => value = x.isEmpty ? null : x))
-        else
-          ShSearchField(
-            key: ValueKey((category, field)),
-            hint: _name(c, attribute.names),
-            initial: value ?? '',
-            onSubmit: (x) => update(() => value = x.isEmpty ? null : x),
-          ),
-      if (course != null && courseName == null)
-        Load(
-          key: ValueKey(course),
-          () => session.api.listSchoolCourses(
-            school: school,
-            id: course,
-            limit: 1,
-          ),
-          (page, _) => _coursePicker(
-            c,
-            school,
-            course,
-            page.items.firstOrNull?.name,
-            selectCourse,
-            optional: true,
-          ),
-        )
-      else
-        _coursePicker(
-          c,
-          school,
-          course,
-          courseName,
-          selectCourse,
-          optional: true,
-        ),
-      if (course != null)
-        _directoryPicker(
-          c,
-          school,
-          course!,
-          directory,
-          (id) => update(() => directory = id),
-          optional: true,
-        ),
       if (chosen.isNotEmpty) ...[
         if (!fitsPackage(chosen.values)) Text(c.tr('resources.selectBatches')),
         Run.export(
-          '${c.tr('resources.zip')} (${chosen.length}/50)',
+          "${c.tr('resources.zip')} \u2066(${chosen.length}/50) · ${formatBytes(chosen.values.fold<int>(0, (n, file) => n + file.sizeBytes))}\u2069",
           !fitsPackage(chosen.values)
               ? null
               : (intent) => _package(c, school, chosen.values.toList(), intent),
@@ -426,7 +456,7 @@ class ResourceCard extends StatelessWidget {
                     style: Theme.of(c).textTheme.bodySmall?.copyWith(
                       fontFeatures: tabular,
                       fontSize: 11.5,
-                      color: c.tokens.label3,
+                      color: c.tokens.label2,
                     ),
                     maxLines: preview ? 1 : 2,
                     overflow: TextOverflow.ellipsis,
@@ -435,7 +465,7 @@ class ResourceCard extends StatelessWidget {
               ),
             ),
             if (preview)
-              ShIcon(ShIconName.chevronRight, size: 14, color: c.tokens.label3),
+              ShIcon(ShIconName.chevronRight, size: 14, color: c.tokens.label2),
             ?favoriteButton,
             ?menu,
           ],
@@ -464,6 +494,7 @@ Widget resourceRows(
   VoidCallback? reset,
 }) {
   final api = c.session.api, slug = school ?? c.school;
+  final draftsOnly = mine && c.param('tab') == 'drafts';
   final pages = Pages<({String? heading, Resource row})>(
     (cursor) async {
       final page = mine
@@ -483,6 +514,10 @@ Widget resourceRows(
       for (final item in page.items) {
         if (mine ? !item.mine : item.school != slug) {
           throw const FormatException();
+        }
+        if (draftsOnly &&
+            !const {'draft', 'rejected'}.contains(item.version.state)) {
+          continue;
         }
         final key = group == null
             ? null

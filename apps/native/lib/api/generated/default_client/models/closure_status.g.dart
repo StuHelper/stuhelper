@@ -12,12 +12,14 @@ ClosureStatus _$ClosureStatusFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'closure_effective_at',
       'closure_requested_at',
+      'cooling_days',
       'status',
     ],
-    requiredKeys: const ['status'],
+    requiredKeys: const ['cooling_days', 'status'],
     disallowNullValues: const [
       'closure_effective_at',
       'closure_requested_at',
+      'cooling_days',
       'status',
     ],
   );
@@ -28,6 +30,7 @@ ClosureStatus _$ClosureStatusFromJson(Map<String, dynamic> json) {
     closureRequestedAt: ClosureStatus._read_closureRequestedAt(
       json['closure_requested_at'],
     ),
+    coolingDays: ClosureStatus._read_coolingDays(json['cooling_days']),
     status: json['status'] as String,
   );
 }
@@ -40,5 +43,6 @@ Map<String, dynamic> _$ClosureStatusToJson(ClosureStatus instance) =>
       'closure_requested_at': ?ClosureStatus._write_closureRequestedAt(
         instance.closureRequestedAt,
       ),
+      'cooling_days': ?ClosureStatus._write_coolingDays(instance.coolingDays),
       'status': instance.status,
     };

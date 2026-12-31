@@ -12,6 +12,7 @@ import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
 import DecisionSummary from './DecisionSummary.vue'
 import DecisionHistory from './DecisionHistory.vue'
+import { useDecisionLabels } from './decisionLabels'
 import { violationCategories } from './violationCategories'
 import { useDirectModeration, decide, useDecisionDetail, type Decision, type Schema } from './api'
 
@@ -21,12 +22,17 @@ const props = defineProps<{
   queue: boolean
   blocked: boolean
 }>()
-const emit = defineEmits<{ decided: [message: string]; pending: [busy: boolean, dirty: boolean] }>()
+const emit = defineEmits<{
+  reloaded: []
+  decided: [message: string]
+  pending: [busy: boolean, dirty: boolean]
+}>()
 const { t } = useI18n()
+const { actionLabel, actionHint } = useDecisionLabels()
 const { principal, client } = useRuntime()
 const adapter = useDirectModeration()
 const invalidate = useInvalidateModeration()
-const { data, error, refetch, queryKey } = useDecisionDetail(props.id, props.queue)
+const { data, error, queryKey } = useDecisionDetail(props.id, props.queue)
 const entry = computed(() => data.value?.entry)
 const task = computed(() => data.value?.task)
 const previewTitle = computed(
@@ -42,12 +48,14 @@ const categoryOptions = computed(() =>
   violationCategories.map((value) => ({ value, label: t(`page.moderation.categories.${value}`) })),
 )
 const showDiff = ref(true)
-const previewZoomOpen = ref(false)
+const zoom = ref(false)
 const attachment = ref<{ url: string; name: string }>()
 const openedPath = ref('')
 const revealOpen = computed(() => !!openedPath.value)
 const revealBusy = ref(false)
 const revealDirty = ref(false)
+const preview = useTemplateRef('preview')
+const previewZoomOpen = computed(() => zoom.value || !!attachment.value)
 const decisionForm = useTemplateRef('decisionForm')
 const required = computed(() => !principal.value?.is_super_admin)
 const revealPath = computed(() => {
@@ -88,24 +96,24 @@ const actions = computed<Decision['action'][]>(() => {
 const dirty = computed(
   () => !!action.value || !!reason.value || !!category.value || revealDirty.value,
 )
+const revision = computed(() => task.value?.revision ?? entry.value?.revision)
+const reloading = ref(false)
 const deciding = useScopedMutation<Decision>(async (http, body, key) => {
   const detailKey = queryKey.value
   const receipt = await decide(adapter, http, props.id, props.queue, body, key)
-  // The direct endpoint returns the new target revision. Update the exact cached
-  // detail before unlocking the next action, without a second sensitive GET.
   const direct = !props.queue && receipt.target_id === props.id
   if (direct) {
     await client.cancelQueries({ queryKey: detailKey, exact: true })
     client.setQueryData<typeof data.value>(detailKey, (previous) => {
       if (!previous?.entry || previous.entry.revision > receipt.target_revision) return previous
-      const entry = {
+      const next = {
         ...previous.entry,
         revision: receipt.target_revision,
         state: receipt.target_state,
       }
       if (body.action === 'feature' || body.action === 'unfeature')
-        entry.featured = body.action === 'feature'
-      return { ...previous, entry }
+        next.featured = body.action === 'feature'
+      return { ...previous, entry: next }
     })
   }
   reason.value = ''
@@ -114,7 +122,7 @@ const deciding = useScopedMutation<Decision>(async (http, body, key) => {
 
   await invalidate(direct)
 })
-const saving = computed(() => deciding.isPending.value || revealBusy.value)
+const saving = computed(() => reloading.value || deciding.isPending.value || revealBusy.value)
 const busy = computed(() => saving.value || props.blocked)
 watch([saving, dirty], () => emit('pending', saving.value, dirty.value), { immediate: true })
 onBeforeUnmount(() => {
@@ -128,11 +136,21 @@ const canSubmit = computed(
     (!required.value || !!reason.value.trim()),
 )
 async function reload() {
-  const result = await refetch()
-  if (!result.error) deciding.reset()
+  if (saving.value) return
+  reloading.value = true
+  try {
+    await invalidate()
+    if (error.value || !data.value) return
+    action.value = category.value = undefined
+    if (!actions.value.length) reason.value = ''
+    deciding.reset()
+    emit('reloaded')
+  } finally {
+    reloading.value = false
+  }
 }
 function submit() {
-  const expectedRevision = task.value?.revision ?? entry.value?.revision
+  const expectedRevision = revision.value
   if (busy.value || !canSubmit.value || !expectedRevision || !action.value) return
   deciding.mutate(
     {
@@ -169,10 +187,11 @@ function focusReject(hide = false) {
   decisionForm.value?.querySelector<HTMLInputElement>('#decisionpanel-field-category')?.focus()
 }
 function togglePreviewZoom() {
-  if (entry.value || task.value) previewZoomOpen.value = !previewZoomOpen.value
+  if (entry.value || task.value) zoom.value = !zoom.value
 }
 function dismissModal() {
-  if (previewZoomOpen.value) previewZoomOpen.value = false
+  if (zoom.value) zoom.value = false
+  else if (attachment.value) preview.value?.close()
   if (revealOpen.value && !revealBusy.value) closeReveal()
 }
 defineExpose({
@@ -191,14 +210,27 @@ const errorText = useErrorText()
     <LoadState
       :status="error ? 'error' : data ? 'ready' : 'loading'"
       :error="error ? errorCode(error) : ''"
-      @retry="refetch()"
+      @retry="reload"
     >
       <template v-if="entry || task">
-        <DecisionSummary @preview="attachment = $event" :spec="spec" v-model:show-diff="showDiff" :entry="entry" :task="task" />
+        <DecisionSummary
+          @preview="attachment = $event"
+          :spec="spec"
+          v-model:show-diff="showDiff"
+          :entry="entry"
+          :task="task"
+        />
         <Button v-if="revealPath" :disabled="busy" @click="openedPath = revealPath">{{
           t('page.moderation.reveal')
         }}</Button>
-        <div ref="decisionForm">
+        <AttachmentPreviewModal
+          ref="preview"
+          v-if="attachment"
+          :key="attachment.url"
+          v-bind="attachment"
+          @close="attachment = undefined"
+        />
+        <div ref="decisionForm" class="min-w-0">
           <Form v-if="actions.length" layout="vertical" @submit.prevent="submit">
             <FormItem
               :label="t('page.moderation.action')"
@@ -211,13 +243,16 @@ const errorText = useErrorText()
                 :disabled="busy"
                 :placeholder="t('page.common.choose')"
                 :options="
-                  actions.map((value) => ({ value, label: t(`page.moderation.actions.${value}`) }))
+                  actions.map((value) => ({
+                    value,
+                    label: actionLabel(value, task?.content_kind),
+                  }))
                 "
                 @keydown.esc="stopExpandedSelectEscape"
               />
             </FormItem>
             <p v-if="action" class="text-muted-foreground -mt-2 mb-4 text-sm">
-              {{ t(`page.moderation.actionHint.${action}`) }}
+              {{ actionHint(action, task?.content_kind) }}
             </p>
             <FormItem
               :label="t('page.moderation.category') + ' · ' + t('common.optional')"
@@ -252,15 +287,20 @@ const errorText = useErrorText()
                 {{ t('page.moderation.applyDecision') }}
               </Button>
               <Button v-if="deciding.error.value" :disabled="busy" @click="reload">
-                {{ t('page.common.reloadCompare') }}
+                {{ t('page.common.refresh') }}
               </Button>
             </Space>
           </Form>
         </div>
-        <DecisionHistory v-if="entry" :id="entry.id" />
+        <DecisionHistory
+          v-if="entry"
+          :key="entry.revision"
+          :id="entry.id"
+          :revision="entry.revision"
+        />
       </template>
     </LoadState>
-    <AttachmentPreviewModal v-if="attachment" v-bind="attachment" @close="attachment = undefined" />
+
     <AuthorReveal
       v-if="revealOpen"
       :path="openedPath"
@@ -272,7 +312,7 @@ const errorText = useErrorText()
         }
       "
     />
-    <Modal v-model:open="previewZoomOpen" :footer="null" :width="760" :title="previewTitle">
+    <Modal v-model:open="zoom" :footer="null" :width="760" :title="previewTitle">
       <div
         v-if="entry || task"
         class="max-h-[70vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-relaxed"

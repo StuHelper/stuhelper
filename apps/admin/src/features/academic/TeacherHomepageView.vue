@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import {
@@ -31,7 +31,12 @@ import {
   useSchoolScope,
   useScopedMutation,
   useScopedQuery,
+  useScopedPages,
+  useDebouncedValue,
 } from '@stuhelper/vue-core'
+import { useIntervalFn } from '@vueuse/core'
+import { isConflict, retryPages } from '../../shared/editing'
+import { useCatalogAccess } from './api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -133,55 +138,73 @@ watch(
 )
 
 // --- Shared teacher options ---
-const teachersQuery = useScopedQuery(
-  'admin-thp-teachers',
-  async (api) => {
-    if (!school.value) return []
-    try {
-      return (
-        (
-          await api().GET('/api/v1/admin/schools/{school}/teachers', {
-            params: { path: { school: school.value }, query: { status: 'active', limit: 100 } },
-          })
-        ).data?.items ?? []
-      )
-    } catch {
-      return (
-        (
-          await api().GET('/api/v1/schools/{school}/teachers', {
-            params: { path: { school: school.value }, query: { limit: 100 } },
-          })
-        ).data?.items ?? []
-      )
+const decideModalOpen = ref(false)
+const decideTarget = ref<Schema['TeacherHomepageMatchItem'] | null>(null)
+const decideAction = ref<'bind' | 'reject' | 'revoke'>('bind')
+const { allows: canReadCatalog } = useCatalogAccess()
+const teacherText = ref('')
+const teacherKeyword = useDebouncedValue(() => teacherText.value.trim().slice(0, 128), {
+  resetOn: () => [school.value, activeTab.value],
+})
+const teachersQuery = useScopedPages<Schema['TeachersPage']>({
+  name: 'admin-thp-teachers',
+  args: () => [school.value, teacherKeyword.value, canReadCatalog('catalog.read')],
+  enabled: () =>
+    !!school.value &&
+    (activeTab.value === 'controls' || (decideModalOpen.value && decideAction.value === 'bind')),
+  load: async (api, cursor) => {
+    const params = {
+      path: { school: school.value },
+      query: { q: teacherKeyword.value || undefined, cursor, limit: 100 },
     }
+    if (canReadCatalog('catalog.read'))
+      return (
+        await api().GET('/api/v1/admin/schools/{school}/teachers', {
+          params: { ...params, query: { ...params.query, status: 'active' } },
+        })
+      ).data!
+    return (await api().GET('/api/v1/schools/{school}/teachers', { params })).data!
   },
-  () => school.value,
-)
+})
+const selectedTeachers = ref<Schema['TeacherRef'][]>([])
+const teacherOptions = computed(() => {
+  const rows = new Map<string, Schema['TeacherRef']>()
+  for (const item of [
+    ...selectedTeachers.value,
+    ...(decideModalOpen.value ? (decideTarget.value?.candidates ?? []) : []),
+    ...(teachersQuery.data.value?.pages.flatMap((p) => p.items) ?? []),
+  ])
+    rows.set(item.id, item)
+  return [...rows.values()].map((item) => ({
+    value: item.id,
+    label: item.name + ' (' + item.short_code + ')',
+  }))
+})
 
 // --- Tab 1: Sites & Allowlist ---
 const sitesQuery = useScopedQuery(
   'admin-thp-sites',
   async (api) => {
-    if (!school.value) return null
+    if (!school.value || !['sites', 'runs'].includes(activeTab.value)) return null
     return (
       await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/sites', {
         params: { path: { school: school.value } },
       })
     ).data!
   },
-  () => school.value,
+  () => [school.value, ['sites', 'runs'].includes(activeTab.value)],
 )
 const allowlistQuery = useScopedQuery(
   'admin-thp-allowlist',
   async (api) => {
-    if (!school.value) return null
+    if (!school.value || activeTab.value !== 'sites') return null
     return (
       await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/allowlist', {
         params: { path: { school: school.value } },
       })
     ).data!
   },
-  () => school.value,
+  () => [school.value, activeTab.value === 'sites'],
 )
 
 const siteModalOpen = ref(false)
@@ -203,6 +226,8 @@ const siteNotice = ref('')
 const siteError = ref('')
 
 function openAddSite() {
+  siteError.value = ''
+  saveSiteMut.reset()
   editingSite.value = null
   siteForm.code = ''
   siteForm.name = ''
@@ -219,6 +244,8 @@ function openAddSite() {
 }
 
 function openEditSite(row: Schema['TeacherHomepageSite']) {
+  siteError.value = ''
+  saveSiteMut.reset()
   editingSite.value = row
   siteForm.code = row.code
   siteForm.name = row.name
@@ -234,7 +261,29 @@ function openEditSite(row: Schema['TeacherHomepageSite']) {
   siteModalOpen.value = true
 }
 
-const saveSiteMut = useScopedMutation<void, Schema['TeacherHomepageSite']>(async (http, _, key) => {
+const saveSiteMut = useScopedMutation<
+  { school: string } & (
+    | { edit: true; id: string; body: Schema['UpdateAdminTeacherHomepageSiteRequest'] }
+    | { edit: false; body: Schema['CreateAdminTeacherHomepageSiteRequest'] }
+  )
+>(async (http, input, key) => {
+  const { school } = input
+  if (input.edit)
+    await http.api().PATCH('/api/v1/admin/schools/{school}/teacher-homepage/sites/{id}', {
+      params: { path: { school, id: input.id } },
+      body: input.body,
+    })
+  else
+    await http.api().POST('/api/v1/admin/schools/{school}/teacher-homepage/sites', {
+      params: { path: { school }, header: { 'Idempotency-Key': key } },
+      body: input.body,
+    })
+  await client.invalidateQueries({ queryKey: ['admin-thp-sites'] })
+})
+
+async function onSaveSite() {
+  if (saveSiteMut.isPending.value)
+    return
   const days = [
     ...new Set(
       siteForm.schedule_days
@@ -243,59 +292,38 @@ const saveSiteMut = useScopedMutation<void, Schema['TeacherHomepageSite']>(async
         .filter((n) => Number.isInteger(n) && n >= 1 && n <= 28),
     ),
   ].sort((a, b) => a - b)
-  if (editingSite.value) {
-    const { data } = await http
-      .api()
-      .PATCH('/api/v1/admin/schools/{school}/teacher-homepage/sites/{id}', {
-        params: { path: { school: school.value, id: editingSite.value.id } },
-        body: {
-          expected_revision: editingSite.value.revision,
-          name: siteForm.name.trim(),
-          base_url: siteForm.base_url.trim(),
-          adapter_key: siteForm.adapter_key.trim(),
-          enabled: siteForm.enabled,
-          schedule_enabled: siteForm.schedule_enabled,
-          schedule_days: days,
-          schedule_start_minute: siteForm.schedule_start_minute,
-          schedule_window_minutes: siteForm.schedule_window_minutes,
-          schedule_timezone: siteForm.schedule_timezone.trim(),
-          reason: siteForm.reason.trim() || undefined,
-        },
-      })
-    await client.invalidateQueries({ queryKey: ['admin-thp-sites'] })
-    return data!
+  const body = {
+    name: siteForm.name.trim(),
+    base_url: siteForm.base_url.trim(),
+    adapter_key: siteForm.adapter_key.trim(),
+    enabled: siteForm.enabled,
+    schedule_enabled: siteForm.schedule_enabled,
+    schedule_days: days,
+    schedule_start_minute: siteForm.schedule_start_minute,
+    schedule_window_minutes: siteForm.schedule_window_minutes,
+    schedule_timezone: siteForm.schedule_timezone.trim(),
+    reason: siteForm.reason.trim() || undefined,
   }
-  const { data } = await http
-    .api()
-    .POST('/api/v1/admin/schools/{school}/teacher-homepage/sites', {
-      params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
-      body: {
-        code: siteForm.code.trim(),
-        name: siteForm.name.trim(),
-        base_url: siteForm.base_url.trim(),
-        adapter_key: siteForm.adapter_key.trim(),
-        enabled: siteForm.enabled,
-        schedule_enabled: siteForm.schedule_enabled,
-        schedule_days: days,
-        schedule_start_minute: siteForm.schedule_start_minute,
-        schedule_window_minutes: siteForm.schedule_window_minutes,
-        schedule_timezone: siteForm.schedule_timezone.trim(),
-        reason: siteForm.reason.trim() || undefined,
-      },
-    })
-  await client.invalidateQueries({ queryKey: ['admin-thp-sites'] })
-  return data!
-})
-
-async function onSaveSite() {
   siteNotice.value = ''
   siteError.value = ''
   try {
-    await saveSiteMut.mutateAsync()
+    const item = editingSite.value
+    await saveSiteMut.mutateAsync(
+      item
+        ? {
+            school: school.value,
+            edit: true,
+            id: item.id,
+            body: { ...body, expected_revision: item.revision },
+          }
+        : { school: school.value, edit: false, body: { ...body, code: siteForm.code.trim() } },
+    )
+    if (item !== editingSite.value) return
     siteModalOpen.value = false
     siteNotice.value = t('page.teacherHomepage.sites.saved')
   } catch (err) {
     siteError.value = errorText(err)
+    if (isConflict(err)) void sitesQuery.refetch()
   }
 }
 
@@ -373,38 +401,48 @@ function buildAllowedFields(): Schema['HomepageFieldSelector'][] {
   return out
 }
 
-const excludedHashes = computed(() => [...new Set(alForm.excludedText.split(/\s+/).filter(Boolean).map((s) => s.toLowerCase()))])
-const invalidHashes = computed(() => excludedHashes.value.length > 200 ||
-  excludedHashes.value.some((hash) => !/^[0-9a-f]{64}$/.test(hash)))
-const saveAllowlistMut = useScopedMutation<void, Schema['TeacherHomepageAllowlistResponse']>(
-  async (http, _, key) => {
-    const domains = alForm.domainsText
-      .split('\n')
-      .map((s) => s.trim())
+const excludedHashes = computed(() => [
+  ...new Set(
+    alForm.excludedText
+      .split(/\s+/)
       .filter(Boolean)
-    const { data } = await http
-      .api()
-      .PUT('/api/v1/admin/schools/{school}/teacher-homepage/allowlist', {
-        params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
-        body: {
-          expected_revision: allowlistQuery.data.value?.revision ?? 0,
-          allowed_domains: domains,
-          fields_customized: alForm.fieldsCustomized,
-          ...(alForm.fieldsCustomized ? { allowed_fields: buildAllowedFields() } : {}),
-          excluded_photo_sha256s: excludedHashes.value,
-          reason: alForm.reason.trim() || undefined,
-        },
-      })
-    await client.invalidateQueries({ queryKey: ['admin-thp-allowlist'] })
-    return data!
-  },
+      .map((s) => s.toLowerCase()),
+  ),
+])
+const invalidHashes = computed(
+  () =>
+    excludedHashes.value.length > 200 ||
+    excludedHashes.value.some((hash) => !/^[0-9a-f]{64}$/.test(hash)),
 )
-
+const saveAllowlistMut = useScopedMutation<{
+  school: string
+  body: Schema['PutAdminTeacherHomepageAllowlistRequest']
+}>(async (http, { school, body }, key) => {
+  await http.api().PUT('/api/v1/admin/schools/{school}/teacher-homepage/allowlist', {
+    params: { path: { school }, header: { 'Idempotency-Key': key } },
+    body,
+  })
+  await client.invalidateQueries({ queryKey: ['admin-thp-allowlist'] })
+})
 async function onSaveAllowlist() {
+  if (!allowlistQuery.data.value || allowlistQuery.error.value || invalidHashes.value) return
   alNotice.value = ''
   alError.value = ''
   try {
-    await saveAllowlistMut.mutateAsync()
+    await saveAllowlistMut.mutateAsync({
+      school: school.value,
+      body: {
+        expected_revision: allowlistQuery.data.value.revision,
+        allowed_domains: alForm.domainsText
+          .split('\n')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        fields_customized: alForm.fieldsCustomized,
+        ...(alForm.fieldsCustomized ? { allowed_fields: buildAllowedFields() } : {}),
+        excluded_photo_sha256s: excludedHashes.value,
+        reason: alForm.reason.trim() || undefined,
+      },
+    })
     alForm.reason = ''
     alNotice.value = t('page.teacherHomepage.allowlist.saved')
   } catch (err) {
@@ -415,31 +453,29 @@ async function onSaveAllowlist() {
 // --- Tab 2: Match Queue ---
 const matchStatus = ref<'pending' | 'decided' | 'all'>('pending')
 const matchQ = ref('')
-const matchesQuery = useScopedQuery(
-  'admin-thp-matches',
-  async (api) => {
-    if (!school.value) return []
-    return (
-      (
-        await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/matches', {
-          params: {
-            path: { school: school.value },
-            query: {
-              status: matchStatus.value,
-              q: matchQ.value.trim() || undefined,
-              limit: 50,
-            },
+const matchKeyword = useDebouncedValue(() => matchQ.value.trim(), {
+  resetOn: () => [school.value, matchStatus.value],
+})
+const matchesQuery = useScopedPages({
+  name: 'admin-thp-matches',
+  args: () => [school.value, matchStatus.value, matchKeyword.value],
+  enabled: () => !!school.value && activeTab.value === 'matches',
+  load: async (api, cursor) =>
+    (
+      await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/matches', {
+        params: {
+          path: { school: school.value },
+          query: {
+            status: matchStatus.value,
+            q: matchKeyword.value || undefined,
+            limit: 50,
+            cursor,
           },
-        })
-      ).data?.items ?? []
-    )
-  },
-  () => [school.value, matchStatus.value, matchQ.value.trim()],
-)
-
-const decideModalOpen = ref(false)
-const decideTarget = ref<Schema['TeacherHomepageMatchItem'] | null>(null)
-const decideAction = ref<'bind' | 'reject' | 'revoke'>('bind')
+        },
+      })
+    ).data!,
+})
+const matches = computed(() => matchesQuery.data.value?.pages.flatMap((page) => page.items) ?? [])
 const decideTeacherId = ref('')
 const decideReason = ref('')
 const matchNotice = ref('')
@@ -450,6 +486,8 @@ function openDecide(
   action: 'bind' | 'reject' | 'revoke',
   presetTeacherId?: string,
 ) {
+  matchError.value = teacherText.value = ''
+  decideMut.reset()
   decideTarget.value = item
   decideAction.value = action
   decideTeacherId.value = presetTeacherId ?? item.candidates[0]?.id ?? ''
@@ -457,38 +495,44 @@ function openDecide(
   decideModalOpen.value = true
 }
 
-const decideMut = useScopedMutation<void, Schema['MatchDecisionSummary']>(
-  async (http, _, key) => {
-    const item = decideTarget.value!
-    const { data } = await http
-      .api()
-      .PUT('/api/v1/admin/schools/{school}/teacher-homepage/matches/{profile_id}/decision', {
-        params: {
-          path: { school: school.value, profile_id: item.id },
-          header: { 'Idempotency-Key': key },
-        },
-        body: {
-          expected_revision: item.decision?.revision ?? 0,
-          action: decideAction.value,
-          teacher_id: decideAction.value === 'bind' ? decideTeacherId.value : undefined,
-          reason: decideReason.value.trim() || undefined,
-        },
-      })
-    await client.invalidateQueries({ queryKey: ['admin-thp-matches'] })
-    await client.invalidateQueries({ queryKey: ['admin-overview'] })
-    return data!
-  },
-)
+const decideMut = useScopedMutation<
+  { school: string; profile_id: string; body: Schema['DecideAdminTeacherHomepageMatchRequest'] },
+  Schema['MatchDecisionSummary']
+>(async (http, { school, profile_id, body }, key) => {
+  const { data } = await http
+    .api()
+    .PUT('/api/v1/admin/schools/{school}/teacher-homepage/matches/{profile_id}/decision', {
+      params: { path: { school, profile_id }, header: { 'Idempotency-Key': key } },
+      body,
+    })
+  await client.invalidateQueries({ queryKey: ['admin-thp-matches'] })
+  await client.invalidateQueries({ queryKey: ['admin-overview'] })
+  return data!
+})
 
 async function onConfirmDecision() {
+  if (decideMut.isPending.value) return
   matchNotice.value = ''
   matchError.value = ''
   try {
-    await decideMut.mutateAsync()
+    const item = decideTarget.value
+    if (!item) return
+    await decideMut.mutateAsync({
+      school: school.value,
+      profile_id: item.id,
+      body: {
+        expected_revision: item.decision?.revision ?? 0,
+        action: decideAction.value,
+        teacher_id: decideAction.value === 'bind' ? decideTeacherId.value : undefined,
+        reason: decideReason.value.trim() || undefined,
+      },
+    })
+    if (item !== decideTarget.value) return
     decideModalOpen.value = false
     matchNotice.value = t('page.teacherHomepage.matches.decided')
   } catch (err) {
     matchError.value = errorText(err)
+    if (isConflict(err)) void matchesQuery.refetch()
   }
 }
 
@@ -497,17 +541,14 @@ const selectedTeacherId = ref('')
 const controlsQuery = useScopedQuery(
   'admin-thp-controls',
   async (api) => {
-    if (!school.value || !selectedTeacherId.value) return null
+    if (!school.value || !selectedTeacherId.value || activeTab.value !== 'controls') return null
     return (
-      await api().GET(
-        '/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls',
-        {
-          params: { path: { school: school.value, teacher_id: selectedTeacherId.value } },
-        },
-      )
+      await api().GET('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls', {
+        params: { path: { school: school.value, teacher_id: selectedTeacherId.value } },
+      })
     ).data!
   },
-  () => [school.value, selectedTeacherId.value],
+  () => [school.value, selectedTeacherId.value, activeTab.value === 'controls'],
 )
 
 const ctrlForm = reactive({
@@ -525,7 +566,7 @@ const ctrlError = ref('')
 watch(
   () => controlsQuery.data.value,
   (val) => {
-    if (!val) return
+    if (!val || val.teacher_id !== selectedTeacherId.value) return
     ctrlForm.page_visibility = val.controls.page_visibility
     ctrlForm.independent = val.controls.independent
     ctrlForm.rules = val.controls.rules.map((r) => {
@@ -549,15 +590,68 @@ watch(
   { immediate: true },
 )
 
+let upload: AbortController | undefined
+let controlsGeneration = 0
+const photoURL = ref('')
+function cancelUpload() {
+  upload?.abort()
+  upload = undefined
+  ctrlUploading.value = false
+  if (photoURL.value) URL.revokeObjectURL(photoURL.value)
+  photoURL.value = ''
+}
+function clearOverridePhoto() {
+  cancelUpload()
+  ctrlForm.override_photo_asset_id = ''
+  ctrlForm.clear_override_photo = true
+}
+onBeforeUnmount(cancelUpload)
+watch(
+  [school, selectedTeacherId],
+  () => {
+    controlsGeneration++
+    cancelUpload()
+    ctrlForm.reason = ctrlForm.override_photo_asset_id = ctrlNotice.value = ctrlError.value = ''
+    ctrlForm.clear_override_photo = false
+  },
+  { flush: 'sync' },
+)
+watch([selectedTeacherId, decideTeacherId], (ids) => {
+  selectedTeachers.value = [
+    ...selectedTeachers.value,
+    ...(teachersQuery.data.value?.pages.flatMap((p) => p.items) ?? []),
+  ].filter(
+    (item, index, all) => ids.includes(item.id) && all.findIndex((x) => x.id === item.id) === index,
+  )
+  teacherText.value = ''
+})
+watch(school, () => {
+  selectedTeacherId.value = decideTeacherId.value = triggerSiteId.value = ''
+  selectedTeachers.value = []
+  decideTarget.value = null
+  siteModalOpen.value = decideModalOpen.value = false
+  alForm.reason = triggerReason.value = matchError.value = runError.value = ''
+  alNotice.value = matchNotice.value = siteNotice.value = runNotice.value = ''
+})
 async function onUploadOverridePhoto(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file || !school.value) return
+  if (
+    !file ||
+    !school.value ||
+    !selectedTeacherId.value ||
+    saveControlsMut.isPending.value ||
+    controlsQuery.data.value?.teacher_id !== selectedTeacherId.value
+  )
+    return
+  cancelUpload()
+  const controller = new AbortController()
+  upload = controller
+  const target = controlsGeneration
   ctrlError.value = ''
   ctrlUploading.value = true
   try {
-    const controller = new AbortController()
     const key = crypto.randomUUID()
     const { data: created } = await http.api().POST('/api/v1/media/uploads', {
       params: { query: { school: school.value }, header: { 'Idempotency-Key': key } },
@@ -568,6 +662,7 @@ async function onUploadOverridePhoto(event: Event) {
       },
       signal: controller.signal,
     })
+    if (controller.signal.aborted) return
     const uploaded = created!.asset_id
       ? created!
       : await http.upload({
@@ -577,19 +672,46 @@ async function onUploadOverridePhoto(event: Event) {
           signal: controller.signal,
           progress: () => {},
         })
-    if (uploaded.asset_id) {
+    if (
+      upload === controller &&
+      !controller.signal.aborted &&
+      target === controlsGeneration &&
+      uploaded.asset_id
+    ) {
+      if (URL.createObjectURL && ['image/jpeg', 'image/png'].includes(file.type))
+        photoURL.value = URL.createObjectURL(file)
       ctrlForm.override_photo_asset_id = uploaded.asset_id
       ctrlForm.clear_override_photo = false
     }
   } catch (err) {
-    ctrlError.value = errorText(err)
+    if (upload === controller) ctrlError.value = errorText(err)
   } finally {
-    ctrlUploading.value = false
+    if (upload === controller) ctrlUploading.value = false
   }
 }
 
-const saveControlsMut = useScopedMutation<void, Schema['TeacherHomepageControlsState']>(
-  async (http, _, key) => {
+const saveControlsMut = useScopedMutation<{
+  school: string
+  teacher_id: string
+  body: Schema['PutAdminTeacherHomepageControlsRequest']
+}>(async (http, { school, teacher_id, body }, key) => {
+  await http.api().PUT('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls', {
+    params: { path: { school, teacher_id }, header: { 'Idempotency-Key': key } },
+    body,
+  })
+  await client.invalidateQueries({ queryKey: ['admin-thp-controls'] })
+})
+async function onSaveControls() {
+  if (
+    ctrlUploading.value ||
+    saveControlsMut.isPending.value ||
+    !selectedTeacherId.value ||
+    controlsQuery.data.value?.teacher_id !== selectedTeacherId.value
+  )
+    return
+  const target = controlsGeneration
+  ctrlNotice.value = ctrlError.value = ''
+  try {
     const rules: Schema['HomepageFieldRule'][] = ctrlForm.rules.map((r) => {
       const label = isDynamicField(r.field) ? r.label.trim() : ''
       const selector: Schema['HomepageFieldSelector'] = label
@@ -615,39 +737,25 @@ const saveControlsMut = useScopedMutation<void, Schema['TeacherHomepageControlsS
       : ctrlForm.override_photo_asset_id && ctrlForm.override_photo_asset_id !== currentPhotoId
         ? ctrlForm.override_photo_asset_id
         : undefined
-    const { data } = await http
-      .api()
-      .PUT('/api/v1/admin/schools/{school}/teachers/{teacher_id}/homepage-controls', {
-        params: {
-          path: { school: school.value, teacher_id: selectedTeacherId.value },
-          header: { 'Idempotency-Key': key },
-        },
-        body: {
-          expected_revision: controlsQuery.data.value?.controls.revision ?? 0,
-          page_visibility: ctrlForm.page_visibility,
-          independent: ctrlForm.independent,
-          rules,
-          ...(overridePhotoAssetId !== undefined
-            ? { override_photo_asset_id: overridePhotoAssetId }
-            : {}),
-          reason: ctrlForm.reason.trim() || undefined,
-        },
-      })
+    await saveControlsMut.mutateAsync({
+      school: school.value,
+      teacher_id: selectedTeacherId.value,
+      body: {
+        expected_revision: controlsQuery.data.value.controls.revision,
+        page_visibility: ctrlForm.page_visibility,
+        independent: ctrlForm.independent,
+        rules,
+        override_photo_asset_id: overridePhotoAssetId,
+        reason: ctrlForm.reason.trim() || undefined,
+      },
+    })
+    if (target !== controlsGeneration) return
+    cancelUpload()
     ctrlForm.clear_override_photo = false
-    await client.invalidateQueries({ queryKey: ['admin-thp-controls'] })
-    return data!
-  },
-)
-
-async function onSaveControls() {
-  ctrlNotice.value = ''
-  ctrlError.value = ''
-  try {
-    await saveControlsMut.mutateAsync()
     ctrlForm.reason = ''
     ctrlNotice.value = t('page.teacherHomepage.controls.saved')
   } catch (err) {
-    ctrlError.value = errorText(err)
+    if (target === controlsGeneration) ctrlError.value = errorText(err)
   }
 }
 
@@ -655,14 +763,40 @@ async function onSaveControls() {
 const runsQuery = useScopedQuery(
   'admin-thp-runs',
   async (api) => {
-    if (!school.value) return null
+    if (!school.value || activeTab.value !== 'runs') return null
     return (
       await api().GET('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs', {
         params: { path: { school: school.value }, query: { limit: 30 } },
       })
     ).data!
   },
-  () => school.value,
+  () => [school.value, activeTab.value === 'runs'],
+)
+const refreshing = computed(
+  () =>
+    activeTab.value === 'runs' &&
+    !!runsQuery.data.value?.items.some(
+      (run) => run.status === 'queued' || run.status === 'running',
+    ),
+)
+const poll = useIntervalFn(
+  () => {
+    if (!runsQuery.isFetching.value && !document.hidden) void runsQuery.refetch()
+  },
+  5000,
+  { immediate: false },
+)
+watch(
+  refreshing,
+  (busy, previous) => {
+    if (busy) poll.resume()
+    else {
+      poll.pause()
+      if (previous && activeTab.value === 'runs')
+        void client.invalidateQueries({ queryKey: ['admin-thp-matches'] })
+    }
+  },
+  { immediate: true },
 )
 const triggerMode = ref<'incremental' | 'full'>('incremental')
 const triggerSiteId = ref('')
@@ -670,27 +804,31 @@ const triggerReason = ref('')
 const runNotice = ref('')
 const runError = ref('')
 
-const triggerMut = useScopedMutation<void, Schema['TeacherHomepageRefreshRun']>(
-  async (http, _, key) => {
-    const { data } = await http
-      .api()
-      .POST('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs', {
-        params: { path: { school: school.value }, header: { 'Idempotency-Key': key } },
-        body: {
-          mode: triggerMode.value,
-          site_id: triggerSiteId.value || undefined,
-          reason: triggerReason.value.trim() || undefined,
-        },
-      })
-    await client.invalidateQueries({ queryKey: ['admin-thp-runs'] })
-    return data!
-  },
-)
+const triggerMut = useScopedMutation<
+  { school: string; body: Schema['TriggerAdminTeacherHomepageRefreshRequest'] },
+  Schema['TeacherHomepageRefreshRun']
+>(async (http, { school, body }, key) => {
+  const { data } = await http
+    .api()
+    .POST('/api/v1/admin/schools/{school}/teacher-homepage/refresh-runs', {
+      params: { path: { school }, header: { 'Idempotency-Key': key } },
+      body,
+    })
+  await client.invalidateQueries({ queryKey: ['admin-thp-runs'] })
+  return data!
+})
 async function onTriggerRefresh() {
   runNotice.value = ''
   runError.value = ''
   try {
-    await triggerMut.mutateAsync()
+    await triggerMut.mutateAsync({
+      school: school.value,
+      body: {
+        mode: triggerMode.value,
+        site_id: triggerSiteId.value || undefined,
+        reason: triggerReason.value.trim() || undefined,
+      },
+    })
     triggerReason.value = ''
     runNotice.value = t('page.teacherHomepage.runs.queued')
   } catch (err) {
@@ -712,7 +850,7 @@ const matchColumns = computed(() => [
   { key: 'reason', title: t('page.teacherHomepage.matches.reason') },
   { key: 'candidates', title: t('page.teacherHomepage.matches.candidates') },
   { key: 'decision', title: t('page.teacherHomepage.matches.decision') },
-  { key: 'actions', title: t('common.actions'), width: 144, fixed: 'right' as const },
+  { key: 'actions', title: t('common.actions'), width: 200, fixed: 'right' as const },
 ])
 
 const runColumns = computed(() => [
@@ -743,7 +881,9 @@ const runColumns = computed(() => [
             <Alert v-if="siteNotice" type="success" show-icon class="mb-3" :message="siteNotice" />
             <Alert v-if="siteError" type="error" show-icon class="mb-3" :message="siteError" />
             <LoadState
-              :status="sitesQuery.error.value ? 'error' : sitesQuery.data.value ? 'ready' : 'loading'"
+              :status="
+                sitesQuery.error.value ? 'error' : sitesQuery.data.value ? 'ready' : 'loading'
+              "
               :error="sitesQuery.error.value ? errorCode(sitesQuery.error.value) : ''"
               @retry="sitesQuery.refetch()"
             >
@@ -758,7 +898,10 @@ const runColumns = computed(() => [
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'code'">{{ record.code }}</template>
                   <template v-else-if="column.key === 'name'">{{ record.name }}</template>
-                  <div v-else-if="column.key === 'base_url'" class="max-w-80 [overflow-wrap:anywhere]">
+                  <div
+                    v-else-if="column.key === 'base_url'"
+                    class="max-w-80 [overflow-wrap:anywhere]"
+                  >
                     {{ record.base_url }}
                   </div>
                   <template v-else-if="column.key === 'adapter_key'">
@@ -783,88 +926,105 @@ const runColumns = computed(() => [
             </LoadState>
           </Card>
 
-          <Card size="small" :title="t('page.teacherHomepage.allowlist.title')">
-            <div class="flex flex-col gap-3">
-              <Alert v-if="alNotice" type="success" show-icon :message="alNotice" />
-              <Alert v-if="alError" type="error" show-icon :message="alError" />
-              <label class="grid gap-1 text-sm">
-                <span>{{ t('page.teacherHomepage.allowlist.domains') }}</span>
-                <Input.TextArea
-                  v-model:value="alForm.domainsText"
-                  :rows="3"
-                  :disabled="!canManage"
-                  placeholder="faculty.example.edu"
-                />
-              </label>
-              <div class="grid gap-2 text-sm">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span>{{ t('page.teacherHomepage.allowlist.fields') }}</span>
-                  <Switch
-                    v-model:checked="alForm.fieldsCustomized"
-                    data-testid="allowlist-fields-customized"
+          <LoadState
+            :status="
+              allowlistQuery.error.value ? 'error' : allowlistQuery.data.value ? 'ready' : 'loading'
+            "
+            :error="errorCode(allowlistQuery.error.value)"
+            @retry="allowlistQuery.refetch()"
+          >
+            <Card size="small" :title="t('page.teacherHomepage.allowlist.title')">
+              <div class="flex flex-col gap-3">
+                <Alert v-if="alNotice" type="success" show-icon :message="alNotice" />
+                <Alert v-if="alError" type="error" show-icon :message="alError" />
+                <label class="grid gap-1 text-sm">
+                  <span>{{ t('page.teacherHomepage.allowlist.domains') }}</span>
+                  <Input.TextArea
+                    v-model:value="alForm.domainsText"
+                    :rows="3"
+                    :disabled="!canManage"
+                    placeholder="faculty.example.edu"
+                  />
+                </label>
+                <div class="grid gap-2 text-sm">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span>{{ t('page.teacherHomepage.allowlist.fields') }}</span>
+                    <Switch
+                      v-model:checked="alForm.fieldsCustomized"
+                      data-testid="allowlist-fields-customized"
+                      :disabled="!canManage"
+                    />
+                    <span class="text-xs text-muted-foreground">
+                      {{ t('page.teacherHomepage.allowlist.fieldsCustomized') }}
+                    </span>
+                  </div>
+                  <span class="text-xs text-muted-foreground">
+                    {{ t('page.teacherHomepage.allowlist.fieldsDefaultHint') }}
+                  </span>
+                  <CheckboxGroup
+                    v-model:value="alForm.scalarFields"
+                    :disabled="!canManage || !alForm.fieldsCustomized"
+                    :options="
+                      fixedFieldKeys.map((k) => ({
+                        value: k,
+                        label: t(`page.teacherHomepage.fields.${k}`),
+                      }))
+                    "
+                  />
+                  <div class="grid gap-2 md:grid-cols-2">
+                    <label class="grid gap-1 text-xs">
+                      <span>{{ t('page.teacherHomepage.allowlist.extraLabels') }}</span>
+                      <Input.TextArea
+                        v-model:value="alForm.extraLabelsText"
+                        data-testid="allowlist-extra-labels"
+                        :rows="3"
+                        :disabled="!canManage || !alForm.fieldsCustomized"
+                      />
+                    </label>
+                    <label class="grid gap-1 text-xs">
+                      <span>{{ t('page.teacherHomepage.allowlist.sectionLabels') }}</span>
+                      <Input.TextArea
+                        v-model:value="alForm.sectionLabelsText"
+                        data-testid="allowlist-section-labels"
+                        :rows="3"
+                        :disabled="!canManage || !alForm.fieldsCustomized"
+                      />
+                    </label>
+                  </div>
+                </div>
+                <label class="grid gap-1 text-sm">
+                  <span>{{ t('page.teacherHomepage.allowlist.excludedPhotos') }}</span>
+                  <Input.TextArea
+                    v-model:value="alForm.excludedText"
+                    data-testid="excluded-photos"
+                    :rows="2"
                     :disabled="!canManage"
                   />
-                  <span class="text-xs text-muted-foreground">
-                    {{ t('page.teacherHomepage.allowlist.fieldsCustomized') }}
-                  </span>
-                </div>
-                <span class="text-xs text-muted-foreground">
-                  {{ t('page.teacherHomepage.allowlist.fieldsDefaultHint') }}
-                </span>
-                <CheckboxGroup
-                  v-model:value="alForm.scalarFields"
-                  :disabled="!canManage || !alForm.fieldsCustomized"
-                  :options="
-                    fixedFieldKeys.map((k) => ({
-                      value: k,
-                      label: t(`page.teacherHomepage.fields.${k}`),
-                    }))
+                </label>
+                <Alert
+                  v-if="alForm.excludedText"
+                  :type="invalidHashes ? 'error' : 'warning'"
+                  :message="
+                    t(invalidHashes ? 'photo.invalid' : 'photo.detach', {
+                      count: excludedHashes.length,
+                    })
                   "
                 />
-                <div class="grid gap-2 md:grid-cols-2">
-                  <label class="grid gap-1 text-xs">
-                    <span>{{ t('page.teacherHomepage.allowlist.extraLabels') }}</span>
-                    <Input.TextArea
-                      v-model:value="alForm.extraLabelsText"
-                      data-testid="allowlist-extra-labels"
-                      :rows="3"
-                      :disabled="!canManage || !alForm.fieldsCustomized"
-                    />
-                  </label>
-                  <label class="grid gap-1 text-xs">
-                    <span>{{ t('page.teacherHomepage.allowlist.sectionLabels') }}</span>
-                    <Input.TextArea
-                      v-model:value="alForm.sectionLabelsText"
-                      data-testid="allowlist-section-labels"
-                      :rows="3"
-                      :disabled="!canManage || !alForm.fieldsCustomized"
-                    />
-                  </label>
+                <ReasonInput v-if="canManage" v-model="alForm.reason" />
+                <div>
+                  <Button
+                    v-if="canManage"
+                    type="primary"
+                    :disabled="invalidHashes"
+                    :loading="saveAllowlistMut.isPending.value"
+                    @click="onSaveAllowlist"
+                  >
+                    {{ t('page.teacherHomepage.allowlist.save') }}
+                  </Button>
                 </div>
               </div>
-              <label class="grid gap-1 text-sm">
-                <span>{{ t('page.teacherHomepage.allowlist.excludedPhotos') }}</span>
-                <Input.TextArea
-                  v-model:value="alForm.excludedText" data-testid="excluded-photos"
-                  :rows="2"
-                  :disabled="!canManage"
-                />
-              </label>
-              <Alert v-if="alForm.excludedText" :type="invalidHashes ? 'error' : 'warning'"
-                :message="t(invalidHashes ? 'photo.invalid' : 'photo.detach', { count: excludedHashes.length })" />
-              <ReasonInput v-if="canManage" v-model="alForm.reason" />
-              <div>
-                <Button
-                  v-if="canManage"
-                  type="primary"
-                  :disabled="invalidHashes" :loading="saveAllowlistMut.isPending.value"
-                  @click="onSaveAllowlist"
-                >
-                  {{ t('page.teacherHomepage.allowlist.save') }}
-                </Button>
-              </div>
-            </div>
-          </Card>
+            </Card>
+          </LoadState>
         </div>
       </TabPane>
 
@@ -882,6 +1042,7 @@ const runColumns = computed(() => [
             />
             <Input
               v-model:value="matchQ"
+              :maxlength="128"
               :placeholder="t('page.common.keyword')"
               style="width: 220px"
             />
@@ -897,12 +1058,15 @@ const runColumns = computed(() => [
                   : 'ready'
             "
             :error="matchesQuery.error.value ? errorCode(matchesQuery.error.value) : ''"
-            @retry="matchesQuery.refetch()"
+            retain-rows
+            :empty="!matches.length"
+            :empty-text="t('page.teacherHomepage.matches.empty')"
+            @retry="retryPages(matchesQuery)"
           >
             <Table
               :columns="matchColumns"
               :scroll="{ x: 'max-content' }"
-              :data-source="matchesQuery.data.value ?? []"
+              :data-source="matches"
               row-key="id"
               :pagination="false"
               size="small"
@@ -913,7 +1077,9 @@ const runColumns = computed(() => [
                   <div class="text-xs text-muted-foreground">
                     {{ [record.unit, record.position].filter(Boolean).join(' · ') }}
                   </div>
-                  <div class="max-w-72 text-xs text-muted-foreground [overflow-wrap:anywhere]">{{ record.source_url }}</div>
+                  <div class="max-w-72 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {{ record.source_url }}
+                  </div>
                 </template>
                 <template v-else-if="column.key === 'reason'">
                   <Tag>{{ record.match_reason || 'auto' }}</Tag>
@@ -933,7 +1099,10 @@ const runColumns = computed(() => [
                   <span v-else class="text-muted-foreground">-</span>
                 </template>
                 <template v-else-if="column.key === 'actions'">
-                  <div v-if="canManage" class="flex max-w-28 flex-wrap gap-1">
+                  <div
+                    v-if="canManage"
+                    class="grid max-w-44 grid-cols-1 gap-1 [&_button]:h-auto! [&_button]:whitespace-normal!"
+                  >
                     <Button
                       size="small"
                       type="primary"
@@ -959,6 +1128,12 @@ const runColumns = computed(() => [
                 </template>
               </template>
             </Table>
+            <Button
+              v-if="matchesQuery.hasNextPage.value"
+              :loading="matchesQuery.isFetching.value"
+              @click="matchesQuery.fetchNextPage()"
+              >{{ t('page.common.loadMore') }}</Button
+            >
           </LoadState>
         </div>
       </TabPane>
@@ -971,28 +1146,32 @@ const runColumns = computed(() => [
             show-search
             style="max-width: 360px"
             :placeholder="t('page.teacherHomepage.controls.selectTeacher')"
-            option-filter-prop="label"
-            :options="
-              (teachersQuery.data.value ?? []).map((x) => ({
-                value: x.id,
-                label: `${x.name} (${x.short_code})`,
-              }))
-            "
+            :filter-option="false"
+            :loading="teachersQuery.isFetching.value"
+            :options="teacherOptions"
+            @search="teacherText = $event"
           />
-
+          <Button v-if="teachersQuery.error.value" danger @click="retryPages(teachersQuery)"
+            >{{ errorText(teachersQuery.error.value) }} · {{ t('page.common.retry') }}</Button
+          >
+          <Button
+            v-else-if="teachersQuery.hasNextPage.value"
+            @click="teachersQuery.fetchNextPage()"
+            >{{ t('page.common.loadMore') }}</Button
+          >
           <LoadState
             v-if="selectedTeacherId"
             :status="
-              controlsQuery.error.value
-                ? 'error'
-                : controlsQuery.data.value
-                  ? 'ready'
-                  : 'loading'
+              controlsQuery.error.value ? 'error' : controlsQuery.data.value ? 'ready' : 'loading'
             "
             :error="controlsQuery.error.value ? errorCode(controlsQuery.error.value) : ''"
             @retry="controlsQuery.refetch()"
           >
-            <Card v-if="controlsQuery.data.value" size="small">
+            <Card
+              v-if="controlsQuery.data.value"
+              size="small"
+              :title="controlsQuery.data.value.teacher_name"
+            >
               <div class="flex flex-col gap-3">
                 <Alert v-if="ctrlNotice" type="success" show-icon :message="ctrlNotice" />
                 <Alert v-if="ctrlError" type="error" show-icon :message="ctrlError" />
@@ -1092,7 +1271,9 @@ const runColumns = computed(() => [
                     />
                     <Checkbox
                       v-model:checked="rule.hidden"
-                      :disabled="!canManage || (!supportsTextOverride(rule) && !rule.structuredOverride)"
+                      :disabled="
+                        !canManage || (!supportsTextOverride(rule) && !rule.structuredOverride)
+                      "
                     >
                       {{ t('page.teacherHomepage.controls.hidden') }}
                     </Checkbox>
@@ -1119,29 +1300,38 @@ const runColumns = computed(() => [
 
                 <div class="flex flex-wrap items-center gap-2">
                   <strong>{{ t('page.teacherHomepage.controls.overridePhoto') }}:</strong>
-                  <label v-if="canManage" class="ant-btn ant-btn-sm inline-flex cursor-pointer items-center">
+                  <label
+                    v-if="canManage"
+                    class="ant-btn ant-btn-sm inline-flex cursor-pointer items-center"
+                  >
                     {{ t('page.teacherHomepage.controls.uploadPhoto') }}
                     <input
                       type="file"
                       data-testid="controls-override-photo-input"
                       accept="image/jpeg,image/png"
                       class="hidden"
-                      :disabled="ctrlUploading"
+                      :disabled="ctrlUploading || saveControlsMut.isPending.value"
                       @change="onUploadOverridePhoto"
                     />
                   </label>
                   <Button
-                    v-if="canManage && ctrlForm.override_photo_asset_id"
+                    v-if="canManage && (ctrlUploading || ctrlForm.override_photo_asset_id)"
                     size="small"
                     danger
-                    @click="
-                      ctrlForm.override_photo_asset_id = '';
-                      ctrlForm.clear_override_photo = true
-                    "
+                    @click="clearOverridePhoto"
                   >
                     {{ t('page.teacherHomepage.controls.clearPhoto') }}
                   </Button>
-                  <span v-if="ctrlForm.override_photo_asset_id" class="text-xs text-muted-foreground">
+                  <img
+                    v-if="photoURL"
+                    :src="photoURL"
+                    class="size-20 object-contain"
+                    :alt="selectedTeacherId"
+                  />
+                  <span
+                    v-if="ctrlForm.override_photo_asset_id"
+                    class="text-xs text-muted-foreground"
+                  >
                     {{
                       t('page.teacherHomepage.controls.photoReady', {
                         id: ctrlForm.override_photo_asset_id,
@@ -1169,6 +1359,9 @@ const runColumns = computed(() => [
       </TabPane>
 
       <TabPane key="runs" :tab="t('page.teacherHomepage.tabs.runs')">
+        <Button class="mb-2" :loading="runsQuery.isFetching.value" @click="runsQuery.refetch()">{{
+          t('page.common.refresh')
+        }}</Button>
         <LoadState
           :status="runsQuery.error.value ? 'error' : runsQuery.data.value ? 'ready' : 'loading'"
           :error="runsQuery.error.value ? errorCode(runsQuery.error.value) : ''"
@@ -1203,7 +1396,10 @@ const runColumns = computed(() => [
                     v-model:value="triggerMode"
                     style="width: 150px"
                     :options="[
-                      { value: 'incremental', label: t('page.teacherHomepage.runs.modeIncremental') },
+                      {
+                        value: 'incremental',
+                        label: t('page.teacherHomepage.runs.modeIncremental'),
+                      },
                       { value: 'full', label: t('page.teacherHomepage.runs.modeFull') },
                     ]"
                   />
@@ -1279,13 +1475,20 @@ const runColumns = computed(() => [
       :title="
         editingSite ? t('page.teacherHomepage.sites.edit') : t('page.teacherHomepage.sites.add')
       "
+      :closable="!saveSiteMut.isPending.value"
+      :keyboard="!saveSiteMut.isPending.value"
+      :mask-closable="!saveSiteMut.isPending.value"
       :confirm-loading="saveSiteMut.isPending.value"
       @ok="onSaveSite"
     >
       <div class="flex flex-col gap-3">
         <label class="grid gap-1 text-sm">
           <span>{{ t('page.teacherHomepage.sites.code') }}</span>
-          <Input v-model:value="siteForm.code" :disabled="!!editingSite" placeholder="main-faculty" />
+          <Input
+            v-model:value="siteForm.code"
+            :disabled="!!editingSite"
+            placeholder="main-faculty"
+          />
         </label>
         <label class="grid gap-1 text-sm">
           <span>{{ t('page.teacherHomepage.sites.name') }}</span>
@@ -1325,6 +1528,7 @@ const runColumns = computed(() => [
             <Input v-model:value="siteForm.schedule_timezone" />
           </label>
         </template>
+        <Alert v-if="siteError" type="error" :message="siteError" />
         <ReasonInput v-model="siteForm.reason" />
       </div>
     </Modal>
@@ -1332,6 +1536,9 @@ const runColumns = computed(() => [
     <Modal
       v-model:open="decideModalOpen"
       :title="t(`page.teacherHomepage.matches.${decideAction}`)"
+      :closable="!decideMut.isPending.value"
+      :keyboard="!decideMut.isPending.value"
+      :mask-closable="!decideMut.isPending.value"
       :confirm-loading="decideMut.isPending.value"
       @ok="onConfirmDecision"
     >
@@ -1341,15 +1548,21 @@ const runColumns = computed(() => [
           <Select
             v-model:value="decideTeacherId"
             show-search
-            option-filter-prop="label"
-            :options="
-              (teachersQuery.data.value ?? []).map((x) => ({
-                value: x.id,
-                label: `${x.name} (${x.short_code})`,
-              }))
-            "
+            :filter-option="false"
+            :loading="teachersQuery.isFetching.value"
+            :options="teacherOptions"
+            @search="teacherText = $event"
           />
+          <Button v-if="teachersQuery.error.value" danger @click="retryPages(teachersQuery)"
+            >{{ errorText(teachersQuery.error.value) }} · {{ t('page.common.retry') }}</Button
+          >
+          <Button
+            v-else-if="teachersQuery.hasNextPage.value"
+            @click="teachersQuery.fetchNextPage()"
+            >{{ t('page.common.loadMore') }}</Button
+          >
         </label>
+        <Alert v-if="matchError" type="error" :message="matchError" />
         <ReasonInput v-model="decideReason" />
       </div>
     </Modal>

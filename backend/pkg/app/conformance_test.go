@@ -995,7 +995,7 @@ func TestConformanceGenericPlans(t *testing.T) {
 		{"ListCommunityPostsPublic", "community_posts", "community_school_browse", ""},
 		{"ListCommunityPostsMine", "community_posts", "community_posts_author", ""},
 		{"ListCommunityPostsAdminSearch", "community_posts", "community_posts_tokens", ""},
-		{"expireSessions", "sessions", "sessions_expiry", sessions},
+		{"expireSessions", "sessions", "sessions_effective_expiry", sessions},
 		{"expireReplays", "idempotency_replays", "replays_expiry", capture.statement},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

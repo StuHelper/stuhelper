@@ -8,8 +8,12 @@ import StatusTag from '../../shared/ui/StatusTag.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
 import CommunityImage from './CommunityImage.vue'
 import { postPath, type Post } from './api'
-const props = defineProps<{ post: Post; detail?: boolean; channelLabel?: string }>()
-const emit = defineEmits<{ changed: [] }>()
+const props = defineProps<{
+  post: Post
+  detail?: boolean
+  channelLabel?: string
+  refresh: () => Promise<unknown>
+}>()
 const { t, te } = useI18n()
 const format = useFormat()
 const { extensions } = useRuntime()
@@ -38,6 +42,7 @@ const like = useScopedMutation<{ short_code: string; liked: boolean }>(
     const params = { path: { short_code }, header: { 'Idempotency-Key': key } }
     if (liked) await http.api().DELETE('/api/v1/community/posts/{short_code}/like', { params })
     else await http.api().PUT('/api/v1/community/posts/{short_code}/like', { params })
+    await props.refresh()
   },
 )
 const errorText = useErrorText()
@@ -111,12 +116,8 @@ const errorText = useErrorText()
         :aria-label="t('community.like')"
         :aria-pressed="post.liked"
         :disabled="like.isPending.value || !!post.unavailable_reason"
-        @click="
-          like.mutate(
-            { short_code: post.short_code, liked: post.liked },
-            { onSuccess: () => emit('changed') },
-          )
-        "
+        :aria-busy="like.isPending.value || undefined"
+        @click="like.mutate({ short_code: post.short_code, liked: post.liked })"
       >
         <Heart :fill="post.liked ? 'currentColor' : 'none'" />{{ format.number(post.like_count) }}
       </button>

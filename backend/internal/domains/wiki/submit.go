@@ -63,7 +63,7 @@ func (in *submitInput) text(ctx context.Context, q *sqlc.Queries, p pageRow) (Wi
 	if d.Revision != *b.DraftRevision {
 		return WikiText{}, changed("draft_changed")
 	}
-	if value(d.Base) != value(b.Base) {
+	if !strings.EqualFold(value(d.Base), value(b.Base)) {
 		return WikiText{}, changed("base_changed")
 	}
 	return d.WikiText, nil
@@ -111,7 +111,7 @@ func (r routes) submit(ctx context.Context, in *submitInput) (*output[WikiChange
 	return reply(app.RunAuthorized(ctx, app.UserReplay(ctx, opts, app.UserActiveOnly), func(tx pgx.Tx) (WikiChange, error) {
 		out := WikiChange{PageRevision: p.Revision}
 		q := sqlc.New(tx)
-		if p.ActiveRevisionID != value(b.Base) {
+		if !strings.EqualFold(p.ActiveRevisionID, value(b.Base)) {
 			return out, changed("base_changed")
 		}
 		if p.Revision != b.Expected {
@@ -242,21 +242,21 @@ func (r routes) withdraw(ctx context.Context, in *withdrawInput) (*output[WikiWi
 		if sub.State != "waiting" {
 			return out, changed("task_stale")
 		}
-		q := sqlc.New(tx)
-		if _, err := q.WikiDetachSubmissionImages(ctx, sub.ID); err != nil {
-			return out, err
-		}
-		if err := r.enqueueCleanup(ctx, tx, []string{sub.PageID}); err != nil {
-			return out, err
-		}
-		return out, moderation.UpdateTasks(tx, func() error {
-			n, err := q.WikiWithdraw(ctx, sub.TaskID)
-			if err == nil && n != 1 {
-				return changed("task_stale")
-			}
-			return err
-		})
+		return out, withdrawSubmission(ctx, tx, sub.TaskID)
 	}))
+}
+
+func withdrawSubmission(ctx context.Context, tx pgx.Tx, taskID string) error {
+	q := sqlc.New(tx)
+	// The author can still read the proposal for 30 days. Its image
+	// references expire with the proposal in WikiPurgeExpired.
+	return moderation.UpdateTasks(tx, func() error {
+		n, err := q.WikiWithdraw(ctx, taskID)
+		if err == nil && n != 1 {
+			return changed("task_stale")
+		}
+		return err
+	})
 }
 
 type reportInput struct {
@@ -323,7 +323,7 @@ func (r routes) report(ctx context.Context, in *reportInput) (*output[WikiReport
 	}))
 }
 func (r routes) reports(ctx context.Context, in *reportsInput) (*output[WikiReports], error) {
-	c, pos, err := r.cursor(ctx, RecentInput{Filters: Filters{SchoolPath: in.SchoolPath}, Paging: in.Paging}, "", "reports")
+	c, pos, err := r.cursor(ctx, RecentInput{Filters: Filters{SchoolPath: in.SchoolPath}, Paging: in.Paging}, "reports", "", "")
 	if err != nil {
 		return nil, err
 	}

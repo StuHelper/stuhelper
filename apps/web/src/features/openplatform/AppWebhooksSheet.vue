@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { RefreshCw, Send, Trash2 } from 'lucide-vue-next'
 import { errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import { askConfirm } from '../../shared/ui/confirm'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
@@ -24,7 +25,7 @@ import {
 
 const props = defineProps<{ app: OAuthApp }>()
 const emit = defineEmits<{ close: [] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const toast = useToast()
 const format = useFormat()
 
@@ -110,7 +111,8 @@ function onActionSuccess(res: WebhookActionResult) {
       toast(t('openPlatform.webhooks.testQueued'))
       break
     case 'delete':
-      if (selectedWebhookId.value === res.webhookId) selectedWebhookId.value = ''
+      revealedSecret.value = null
+      replayNotice.value = false
       toast(t('openPlatform.webhooks.deleted'))
       break
   }
@@ -118,6 +120,9 @@ function onActionSuccess(res: WebhookActionResult) {
 
 function run(input: WebhookActionInput) {
   if (busyOrUncertain.value) return
+  if (input.kind === 'delete' && selectedWebhookId.value === input.webhookId) {
+    selectedWebhookId.value = ''
+  }
   action.mutate(input, { onSuccess: onActionSuccess })
 }
 
@@ -139,9 +144,9 @@ function retry() {
   if (vars && !action.isPending.value) action.mutate(vars, { onSuccess: onActionSuccess })
 }
 
-function close() {
+async function close() {
   if (action.isPending.value) return
-  if (uncertain.value && !window.confirm(t('common.leaveUncertain'))) return
+  if (uncertain.value && !(await askConfirm(t('common.leaveUncertain')))) return
   emit('close')
 }
 
@@ -161,6 +166,7 @@ function deliveryTone(status: string) {
   >
     <div class="op-stack">
       <OneTimeSecretBox
+        :title="t('openPlatform.webhooks.oneTimeSecretTitle')"
         :secret="revealedSecret"
         :replay-notice="replayNotice"
         :replay-hint="t('openPlatform.webhooks.secretReplayHint')"
@@ -169,7 +175,15 @@ function deliveryTone(status: string) {
         @dismiss-replay="replayNotice = false"
       />
 
+      <p
+        v-if="action.variables.value?.kind === 'create' && errorCode(action.error.value) === 'invalid'"
+        class="notice notice-error"
+        role="alert"
+      >
+        {{ t('openPlatform.webhooks.invalidUrl') }}
+      </p>
       <MutationNotice
+        v-else
         :busy="action.isPending.value"
         :error="action.error.value ? errorCode(action.error.value) : ''"
         :uncertain="uncertain"
@@ -183,13 +197,14 @@ function deliveryTone(status: string) {
             <input
               v-model="form.url"
               class="input"
-              type="url"
+              type="url" dir="ltr"
               required
+              maxlength="512"
               placeholder="https://hooks.example.org/stuhelper"
             />
           </label>
           <label class="field">
-            <span>{{ t('openPlatform.fields.description') }}</span>
+            <span>{{ t('openPlatform.webhooks.purpose') }}</span>
             <input v-model="form.description" class="input" type="text" maxlength="200" />
           </label>
           <fieldset class="field">
@@ -274,7 +289,12 @@ function deliveryTone(status: string) {
               <Send aria-hidden="true" :size="14" />
               {{ t('openPlatform.webhooks.sendTest') }}
             </button>
-            <button class="btn btn-sm" type="button" @click="selectedWebhookId = wh.id">
+            <button
+              class="btn btn-sm"
+              type="button"
+              :disabled="busyOrUncertain"
+              @click="selectedWebhookId = wh.id"
+            >
               {{ t('openPlatform.webhooks.deliveries') }}
             </button>
             <button
@@ -289,7 +309,7 @@ function deliveryTone(status: string) {
           </div>
         </article>
       </div>
-      <EmptyState v-else-if="!webhooksQuery.isPending.value" :text="t('openPlatform.webhooks.empty')" />
+      <EmptyState v-else-if="!webhooksQuery.isPending.value && !webhooksQuery.error.value" :text="t('openPlatform.webhooks.empty')" />
 
       <section v-if="selectedWebhookId" class="op-stack">
         <div class="op-card-head">
@@ -310,6 +330,7 @@ function deliveryTone(status: string) {
           :count="deliveries.length"
           :next="deliveriesNext"
           :appending="deliveriesQuery.isFetchingNextPage.value"
+          :append-error="deliveriesQuery.isFetchNextPageError.value"
           :empty-text="t('openPlatform.webhooks.emptyDeliveries')"
           @retry="deliveriesQuery.refetch()"
           @more="deliveriesQuery.fetchNextPage()"
@@ -317,14 +338,19 @@ function deliveryTone(status: string) {
           <div class="op-stack">
             <div v-for="d in deliveries" :key="d.id" class="card op-card">
               <div class="op-card-head">
-                <span>{{ d.event_type }}</span>
+                <span>{{ t('openPlatform.webhookEvents.' + d.event_type) }}</span>
                 <StatusTag :tone="deliveryTone(d.status)">
                   {{ t('openPlatform.deliveryStates.' + d.status) }}
                 </StatusTag>
               </div>
               <div class="op-meta muted">
+                <span>{{ t('openPlatform.webhooks.attempts', { count: d.attempt_count }) }}</span>
                 <span v-if="d.http_status">HTTP {{ d.http_status }}</span>
-                <span v-if="d.error_code">{{ d.error_code }}</span>
+                <span v-if="d.error_code">
+                  {{ te('openPlatform.deliveryErrors.' + d.error_code)
+                    ? t('openPlatform.deliveryErrors.' + d.error_code)
+                    : t('common.unknown') }}
+                </span>
                 <span>{{ format.dateTime(d.created_at) }}</span>
               </div>
             </div>

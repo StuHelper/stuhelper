@@ -1,26 +1,34 @@
 <script setup lang="ts">
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useErrorText, useFormat, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import { errorCode, useFormat, useScopedPages, useScopedQuery } from '@stuhelper/vue-core'
 import TextDiffView from '@stuhelper/vue-core/diff'
 import type { Schema } from '../../shared/school'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import WikiAstRenderer from './WikiAstRenderer.vue'
 import { wikiPath } from './paths'
 const { t } = useI18n()
-const errorText = useErrorText()
+const router = useRouter()
 const format = useFormat()
 const route = useRoute()
 const path = computed(() => ({ school: String(route.params.school), short_code: String(route.params.code) }))
 const from = ref('')
 const to = ref('')
-const revision = ref('')
+const revision = computed({
+  get: () => typeof route.query.revision === 'string' ? route.query.revision : '',
+  set: (id: string) => { void router.replace({ path: route.path, query: { ...route.query, revision: id || undefined }, hash: '' }) },
+})
+function locate() {
+  if (route.hash) document.getElementById(route.hash.slice(1))?.scrollIntoView?.({ block: 'start' })
+}
+watch(() => route.hash, locate, { flush: 'post' })
 watch(
-  path,
+  [() => route.params.school, () => route.params.code],
   () => {
-    from.value = to.value = revision.value = ''
+    from.value = to.value = ''
   },
   { flush: 'sync' },
 )
@@ -70,7 +78,7 @@ const current = computed(() => !detail.isFetching.value && !error.value && detai
       :back="wikiPath(path.school, path.short_code)"
       :back-label="t('wiki.title')"
     />
-    <p v-if="error" role="alert">{{ errorText(error) }}</p>
+    <ErrorNotice v-if="error" :code="errorCode(error)" @retry="history.error.value ? history.refetch() : diff.error.value ? diff.refetch() : detail.refetch()" />
     <div v-if="rows.length > 1" class="row">
       <button
         v-if="rows[0].version_no === rows[1].version_no + 1"
@@ -103,7 +111,7 @@ const current = computed(() => !detail.isFetching.value && !error.value && detai
     </section>
     <article v-if="current" class="card">
       <h2>{{ current.title }} · {{ t('wiki.version', { version: current.version_no }) }}</h2>
-      <WikiAstRenderer :page="{ ...current, ...path, revision: current }" />
+      <WikiAstRenderer @ready="locate" :page="{ ...current, ...path, revision: current }" />
     </article>
     <ul class="group">
       <li v-for="item in rows" :key="item.id" class="group-row">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Button, Card, Input, Select, Tag } from 'ant-design-vue'
+import { Button, Card, Checkbox, Empty, Input, Select, Tag } from 'ant-design-vue'
 import { Save } from 'lucide-vue-next'
 import { jsonValue, errorCode, useErrorText, useSchoolScope, useRuntime } from '@stuhelper/vue-core'
 import AdminPage from '../../shared/ui/AdminPage.vue'
@@ -15,9 +15,19 @@ import { usePolicyDrafts } from './usePolicyDrafts'
 const { t } = useI18n()
 const { principal } = useRuntime()
 const school = useSchoolScope()
-const { list, save } = usePolicies()
+const canReadGlobal = computed(
+  () =>
+    principal.value?.is_super_admin ||
+    principal.value?.grants.some(
+      (g) => g.permission === 'platform.policies.read' && covers(g, schoolScope()),
+    ),
+)
+const { list, save, globalDefaults } = usePolicies(() => !!canReadGlobal.value)
+const globalValues = computed(() => new Map(globalDefaults.data.value?.map(p => [p.key, p.effective])))
 const { data, error, refetch } = list
 const { drafts, original, sync, isDirty, boundsError } = usePolicyDrafts(data)
+const onlyDirty = ref(false)
+const dirtyCount = computed(() => Object.values(original).filter(isDirty).length)
 const searchFilter = ref('')
 const moduleFilter = ref<string>()
 function moduleOf({ key }: Policy) {
@@ -30,18 +40,12 @@ const filteredDescriptors = computed(() => {
   return (
     data.value?.filter(
       (p) =>
+        (!onlyDirty.value || isDirty(p)) &&
         (!moduleFilter.value || moduleOf(p) === moduleFilter.value) &&
         [p.key, t(p.title), t(p.description)].some((s) => s.toLowerCase().includes(text)),
     ) ?? []
   )
 })
-const canReadGlobal = computed(
-  () =>
-    principal.value?.is_super_admin ||
-    principal.value?.grants.some(
-      (g) => g.permission === 'platform.policies.read' && covers(g, schoolScope()),
-    ),
-)
 const scope = (desc: Policy) => (desc.school ? school.value : '')
 const writable = (desc: Policy) =>
   !!principal.value?.is_super_admin ||
@@ -105,7 +109,7 @@ const errorText = useErrorText()
     <template v-if="school" #extra>
       <div class="flex items-center gap-1.5">
         <Button v-if="canReadGlobal" size="small" :disabled="busy" @click="school = ''">
-          {{ t('policyCenter.scope.global') }}
+          {{ t('policyCenter.title') }} · {{ t('scope.global') }}
         </Button>
         <Tag color="blue">
           {{ t('policyCenter.scope.school', { school }) }}
@@ -132,8 +136,16 @@ const errorText = useErrorText()
             class="w-full sm:w-56"
             :options="modules.map((m) => ({ label: m, value: m }))"
           />
+          <Button v-if="globalDefaults.error.value" danger size="small" @click="globalDefaults.refetch()">
+            {{ t('policyCenter.scope.global') }} · {{ t('page.common.retry') }}
+          </Button>
+          <span role="status">{{ filteredDescriptors.length }} / {{ data?.length }}</span>
+          <Checkbox v-model:checked="onlyDirty">{{ t('policyCenter.diffModal.after') }} ({{ dirtyCount }})</Checkbox>
+          <Button v-if="searchFilter || moduleFilter || onlyDirty" size="small"
+            @click="searchFilter = ''; moduleFilter = undefined; onlyDirty = false">{{ t('page.common.all') }}</Button>
         </div>
-        <div class="grid gap-3">
+        <Empty v-if="!filteredDescriptors.length" :description="t('page.moderation.empty')" />
+        <div class="grid gap-3 2xl:grid-cols-2">
           <Card
             v-for="desc in filteredDescriptors"
             :key="desc.key"
@@ -152,6 +164,9 @@ const errorText = useErrorText()
                   <Tag v-if="scope(desc) && desc.configured == null">{{
                     t('policyCenter.scope.global')
                   }}</Tag>
+                  <Tag v-else-if="scope(desc) && globalValues.has(desc.key)">
+                    {{ t('scope.school') }} · {{ desc.configured }} / {{ t('policyCenter.scope.global') }} · {{ globalValues.get(desc.key) }}
+                  </Tag>
                   <span class="text-xs text-muted-foreground"
                     >{{ desc.key }} · r{{ original[desc.key].revision }}</span
                   >

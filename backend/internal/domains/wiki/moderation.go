@@ -19,7 +19,7 @@ func (*Extension) ContentKinds() []string { return []string{"wiki_submit", "wiki
 func (*Extension) KindSpecs() []moderation.KindSpec {
 	return []moderation.KindSpec{
 		{Kind: "wiki_submit", Module: "wiki", Actions: []string{"approve", "reject"}, BatchActions: []string{"reject"}, QuickReject: "reject", ProposalMode: "replace"},
-		{Kind: "wiki_report", Module: "wiki", Actions: []string{"reject", "hide"}, ProposalMode: "none"},
+		{Kind: "wiki_report", Module: "wiki", Actions: []string{"reject", "hide"}, BatchActions: []string{}, ProposalMode: "none"},
 	}
 }
 func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) error {
@@ -73,15 +73,31 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 	}
 	out.ShortCode, out.State = p.ShortCode, p.State
 	if t.ContentKind == "wiki_report" {
-		target, err := reportTarget(ctx, q, t)
+		var report reportPayload
+		if err := json.Unmarshal(t.Payload, &report); err != nil || report.Revision == "" {
+			return out, changed("task_stale")
+		}
+		path := PagePath{SchoolPath{p.School}, p.ShortCode}
+		target, err := published(ctx, q, path, report.Revision)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return out, nil
 		}
 		if err != nil {
 			return out, err
 		}
-		out.Title, out.Body = target.Title, target.Summary
-		out.Fields = []moderation.Field{{Key: "version_no", Value: strconv.Itoa(int(target.VersionNo))}}
+		current := target
+		if target.ID != p.ActiveRevisionID {
+			current, err = published(ctx, q, path, p.ActiveRevisionID)
+			if err != nil {
+				return out, err
+			}
+		}
+		out.Title, out.Body = target.Title, target.Markdown
+		out.Fields = []moderation.Field{
+			{Key: "version_no", Value: strconv.Itoa(int(target.Version))},
+			{Key: "current_version_no", Value: strconv.Itoa(int(current.Version))},
+			{Key: "hide_scope", Value: "page"},
+		}
 		return out, nil
 	}
 	if !p.LocationActive || p.State != "new" && p.State != "published" {
@@ -166,7 +182,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 		return 0, "", changed("task_stale")
 	}
 	if a.Author == app.Current(ctx).ID {
-		return 0, "", app.Forbidden()
+		return 0, "", app.RecusalRequired()
 	}
 	if p.ActiveRevisionID != a.Base {
 		return 0, "", changed("base_changed")

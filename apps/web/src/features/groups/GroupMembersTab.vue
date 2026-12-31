@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, isUncertainMutation, useRuntime } from '@stuhelper/vue-core'
 import PagedState from '../../shared/ui/PagedState.vue'
@@ -9,6 +9,7 @@ import { useGroupMembers, useUpdateGroupMember, type Group } from './api'
 
 const props = defineProps<{
   groupId: string
+  memberCount: number
   groupState: Group['state']
   isOwner: boolean
   isManager: boolean
@@ -25,6 +26,12 @@ const rows = computed(() => members.data.value?.pages.flatMap((p) => p.items) ??
 const nextCursor = computed(() => {
   const pages = members.data.value?.pages
   return pages?.[pages.length - 1]?.next_cursor ?? ''
+})
+// Only a complete list gives an exact count. A partial page gives a lower bound.
+const emit = defineEmits<{ stale: [] }>()
+watch(members.data, (data) => {
+  if (data && (nextCursor.value ? rows.value.length >= props.memberCount : rows.value.length !== props.memberCount))
+    emit('stale')
 })
 const memberMut = useUpdateGroupMember()
 
@@ -48,6 +55,7 @@ function retry() {
       :count="rows.length"
       :next="nextCursor"
       :appending="members.isFetchingNextPage.value"
+      :append-error="members.isFetchNextPageError.value"
       :empty-text="t('common.empty')"
       @retry="members.refetch()"
       @more="members.fetchNextPage()"

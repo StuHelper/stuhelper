@@ -82,6 +82,7 @@ SELECT p.id::text FROM core.wiki_pages p WHERE p.id IN (
  SELECT page_id FROM core.wiki_drafts WHERE expires_at<=now()
  UNION SELECT a.page_id FROM core.wiki_submissions a JOIN platform.moderation_tasks t ON t.id=a.task_id
  WHERE t.state<>'waiting' AND t.updated_at<=now()-interval '30 days'
+
 ) ORDER BY p.id LIMIT 100 FOR NO KEY UPDATE OF p
 `
 
@@ -156,6 +157,34 @@ func (q *Queries) WikiOrphanAssets(ctx context.Context, pages []string) ([]strin
 			return nil, err
 		}
 		items = append(items, i_asset_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const wikiOrphanPages = `-- name: WikiOrphanPages :many
+SELECT DISTINCT i.page_id::text AS page_id FROM core.wiki_images i
+ WHERE NOT EXISTS (SELECT FROM core.wiki_draft_images d WHERE d.asset_id=i.asset_id)
+   AND NOT EXISTS (SELECT FROM core.wiki_submission_images s WHERE s.asset_id=i.asset_id)
+   AND NOT EXISTS (SELECT FROM core.wiki_revision_images r WHERE r.asset_id=i.asset_id)
+ ORDER BY page_id LIMIT 100
+`
+
+func (q *Queries) WikiOrphanPages(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, wikiOrphanPages)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var page_id string
+		if err := rows.Scan(&page_id); err != nil {
+			return nil, err
+		}
+		items = append(items, page_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

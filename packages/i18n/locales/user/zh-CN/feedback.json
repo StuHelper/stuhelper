@@ -1,9 +1,9 @@
 {
   "capability.feedback": "反馈工单",
-  "feedback.title": "反馈与申诉工单",
-  "feedback.description": "向平台团队提交问题反馈、功能建议或处理申诉，并追踪回复进度。",
+  "feedback.title": "反馈与申诉",
+  "feedback.description": "在这里报告问题、提建议或申诉，随时查看回复。",
   "feedback.newTicket": "新建反馈工单",
-  "feedback.empty": "您还没有提交过反馈工单",
+  "feedback.empty": "暂无反馈或申诉。遇到问题可以在这里告诉我们。",
   "feedback.detailTitle": "工单详情",
   "feedback.category": "问题分类",
   "feedback.subject": "主题",
@@ -24,7 +24,7 @@
   "feedback.states.new": "待受理",
   "feedback.states.processing": "处理中",
   "feedback.states.resolved": "已解决",
-  "feedback.states.spam": "已归档垃圾",
-  "feedback.attachmentRejected": "附件未通过检查",
+  "feedback.states.spam": "已归档（判为垃圾信息）",
+  "feedback.attachmentRejected": "附件未通过检查，暂时无法打开。",
   "feedback.attachmentUnavailable": "此附件暂不支持下载"
 }

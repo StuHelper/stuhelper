@@ -12,7 +12,7 @@
           <t-button wx:if="{{!closing}}" data-action="create" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="plus" size="{{16}}"/>{{msg['groups.new']}}</view></t-button>
         </view>
         <view wx:if="{{!closing}}" class="card row">
-          <view class="grow"><t-input placeholder="{{msg['groups.fields.inviteCode']}}" maxlength="128" value="{{form.invite}}" data-field="invite" bind:change="change"/></view>
+          <view class="grow"><t-input placeholder="{{msg['groups.fields.inviteCode']}}" maxlength="128" value="{{form.invite}}" data-field="invite" disabled="{{busy}}" bind:change="change"/></view>
           <t-button data-action="invite" bind:tap="act" size="small">{{msg['groups.joinByInvite']}}</t-button>
         </view>
         <view class="card" wx:if="{{!model.mine}}">
@@ -27,7 +27,7 @@
           </view>
           <t-button wx:if="{{form.q||form.filterKind||form.campus}}" data-action="clear" bind:tap="act" size="small">{{msg['common.clearFilters']}}</t-button>
         </view>
-        <text class="empty" wx:if="{{!model.items.length && !busy}}">{{msg[model.mine?'groups.emptyMine':'groups.empty']}}</text>
+        <text class="empty" wx:if="{{!model.items.length && !busy && !error}}">{{msg[model.mine?'groups.emptyMine':'groups.empty']}}</text>
         <view class="card" wx:for="{{model.items}}" wx:key="id">
           <view class="line">
             <view class="icon-tile large tile-purple"><sh-icon name="usersRound" size="{{20}}"/></view>
@@ -39,7 +39,7 @@
           <view class="row">
             <text class="tag info">{{msg['groups.states.'+item.state]}}</text>
             <text class="tag">{{msg['groups.kinds.'+item.kind]}}</text>
-            <text class="tag">{{msg['groups.joinModes.'+item.join_mode]}}</text>
+            <text class="tag">{{msg['groups.joinModes.'+(item.visibility==='members_only'?'invite_only':item.join_mode)]}}</text>
             <text class="tag">{{msg['groups.visibilities.'+item.visibility]}}</text>
             <text class="tag" wx:if="{{item.my_role}}">{{msg['groups.roles.'+item.my_role]}}</text>
             <text wx:for="{{item.tags}}" wx:key="*this" class="tag">#{{item}}</text>

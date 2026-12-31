@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 20
     services: &pg18
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_PASSWORD: ci
         ports: ["5432:5432"]
@@ -35,22 +35,22 @@ jobs:
     env: &test-db
       TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres?sslmode=disable
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version-file: '.flutter-version'
           cache: true
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/stuhelper-tools
           key: actionlint-sqlc-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-tools.sh') }}
@@ -64,7 +64,9 @@ jobs:
       # Push and pull_request coverage is enforced by mobile-spec.yml.
       - name: Verify mobile docs, specs and Open-Core boundaries
         if: github.event_name == 'workflow_dispatch'
-        run: make check-mobile-spec
+        run: |
+          make check-mobile-spec
+          node --test scripts/open-core.test.mjs
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
       - name: Build server and verify generated sqlc, OpenAPI, and i18n keys
@@ -92,6 +94,7 @@ jobs:
         run: |
           node --test scripts/p01-weapp-globals.test.mjs scripts/miniprogram-rendering.test.mjs
           pnpm --filter @stuhelper/miniprogram build
+          node --test scripts/wasm-budget.test.mjs
       - name: Verify Web production build
         run: pnpm --filter @stuhelper/web build
       - name: Verify Admin /admin/ subpath build
@@ -99,12 +102,12 @@ jobs:
           VITE_BASE=/admin/ pnpm --filter @stuhelper/admin build
           grep -F 'src="/admin/assets/' apps/admin/dist/index.html
           grep -F 'href="/admin/assets/' apps/admin/dist/index.html
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.16.0
       - name: Build Web and Admin for E2E
         run: VITE_E2E=1 pnpm run build
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-build
           path: |
@@ -121,10 +124,10 @@ jobs:
     services: *pg18
     env: *test-db
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
       - name: Go race tests and PostgreSQL 18 catalog grants
@@ -138,18 +141,18 @@ jobs:
     services: *pg18
     env: *test-db
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
           cache: pnpm
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: e2e-build
       - run: chmod +x bin/server
@@ -160,7 +163,7 @@ jobs:
         run: echo "version=$(node -p 'require("./package.json").devDependencies["@playwright/test"]')" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright Chromium shell
         id: playwright-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
@@ -171,7 +174,7 @@ jobs:
         run: go run ./e2e
       - name: Upload failed Playwright screenshots and traces
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-failures
           path: test-results/

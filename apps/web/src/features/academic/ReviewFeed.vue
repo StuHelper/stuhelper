@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import AppSelect from '../../shared/ui/AppSelect.vue'
-import { computed, nextTick, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { errorCode } from '@stuhelper/vue-core'
+import { errorCode, useRuntime } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
-import { useComposer, useFeed, useReview } from './api'
+import { useComposer, useFeed, useReview, useReviewAPI, type Draft } from './api'
 import ReviewCard from './ReviewCard.vue'
 
 const props = defineProps<{
@@ -19,6 +20,7 @@ const props = defineProps<{
   focusReply?: string
 }>()
 const { t } = useI18n()
+const { sessionEpoch } = useRuntime()
 const urlFilters = usePageFilters(['term', 'teacher', 'course', 'sort'] as const, {
   defaults: { sort: 'votes' },
 })
@@ -43,6 +45,25 @@ const filters = useComposer(
   props.teaching || props.kind === 'mentor' ? 'teacher' : 'course',
   () => props.targetId,
 )
+const emit = defineEmits<{ resume: [draft: Draft] }>()
+const { getDraft } = useReviewAPI()
+const draftId = computed(() => !props.teaching && props.kind === 'course' && filters.data.value?.draft_ids?.[0])
+const resuming = ref(false)
+const resumeError = ref('')
+async function resumeDraft() {
+  const id = draftId.value
+  if (!id || resuming.value) return
+  resuming.value = true
+  resumeError.value = ''
+  try {
+    const draft = await getDraft(id)
+    if (id === draftId.value) emit('resume', draft)
+  } catch (error) {
+    resumeError.value = errorCode(error)
+  } finally {
+    resuming.value = false
+  }
+}
 const feed = useFeed(
   () => props.schoolId,
   () => ({
@@ -59,8 +80,59 @@ const feed = useFeed(
   }),
 )
 const pinned = useReview(() => props.pinnedId)
+// Preserve mounted review cards across transient 403 cache purges (e.g. a failed reply
+// submission) and refetches so open inline reply editors and their drafts stay intact.
+const syncedFeed = shallowRef<typeof feed.data.value>()
+watch(
+  [
+    sessionEpoch,
+    () => props.schoolId,
+    () => props.targetId,
+    () => props.kind,
+    () => props.teaching,
+    sort,
+    term,
+    teacher,
+    course,
+  ],
+  () => {
+    syncedFeed.value = undefined
+  },
+  { flush: 'sync' },
+)
+watch(
+  [feed.data, feed.isError],
+  ([value, errored]) => {
+    if (errored) syncedFeed.value = undefined
+    else if (value !== undefined) syncedFeed.value = value
+  },
+  { immediate: true },
+)
+const syncedPin = shallowRef<typeof pinned.data.value>()
+watch(
+  [sessionEpoch, () => props.pinnedId],
+  () => {
+    syncedPin.value = undefined
+  },
+  { flush: 'sync' },
+)
+watch(
+  [pinned.data, pinned.isError],
+  ([value, errored]) => {
+    if (errored) syncedPin.value = undefined
+    else if (value !== undefined) syncedPin.value = value
+  },
+  { immediate: true },
+)
+const activeFeed = computed(() =>
+  feed.data.value ?? (feed.isError.value ? undefined : syncedFeed.value),
+)
+const activePin = computed(() =>
+  pinned.data.value ?? (pinned.isError.value ? undefined : syncedPin.value),
+)
 const pin = computed(() => {
-  const row = pinned.data.value
+  if (!props.pinnedId) return undefined
+  const row = activePin.value
   return row &&
     row.school === props.schoolId &&
     row.kind === props.kind &&
@@ -79,7 +151,8 @@ watch(
 )
 const listed = computed(
   () =>
-    feed.data.value?.pages.flatMap((page) => page.items).filter((row) => row.id !== pin.value?.id) ?? [],
+    activeFeed.value?.pages.flatMap((page) => page.items).filter((row) => row.id !== pin.value?.id) ??
+    [],
 )
 const choices = (items?: readonly { id: string; name: string }[]) => [
   { value: '', label: t('common.all') },
@@ -92,6 +165,10 @@ const courseChoices = computed(() => choices(props.teaching ? props.courses : []
 
 <template>
   <div class="stack feed">
+    <button v-if="draftId" class="btn resume-draft" type="button" :disabled="resuming" @click="resumeDraft">
+      {{ t('academic.draft.resume') }}
+    </button>
+    <ErrorNotice v-if="resumeError" :code="resumeError" :retryable="false" />
     <div v-if="kind === 'course' || listed.length > 1" class="row feed-filters">
       <!-- Dropdowns keep the row short however many terms or teachers there are; a long list opens with a search field. -->
       <label v-if="kind === 'course' && termChoices.length > 1" class="feed-sort">
@@ -130,7 +207,7 @@ const courseChoices = computed(() => choices(props.teaching ? props.courses : []
     </div>
     <AsyncState
       v-if="pinnedId"
-      :status="pinned.isError.value ? 'error' : pinned.isPending.value ? 'loading' : 'ready'"
+      :status="pinned.isError.value ? 'error' : !activePin && pinned.isPending.value ? 'loading' : 'ready'"
       :error="errorCode(pinned.error.value)"
       @retry="pinned.refetch()"
     >
@@ -149,12 +226,13 @@ const courseChoices = computed(() => choices(props.teaching ? props.courses : []
       </div>
     </AsyncState>
     <PagedState
-      v-if="!pin || listed.length"
-      :status="feed.isError.value ? 'error' : feed.isPending.value ? 'loading' : 'ready'"
+      v-if="!pin || listed.length || feed.isError.value || term || teacher || course"
+      :status="feed.isError.value ? 'error' : !activeFeed && feed.isPending.value ? 'loading' : 'ready'"
       :error="errorCode(feed.error.value)"
       :count="listed.length"
-      :next="feed.data.value?.pages.at(-1)?.next_cursor ?? ''"
+      :next="activeFeed?.pages.at(-1)?.next_cursor ?? ''"
       :appending="feed.isFetchingNextPage.value"
+      :append-error="feed.isFetchNextPageError.value"
       :empty-text="t(kind === 'mentor' ? 'academic.feed.emptyMentor' : 'academic.feed.empty')"
       @retry="feed.refetch()"
       @more="feed.fetchNextPage()"
@@ -172,5 +250,6 @@ const courseChoices = computed(() => choices(props.teaching ? props.courses : []
 .pinned { display: grid; gap: .375rem; }
 .pinned-label { margin: 0; color: var(--accent); font-size: .8125rem; font-weight: 600; }
 .feed-sort { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+.resume-draft { justify-self: start; }
 .feed-filters { flex-wrap: wrap; gap: .625rem 1rem; align-items: center; }
 </style>

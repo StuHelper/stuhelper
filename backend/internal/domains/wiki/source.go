@@ -53,8 +53,9 @@ func prepare(in app.WikiSnapshotInput) (*snapshot, error) {
 	}
 	sections := map[string]bool{}
 	for _, s := range in.Sections {
-		if !slugPattern.MatchString(s.Slug) || len(s.Slug) > 64 || sections[s.Slug] || !validField(s.Names["zh-CN"], 200) || utf8.RuneCountInString(s.NavGroup) > 64 {
-			return nil, errors.New("invalid wiki section")
+		_, nameErr := sectionNames(s.Names, s.NavGroup)
+		if !slugPattern.MatchString(s.Slug) || len(s.Slug) > 64 || sections[s.Slug] || nameErr != nil {
+			return nil, fmt.Errorf("invalid wiki section %q", s.Slug)
 		}
 		sections[s.Slug] = true
 	}
@@ -115,11 +116,11 @@ func (p *sourcePage) resolve(raw string, isImage bool, s *snapshot) (destination
 		return v, errors.New("unsafe source URL")
 	}
 	if u.Fragment != "" {
-		if isImage || !utf8.ValidString(u.Fragment) || strings.IndexFunc(u.Fragment, unicode.IsControl) >= 0 {
+		if isImage || !validFragment(u.Fragment) {
 			return v, errors.New("invalid fragment")
 		}
 		v.fragment = "#" + url.PathEscape(u.Fragment)
-		if strings.ContainsAny(u.Fragment, "<>") || len(v.fragment) > 241 {
+		if len(v.fragment) > maxEncodedFragment+1 {
 			return v, errors.New("invalid wiki anchor")
 		}
 	}

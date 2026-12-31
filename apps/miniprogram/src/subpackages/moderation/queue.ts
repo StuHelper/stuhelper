@@ -36,6 +36,7 @@ export function queue(v: View, quick = false) {
       (!!user?.is_super_admin || grants.length > 0))
   const initial = grants.find((g) => g.school === '*' || g.school === v.school) ?? grants[0]
   const filter = {
+    keyword: '',
     school:
       source?.target.school ?? (initial && initial.school !== '*' ? initial.school : v.school),
     campus:
@@ -109,6 +110,7 @@ export function queue(v: View, quick = false) {
     v.fill({ category: '', decision: '', reason: '' })
     v.set({
       task: null,
+      targetSummary: '',
       tickets: [],
       details: null,
       author: null,
@@ -125,7 +127,11 @@ export function queue(v: View, quick = false) {
       throw new HttpError(403, 'forbidden')
     actions = rights.direct ? directActions(source.module, source.target) : []
     revealPath = rights.reveal
-    v.set({ actions: options('quick.', actions), reveal: !!revealPath })
+    v.set({
+      actions: options('quick.', actions), reveal: !!revealPath,
+      targetSummary: [t('quick.modules.' + source.module), source.target.school, source.target.id,
+        source.target.state, '#' + source.target.revision].join(' · '),
+    })
   }
   async function fetchPage(after_id?: string) {
     const { data } = await api().GET('/api/v1/admin/moderation/tasks', {
@@ -139,7 +145,7 @@ export function queue(v: View, quick = false) {
           state: 'waiting',
           target_id: targetId,
           after_id,
-          q: v.form.keyword || undefined,
+          q: filter.keyword || undefined,
         },
       },
     })
@@ -320,11 +326,11 @@ export function queue(v: View, quick = false) {
     direct,
     project,
     triage() {
-      if (!source || !canDecide || !current()) return
+      if (!canDecide || !current()) return
       go('triage', {
         scope: 'quick',
         school: filter.school,
-        module: source.module,
+        module: source?.module ?? filter.module ?? '',
         ...(filter.campus ? { campus: filter.campus } : {}),
         ...(filter.group_id ? { group_id: filter.group_id } : {}),
       })
@@ -334,15 +340,27 @@ export function queue(v: View, quick = false) {
       if (quick && canDecide && task && position >= 0) await show(position)
     },
     ...diff.actions,
+    diffPage(data: Record<string, string>) {
+      v.set({ diffAnchor: '' }, () => {
+        if (v.signal.aborted) return
+        diff.actions.diffPage(data, false)
+        v.set({ diffAnchor: 'wiki-diff' })
+      })
+    },
     drawer() {
+      v.fill({ keyword: filter.keyword, filterSchool: filter.school, filterCampus: filter.campus || '',
+        module: filter.module || '', board: filter.group_id || '' })
       v.set({ drawer: true })
     },
     dismiss() {
+      v.fill({ keyword: filter.keyword, filterSchool: filter.school, filterCampus: filter.campus || '',
+        module: filter.module || '', board: filter.group_id || '' })
       v.set({ drawer: false })
     },
     async apply() {
       Object.assign(filter, {
         school: v.form.filterSchool,
+        keyword: v.form.keyword?.trim() || '',
         campus: v.form.filterCampus,
         module: v.form.module,
         group_id:
@@ -350,6 +368,7 @@ export function queue(v: View, quick = false) {
             ? v.form.board || undefined
             : undefined,
       })
+      v.fill({ board: filter.group_id || '' })
       v.set({ drawer: false })
       await tasks()
     },
@@ -358,7 +377,10 @@ export function queue(v: View, quick = false) {
     select({ value }: Record<string, string>) {
       if (!actions.includes(value)) return
       v.fill({ decision: value, category: '' })
-      v.set({ destructive: needsCategory(value, spec, source?.module) })
+      v.set({
+        destructive: needsCategory(value, spec, source?.module),
+        decisionConfirm: [t('quick.' + value), task?.ticket_no || source?.target.id].join(' · '),
+      })
     },
     async preview({ index }: Record<string, string>) {
       const item = task
@@ -373,13 +395,14 @@ export function queue(v: View, quick = false) {
       }
       return attachment.open({ id: index, path: file.preview_url, size: file.size_bytes, mime: file.mime_type })
     },
+    jumpPage: attachment.jump,
     previousPage: attachment.prev,
     nextPage: attachment.next,
     closePreview: attachment.close,
     async reveal() {
       if (!current() || !revealPath || !validReason(user, v.form.reason))
         throw new HttpError(422, 'invalid')
-      const result = await http.revealAuthor(revealPath, v.form.reason || '')
+      const result = await http.revealAuthor(revealPath, v.form.reason || '', v.signal)
       v.signal.throwIfAborted()
       if (current()) {
         revealPath = undefined
@@ -410,20 +433,16 @@ export function queue(v: View, quick = false) {
         throw new HttpError(422, 'invalid')
       const item = task ?? source!.target
       const action = v.form.decision as Action
-      await moderate(
-        http,
-        (source?.module ?? task!.module) as Module,
-        item,
-        {
-          id: item.id,
-          revision: item.revision,
-          task: !!task,
-          action,
-          reason: v.form.reason?.trim() || undefined,
-          category: needsCategory(action, spec, source?.module) ? v.form.category : undefined,
-        },
-        mutation().header['Idempotency-Key'],
-      )
+      const module = (source?.module ?? task!.module) as Module
+      const input = {
+        id: item.id,
+        revision: item.revision,
+        task: !!task,
+        action,
+        reason: v.form.reason?.trim() || undefined,
+        category: needsCategory(action, spec, source?.module) ? v.form.category : undefined,
+      }
+      await moderate(http, module, item, input, mutation().header['Idempotency-Key'], v.signal)
       v.signal.throwIfAborted()
       v.done()
       if (quick) {

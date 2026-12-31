@@ -38,7 +38,7 @@ function focusMenuButton(open: boolean) {
 }
 const collapsed = ref(false)
 const drawer = ref(false)
-const media = window.matchMedia('(max-width: 767px)')
+const media = window.matchMedia('(max-width: 959px)')
 const mobile = ref(media.matches)
 const compact = computed(() => mobile.value && route.path === '/moderation/triage' && props.current)
 function syncLayout() {
@@ -55,7 +55,12 @@ function toggleSidebar() {
 const defaultSchool = computed(() => {
   if (school.value || !principal.value || principal.value.is_super_admin) return ''
   const grants = principal.value.grants.filter((g) => g.permission === route.meta.permission)
-  return grants.some((g) => g.school === '*') ? '' : (grants[0]?.school ?? '')
+  if (grants.some((g) => g.school === '*')) return ''
+  if (route.meta.allSchools) {
+    const schools = new Set(grants.map((g) => g.school).filter((s) => s && s !== '*'))
+    return schools.size === 1 ? [...schools][0] : ''
+  }
+  return grants[0]?.school ?? ''
 })
 watchEffect(() => {
   if (defaultSchool.value && route.matched.length > 0) school.value = defaultSchool.value
@@ -64,8 +69,8 @@ watchEffect(() => {
 const tabs = ref(new Map<string, LocationQuery>())
 watch(school, () => {
   for (const [path, query] of tabs.value) {
-    if (query.module === 'wiki' && path.startsWith('/moderation/')) {
-      tabs.value.set(path, { module: query.module })
+    if (query.campus || query.group_id) {
+      tabs.value.set(path, query.module ? { module: query.module } : {})
     }
   }
 })
@@ -112,15 +117,25 @@ watch(
   },
   { immediate: true },
 )
-function close(path: string) {
+async function close(path: string) {
   const paths = visited.value.map((item) => item.path)
   const index = paths.indexOf(path)
-  if (activePath.value === path) void router.push(target(paths[index + 1] ?? paths[index - 1]))
+  if (activePath.value === path) {
+    const destination = paths[index + 1] ?? paths[index - 1]
+    if (!destination || await router.push(target(destination)) || activePath.value === path) return
+  }
   tabs.value.delete(path)
 }
 </script>
 <template>
-  <Layout v-if="principal" class="min-h-screen! w-full overflow-x-clip bg-background-deep!">
+  <main v-if="principal && ready && !current && !menus.length" class="login-page">
+    <div class="tools flex gap-1.5"><slot name="tools" /></div>
+    <div class="grid gap-4">
+      <Alert type="error" show-icon :message="t('error.forbidden')" />
+      <a href="/">StuHelper · {{ t('common.home') }}</a>
+    </div>
+  </main>
+  <Layout v-else-if="principal"  class="min-h-screen! w-full overflow-x-clip bg-background-deep!">
     <LayoutSider
       v-if="!mobile"
       class="sticky! top-0 h-screen border-e border-border bg-sidebar!"
@@ -221,7 +236,12 @@ function close(path: string) {
         </div>
       </div>
       <LayoutContent class="min-w-0 overflow-x-clip">
-        <Alert v-if="ready && !current" type="error" show-icon :message="t('error.forbidden')" />
+        <div v-if="ready && !current" class="grid justify-items-start gap-3 p-4">
+          <Alert type="error" show-icon :message="t('error.forbidden')" />
+          <Button type="primary" @click="router.replace(target(menus[0].path))">
+            {{ t('shell.backToWorkspace') }}
+          </Button>
+        </div>
         <RouterView
           v-else-if="current && !defaultSchool"
           :key="JSON.stringify([principal.id, school])"
@@ -282,7 +302,8 @@ function close(path: string) {
   background: var(--accent);
 }
 .tabs > div.active {
-  color: var(--primary);
+  color: var(--foreground);
+  box-shadow: inset 0 -2px var(--primary);
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   font-weight: 600;
 }

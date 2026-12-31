@@ -121,7 +121,7 @@ type patchTeacher struct {
 type mergeInput struct {
 	SchoolPathInput
 	ID   string `path:"id" format:"uuid"`
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body struct {
 		appcore.ReasonInput
 		TargetID       string `json:"target_id" format:"uuid"`

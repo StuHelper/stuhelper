@@ -4,7 +4,7 @@ Flutter 应用使用公开核心的 OpenAPI 3.1、用户端八语种词典和设
 
 ## 开发与验证
 
-使用仓库根目录 `.flutter-version` 中的官方稳定版 Flutter 和随附 Dart。版本文件使用 `environment.flutter`，供 CI 的 flutter-action 读取。Go、PostgreSQL 18、Node、pnpm 和 sqlc 的准备步骤见[根目录说明](../../README.md)。在根目录运行以下命令。
+使用 [.flutter-version](../../.flutter-version) 锁定的 Flutter Stable 和随附 Dart。按[开发环境清单](../../README.md#开发与测试)准备 Go、Node、pnpm、rustup、libclang 和生成工具，在根目录执行。
 
 ```sh
 make setup
@@ -12,7 +12,9 @@ make generate
 make test-native
 ```
 
-`flutter test` 包含真实数据库联调。指定的 `TEST_DATABASE_URL` 必须指向允许创建一次性库和角色的隔离 PG18 实例。测试通过 `go run ./e2e/miniprogram` 启动使用受限角色的 Go 服务和本地 testoidc，在进程退出时清理。浏览器重定向用测试进程的 HTTP 客户端跟随，设备存储用内存实现。业务请求使用应用的实际客户端。
+完整测试用 `make test-native`，它先编译宿主机 Rust 动态库。直接运行 `flutter test` 不会准备该库。Linux 测试默认查找 `target/release` 或 `target/debug` 下的 `libstuhelper_core_ffi.so`。其他路径请设置 `STUHELPER_CORE_FFI_LIB`，例如在 macOS 从仓库根目录指定 `$PWD/target/release/libstuhelper_core_ffi.dylib`。
+
+数据库可用本机 PG18 的 `initdb`、`pg_ctl`（用 `STUHELPER_TEST_PG_BIN` 指向所在目录），也可将 `TEST_DATABASE_URL` 指向允许建库和建角色的隔离实例。`go run ./e2e/miniprogram` 启动受限角色的 Go 服务和本地 testoidc，进程退出时清理。测试客户端跟随浏览器重定向，设备存储使用内存替身，业务请求使用应用本身的客户端。
 
 开发服务需使用手机信任的 HTTPS 证书。在 `apps/native` 运行以下命令，替换示例域名。应用不内置线上地址或账号。开发密码登录仅在后端声明 `auth.local` 时显示，使用隔离开发库。
 
@@ -24,8 +26,9 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 
 - 在后端 `STUHELPER_MOBILE_REDIRECT_URIS` 中精确登记 `org.stuhelper.app://auth/callback`。应用经系统浏览器发起 S256 PKCE，回调只接受单值的 code 与 state。校验回调、状态和本次登录序号后兑换令牌。验证器仅驻内存，授权途中进程被系统回收时需重新发起登录。
 - Android 禁用备份和明文流量，iOS 开启 ATS，两个工程均把回调交给 app_links。发布者须配置自己的应用标识、签名和已验证域名。Android App Links 与 iOS Universal Links 见下方示例。
-- Access Token 只驻内存。刷新令牌由 Android Keystore 包装的 AES-GCM 或 iOS 本机 Keychain 保存。登录后按当前协议版本取得同意。回前台立即复核会话。刷新令牌失效或会话拒绝会清空凭据、取消传输并替换整棵用户界面。业务 403 清缓存、清审核状态并重新查询主体。
-- 首页、学习、广场和我的分别保留独立导航栈。访客可以浏览外壳、切换语言和主题或阅读公开协议。登录后按有效的本机选校、账号首选学校、唯一活跃学校的顺序确定学校，多校未选时打开搜索面板。只有勾选设为默认学校才更新账号偏好。校级请求使用 URI 传递学校，切校重置相关分支和缓存，保留当前登录凭据。课程和教师详情进入评课，内容卡右上角按实际作用域显示审核入口。轻扫只选择操作，提交还需显式确认。后台、离页和撤权释放审核内容、反查结果和预览。
+- 访问令牌只驻内存。刷新令牌保存在 Android Keystore 保护的存储或 iOS 本机 Keychain 中。登录后按当前协议版本取得同意，回到前台复核会话。启动断网时显示恢复错误。确认凭据失效后清理会话并取消传输。业务 403 和局部拒绝的区别见[运行时说明](../../docs/mobile/runtime.md)。
+- 首页、学习、广场和我的分别保留导航栈。访客可切换语言、主题和阅读公开协议。登录后先核对待恢复链接指定的有效学校，再看当前学校、本机记录、账号首选学校和唯一活跃学校。仍未选定时，接受扩展提供的唯一有效建议，最后才请用户选择。只有勾选设为默认学校才更新账号偏好。
+- 切校会重置相关分支和缓存，保留登录凭据。课程和教师详情可进入评课。内容卡按权限显示审核入口，轻扫只选操作，提交还须确认。退到后台、离页或撤权时释放审核内容、反查结果和预览。
 - 文件按 4 MiB 顺序发送。审核附件限制为 PDF、PNG、JPEG、GIF、WebP、纯文本、Markdown，最大 50 MiB。文本视图展示前 256 KiB，Markdown 按纯文本展示。PDF 使用 MIT 许可的 [pdfrx](https://pub.dev/packages/pdfrx) 从内存渲染。普通资料的下载凭据由后端签发，用户主动打开文件时才创建受控临时文件，Office 文档交给系统查看器。系统查看器接收的副本由该应用管理。
 
 ## 契约和生成
@@ -38,7 +41,16 @@ flutter run --dart-define=API_ORIGIN=https://campus.example.org
 
 ## 界面回归
 
-在本目录执行 `flutter test test/golden_test.dart test/golden_layout_test.dart`。基线文件位于 `test/goldens/<语言>/<主题>-<宽度>/`，覆盖首页访客、待认证和已认证状态、侧栏、发现、学习、教师、广场、个人页、发布面板、登录、协议、消息和设置。检查布局或翻译变更后用 `flutter test --update-goldens test/golden_test.dart` 更新并复查差异。合成数据仅用于界面测试。测试专用字体采用 Noto 子集，许可见 [字体许可](test/fonts/LICENSE)。
+在本目录执行 `flutter test test/golden_test.dart test/golden_layout_test.dart`。两套测试的覆盖范围不同。
+
+| 测试 | 覆盖范围 |
+|---|---|
+| 截图基线 | 中文、英文、俄文、阿拉伯文 × 320、375、430 三种宽度 × 明暗两种主题 × 14 个场景，共 336 张 |
+| 布局回归 | 全部八种语言，在 320 × 760 和 812 × 375 下检查 150% 字号 |
+
+截图保存在 `test/goldens/<语言>/<主题>-<宽度>/`，覆盖三种首页身份、侧栏、发现、学习、教师、广场、个人页、发布面板、登录、协议、消息和设置。确认视觉变化符合预期后，运行 `flutter test --update-goldens test/golden_test.dart` 并复查差异。界面测试使用合成数据，Noto 子集的授权见[字体许可](test/fonts/LICENSE)。
+
+## 导航与扩展入口
 
 扩展入口通过 `StuHelperNativeExtension.entries` 注册。侧栏汇总身份、个人摘要、个人服务和首页服务入口，按路由和参数去重。个人页顶部三张卡只读取入口元数据，动态摘要在单独的受保护区域显示。标题、能力、校级要求和权限由对应的 `AppRouteMeta` 控制。独立敏感流程声明 `sensitive: true`，使用根导航。分页面声明 `sliver: true`，用 `slivers` 组合 `box` 和 `Pages<T>`，异步的 Sliver 使用 `Load.sliver`。
 

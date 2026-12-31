@@ -85,6 +85,9 @@ const message = computed(() => {
   }
   return errorText(key)
 })
+const saveBeforePublishing = computed(() =>
+  !activeProfile.value?.privacy_settings.show_bio && draft.bio !== activeProfile.value?.bio,
+)
 function togglePrivacy(key: (typeof privacy)[number], event: Event) {
   const input = event.target as HTMLInputElement
   const checked = input.checked
@@ -175,7 +178,7 @@ const errorText = useErrorText()
                   />
                 </label>
                 <button
-                  v-if="activeProfile.avatar_url || activeProfile.avatar_asset_id"
+                  v-if="activeProfile.avatar_url || activeProfile.avatar_asset_id || activeProfile.pending_avatar_asset_id"
                   class="btn btn-sm btn-ghost"
                   type="button"
                   :disabled="busy || avatarUploading"
@@ -270,14 +273,20 @@ const errorText = useErrorText()
                   type="checkbox"
                   role="switch"
                   :data-testid="key"
+                  :disabled="key === 'show_bio' && saveBeforePublishing"
                   :checked="activeProfile.privacy_settings[key]"
                   :aria-checked="activeProfile.privacy_settings[key]"
                   :data-state="activeProfile.privacy_settings[key] ? 'checked' : 'unchecked'"
                   @change="togglePrivacy(key, $event)"
                 />
-                <span>{{ t('profile.' + key) }}</span>
+                <span>
+                  {{ t('profile.' + key) }}
+                  <small v-if="key === 'show_bio' && saveBeforePublishing" class="subtle bio-hint">
+                    {{ t('profile.saveBioFirst') }}
+                  </small>
+                </span>
               </label>
-              <p v-if="privacySave.isSuccess.value" role="status">{{ t('profile.saved') }}</p>
+              <p v-if="privacySave.isSuccess.value && !dirty && !save.isSuccess.value" role="status">{{ t('profile.saved') }}</p>
               <p v-if="privacySave.error.value" role="alert">
                 {{ errorText(privacySave.error.value) }}
               </p>
@@ -309,6 +318,9 @@ const errorText = useErrorText()
   </MeLayout>
 </template>
 <style scoped>
+.bio-hint { display: block; }
+.profile-form .visually-hidden { inset-inline-start: 0; max-inline-size: 1px; }
+.profile-form :deep(.app-control) { min-inline-size: 0; max-inline-size: 100%; }
 .profile-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
 @media (max-width: 760px) {
   /* Keep the actions in flow. A sticky action would cover whichever field is underneath. */

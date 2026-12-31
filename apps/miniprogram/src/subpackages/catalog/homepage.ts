@@ -1,5 +1,5 @@
 import { options, screen, violations, type Binding } from '../../runtime/page'
-import { api, mutation } from '../../runtime/http'
+import { api, retryable } from '../../runtime/http'
 import { upload } from '../../runtime/files'
 import { session, type Schema } from '../../runtime/session'
 const textFields = [
@@ -26,6 +26,7 @@ Page({
     let manage = false,
       visible = false
     const canWrite = () => manage && !session.principal?.closure_effective_at
+    const submit = retryable(v.signal), complain = retryable(v.signal)
     let photo = ''
     const rules: Schema['HomepageFieldRule'][] = []
     async function load() {
@@ -59,7 +60,7 @@ Page({
         photo = ''
         rules.length = 0
       }
-      v.fill({
+      if (!v.form.kind) v.fill({
         kind: 'correction',
         field: 'position',
         reason: '',
@@ -105,13 +106,15 @@ Page({
         if (!field || (!v.flags.hidden && !text)) return v.done('error.invalid')
         const dynamic = field === 'fields' || field === 'sections'
         const label = dynamic ? v.form.label?.trim() : undefined
-        if (dynamic && !label) return v.done('error.invalid')
+        const key = (value = '') => value.normalize('NFKC').trim().replace(/:+$/, '').trim().replace(/\s+/g, ' ').toLowerCase()
+        if ((dynamic && (!label || !key(label) || [...label].length > 160)) ||
+          (!v.flags.hidden && [...text].length > 32000)) return v.done('error.invalid')
         const rule = {
           field: { field, label },
           hidden: !!v.flags.hidden,
           override: v.flags.hidden ? undefined : { text },
         }
-        const index = rules.findIndex((r) => r.field.field === field && r.field.label === label)
+        const index = rules.findIndex((r) => r.field.field === field && key(r.field.label) === key(label))
         if (index < 0) rules.push(rule)
         else rules[index] = rule
         v.fill({ value: '', label: '' }, { hidden: false })
@@ -147,18 +150,18 @@ Page({
       async apply() {
         const kind = kinds.find((k) => k === v.form.kind)
         const reason = v.form.reason?.trim()
-        if (!canWrite() || !kind || !reason || (kind !== 'hide' && !rules.length && !photo))
+        if (!canWrite() || !kind || !reason || [...reason].length > 500 || [...v.form.note].length > 1000 || (kind !== 'hide' && !rules.length && !photo))
           return v.done('error.invalid')
-        await api().POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/requests', {
-          signal: v.signal,
-          params: { path, ...mutation() },
-          body: {
+        const body = {
             kind,
             reason,
             note: v.form.note || undefined,
             ...(kind === 'hide' ? {} : { rules, photo_asset_id: photo || undefined }),
-          },
-        })
+        }
+        await submit([path, body], (params) => api().POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/requests', {
+          signal: v.signal, params: { path, ...params }, body,
+        }))
+        v.fill({ reason: '', note: '' })
         rules.length = 0
         photo = ''
         v.done('teacherHomepage.requestSubmitted')
@@ -167,11 +170,10 @@ Page({
       async complain() {
         if (!visible || session.principal?.closure_effective_at) return
         if (!v.form.complaint?.trim()) return v.done('error.invalid')
-        await api().POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/complaints', {
-          signal: v.signal,
-          params: { path, ...mutation() },
-          body: { category: v.form.category, reason: v.form.complaint.trim() },
-        })
+        const body = { category: v.form.category, reason: v.form.complaint.trim() }
+        await complain([path, body], (params) => api().POST('/api/v1/schools/{school}/teachers/{short_code}/homepage/complaints', {
+          signal: v.signal, params: { path, ...params }, body,
+        }))
         v.fill({ complaint: '' })
         v.done('teacherHomepage.complaintSent')
       },

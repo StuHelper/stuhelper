@@ -9,7 +9,7 @@ import TeacherHomepagePanel from './TeacherHomepagePanel.vue'
 import ReviewEditor from './ReviewEditor.vue'
 import ReviewFeed from './ReviewFeed.vue'
 import { useCompareStore, useRecordCourseVisit } from '../compare/state'
-import type { Review } from './api'
+import type { Draft, Review } from './api'
 import { TabsContent } from 'reka-ui'
 import { hue } from '../../shared/hue'
 import RelatedSubjectsPanel from './RelatedSubjectsPanel.vue'
@@ -94,6 +94,7 @@ const tab = computed({
   },
 })
 const composing = ref(false)
+const draft = ref<Draft>()
 const published = ref('')
 const pinnedReview = computed(() =>
   typeof route.query.review === 'string' ? route.query.review : undefined,
@@ -102,13 +103,14 @@ const focusReply = computed(() =>
   typeof route.query.reply === 'string' ? route.query.reply : undefined,
 )
 watch(
-  () => [route.params.code, route.query.write],
+  () => [route.params.code, route.query.write, canReadReviews.value],
   ([next, write], previous) => {
     if (next !== previous?.[0]) {
       composing.value = false
+      draft.value = undefined
       published.value = ''
     }
-    if (write === '1' && kind === 'course' && canReadReviews.value) {
+    if (write === '1' && route.meta.kind === kind && canReadReviews.value) {
       composing.value = true
       void router.replace({ query: { ...route.query, write: undefined } })
     }
@@ -120,7 +122,12 @@ function submitted(review: Review) {
     review.state === 'published' ? 'academic.editor.published' : 'academic.editor.pending',
   )
   composing.value = false
-  tab.value = kind === 'course' ? 'reviews' : 'mentor'
+  draft.value = undefined
+  void router.replace({ query: {
+    ...route.query, tab: kind === 'course' ? undefined : 'mentor',
+    term: undefined, teacher: undefined, course: undefined, reply: undefined,
+    review: review.state === 'published' ? review.short_code : undefined,
+  } })
 }
 // Additional actions require both a registered implementation and an enabled capability.
 const resources = computed(() => menus.value.find(({ path }) => path === '/resources'))
@@ -146,7 +153,7 @@ watch(
     if (!value) return
     const path = subjectPath(kind, value)
     recent.value = [
-      { path, title: value.name, kind } as const,
+      { path, school: entryData.value!.school.slug, title: value.name, kind } as const,
       ...recent.value.filter((item) => item.path !== path),
     ].slice(0, 6)
     if (entryData.value?.redirected_from === code.value && route.path !== path) {
@@ -176,7 +183,12 @@ watch(
         </p>
         <template #actions>
           <FavoriteButton :kind="kind" :id="subject.id" />
+          <RouterLink
+            v-if="canReadReviews && !compare.canAdd(kind) && !compare.has(kind, subject.short_code)"
+            class="btn" :to="withFilters('/compare', { kind, school: entryData.school.slug })"
+          >{{ t('compare.full') }}</RouterLink>
           <button
+            v-else-if="canReadReviews"
             class="btn"
             type="button"
             :aria-pressed="compare.has(kind, subject.short_code)"
@@ -216,7 +228,7 @@ watch(
             v-if="canReadReviews && !composing"
             class="btn btn-primary write"
             type="button"
-            @click="composing = true"
+            @click="router.replace({ query: { ...route.query, write: '1' } })"
           >
             <PenLine aria-hidden="true" />
             {{ t(kind === 'course' ? 'academic.subject.writeCourse' : 'academic.subject.writeMentor') }}
@@ -234,11 +246,14 @@ watch(
           <ReviewEditor
             v-if="canReadReviews && composing"
             :key="subject.id"
-            :kind="kind === 'course' ? 'course' : 'mentor'"
+            :kind="draft?.kind ?? (kind === 'course' ? 'course' : 'mentor')"
+            :target-kind="draft?.target_kind"
+            :parent-id="draft?.parent_id"
             :target-id="subject.id"
             :school-id="entryData.school.slug"
+            :draft="draft"
             @submitted="submitted"
-            @cancel="composing = false"
+            @cancel="composing = false; draft = undefined"
           />
           <template v-else>
             <StatisticsPanel
@@ -287,6 +302,7 @@ watch(
                     :kind="tab === 'mentor' ? 'mentor' : 'course'"
                     :pinned-id="pinnedReview"
                     :focus-reply="focusReply"
+                    @resume="draft = $event; composing = true"
                   />
                 </TabsContent>
                 <TabsContent :value="relatedTab" class="tab-panel stack">

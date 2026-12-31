@@ -45,7 +45,7 @@ Page(screen('wikiWorkspace', (v) => {
       work: work.items.flatMap((row) => {
         const key = row.draft_id || row.submission_id || ''
         if (!shortCode.test(row.short_code) || !uuid.test(key)) return []
-        return [{ key, code: row.short_code, proposal: row.draft_id ? '' : key, state: workState(row) }]
+        return [{ key, title: row.title, date: dateLabel(row.updated_at), code: row.short_code, proposal: row.draft_id ? '' : key, state: workState(row) }]
       }),
     })
   }

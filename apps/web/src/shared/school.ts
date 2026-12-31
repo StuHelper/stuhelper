@@ -1,14 +1,31 @@
-import { computed, watch, type Ref } from 'vue'
+import { computed, shallowRef, watch, type Ref, type ShallowRef } from 'vue'
 import { useRuntime, useScopedQuery, readStorage, writeStorage } from '@stuhelper/vue-core'
 import type { components } from '@stuhelper/client-core'
 import { useVisibleContent } from './composables/visibleContent'
 import { useProfile } from '../features/account/api'
 
 export type Schema = components['schemas']
+const knownSchoolsByClient = new WeakMap<object, ShallowRef<Schema['SchoolSummary'][]>>()
+function schoolStore(client: object) {
+  let store = knownSchoolsByClient.get(client)
+  if (!store) {
+    store = shallowRef<Schema['SchoolSummary'][]>([])
+    knownSchoolsByClient.set(client, store)
+  }
+  return store
+}
+export function useKnownSchools() {
+  return schoolStore(useRuntime().client)
+}
 export function useSchools() {
+  const store = schoolStore(useRuntime().client)
   return useScopedQuery(
     'schools',
-    async (api) => (await api().GET('/api/v1/schools')).data!,
+    async (api) => {
+      const list = (await api().GET('/api/v1/schools')).data!
+      store.value = list
+      return list
+    },
     undefined,
     { publicDirectory: true, retryOnMount: false },
   )

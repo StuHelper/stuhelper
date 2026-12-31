@@ -89,3 +89,14 @@ fieldset.op-form-stack {
   margin-inline: auto;
   padding-block: 2rem;
 }
+
+.op-card, .op-form-stack, .op-meta, .op-authorize-shell {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.op-card :where(code, bdi, a, span, p) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

@@ -1,10 +1,10 @@
 {
   "capability.groups": "校园群组",
   "permission.groups.moderate": "管理校园群组",
-  "policy.groups.enabled.title": "启用校园群组",
-  "policy.groups.enabled.description": "允许用户在学校内创建群组、加入群组及发布群公告",
-  "policy.groups.default_moderation_mode.title": "群组默认审核模式",
-  "policy.groups.default_moderation_mode.description": "设置新建群组及关键资料修改后的初始状态",
+  "policy.groups.enabled.title": "允许创建群组和开展群组活动",
+  "policy.groups.enabled.description": "关闭后，用户无法创建或编辑群组、邀请或接纳新成员、加入群组或发布公告。",
+  "policy.groups.default_moderation_mode.title": "群组默认审核方式",
+  "policy.groups.default_moderation_mode.description": "新建群组或修改名称、简介、标签时，未命中审核规则或审核词的提交按此处理。需审核时，已公开群组也会转为待审核。",
   "page.moderation.modules.groups": "校园群组",
   "page.moderation.taskKind.group_submit": "群组提交审核",
   "page.moderation.taskKind.group_report": "群组举报",
@@ -25,7 +25,7 @@
   "page.moderation.values.groups.visibility.members_only": "仅成员可见",
   "page.moderation.values.groups.visibility.school": "全校可见",
   "page.moderation.state.archived": "已归档",
-  "page.moderation.actions.archive": "归档群组",
+  "page.moderation.actions.archive": "归档并取消待处理的入群申请",
   "groups.title": "校园群组",
   "groups.members": "成员数",
   "groups.manage": "管理",
@@ -38,5 +38,9 @@
   "groups.joinModes.approval": "审核加入",
   "groups.joinModes.invite_only": "仅邀请加入",
   "groups.visibilities.school": "全校可见",
-  "groups.visibilities.members_only": "仅成员可见"
+  "groups.visibilities.campus": "本校区可见",
+  "groups.visibilities.members_only": "仅成员可见",
+  "groups.visibility": "可见范围",
+  "groups.states.published": "已发布",
+  "groups.actions.restore": "恢复发布"
 }

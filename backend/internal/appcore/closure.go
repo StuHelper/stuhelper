@@ -106,7 +106,7 @@ func finalizeClosure(ctx context.Context, pool *pgxpool.Pool, ext []Extension, u
 			return nil
 		}
 		var status interface{ GetStatus() int }
-		if !errors.As(ResourceError(err), &status) || status.GetStatus() != http.StatusConflict {
+		if !errors.As(err, &status) || status.GetStatus() != http.StatusConflict {
 			return err
 		}
 		blocker = ResourceError(err)

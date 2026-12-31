@@ -1,5 +1,4 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<import src="./inline.wxml"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">

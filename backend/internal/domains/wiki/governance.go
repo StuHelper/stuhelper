@@ -67,7 +67,7 @@ type WikiPatrol struct {
 }
 
 func (r routes) patrol(ctx context.Context, in *patrolInput) (*output[WikiPatrol], error) {
-	c, pos, err := r.cursor(ctx, in.RecentInput, "", "patrol")
+	c, pos, err := r.cursor(ctx, in.RecentInput, "patrol", "", "")
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func (r routes) check(ctx context.Context, in *checkInput) (*output[WikiGovernan
 			return err
 		}
 		if v.Author == app.Current(ctx).ID {
-			return app.Forbidden()
+			return app.RecusalRequired()
 		}
 		if v.Suppressed {
 			return app.Conflict()
@@ -285,7 +285,7 @@ func (r routes) move(ctx context.Context, in *moveInput) (*output[WikiGovernance
 		if err = validateLocation(ctx, q, sqlc.WikiCanMoveParams{School: p.SchoolID, Section: b.Section, Campus: b.Campus, Parent: b.Parent, Page: p.ID}); err != nil {
 			return err
 		}
-		if p.SectionID != b.Section || p.CampusID != b.Campus {
+		if !strings.EqualFold(p.SectionID, b.Section) || !strings.EqualFold(p.CampusID, b.Campus) {
 			busy, err := q.WikiPageWaiting(ctx, p.ID)
 			if err != nil {
 				return err

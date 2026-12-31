@@ -10,5 +10,6 @@
   "consent.version": "Версия {version}",
   "consent.documents.privacy": "Политика конфиденциальности",
   "consent.accepted": "Принято",
-  "consent.pending": "Ожидает согласия"
+  "consent.pending": "Ожидает согласия",
+  "consent.agreeDocuments": "Я прочитал(а) и принимаю: {documents}."
 }

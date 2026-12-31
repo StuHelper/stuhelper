@@ -91,7 +91,7 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
     await button(row, '管理').click()
     const drawer = page.locator('.ant-drawer-content')
     await expect(drawer).toBeVisible()
-    await field(drawer, 'reason').fill('Approved in E2E')
+    await field(drawer, 'reason').first().fill('Approved in E2E')
     const approved = response(page, 'POST', 'admin/open-platform/apps/' + appData.id + '/state')
     await button(drawer, '批准启用').click()
     expect((await approved).status()).toBe(200)
@@ -121,7 +121,7 @@ test('M3d-2 • open platform developer portal, admin approval, OAuth 2.1 PKCE c
     await expect(page.getByText('E2E Study Bot')).toBeVisible()
 
     const decided = response(page, 'POST', 'oauth/authorize')
-    await button(page, '同意授权').click()
+    await button(page, '同意所选权限').click()
     const decideRes = await decided
     expect(decideRes.status()).toBe(200)
     await expect.poll(() => capturedRedirect).toContain('code=')

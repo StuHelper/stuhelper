@@ -13,12 +13,12 @@ import {
 
 const props = defineProps<{ open: boolean; slug: string }>()
 const emit = defineEmits<{ close: []; confirmed: [] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const errorText = useErrorText()
-const doc = usePublicLegalDocument(() => props.slug)
 const start = useStartLegalReading()
 const confirm = useConfirmLegalReading()
 const status = ref<ReadingStatus>()
+const doc = usePublicLegalDocument(() => props.open && status.value ? props.slug : '', () => status.value?.version)
 const scrolled = ref(false)
 const now = ref(Date.now())
 const scrollBox = ref<HTMLElement>()
@@ -32,40 +32,32 @@ function checkScroll() {
   }
 }
 
-watch(
-  () => [props.open, props.slug] as const,
-  ([open, slug]) => {
-    if (timer) {
-      clearInterval(timer)
-      timer = undefined
-    }
-    if (!open || !slug) return
-    scrolled.value = false
-    confirm.reset()
-    start.mutate(slug, {
-      onSuccess: (res) => {
-        status.value = res
-        now.value = Date.now()
-        void nextTick(checkScroll)
-      },
-    })
-    timer = setInterval(() => {
+function begin() {
+  clearInterval(timer)
+  status.value = undefined
+  scrolled.value = false
+  start.reset()
+  confirm.reset()
+  if (!props.open || !props.slug) return
+  start.mutate(props.slug, {
+    onSuccess: (res) => {
+      status.value = res
       now.value = Date.now()
-    }, 500)
-  },
-  { immediate: true },
-)
-
-watch(
-  () => doc.data.value?.html,
-  () => {
-    void nextTick(checkScroll)
-  },
-)
-
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-})
+      timer = setInterval(() => { now.value = Date.now() }, 500)
+    },
+  })
+}
+watch([() => props.open, () => props.slug, locale], begin, { immediate: true, flush: 'sync' })
+watch(scrollBox, (el, _, cleanup) => {
+  if (!el) return
+  void nextTick(checkScroll)
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(checkScroll)
+    observer.observe(el)
+    cleanup(() => observer.disconnect())
+  }
+}, { flush: 'post' })
+onBeforeUnmount(() => clearInterval(timer))
 
 const remainingSeconds = computed(() => {
   const avail = status.value?.available_at
@@ -75,7 +67,9 @@ const remainingSeconds = computed(() => {
 
 const canConfirm = computed(
   () =>
-    !!doc.data.value &&
+    !!status.value && !!doc.data.value &&
+    (!status.value.version || status.value.version === doc.data.value.version) &&
+    (!status.value.digest || status.value.digest === doc.data.value.digest) &&
     scrolled.value &&
     remainingSeconds.value === 0 &&
     !confirm.isPending.value &&
@@ -109,7 +103,7 @@ function submit() {
       <ErrorNotice
         v-if="doc.error.value || start.error.value"
         :code="errorCode(doc.error.value ?? start.error.value)"
-        @retry="doc.refetch()"
+        @retry="start.error.value ? begin() : doc.refetch()"
       />
       <div
         v-else-if="doc.data.value"

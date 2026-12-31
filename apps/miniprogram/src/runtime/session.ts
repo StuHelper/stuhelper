@@ -12,6 +12,7 @@ export const session = {
   schools: [] as Schema['SchoolSummary'][],
   schoolEpoch: 0,
   manualSchool: false,
+  dismissedSchool: false,
   schoolError: '',
   foreground: true,
   unreadStatus: 'unknown' as 'unknown' | 'loading' | 'ready' | 'error',
@@ -60,6 +61,7 @@ export function clearSession(denied = false, denial?: TerminalDenial) {
   session.sessionEpoch++
   session.principal = undefined
   session.schoolError = ''
+  session.dismissedSchool = false
   session.manualSchool = false
   if (session.school) session.schoolEpoch++
   session.school = ''

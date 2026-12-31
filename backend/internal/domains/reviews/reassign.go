@@ -19,7 +19,7 @@ type ReviewAttribution struct {
 
 type reassignInput struct {
 	appcore.ResourceID
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body struct {
 		appcore.ExpectedRevision
 		appcore.ReasonInput
@@ -98,6 +98,9 @@ func (a *routes) reassign(ctx context.Context, in *reassignInput) (*output[Revie
 			return Review{}, err
 		}
 		if err := w.Q.ReassignReviewThread(ctx, sqlc.ReassignReviewThreadParams{ID: current.ID, Target: target.ID, Campus: target.CampusID, Term: next.TermID}); err != nil {
+			return Review{}, err
+		}
+		if err := w.Q.MoveReplyDrafts(ctx, sqlc.MoveReplyDraftsParams{RootID: current.ID, Target: target.ID}); err != nil {
 			return Review{}, err
 		}
 		if len(next.TeacherIDs) > 0 {

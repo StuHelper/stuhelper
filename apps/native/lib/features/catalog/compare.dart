@@ -1,3 +1,4 @@
+import '../../core/pinned_grid.dart';
 import '../../core/ui.dart';
 import 'catalog.dart';
 import 'rating_display.dart';
@@ -177,7 +178,7 @@ class _CourseCompareState extends State<CourseCompare> {
               course ? 'browse.searchCourseHint' : 'browse.searchTeacherName',
             ),
             onSubmit: (value) => setState(
-              () => query = String.fromCharCodes(value.trim().runes.take(200)),
+              () => query = String.fromCharCodes(value.trim().runes.take(128)),
             ),
           ),
           if (selected.isEmpty)
@@ -274,6 +275,7 @@ class _Table extends StatefulWidget {
 class _TableState extends State<_Table> {
   String term = '';
   bool exact = false;
+
   @override
   Widget build(BuildContext c) {
     final entries = widget.entries, summaries = widget.summaries;
@@ -282,24 +284,50 @@ class _TableState extends State<_Table> {
         for (final row in s.terms) row.termId: row.termName,
     };
     final range = terms.containsKey(term) ? term : '';
+    if (range.isEmpty) return table(c, summaries, terms, range);
+    final ids = entries.keys
+        .where(
+          (id) => summaries[id]?.terms.any((t) => t.termId == range) == true,
+        )
+        .toList();
+    return Load(
+      () async {
+        final results = await Future.wait([
+          for (final id in ids)
+            c.session.api.getReviewSummary(
+              school: c.school,
+              targetKind: GetReviewSummaryTargetKind.fromJson(
+                summaries[id]!.targetKind.value,
+              ),
+              targetId: id,
+              termId: range,
+            ),
+        ]);
+        return {
+          for (final (i, row) in results.indexed)
+            if (row.targetId == ids[i] &&
+                row.targetKind == summaries[ids[i]]!.targetKind)
+              row.targetId: row,
+        };
+      },
+      (rows, _) => table(c, rows, terms, range),
+      key: ValueKey((range, ids.join(','))),
+    );
+  }
+
+  Widget table(
+    BuildContext c,
+    Map<String, ReviewSummary> summaries,
+    Map<String, String> terms,
+    String range,
+  ) {
+    final entries = widget.entries;
     final series = <String, RadarSeries>{};
     final counts = <String, String>{};
     for (final id in entries.keys) {
       final summary = summaries[id];
-      final trend = summary?.terms
-          .where((row) => row.termId == range)
-          .firstOrNull;
-      counts[id] = range.isEmpty
-          ? reviewCountLabel(c, summary)
-          : trend == null
-          ? c.tr('browse.notEnoughData')
-          : c.tr('academic.stats.reviews', {'count': trend.reviewCount});
-      if (range.isNotEmpty && trend == null) continue;
-      final values = exact
-          ? ratingScores(summary, term: trend)
-          : range.isEmpty
-          ? ratingLevels(summary)
-          : termLevels(summary, trend);
+      counts[id] = reviewCountLabel(c, summary);
+      final values = exact ? ratingScores(summary) : ratingLevels(summary);
       if (values != null) {
         series[id] = (label: entries[id]!.name, values: values);
       }
@@ -348,6 +376,23 @@ class _TableState extends State<_Table> {
     }
 
     final sampleLabel = c.tr('compare.sampleCount');
+    final scale = MediaQuery.textScalerOf(c).scale(14) / 14;
+    Widget padded(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+      child: child,
+    );
+    final rows = [
+      [
+        Text(sampleLabel),
+        for (final id in entries.keys) cell(id, sampleLabel, counts[id]).child,
+      ],
+      if (series.isNotEmpty)
+        for (final key in ratingDimensions)
+          [
+            Text(c.tr('academic.dimensions.$key')),
+            for (final id in entries.keys) score(id, key).child,
+          ],
+    ];
     return StackList([
       if (terms.isNotEmpty)
         Choice(c.tr('compare.range'), range, {
@@ -366,45 +411,48 @@ class _TableState extends State<_Table> {
         ShSectionHeader(c.tr('compare.radarTitle')),
         RatingRadar(series.values.toList()),
       ],
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: DataTable(
-          horizontalMargin: ShSharedTokens.spaceCard,
-          columnSpacing: ShSharedTokens.spaceSection,
-          dataRowMaxHeight: double.infinity,
-          columns: [
-            DataColumn(label: Text(c.tr('compare.dimension'))),
-            for (final item in entries.values)
-              DataColumn(
-                label: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 180),
-                  child: Text(
-                    item.name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+      if (entries.length > 1)
+        ShPinnedGrid(
+          axisWidth: 100 * scale,
+          cellWidth: 148 * scale,
+          rows: [
+            [
+              padded(Text(c.tr('compare.dimension'))),
+              for (final item in entries.values)
+                padded(
+                  Text(item.name, style: Theme.of(c).textTheme.titleSmall),
+                ),
+            ],
+            for (final row in rows) row.map(padded).toList(),
+          ],
+        )
+      else
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: DataTable(
+            horizontalMargin: ShSharedTokens.spaceCard,
+            columnSpacing: ShSharedTokens.spaceSection,
+            dataRowMaxHeight: double.infinity,
+            columns: [
+              DataColumn(label: Text(c.tr('compare.dimension'))),
+              for (final item in entries.values)
+                DataColumn(
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      item.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
-              ),
-          ],
-          rows: [
-            DataRow(
-              cells: [
-                DataCell(Text(sampleLabel)),
-                for (final id in entries.keys)
-                  cell(id, sampleLabel, counts[id]),
-              ],
-            ),
-            if (series.isNotEmpty)
-              for (final key in ratingDimensions)
-                DataRow(
-                  cells: [
-                    DataCell(Text(c.tr('academic.dimensions.$key'))),
-                    for (final id in entries.keys) score(id, key),
-                  ],
-                ),
-          ],
+            ],
+            rows: [
+              for (final row in rows)
+                DataRow(cells: [for (final value in row) DataCell(value)]),
+            ],
+          ),
         ),
-      ),
     ]);
   }
 }

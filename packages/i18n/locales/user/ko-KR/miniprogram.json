@@ -1,10 +1,16 @@
 {
-  "mp.bind": "WeChat 연동 코드(선택 사항)",
+  "mp.bind": "위챗 연결 코드(선택)",
   "mp.previous": "이전",
   "mp.skip": "건너뛰기",
   "mp.exportFile": "파일 내보내기",
   "mp.receipt": "심사 접수 번호",
   "mp.upvote": "공감",
   "mp.downvote": "비공감",
-  "mp.compare": "강의 비교"
+  "mp.compare": "비교",
+  "mp.postTitle": "제목(최대 120자)",
+  "mp.favorited": "저장됨",
+  "mp.badge.student": "재학생",
+  "mp.badge.teacher": "교원",
+  "mp.badge.alumni": "졸업생",
+  "mp.badge.newcomer": "신입생"
 }

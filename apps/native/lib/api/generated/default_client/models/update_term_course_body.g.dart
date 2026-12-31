@@ -20,11 +20,8 @@ UpdateTermCourseBody _$UpdateTermCourseBodyFromJson(Map<String, dynamic> json) {
     ],
     requiredKeys: const ['expected_revision'],
     disallowNullValues: const [
-      'category_id',
-      'department_id',
       'expected_revision',
       'external_ref',
-      'nature_id',
       'reason',
       'status',
     ],

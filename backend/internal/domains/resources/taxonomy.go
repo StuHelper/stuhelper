@@ -3,6 +3,7 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"regexp"
 	"slices"
@@ -12,7 +13,18 @@ import (
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// The directory already exists and is locked. An extension may still
+// reference it even when core has no children or resources in it.
+func directoryDeleteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return app.Conflict()
+	}
+	return err
+}
 
 type attributeField struct {
 	Key        string            `json:"key" pattern:"^[a-z][a-z0-9_]{0,39}$"`
@@ -276,7 +288,7 @@ func (*Extension) taxonomy(a *app.API) {
 					if used {
 						return v, app.Conflict()
 					}
-					err = sqlc.New(tx).DeleteResourceDirectory(ctx, id)
+					err = directoryDeleteError(sqlc.New(tx).DeleteResourceDirectory(ctx, id))
 				case table == cats:
 					if v.Fields == nil {
 						v.Fields = []attributeField{}

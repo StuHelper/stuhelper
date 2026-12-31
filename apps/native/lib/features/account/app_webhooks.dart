@@ -276,6 +276,7 @@ class _Deliveries extends StatefulWidget {
 class _DeliveriesState extends State<_Deliveries> {
   final request = PreviewCancellation();
   Timer? timer;
+  final latest = <String, WebhookDelivery>{};
   int polls = 0, revision = 0, loadedPages = 1;
   bool inFlight = false, pending = false;
 
@@ -329,12 +330,40 @@ class _DeliveriesState extends State<_Deliveries> {
                 item.status == WebhookDeliveryStatus.pending ||
                 item.status == WebhookDeliveryStatus.retrying,
           );
+      // Refresh pending entries on the head page without invalidating
+      // the cursor or re-requesting every page of historical deliveries.
+      if (first) latest.clear();
       if (pending && polls < 10) {
-        timer = Timer(const Duration(seconds: 3), () {
-          if (!active()) return;
+        Future<void> poll() async {
+          if (!active() || inFlight) return;
           polls++;
-          refresh();
-        });
+          try {
+            final page = await session.api.listAppWebhookDeliveries(
+              cancelToken: request.cancelToken,
+              id: widget.appId,
+              webhookId: widget.webhookId,
+              limit: 20,
+            );
+            if (!active()) return;
+            setState(() {
+              latest.addEntries(
+                page.items.map((item) => MapEntry(item.id, item)),
+              );
+              pending = page.items.any(
+                (item) =>
+                    item.status == WebhookDeliveryStatus.pending ||
+                    item.status == WebhookDeliveryStatus.retrying,
+              );
+            });
+            if (pending && polls < 10) {
+              timer = Timer(const Duration(seconds: 3), poll);
+            }
+          } catch (error) {
+            if (mounted && active()) context.toast(problemKey(error));
+          }
+        }
+
+        timer = Timer(const Duration(seconds: 3), poll);
       }
       return (items: rows, next: cursor);
     } finally {
@@ -355,15 +384,18 @@ class _DeliveriesState extends State<_Deliveries> {
       fetch,
       key: ValueKey(revision),
       emptyKey: 'openPlatform.webhooks.emptyDeliveries',
-      (item, _) => Tile(
-        _translated(c, 'webhookEvents', item.eventType),
-        caption: [
-          c.tr('openPlatform.deliveryStates.${item.status.value}'),
-          if (item.httpStatus > 0) 'HTTP ${item.httpStatus}',
-          if (item.errorCode.isNotEmpty) item.errorCode,
-          c.date(item.createdAt),
-        ].join('\n'),
-      ),
+      (row, _) {
+        final item = latest[row.id] ?? row;
+        return Tile(
+          _translated(c, 'webhookEvents', item.eventType),
+          caption: [
+            c.tr('openPlatform.deliveryStates.${item.status.value}'),
+            if (item.httpStatus > 0) 'HTTP ${item.httpStatus}',
+            if (item.errorCode.isNotEmpty) item.errorCode,
+            c.date(item.createdAt),
+          ].join('\n'),
+        );
+      },
     ),
   ]);
 }

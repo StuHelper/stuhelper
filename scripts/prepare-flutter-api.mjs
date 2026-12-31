@@ -44,7 +44,7 @@ for (const [path, verbs] of Object.entries(doc.paths)) {
     binary.push("  " + op.operationId + "('" + method.toUpperCase() + "', '" + path + "', " + purpose + ")")
   }
 }
-assert.equal(binary.length, 21, 'Review binary transfer support')
+assert.equal(binary.length, 20, 'Review binary transfer support')
 assert.ok(binary.some((entry) => entry.includes("getSchoolWikiRevisionImage('GET'")))
 writeFileSync('apps/native/lib/api/binary.gen.dart', `// Generated from OpenAPI. Do not edit.
 import 'generated/api.dart' show DeliveryPurpose;

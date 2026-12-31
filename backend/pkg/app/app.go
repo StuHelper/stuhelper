@@ -15,6 +15,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/domains/identity"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/legal"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/media"
+	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/notifications"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/openplatform"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/overview"
@@ -31,8 +32,7 @@ func New(ext ...Extension) *Builder { return appcore.New(builtins, ext...) }
 func builtins(c Config) []Extension {
 	s := storage.NewAt(c.StorageRoot)
 	// Capability order is part of the offline export. Closure and catalog hooks
-	// lock moderated domains in the same order as API.LockTargets (profiles,
-	// teacher_homepage, then remaining domains by ContentKind).
+	// lock moderated domains in the same extension order as API.LockTargets.
 	return []Extension{
 		&identity.Extension{Storage: s},
 		&appcore.PolicyExtension{},
@@ -64,12 +64,20 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 }
 
 const (
- DeliveryPublicCacheable = appcore.DeliveryPublicCacheable
- DeliveryExplicitExport = appcore.DeliveryExplicitExport
- DeliveryMemoryOnly = appcore.DeliveryMemoryOnly
- DeliveryHeader = appcore.DeliveryHeader
- StreamStatusHeader = appcore.StreamStatusHeader
+	DeliveryPublicCacheable = appcore.DeliveryPublicCacheable
+	DeliveryExplicitExport  = appcore.DeliveryExplicitExport
+	DeliveryMemoryOnly      = appcore.DeliveryMemoryOnly
+	DeliveryHeader          = appcore.DeliveryHeader
+	StreamStatusHeader      = appcore.StreamStatusHeader
 )
+
+// ModerationEnqueueInput describes a moderation task enqueued inside a caller's transaction.
+type ModerationEnqueueInput = moderation.EnqueueParams
+
+// EnqueueModeration shares the transactional ticket allocator and appeal checks.
+func EnqueueModeration(ctx context.Context, tx Tx, args ModerationEnqueueInput) (id, ticket string, err error) {
+	return moderation.EnqueueInput(ctx, tx, args)
+}
 
 func FullStreamHeader() *huma.Param { return appcore.FullStreamHeader() }
 
@@ -96,50 +104,50 @@ const (
 var GlobalScope = appcore.GlobalScope
 
 type (
-	API                 = appcore.API
-	Builder             = appcore.Builder
-	Config              = appcore.Config
-	RoutePolicy         = appcore.RoutePolicy
-	Problem             = appcore.Problem
-	Principal           = appcore.Principal
-	Session             = appcore.Session
-	Scope               = appcore.Scope
-	AuditEvent          = appcore.AuditEvent
-	ReasonInput         = appcore.ReasonInput
-	ReplayOptions       = appcore.ReplayOptions
-	Codec[T any]        = appcore.Codec[T]
-	Tx                  = appcore.Tx
-	Conn                = appcore.Conn
-	GuardInput          = appcore.GuardInput
-	FileTransferInput   = appcore.FileTransferInput
-	FileTransferOutcome = appcore.FileTransferOutcome
-	FileTransferResult  = appcore.FileTransferResult
-	RequestObservation    = appcore.RequestObservation
-	ErrorObservation      = appcore.ErrorObservation
-	EligibilityInput      = appcore.EligibilityInput
-	EligibilityDecision   = appcore.EligibilityDecision
-	EntitlementInput      = appcore.EntitlementInput
-	EntitlementDecision   = appcore.EntitlementDecision
-	EntitlementStatus     = appcore.EntitlementStatus
-	VerifiedTeacherInfo   = appcore.VerifiedTeacherInfo
-	CommunityChannelSpec  = appcore.CommunityChannelSpec
-	CommunityLinkedRef    = appcore.CommunityLinkedRef
-	CommunityLinkedCard   = appcore.CommunityLinkedCard
-	FeedbackMailOutbound    = appcore.FeedbackMailOutbound
-	FeedbackEmailAttachment = appcore.FeedbackEmailAttachment
-	FeedbackEmailInbound    = appcore.FeedbackEmailInbound
+	API                           = appcore.API
+	Builder                       = appcore.Builder
+	Config                        = appcore.Config
+	RoutePolicy                   = appcore.RoutePolicy
+	Problem                       = appcore.Problem
+	Principal                     = appcore.Principal
+	Session                       = appcore.Session
+	Scope                         = appcore.Scope
+	AuditEvent                    = appcore.AuditEvent
+	ReasonInput                   = appcore.ReasonInput
+	ReplayOptions                 = appcore.ReplayOptions
+	Codec[T any]                  = appcore.Codec[T]
+	Tx                            = appcore.Tx
+	Conn                          = appcore.Conn
+	GuardInput                    = appcore.GuardInput
+	FileTransferInput             = appcore.FileTransferInput
+	FileTransferOutcome           = appcore.FileTransferOutcome
+	FileTransferResult            = appcore.FileTransferResult
+	RequestObservation            = appcore.RequestObservation
+	ErrorObservation              = appcore.ErrorObservation
+	EligibilityInput              = appcore.EligibilityInput
+	EligibilityDecision           = appcore.EligibilityDecision
+	EntitlementInput              = appcore.EntitlementInput
+	EntitlementDecision           = appcore.EntitlementDecision
+	EntitlementStatus             = appcore.EntitlementStatus
+	VerifiedTeacherInfo           = appcore.VerifiedTeacherInfo
+	CommunityChannelSpec          = appcore.CommunityChannelSpec
+	CommunityLinkedRef            = appcore.CommunityLinkedRef
+	CommunityLinkedCard           = appcore.CommunityLinkedCard
+	FeedbackMailOutbound          = appcore.FeedbackMailOutbound
+	FeedbackEmailAttachment       = appcore.FeedbackEmailAttachment
+	FeedbackEmailInbound          = appcore.FeedbackEmailInbound
 	OverviewCard          = appcore.OverviewCard
 	ContentLifecycleEvent = appcore.ContentLifecycleEvent
-	OpenScopeSpec               = appcore.OpenScopeSpec
-	OpenBearerContext           = appcore.OpenBearerContext
-	AccountCoreSummary          = appcore.AccountCoreSummary
-	NotificationEvent           = appcore.NotificationEvent
-	NotificationParams          = appcore.NotificationParams
-	NotificationTitle           = appcore.NotificationTitle
-	TeacherHomepageField        = appcore.TeacherHomepageField
-	TeacherHomepageSection      = appcore.TeacherHomepageSection
-	TeacherHomepageScrapedImage = appcore.TeacherHomepageScrapedImage
-	TeacherHomepageScrapedMedia = appcore.TeacherHomepageScrapedMedia
+	OpenScopeSpec         = appcore.OpenScopeSpec
+	OpenBearerContext             = appcore.OpenBearerContext
+	AccountCoreSummary            = appcore.AccountCoreSummary
+	NotificationEvent             = appcore.NotificationEvent
+	NotificationParams            = appcore.NotificationParams
+	NotificationTitle             = appcore.NotificationTitle
+	TeacherHomepageField          = appcore.TeacherHomepageField
+	TeacherHomepageSection        = appcore.TeacherHomepageSection
+	TeacherHomepageScrapedImage   = appcore.TeacherHomepageScrapedImage
+	TeacherHomepageScrapedMedia   = appcore.TeacherHomepageScrapedMedia
 	TeacherHomepageScrapedProfile = appcore.TeacherHomepageScrapedProfile
 	TeacherHomepageScrapeRequest  = appcore.TeacherHomepageScrapeRequest
 	TeacherHomepageScrapeResult   = appcore.TeacherHomepageScrapeResult
@@ -169,36 +177,36 @@ type (
 )
 
 type (
-	Extension            = appcore.Extension
-	GuardHook            = appcore.GuardHook
-	FileTransferHook     = appcore.FileTransferHook
-	RequestObserver      = appcore.RequestObserver
-	ErrorObserver        = appcore.ErrorObserver
-	PolicyRegistrar      = appcore.PolicyRegistrar
-	MigrationProvider    = appcore.MigrationProvider
-	GrantProvider        = appcore.GrantProvider
-	WorkerRegistrar      = appcore.WorkerRegistrar
-	PeriodicJobRegistrar = appcore.PeriodicJobRegistrar
-	DevSeeder            = appcore.DevSeeder
-	ConfigValidator      = appcore.ConfigValidator
-	LifecycleRegistrar   = appcore.LifecycleRegistrar
-	ModerationHandler    = appcore.ModerationHandler
-	ClosureCleaner       = appcore.ClosureCleaner
-	ClosureFinalizer     = appcore.ClosureFinalizer
-	SearchProvider         = appcore.SearchProvider
-	CatalogListener        = appcore.CatalogListener
-	EligibilityHook        = appcore.EligibilityHook
-	EntitlementHook        = appcore.EntitlementHook
-	VerifiedTeacherHook    = appcore.VerifiedTeacherHook
-	CommunityExtensionHook = appcore.CommunityExtensionHook
-	FeedbackMailHook       = appcore.FeedbackMailHook
-	OverviewProvider       = appcore.OverviewProvider
-	ContentEventObserver   = appcore.ContentEventObserver
+	Extension                  = appcore.Extension
+	GuardHook                  = appcore.GuardHook
+	FileTransferHook           = appcore.FileTransferHook
+	RequestObserver            = appcore.RequestObserver
+	ErrorObserver              = appcore.ErrorObserver
+	PolicyRegistrar            = appcore.PolicyRegistrar
+	MigrationProvider          = appcore.MigrationProvider
+	GrantProvider              = appcore.GrantProvider
+	WorkerRegistrar            = appcore.WorkerRegistrar
+	PeriodicJobRegistrar       = appcore.PeriodicJobRegistrar
+	DevSeeder                  = appcore.DevSeeder
+	ConfigValidator            = appcore.ConfigValidator
+	LifecycleRegistrar         = appcore.LifecycleRegistrar
+	ModerationHandler          = appcore.ModerationHandler
+	ClosureCleaner             = appcore.ClosureCleaner
+	ClosureFinalizer           = appcore.ClosureFinalizer
+	SearchProvider             = appcore.SearchProvider
+	CatalogListener            = appcore.CatalogListener
+	EligibilityHook            = appcore.EligibilityHook
+	EntitlementHook            = appcore.EntitlementHook
+	VerifiedTeacherHook        = appcore.VerifiedTeacherHook
+	CommunityExtensionHook     = appcore.CommunityExtensionHook
+	FeedbackMailHook           = appcore.FeedbackMailHook
+	OverviewProvider           = appcore.OverviewProvider
 	OpenDataProvider           = appcore.OpenDataProvider
 	AccountActivityReader      = appcore.AccountActivityReader
 	TeacherHomepageScraperHook = appcore.TeacherHomepageScraperHook
 	AcademicEnrollmentSyncer   = appcore.AcademicEnrollmentSyncer
 	StorageReplicaProvider     = appcore.StorageReplicaProvider
+	ContentEventObserver       = appcore.ContentEventObserver
 )
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return appcore.Open(ctx, dsn) }

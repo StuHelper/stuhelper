@@ -1,5 +1,4 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<import src="./inline.wxml"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
@@ -16,7 +15,7 @@
         <text class="muted">{{msg['wiki.' + model.protection]}} · {{model.date}}</text>
         <view class="row">
           <t-button wx:if="{{model.toc.length}}" size="small" theme="primary" data-action="toggleToc" data-open="{{!model.showToc}}" bind:tap="act">{{msg['wiki.toc']}}</t-button>
-          <t-button wx:if="{{model.favoriteReady}}" size="small" data-action="favorite" bind:tap="act">{{model.favorite ? msg['favorites.remove'] : msg['favorites.add']}}</t-button>
+          <t-button wx:if="{{model.favoriteReady && !closing}}" size="small" data-action="favorite" bind:tap="act">{{model.favorite ? msg['favorites.remove'] : msg['favorites.add']}}</t-button>
           <t-button size="small" data-route="wikiEditor" data-code="{{model.code}}" bind:tap="link">{{msg['wiki.edit']}}</t-button>
           <t-button size="small" data-route="wikiHistory" data-code="{{model.code}}" bind:tap="link">{{msg['wiki.history']}}</t-button>
           <t-button size="small" data-action="{{model.history ? 'hideHistory' : 'history'}}" bind:tap="act">{{msg['catalog.byRecent']}}</t-button>
@@ -38,14 +37,18 @@
     <block wx:if="{{model.title}}">
       <text class="title">{{msg['wiki.backlinks']}}</text>
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.title}}" arrow data-kind="wiki" data-code="{{item.short_code}}" bind:tap="link"/>
+      <view wx:if="{{model.extrasError}}" class="row error">
+        <text>{{msg['error.internal']}}</text>
+        <t-button size="small" data-action="extras" bind:tap="act">{{msg['common.retry']}}</t-button>
+      </view>
       <text wx:if="{{model.backlinksReady && !model.items.length}}" class="muted">{{msg['common.empty']}}</text>
       <t-dialog visible="{{model.flag}}" title="{{msg['wiki.report']}}" confirm-btn="{{msg['common.submit']}}" cancel-btn="{{msg['common.cancel']}}" data-action="report" bind:confirm="act" bind:cancel="cancelReport">
         <view slot="content">
           <text>{{model.title}} · {{model.version}}</text>
           <scroll-view scroll-y class="categories">
-            <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+            <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" disabled="{{busy}}" bind:change="change"/>
           </scroll-view>
-          <t-textarea placeholder="{{msg['academic.review.reason']}}" maxlength="{{500}}" value="{{form.reason}}" data-field="reason" bind:change="change"/>
+          <t-textarea placeholder="{{msg['academic.review.reason']}}" maxlength="{{500}}" value="{{form.reason}}" data-field="reason" disabled="{{busy}}" bind:change="change"/>
           <text wx:if="{{error}}" class="error">{{error}}</text>
         </view>
       </t-dialog>

@@ -6,6 +6,7 @@ import { answerConfirm, question } from './confirm'
 <template>
   <ConfirmDialog
     :open="!!question"
+    :confirm-label="question?.confirmLabel"
     :title="question?.message ?? ''"
     @confirm="answerConfirm(true)"
     @cancel="answerConfirm(false)"

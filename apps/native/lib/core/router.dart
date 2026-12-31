@@ -548,7 +548,7 @@ class NativeRouter {
   late final router = GoRouter.routingConfig(
     navigatorKey: rootNavigatorKey,
     routingConfig: config,
-    initialLocation: '/campus',
+    initialLocation: s.awaitingReauthentication ? '/auth' : '/campus',
     overridePlatformDefaultLocation: true,
   );
 
@@ -707,7 +707,11 @@ class NativeRouter {
                       meta.enabled(s) ? 'error.forbidden' : 'notFound.disabled',
                     ),
                     action: TextButton(
-                      onPressed: () => c.go('/campus'),
+                      onPressed: () async {
+                        if (!await Navigator.maybePop(c) && c.mounted) {
+                          c.go('/campus');
+                        }
+                      },
                       child: Text(c.tr('common.goHome')),
                     ),
                   ),
@@ -739,7 +743,11 @@ class NativeRouter {
                 ? IconButton(
                     tooltip: c.tr('common.goHome'),
                     icon: const ShIcon(ShIconName.house),
-                    onPressed: () => c.go('/campus'),
+                    onPressed: () async {
+                      if (!await Navigator.maybePop(c) && c.mounted) {
+                        c.go('/campus');
+                      }
+                    },
                   )
                 : null,
             actions: [
@@ -866,7 +874,7 @@ Future<void> compose(BuildContext c) async {
                   tooltip: c.tr('common.close'),
                   style: IconButton.styleFrom(
                     backgroundColor: c.tokens.surfaceSunken,
-                    minimumSize: const Size.square(28),
+                    minimumSize: const Size.square(44),
                     padding: EdgeInsets.zero,
                   ),
                   icon: const ShIcon(ShIconName.x, size: 17),
@@ -874,60 +882,18 @@ Future<void> compose(BuildContext c) async {
                 ),
               ],
             ),
-            if (c.allowed('editor'))
-              Load(() => s.api.listReviewDrafts(limit: 1), (page, _) {
-                final draft = page.items.firstOrNull;
-                if (draft == null) return const SizedBox.shrink();
-                final available = draft.targetName.trim().isNotEmpty;
-                final contextLabel = draftContext(c, draft);
-                return Material(
-                  color: c.soft,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                    side: BorderSide(color: c.tokens.borderTint, width: .5),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: ShCompactRow(
-                    available
-                        ? c.tr('me.continueEditing')
-                        : c.tr('me.reviewTabs.drafts'),
-                    icon: ShIconName.squarePen,
-                    caption: contextLabel,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          c.tr('mobile.resume'),
-                          style: TextStyle(
-                            color: c.accent,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        ShIcon(
-                          ShIconName.chevronRight,
-                          size: 13,
-                          color: c.accent,
-                        ),
-                      ],
-                    ),
-                    onTap: () => Navigator.pop<_Action>(d, (
-                      route: available ? 'editor' : 'drafts',
-                      label: '',
-                      subtitle: null,
-                      icon: ShIconName.history,
-                      params: !available
-                          ? {'tab': 'drafts'}
-                          : {
-                              'draft': draft.id,
-                              'school': draft.school,
-                              'id': draft.targetId,
-                              'kind': draft.targetKind.value,
-                            },
-                    )),
-                  ),
-                );
-              }),
+            if (c.allowed('drafts'))
+              ShCompactRow(
+                c.tr('me.reviewTabs.drafts'),
+                icon: ShIconName.squarePen,
+                onTap: () => Navigator.pop<_Action>(d, (
+                  route: 'drafts',
+                  label: '',
+                  subtitle: null,
+                  icon: ShIconName.history,
+                  params: {'tab': 'drafts'},
+                )),
+              ),
             const SizedBox(height: 14),
             ShPairs([
               for (final a in actions)
@@ -962,7 +928,7 @@ Future<void> compose(BuildContext c) async {
                                 style: Theme.of(c).textTheme.bodySmall
                                     ?.copyWith(
                                       fontSize: 11.5,
-                                      color: c.tokens.label3,
+                                      color: c.tokens.label2,
                                     ),
                               ),
                           ],
@@ -1031,7 +997,7 @@ class _DockState extends State<_Dock> {
         final active = shell.currentIndex == i;
         final color = active
             ? (c.dark ? Colors.white : c.tokens.label)
-            : c.tokens.label3;
+            : c.tokens.label2;
         final icon = ShIcon(icons[i], filled: active, color: color, size: 20);
         return Expanded(
           child: Semantics(

@@ -14,6 +14,7 @@ import {
   Table,
   Tag,
 } from 'ant-design-vue'
+import { isConflict } from '../../shared/editing'
 import { useRoles, type Role } from './api'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
@@ -21,7 +22,11 @@ import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
 import { useErrorText, useRuntime, errorCode } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { covers, schoolScope } from '../../shared/scope'
-const { t } = useI18n()
+const { t, te } = useI18n()
+function permissionLabel(permission: string) {
+  const key = 'permission.' + permission
+  return te(key) ? t(key) : t('roles.permissions') + ' (?) · ' + permission
+}
 const { principal } = useRuntime()
 const { list, save } = useRoles()
 const { data, error, refetch } = list
@@ -45,13 +50,13 @@ const reason = ref('')
 function edit(role?: Role, remove = false) {
   draft.value = role
     ? { ...role, permissions: [...(role.permissions ?? [])] }
-    : { code: '', permissions: [], is_system: false, reserved: false, id: '' }
+    : { code: '', permissions: [], is_system: false, reserved: false, id: '', revision: 0 }
   deleting.value = remove
   reason.value = ''
   save.reset()
 }
 const columns = computed(() => [
-  { key: 'name', title: t('page.access.role') },
+  { key: 'name', title: t('page.access.role'), width: 180 },
   { key: 'capabilities', title: t('roles.permissions') },
   ...(manage.value ? [{ key: 'action', title: t('page.common.operation'), width: 110, fixed: 'right' as const }] : []),
 ])
@@ -62,6 +67,9 @@ function submit() {
     {
       onSuccess: () => {
         draft.value = undefined
+      },
+      onError(err) {
+        if (isConflict(err)) void refetch()
       },
     },
   )
@@ -90,7 +98,7 @@ const errorText = useErrorText()
           :pagination="false"
           row-key="id"
           size="small"
-          :scroll="{ x: 'max-content' }"
+          :scroll="{ x: 640 }"
           :custom-row="(row: Role) => ({ class: 'role-row', 'data-testid': row.code })"
         >
           <template #bodyCell="{ column, record }">
@@ -98,13 +106,13 @@ const errorText = useErrorText()
               ><b>{{ record.code }}</b>
               <Tag v-if="record.is_system" color="blue">{{ t('roles.system') }}</Tag></template
             >
-            <div v-else-if="column.key === 'capabilities'" class="flex max-w-[min(52vw,60rem)] flex-wrap gap-y-1">
+            <div v-else-if="column.key === 'capabilities'" class="flex min-w-0 flex-wrap gap-y-1">
               <Tag
                 v-for="permission in record.permissions"
                 :key="permission"
                 class="max-w-full whitespace-normal! [overflow-wrap:anywhere]"
                 :title="permission"
-                >{{ t('permission.' + permission) }}</Tag
+                >{{ permissionLabel(permission) }}</Tag
               >
             </div>
             <div
@@ -154,7 +162,7 @@ const errorText = useErrorText()
             :virtual="false"
             option-filter-prop="label"
             :options="
-              options.map((value) => ({ value, label: t('permission.' + value), title: value }))
+              options.map((value) => ({ value, label: permissionLabel(value), title: value }))
             "
             @change="draft.permissions = $event as string[]"
             @keydown.esc="stopExpandedSelectEscape"

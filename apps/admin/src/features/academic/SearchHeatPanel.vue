@@ -10,6 +10,8 @@ import {
   useScopedMutation,
   useScopedQuery,
 } from '@stuhelper/vue-core'
+import type { components } from '@stuhelper/client-core'
+import { isConflict } from '../../shared/editing'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 
@@ -50,13 +52,22 @@ watch(
   { immediate: true },
 )
 
-const save = useScopedMutation<void>(async (http) => {
-  const cur = query.data.value
-  if (!cur) return
-  const epoch = sessionEpoch.value
-  await http.api().PUT('/api/v1/admin/search/heat-weights', {
-    body: {
-      expected_revision: cur.revision,
+const save = useScopedMutation<components['schemas']['UpdateSearchHeatWeightsRequest']>(
+  async (http, body) => {
+    const epoch = sessionEpoch.value
+    await http.api().PUT('/api/v1/admin/search/heat-weights', { body })
+    reason.value = ''
+    await client.invalidateQueries({ queryKey: ['admin-search-heat', epoch] })
+    saved.value = true
+  },
+)
+
+function submit() {
+  if (!query.data.value || save.isPending.value) return
+  saved.value = false
+  save.mutate(
+    {
+      expected_revision: query.data.value.revision,
       view_weight: viewWeight.value,
       favorite_weight: favoriteWeight.value,
       review_weight: reviewWeight.value,
@@ -65,11 +76,13 @@ const save = useScopedMutation<void>(async (http) => {
       min_samples: minSamples.value,
       reason: reason.value.trim() || undefined,
     },
-  })
-  saved.value = true
-  reason.value = ''
-  await client.invalidateQueries({ queryKey: ['admin-search-heat', epoch] })
-})
+    {
+      onError(err) {
+        if (isConflict(err)) void query.refetch()
+      },
+    },
+  )
+}
 </script>
 
 <template>
@@ -79,7 +92,12 @@ const save = useScopedMutation<void>(async (http) => {
       :error="query.error.value ? errorCode(query.error.value) : ''"
       @retry="query.refetch()"
     >
-      <Form v-if="query.data.value" layout="vertical" @submit.prevent="save.mutate()">
+      <Form
+        v-if="query.data.value"
+        layout="vertical"
+        :disabled="save.isPending.value"
+        @submit.prevent="submit"
+      >
         <Space wrap>
           <FormItem :label="t('catalog.heatWeights.view')">
             <InputNumber v-model:value="viewWeight" :min="0" :max="1000" :step="0.5" />

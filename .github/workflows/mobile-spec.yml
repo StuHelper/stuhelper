@@ -30,7 +30,13 @@ on:
       - '.cargo/config.toml'
       - 'scripts/build-core-wasm*'
       - 'scripts/check-rust-core.mjs'
-      - '.github/workflows/rust-mobile-artifacts.yml'
+      - '.github/workflows/**'
+      - '**/package.json'
+      - '**/pubspec.yaml'
+      - 'pnpm-workspace.yaml'
+      - '**/vite.config.*'
+      - '**/vitest.config.*'
+      - '**/tsconfig*.json'
       - 'apps/native/test/delivery_test.dart'
       - 'apps/native/test/platform_bridge_test.dart'
       - 'apps/native/test/push_lifecycle_test.dart'
@@ -46,6 +52,7 @@ on:
       - 'backend/pkg/app/push_test.go'
       - 'backend/pkg/app/resources_test.go'
       - 'scripts/check-mobile-spec*'
+      - 'scripts/open-core.test.mjs'
       - 'scripts/check-miniprogram.mjs'
       - 'apps/miniprogram/src/runtime/scroll-host.test.ts'
       - 'apps/native/test/rust_core_ffi_test.dart'
@@ -58,8 +65,6 @@ on:
       - 'scripts/generate-client.mjs'
       - 'scripts/prepare-flutter-api.mjs'
       - 'scripts/sync-flutter-l10n.mjs'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/mobile-spec.yml'
   pull_request:
     branches: [develop, main]
     paths:
@@ -90,7 +95,13 @@ on:
       - '.cargo/config.toml'
       - 'scripts/build-core-wasm*'
       - 'scripts/check-rust-core.mjs'
-      - '.github/workflows/rust-mobile-artifacts.yml'
+      - '.github/workflows/**'
+      - '**/package.json'
+      - '**/pubspec.yaml'
+      - 'pnpm-workspace.yaml'
+      - '**/vite.config.*'
+      - '**/vitest.config.*'
+      - '**/tsconfig*.json'
       - 'apps/native/test/delivery_test.dart'
       - 'apps/native/test/platform_bridge_test.dart'
       - 'apps/native/test/push_lifecycle_test.dart'
@@ -106,6 +117,7 @@ on:
       - 'backend/pkg/app/push_test.go'
       - 'backend/pkg/app/resources_test.go'
       - 'scripts/check-mobile-spec*'
+      - 'scripts/open-core.test.mjs'
       - 'scripts/check-miniprogram.mjs'
       - 'apps/miniprogram/src/runtime/scroll-host.test.ts'
       - 'apps/native/test/rust_core_ffi_test.dart'
@@ -118,8 +130,6 @@ on:
       - 'scripts/generate-client.mjs'
       - 'scripts/prepare-flutter-api.mjs'
       - 'scripts/sync-flutter-l10n.mjs'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/mobile-spec.yml'
   workflow_dispatch:
 
 concurrency:
@@ -135,11 +145,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Verify mobile docs, specs and Open-Core boundaries
-        run: make check-mobile-spec
+        run: |
+          make check-mobile-spec
+          node --test scripts/open-core.test.mjs

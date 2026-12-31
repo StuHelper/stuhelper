@@ -34,35 +34,35 @@ import (
 type Operation = huma.Operation
 
 type API struct {
-	registrationErr  error
-	specs            map[string]ModerationKindSpec
-	handlers         map[string]*registeredHandler
-	river            *river.Client[pgx.Tx]
-	huma             huma.API
-	adapter          *policyAdapter
-	cfg              Config
-	auth             auth.Service
-	loginLimits      auth.LoginLimits
-	store            *Store
-	guards              []GuardHook
-	fileTransformers    []FileTransferHook
-	lifecycleHooks      []LifecycleRegistrar
-	requestObservers    []RequestObserver
-	errorObservers      []ErrorObserver
-	eligibilityHooks    []EligibilityHook
-	entitlementHook     EntitlementHook
-	verifiedTeacherHook VerifiedTeacherHook
-	teacherReplyProvider TeacherReplyCapabilityProvider
-	profileFactsProvider PublicProfileFactsProvider
-	attachmentReader     FeedbackAttachmentReader
-	profileAvatarStore   func(context.Context, *API, string, string, []byte) (string, error)
-	communityExtensions []CommunityExtensionHook
-	communityChannels   map[string]CommunityChannelSpec
-	communityLinkKinds  map[string]CommunityExtensionHook
-	feedbackMailHook    FeedbackMailHook
-	feedbackIngester    func(context.Context, *API, FeedbackEmailInbound) (string, bool, error)
-	overviewProviders   []OverviewProvider
-	contentObservers    []ContentEventObserver
+	registrationErr                 error
+	specs                           map[string]ModerationKindSpec
+	handlers                        map[string]*registeredHandler
+	river                           *river.Client[pgx.Tx]
+	huma                            huma.API
+	adapter                         *policyAdapter
+	cfg                             Config
+	auth                            auth.Service
+	loginLimits                     auth.LoginLimits
+	store                           *Store
+	guards                          []GuardHook
+	fileTransformers                []FileTransferHook
+	lifecycleHooks                  []LifecycleRegistrar
+	requestObservers                []RequestObserver
+	errorObservers                  []ErrorObserver
+	eligibilityHooks                []EligibilityHook
+	entitlementHook                 EntitlementHook
+	verifiedTeacherHook             VerifiedTeacherHook
+	teacherReplyProvider            TeacherReplyCapabilityProvider
+	profileFactsProvider            PublicProfileFactsProvider
+	attachmentReader                FeedbackAttachmentReader
+	profileAvatarStore              func(context.Context, *API, string, string, []byte) (string, error)
+	communityExtensions             []CommunityExtensionHook
+	communityChannels               map[string]CommunityChannelSpec
+	communityLinkKinds              map[string]CommunityExtensionHook
+	feedbackMailHook                FeedbackMailHook
+	feedbackIngester                func(context.Context, *API, FeedbackEmailInbound) (string, bool, error)
+	overviewProviders               []OverviewProvider
+	contentObservers                []ContentEventObserver
 	openDataProviders               []OpenDataProvider
 	openDataScopes                  map[string]OpenScopeSpec
 	teacherHomepageScrapers         map[string]TeacherHomepageScraperHook
@@ -124,9 +124,9 @@ func methodOverrideMiddleware(next http.Handler) http.Handler {
 
 func NewAPI(c Config) *API {
 	a := &API{
-		cfg:                c,
-		specs:              map[string]ModerationKindSpec{},
-		handlers:           map[string]*registeredHandler{},
+		cfg:                     c,
+		specs:                   map[string]ModerationKindSpec{},
+		handlers:                map[string]*registeredHandler{},
 		communityChannels:       map[string]CommunityChannelSpec{},
 		communityLinkKinds:      map[string]CommunityExtensionHook{},
 		openDataScopes:          map[string]OpenScopeSpec{},
@@ -205,6 +205,9 @@ func Register[I, O any](a *API, op huma.Operation, p RoutePolicy, fn func(contex
 			if problem := a.CheckEligibilityScope(ctx, school); problem != nil {
 				return nil, problem
 			}
+			if memo := RequestMemo(ctx); memo != nil {
+				memo.Store(resolvedSchoolKey{}, school)
+			}
 		}
 		out, err := fn(ctx, input)
 		if err != nil {
@@ -252,6 +255,16 @@ func (d *policyAdapter) Handle(op *huma.Operation, next func(huma.Context)) {
 func (p RoutePolicy) valid() bool {
 	if p.EligibilityAction != "" && (p.Auth != Member || p.Consent != Required || len(p.EligibilityAction) > 64 || !eligibilityActionPattern.MatchString(p.EligibilityAction)) {
 		return false
+	}
+	if p.EligibilityBypass != nil {
+		if p.EligibilityAction == "" || len(p.EligibilityBypass.Permissions) == 0 {
+			return false
+		}
+		for _, permission := range p.EligibilityBypass.Permissions {
+			if strings.TrimSpace(permission) == "" {
+				return false
+			}
+		}
 	}
 	if p.Auth == Public && p.Consent == Required {
 		return false
@@ -472,10 +485,44 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 			return s, school, Invalid()
 		}
 		if problem := a.CheckEligibility(r.Context(), EligibilityInput{Action: p.EligibilityAction, School: school, Principal: s.Principal, Operation: op.OperationID}); problem != nil {
-			return s, school, problem
+			if problem.Code != "eligibility_required" {
+				return s, school, problem
+			}
+			bypassed, err := a.allowsEligibilityBypass(r.Context(), &s, p.EligibilityBypass, school)
+			if err != nil {
+				return s, school, authReadError(r.Context(), "permissions", err)
+			}
+			if !bypassed {
+				return s, school, problem
+			}
 		}
 	}
 	return s, school, nil
+}
+
+func grantsAllowEligibilityBypass(grants []Grant, bypass *EligibilityBypass, school string) bool {
+	if bypass == nil || len(bypass.Permissions) == 0 {
+		return false
+	}
+	for _, g := range grants {
+		if !slices.Contains(bypass.Permissions, g.Permission) {
+			continue
+		}
+		if (g.School == "*" || g.School == school) && (bypass.Module == "" || g.Module == "*" || g.Module == bypass.Module) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *API) allowsEligibilityBypass(ctx context.Context, s *Session, bypass *EligibilityBypass, school string) (bool, error) {
+	if bypass == nil || len(bypass.Permissions) == 0 || a.store == nil {
+		return false, nil
+	}
+	if err := s.loadGrants(ctx, a); err != nil {
+		return false, err
+	}
+	return grantsAllowEligibilityBypass(s.Grants, bypass, school), nil
 }
 
 type noStoreWriter struct {
@@ -567,6 +614,10 @@ func (a *API) dispatch(w http.ResponseWriter, r *http.Request, hctx huma.Context
 		hash := sha256.New()
 		if p.Cache == CachePrivateETag {
 			school := resolvedSchool
+			if memo := RequestMemo(ctx); school == "" && memo != nil {
+				resolved, _ := memo.Load(resolvedSchoolKey{})
+				school, _ = resolved.(string)
+			}
 			if school == "" {
 				school = r.URL.Query().Get("school")
 			}
@@ -598,6 +649,7 @@ func (a *API) Queries() *sqlc.Queries { return a.store.queries }
 func (a *API) Huma() huma.API         { return a.huma }
 
 type requestInfoKey struct{}
+type resolvedSchoolKey struct{}
 type requestMetadata struct {
 	id, ip, locale, method string
 	req                    *http.Request
@@ -758,17 +810,13 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	}
 	var current *FileTransferResult
 	var callbacks []func(context.Context, FileTransferOutcome)
-	var pageTransforms []func(context.Context, []byte) ([]byte, error)
 	curIn := in
 	curIn.DeliveryPurpose = DeliveryExplicitExport
-	if in.Inline {
-		curIn.DeliveryPurpose = DeliveryMemoryOnly
-	}
 	if in.DeliveryPurpose != "" {
 		curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(in.DeliveryPurpose)
 	}
 	abortPrevious := func() {
-		if current != nil && current.Body != nil {
+		if current != nil {
 			_ = current.Body.Close()
 		}
 		for _, fn := range callbacks {
@@ -777,7 +825,7 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	}
 	for _, h := range a.fileTransformers {
 		nextOpen := open
-		if current != nil && current.Body != nil {
+		if current != nil {
 			prev := current.Body
 			nextOpen = func() (io.ReadCloser, error) {
 				if _, err := prev.Seek(0, io.SeekStart); err != nil {
@@ -797,26 +845,18 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 		if res != nil && res.OnFinish != nil {
 			callbacks = append(callbacks, res.OnFinish)
 		}
-		if res == nil || res.Size < 0 || (in.PDFPage <= 0 && (res.Body == nil || res.TransformPage != nil)) {
+		if res == nil || res.Body == nil || res.Size < 0 {
 			if res != nil && res.Body != nil {
 				_ = res.Body.Close()
 			}
 			abortPrevious()
 			return nil, false, errors.New("invalid file transfer result")
 		}
-		if current == nil {
-			current = &FileTransferResult{Size: in.Size}
+		if current != nil {
+			_ = current.Body.Close()
 		}
-		if res.Body != nil {
-			if current.Body != nil {
-				_ = current.Body.Close()
-			}
-			current.Body, current.Size = res.Body, res.Size
-			curIn.Size = res.Size
-		}
-		if res.TransformPage != nil {
-			pageTransforms = append(pageTransforms, res.TransformPage)
-		}
+		current = &FileTransferResult{Body: res.Body, Size: res.Size}
+		curIn.Size = res.Size
 		if res.DeliveryPurpose != "" {
 			curIn.DeliveryPurpose = curIn.DeliveryPurpose.Tighten(res.DeliveryPurpose)
 		}
@@ -825,31 +865,9 @@ func (a *API) TransformFile(ctx context.Context, in FileTransferInput, open func
 	if current == nil {
 		return nil, false, nil
 	}
-	if current.Body != nil {
-		if _, err := current.Body.Seek(0, io.SeekStart); err != nil {
-			abortPrevious()
-			return nil, false, err
-		}
-	}
-	if len(pageTransforms) > 0 {
-		current.TransformPage = func(ctx context.Context, png []byte) ([]byte, error) {
-			for _, transform := range pageTransforms {
-				next, err := transform(ctx, png)
-				if err == nil && len(next) == 0 {
-					err = errors.New("empty transformed page")
-				}
-				if err != nil {
-					clear(png)
-					clear(next)
-					return nil, err
-				}
-				if len(png) > 0 && &next[0] != &png[0] {
-					clear(png)
-				}
-				png = next
-			}
-			return png, nil
-		}
+	if _, err := current.Body.Seek(0, io.SeekStart); err != nil {
+		abortPrevious()
+		return nil, false, err
 	}
 	if len(callbacks) > 1 {
 		fns := callbacks

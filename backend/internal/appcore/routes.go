@@ -126,6 +126,14 @@ func (*PolicyExtension) Register(a *API) {
 	read := AdminPolicy("platform.policies.read", ScopeScoped)
 	read.Cache = CachePrivateETag
 	Register(a, op("GET", "/api/v1/admin/policies", "policies"), read, func(ctx context.Context, in *policiesInput) (*output[[]Policy], error) {
+		if in.School != "" {
+			if !ValidSchoolSlug(in.School) {
+				return nil, Invalid()
+			}
+			if _, err := a.Queries().LockSchoolShare(ctx, in.School); err != nil {
+				return nil, ResourceError(err)
+			}
+		}
 		items, err := a.store.Snapshot(ctx, in.School)
 		if !CurrentSession(ctx).Allows(read.Permission, GlobalScope) {
 			items = slices.DeleteFunc(items, func(p Policy) bool { return !p.School })

@@ -1,11 +1,20 @@
 import { HttpError } from '@stuhelper/client-core'
-import { computed, ref } from 'vue'
-import { useReviewAPI, type Review, type Schema } from './api'
+import { computed, ref, watch } from 'vue'
+import { useLeaveGuard } from '../../shared/composables/leave'
+import { askConfirm } from '../../shared/ui/confirm'
+import { useReviewAPI, levels, type Grade, type AssessmentMethod, type Review, type Schema } from './api'
 import { errorCode, useScopedMutation } from '@stuhelper/vue-core'
 import { useNow } from '../../shared/composables/clock'
 import type { ViolationCategory } from '../moderation/categories'
 import { useModerationReason } from '../moderation/reason'
 import { useI18n } from 'vue-i18n'
+
+export function reviewCourseFields(grade: Grade | undefined, assessment: AssessmentMethod | ''): Schema['EditReview'] {
+  return {
+    ...(grade ? { grade } : { clear_grade: true }),
+    ...(assessment ? { assessment_method: assessment } : { clear_assessment: true }),
+  }
+}
 
 export function useReviewActions(
   props: { review: Review },
@@ -42,9 +51,10 @@ export function useReviewActions(
         if (body.action.startsWith('request') || body.action === 'appeal')
           success.value = t('academic.review.requestSent')
       } else {
-        updated(await api.edit(review.short_code, body))
+        const saved = await api.edit(review.short_code, body)
+        updated(saved)
       }
-      panel.value = ''
+      if (!('action' in body) || body.action !== 'append') resetPanel()
       confirming.value = false
       await api.invalidate(!('action' in body) || body.action === 'withdraw' || body.action === 'republish')
     },
@@ -68,6 +78,16 @@ export function useReviewActions(
   const { reason, reasonText, reasonTooLong, reasonCounter, reasonCounterId } = useModerationReason()
   const category = ref<ViolationCategory | ''>('')
   const proposed = ref('')
+  const title = ref('')
+  const grade = ref<Grade>()
+  const gradeIncomplete = ref(false)
+  const assessment = ref<AssessmentMethod | ''>('')
+  const ratings = ref<number[]>([])
+  const signed = ref(false)
+  const base = ref<Pick<Review, 'id' | 'revision'>>()
+  let initial = ''
+  const snapshot = () => JSON.stringify([proposed.value, title.value, grade.value, assessment.value, ratings.value, signed.value])
+  const panelDirty = computed(() => !!base.value && (snapshot() !== initial || !!reason.value || !!category.value || gradeIncomplete.value))
   const appendBody = ref('')
   const success = ref('')
 
@@ -89,6 +109,7 @@ export function useReviewActions(
     return t('academic.review.editWindowRemaining', { time: `${mins}:${secs}` })
   })
   function act(action: Schema['ReviewAction']) {
+    if (action.action === 'republish' && !props.review.can_republish) return
     success.value = ''
     write.mutate({ ...action, expected_revision: props.review.revision })
   }
@@ -96,28 +117,67 @@ export function useReviewActions(
     act({ action: 'withdraw' })
   }
 
-  function openPanel(next: Panel) {
-    panel.value = panel.value === next ? '' : next
-    reason.value = ''
-    category.value = ''
+  const expired = computed(() => props.review.state === 'published' && !remainingSeconds.value)
+  watch(expired, (elapsed) => {
+    if (elapsed && panel.value === 'edit') panel.value = 'edit_request'
+  })
+  useLeaveGuard(() => panelDirty.value || appendBody.value || write.isPending.value ? t('common.leaveUnsaved') : '', {
+    query: ['tab', 'term', 'teacher', 'course', 'sort', 'review', 'reply', 'write', 'school'],
+  })
+  function resetPanel() {
+    panel.value = ''
+    base.value = undefined
+    reason.value = category.value = ''
+    gradeIncomplete.value = false
+  }
+  async function openPanel(next: Panel) {
+    if (locked.value || (next && next === panel.value)) return
+    if (panelDirty.value && !await askConfirm(t('common.leaveUnsaved'))) return
+    resetPanel()
     write.reset()
-    proposed.value = next === 'edit' || next === 'edit_request' ? props.review.body : ''
+    if (!next) return
+    const review = props.review
+    base.value = { id: review.id, revision: review.revision }
+    panel.value = next
+    proposed.value = review.body
+    title.value = review.title
+    grade.value = review.grade
+    assessment.value = review.assessment_method ?? ''
+    ratings.value = levels(review.ratings)
+    signed.value = review.signed
+    initial = snapshot()
     success.value = ''
   }
 
-  function submitTask() {
+  function submitTask(republish = false) {
     const kind = panel.value
-    if (!kind) return
+    const review = props.review
+    if (!kind || locked.value || !base.value || review.id !== base.value.id) return
     if (kind === 'edit') {
-      if (!proposed.value.trim()) return
-      if (props.review.state === 'withdrawn')
-        act({ action: 'save_withdrawn', input: { body: proposed.value } })
-      else
-        write.mutate({ body: proposed.value, expected_revision: props.review.revision })
+      if (!proposed.value.trim() || gradeIncomplete.value) return
+      if (expired.value) {
+        panel.value = 'edit_request'
+        return
+      }
+      const [recommendation, quality, difficulty, workload, grading] = ratings.value
+      const input: Schema['EditReview'] = {
+        body: proposed.value,
+        ...(review.kind !== 'reply' && { title: title.value }),
+        ...(!review.teacher_reply && { signed: signed.value }),
+        ...(review.kind === 'course' && reviewCourseFields(grade.value, assessment.value)),
+        ...(review.kind === 'course' && ratings.value.every(Boolean) && {
+          ratings: { recommendation: recommendation!, quality: quality!, difficulty: difficulty!, workload: workload!, grading: grading! },
+        }),
+      }
+      const expected_revision = base.value.revision
+      if (review.state === 'withdrawn') {
+        if (review.can_republish) write.mutate({ action: republish ? 'republish' : 'save_withdrawn', input, expected_revision })
+      } else write.mutate({ ...input, expected_revision })
       return
     }
     if (!reasonText.value || reasonTooLong.value || (kind === 'report' && !category.value)) return
-    act({
+    write.mutate({
+      expected_revision: base.value.revision,
       action:
         kind === 'edit_request' ? 'request_edit' : kind === 'delete_request' ? 'request_delete' : kind,
       reason: reasonText.value,
@@ -138,7 +198,7 @@ export function useReviewActions(
     reasonCounter,
     reasonCounterId,
     category,
-    proposed,
+    proposed, title, grade, assessment, gradeIncomplete, ratings, signed,
     appendBody,
     success,
     locked,

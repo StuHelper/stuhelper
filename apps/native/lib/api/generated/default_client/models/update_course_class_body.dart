@@ -22,11 +22,10 @@ class UpdateCourseClassBody {
   factory UpdateCourseClassBody.fromJson(Map<String, Object?> json) =>
       _$UpdateCourseClassBodyFromJson(json);
 
-  @JsonKey(name: "campus_id", disallowNullValue: true, includeIfNull: false)
+  @JsonKey(name: "campus_id", includeIfNull: false)
   final String? campusId;
 
   @JsonKey(
-    disallowNullValue: true,
     includeIfNull: false,
     fromJson: UpdateCourseClassBody._read_capacity,
     toJson: UpdateCourseClassBody._write_capacity,

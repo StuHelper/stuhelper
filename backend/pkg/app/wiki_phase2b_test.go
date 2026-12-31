@@ -55,6 +55,7 @@ func TestWiki2bReservedRoles(t *testing.T) {
 	} {
 		roleBody := fmt.Sprintf(`{"code":%q,"permissions":["wiki.manage"]}`, code)
 		a.do("POST", "admin/roles", roleBody, 403)
+		roleBody = fmt.Sprintf(`{"expected_revision":1,"code":%q,"permissions":["wiki.manage"]}`, code)
 		a.do("PUT", "admin/roles/"+regular, roleBody, 403)
 		roles := decode[[]sqlc.RolesRow](t, a.do("GET", "admin/roles", "", 200))
 		idx := slices.IndexFunc(roles, func(r sqlc.RolesRow) bool { return r.Code == code })
@@ -63,8 +64,8 @@ func TestWiki2bReservedRoles(t *testing.T) {
 		}
 		role := roles[idx]
 		a.do("PUT", "admin/roles/"+role.ID, roleBody, 403)
-		a.do("PUT", "admin/roles/"+role.ID, `{"code":"renamed","permissions":["wiki.delegate"]}`, 403)
-		a.do("DELETE", "admin/roles/"+role.ID, "", 403)
+		a.do("PUT", "admin/roles/"+role.ID, `{"expected_revision":1,"code":"renamed","permissions":["wiki.delegate"]}`, 403)
+		a.do("DELETE", "admin/roles/"+role.ID, `{"expected_revision":1}`, 403)
 		binding := a.grant("member", role.ID, wikiScope("east", "main", "wiki."+f.rootPage.Section.ID))
 		a.do("DELETE", "admin/bindings/"+binding, "", 204)
 	}

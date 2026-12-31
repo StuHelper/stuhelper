@@ -21,10 +21,10 @@ class UpdateTermCourseBody {
   factory UpdateTermCourseBody.fromJson(Map<String, Object?> json) =>
       _$UpdateTermCourseBodyFromJson(json);
 
-  @JsonKey(name: "category_id", disallowNullValue: true, includeIfNull: false)
+  @JsonKey(name: "category_id", includeIfNull: false)
   final String? categoryId;
 
-  @JsonKey(name: "department_id", disallowNullValue: true, includeIfNull: false)
+  @JsonKey(name: "department_id", includeIfNull: false)
   final String? departmentId;
 
   @JsonKey(
@@ -39,7 +39,7 @@ class UpdateTermCourseBody {
   @JsonKey(name: "external_ref", disallowNullValue: true, includeIfNull: false)
   final String? externalRef;
 
-  @JsonKey(name: "nature_id", disallowNullValue: true, includeIfNull: false)
+  @JsonKey(name: "nature_id", includeIfNull: false)
   final String? natureId;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)

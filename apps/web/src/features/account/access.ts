@@ -11,7 +11,7 @@ function createAccess() {
   const router = useRouter()
   const session = useSession()
   const navigation = useNavigation()
-  const { extensions } = useRuntime()
+  const { extensions, sessionEpoch } = useRuntime()
   const signInOptions = computed(() =>
     extensions.flatMap(({ id, signIn }) =>
       signIn && (!signIn.capability || navigation.data.value?.enabled?.includes(signIn.capability))
@@ -21,9 +21,9 @@ function createAccess() {
   )
   const { principal, login } = session
   const { localAuth, oidc } = navigation
-  const recent = ref<{ path: string; title: string; kind: 'course' | 'teacher' }[]>([])
+  const recent = ref<{ path: string; school: string; title: string; kind: 'course' | 'teacher' }[]>([])
   watch(
-    () => principal.value?.id,
+    [() => principal.value?.id, sessionEpoch],
     () => {
       recent.value = []
       answerConfirm(false)

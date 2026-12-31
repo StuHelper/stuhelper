@@ -6,7 +6,12 @@ part 'closure_status.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ClosureStatus {
-  const ClosureStatus({this.closureEffectiveAt, this.closureRequestedAt, required this.status});
+  const ClosureStatus({
+    this.closureEffectiveAt,
+    this.closureRequestedAt,
+    required this.coolingDays,
+    required this.status,
+  });
 
   factory ClosureStatus.fromJson(Map<String, Object?> json) => _$ClosureStatusFromJson(json);
 
@@ -28,6 +33,15 @@ class ClosureStatus {
   )
   final DateTime? closureRequestedAt;
 
+  @JsonKey(
+    name: "cooling_days",
+    required: true,
+    disallowNullValue: true,
+    fromJson: ClosureStatus._read_coolingDays,
+    toJson: ClosureStatus._write_coolingDays,
+  )
+  final int coolingDays;
+
   @JsonKey(required: true, disallowNullValue: true)
   final String status;
 
@@ -41,5 +55,19 @@ class ClosureStatus {
 
   static Object? _write_closureRequestedAt(DateTime? value) => value?.toUtc().toIso8601String();
 
+  static int _read_coolingDays(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_coolingDays(int value) => value;
+
   Map<String, Object?> toJson() => _$ClosureStatusToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

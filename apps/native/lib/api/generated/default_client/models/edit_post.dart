@@ -2,7 +2,7 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
-import 'mutual_aid.dart';
+import 'mutual_aid_input.dart';
 
 part 'edit_post.g.dart';
 
@@ -47,7 +47,7 @@ class EditPost {
   final List<String>? mediaAssetIds;
 
   @JsonKey(name: "mutual_aid", disallowNullValue: true, includeIfNull: false)
-  final MutualAid? mutualAid;
+  final MutualAidInput? mutualAid;
 
   @JsonKey(includeIfNull: false)
   final List<String>? tags;

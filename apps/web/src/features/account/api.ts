@@ -1,6 +1,26 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import { HttpError, type components, type HttpClient } from '@stuhelper/client-core'
 import { errorKey, useRuntime, useScopedQuery, useScopedMutation } from '@stuhelper/vue-core'
+
+const preferredSchoolByClient = new WeakMap<
+  object,
+  ShallowRef<{ epoch: number; slug: string } | undefined>
+>()
+function preferredSchoolStore(client: object) {
+  let store = preferredSchoolByClient.get(client)
+  if (!store) {
+    store = shallowRef<{ epoch: number; slug: string } | undefined>()
+    preferredSchoolByClient.set(client, store)
+  }
+  return store
+}
+export function useKnownPreferredSchool() {
+  const { client, sessionEpoch } = useRuntime()
+  const store = preferredSchoolStore(client)
+  return computed(() =>
+    store.value?.epoch === sessionEpoch.value ? store.value.slug : undefined,
+  )
+}
 
 export function useTerms() {
   return useScopedQuery('terms', async (api) => (await api().GET('/api/v1/auth/consents')).data!)
@@ -12,12 +32,19 @@ export function useConsent() {
   const activeSignature = ref('')
   const checked = ref(false)
   const documents = computed(() => data.value?.documents ?? [])
+  const pendingDocuments = computed(() => documents.value.filter((d) => !d.accepted))
+  const allAccepted = computed(
+    () => documents.value.length > 0 && pendingDocuments.value.length === 0,
+  )
   const activeVersion = computed(() => data.value?.version ?? '')
   watch(
     data,
     (terms) => {
-      const sig = terms?.documents?.map((d) => `${d.document_key}:${d.version}`).join('|') ?? ''
-      if (!sig || sig === activeSignature.value) return
+      const sig =
+        terms?.documents
+          ?.map((d) => `${d.document_key}:${d.version}:${d.digest}:${d.accepted ? '1' : '0'}`)
+          .join('|') ?? ''
+      if (sig === activeSignature.value) return
       activeSignature.value = sig
       checked.value = false
     },
@@ -37,17 +64,22 @@ export function useConsent() {
     },
   )
   function submit() {
-    if (!checked.value || !documents.value.length || accept.isPending.value) return
-    const pending = documents.value
-      .filter((d) => !d.accepted)
-      .map((d) => ({ document_key: d.document_key, version: d.version }))
-    const payload =
-      pending.length > 0
-        ? pending
-        : documents.value.map((d) => ({ document_key: d.document_key, version: d.version }))
-    accept.mutate(payload)
+    if (!checked.value || !pendingDocuments.value.length || accept.isPending.value) return
+    accept.mutate(
+      pendingDocuments.value.map((d) => ({ document_key: d.document_key, version: d.version })),
+    )
   }
-  return { activeVersion, documents, checked, error, accept, submit, refetch }
+  return {
+    activeVersion,
+    documents,
+    pendingDocuments,
+    allAccepted,
+    checked,
+    error,
+    accept,
+    submit,
+    refetch,
+  }
 }
 
 export function usePublicProfile(username: () => string) {
@@ -61,7 +93,23 @@ export function usePublicProfile(username: () => string) {
 }
 
 export function useProfile() {
-  return useScopedQuery('profile', async (api) => (await api().GET('/api/v1/profile/me')).data!)
+  const { client, sessionEpoch } = useRuntime()
+  const store = preferredSchoolStore(client)
+  return useScopedQuery('profile', async (api) => {
+    const epoch = sessionEpoch.value
+    const data = (await api().GET('/api/v1/profile/me')).data!
+    if (epoch === sessionEpoch.value) {
+      store.value = data.preferred_school ? { epoch, slug: data.preferred_school } : undefined
+    }
+    return data
+  })
+}
+
+export function useClosureStatus() {
+  return useScopedQuery(
+    'closure-status',
+    async (api) => (await api().GET('/api/v1/profile/closure')).data!,
+  )
 }
 
 export function useClosure() {
@@ -69,7 +117,10 @@ export function useClosure() {
   return useScopedMutation<boolean>(async (http, cancel) => {
     if (cancel) await http.api().DELETE('/api/v1/profile/closure')
     else await http.api().POST('/api/v1/profile/closure')
-    await client.invalidateQueries({ queryKey: ['profile'] })
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['profile'] }),
+      client.invalidateQueries({ queryKey: ['closure-status'] }),
+    ])
     await refreshSession()
   })
 }
@@ -129,7 +180,9 @@ export function useProfileEditor() {
       ? ''
       : user.avatar_url
   const fieldValue = (user: ProfileData, field: (typeof fields)[number]) =>
-    field === 'avatar_url' ? externalAvatarUrl(user) : user[field]
+    field === 'avatar_url' ? externalAvatarUrl(user)
+      : field === 'display_name' && user.display_name_review_state === 'pending' && user.pending_display_name
+        ? user.pending_display_name : user[field]
   watch(
     data,
     (user) => {

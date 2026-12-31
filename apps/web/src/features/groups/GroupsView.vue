@@ -96,6 +96,12 @@ watch(slug, () => {
   createOpen.value = false
   createGroup.reset()
 })
+watch(
+  () => form.value.visibility,
+  (vis) => {
+    if (vis === 'members_only') form.value.join_mode = 'invite_only'
+  },
+)
 
 function openCreate() {
   createGroup.reset()
@@ -125,7 +131,8 @@ const onCreated = (rec: { short_code: string }) => {
 }
 
 function submitCreate() {
-  if (!slug.value || createGroup.isPending.value) return
+  if (!slug.value || createGroup.isPending.value || !Number.isInteger(form.value.member_limit) ||
+    form.value.member_limit < 2 || form.value.member_limit > 2000) return
   createGroup.mutate(
     {
       school: slug.value,
@@ -135,9 +142,9 @@ function submitCreate() {
         name: form.value.name.trim(),
         description: form.value.description.trim() || undefined,
         tags: [...form.value.tags],
-        join_mode: form.value.join_mode,
+        join_mode: form.value.visibility === 'members_only' ? 'invite_only' : form.value.join_mode,
         visibility: form.value.visibility,
-        member_limit: Number(form.value.member_limit) || 200,
+        member_limit: form.value.member_limit,
       },
     },
     { onSuccess: onCreated },
@@ -245,6 +252,7 @@ function stateTone(state: Group['state']) {
         :count="rows.length"
         :next="nextCursor"
         :appending="activeFeed.isFetchingNextPage.value"
+        :append-error="activeFeed.isFetchNextPageError.value"
         :empty-text="viewTab === 'mine' ? t('groups.emptyMine') : t('groups.empty')"
         :filtered="viewTab === 'school' && Boolean(f.q || f.kind || f.campus)"
         @retry="activeFeed.refetch()"
@@ -263,7 +271,9 @@ function stateTone(state: Group['state']) {
             </div>
             <div class="group-meta small muted">
               <StatusTag tone="info">{{ t('groups.kinds.' + g.kind) }}</StatusTag>
-              <StatusTag>{{ t('groups.joinModes.' + g.join_mode) }}</StatusTag>
+              <StatusTag>{{
+                t('groups.joinModes.' + (g.visibility === 'members_only' ? 'invite_only' : g.join_mode))
+              }}</StatusTag>
               <span v-if="g.my_role" class="tag tag-success">{{
                 t('groups.roles.' + g.my_role)
               }}</span>
@@ -325,11 +335,17 @@ function stateTone(state: Group['state']) {
           <div class="group-form-row">
             <label class="field">
               <span class="field-label">{{ t('groups.fields.joinMode') }}</span>
-              <AppSelect v-model="form.join_mode" :disabled="createGroup.isPending.value">
+              <AppSelect
+                v-model="form.join_mode"
+                :disabled="createGroup.isPending.value || form.visibility === 'members_only'"
+              >
                 <option v-for="m in joinModes" :key="m" :value="m">
                   {{ t('groups.joinModes.' + m) }}
                 </option>
               </AppSelect>
+              <span v-if="form.visibility === 'members_only'" class="field-hint">
+                {{ t('groups.membersOnlyInviteHint') }}
+              </span>
             </label>
             <label class="field">
               <span class="field-label">{{ t('groups.fields.visibility') }}</span>
@@ -344,7 +360,7 @@ function stateTone(state: Group['state']) {
               <input
                 v-model.number="form.member_limit"
                 class="input"
-                type="number"
+                type="number" required
                 min="2"
                 max="2000"
               />
@@ -405,7 +421,8 @@ function stateTone(state: Group['state']) {
             />
           </label>
         </fieldset>
-        <MutationNotice
+        <p v-if="errorCode(joinByInvite.error.value) === 'conflict'" role="alert">{{ t('groups.inviteUnavailable') }}</p>
+        <MutationNotice v-else
           :busy="joinByInvite.isPending.value"
           :error="joinByInvite.error.value ? errorCode(joinByInvite.error.value) : ''"
           :uncertain="Boolean(joinByInvite.error.value) && isUncertainMutation(joinByInvite.error.value)"

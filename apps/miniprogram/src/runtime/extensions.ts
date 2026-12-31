@@ -75,6 +75,13 @@ export interface MiniProgramErrorAction {
   route: string
   params?: Record<string, string>
   message?: string
+  messageParams?: Record<string, string>
+}
+export interface MiniProgramErrorContext {
+  school: string
+  route: string
+  query: Record<string, string>
+  update?: (action: MiniProgramErrorAction) => void
 }
 
 export type { NotificationTarget } from '@stuhelper/client-core'
@@ -84,6 +91,7 @@ export interface Destination {
 }
 export interface MiniProgramExtension {
   authEntries?: MiniProgramAuthEntry[]
+  groupCardCapability?: string
   notificationTarget?: (item: NotificationTarget) => Destination | undefined
   id: string
   routes?: Record<string, MiniProgramRouteMeta>
@@ -107,7 +115,7 @@ export interface MiniProgramExtension {
   requestHeaders?: () => Record<string, string>
   onHttpError?: (
     error: HttpError,
-    ctx: { school: string; route: string; query: Record<string, string> },
+    ctx: MiniProgramErrorContext,
   ) => MiniProgramErrorAction | undefined
   onClear?: (reason: MiniProgramClearReason) => void
   i18nBundles?: Record<string, Record<string, string>>
@@ -246,7 +254,7 @@ export function extensionRequestHeaders(): Record<string, string> {
 
 export function resolveExtensionHttpError(
   error: HttpError,
-  ctx: { school: string; route: string; query: Record<string, string> },
+  ctx: MiniProgramErrorContext,
 ): MiniProgramErrorAction | undefined {
   for (const ext of registered) {
     const action = ext.onHttpError?.(error, ctx)

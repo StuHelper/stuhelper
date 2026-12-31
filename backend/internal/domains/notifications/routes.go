@@ -204,7 +204,25 @@ func mutate[T any](ctx context.Context, a *app.API, action, key string, in any, 
 }
 
 func change(ctx context.Context, a *app.API, action, key string, in any, fn func(*sqlc.Queries, string, settings) error) (*out[UnreadSummary], error) {
-	return mutate(ctx, a, action, key, in, func(q *sqlc.Queries, uid string) (UnreadSummary, error) {
+	uid := app.Current(ctx).ID
+	var fresh *UnreadSummary
+	opts := app.UserReplay(ctx, app.ReplayOptions{
+		Pool: a.Pool(), Scope: "notifications." + action + ":" + uid, Key: key, Request: in,
+		AuthorizeReplay: func(tx pgx.Tx, _ []byte) error {
+			// The account lock also serializes deliveries. Do not reapply a
+			// read-all on replay or overwrite the badge with an old snapshot.
+			q := sqlc.New(tx)
+			p, err := policies(ctx, q)
+			if err != nil {
+				return err
+			}
+			current, err := summary(ctx, q, uid, p.unread)
+			fresh = &current
+			return err
+		},
+	}, app.UserAllowClosing)
+	result, err := app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (UnreadSummary, error) {
+		q := sqlc.New(tx)
 		p, err := policies(ctx, q)
 		if err != nil {
 			return UnreadSummary{}, err
@@ -214,6 +232,10 @@ func change(ctx context.Context, a *app.API, action, key string, in any, fn func
 		}
 		return summary(ctx, q, uid, p.unread)
 	})
+	if fresh != nil {
+		result = *fresh
+	}
+	return reply(result, err)
 }
 
 func op(method, path, id string) app.Operation {

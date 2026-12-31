@@ -28,9 +28,11 @@ func (r routes) registerEditing(p app.RoutePolicy) {
 	op := func(method, path, id string) app.Operation {
 		return app.Operation{Method: method, Path: path, OperationID: id}
 	}
-	app.Register(r.API, op("GET", pagePath+"/history", "listSchoolWikiHistory"), p, r.historyList)
-	app.Register(r.API, op("GET", pagePath+"/revisions/{revision_id}", "getSchoolWikiRevision"), p, r.revision)
-	app.Register(r.API, op("GET", pagePath+"/diff", "getSchoolWikiDiff"), p, r.diff)
+	patrolRead := p
+	patrolRead.EligibilityBypass = &app.EligibilityBypass{Module: "wiki", Permissions: []string{moderate}}
+	app.Register(r.API, op("GET", pagePath+"/history", "listSchoolWikiHistory"), patrolRead, r.historyList)
+	app.Register(r.API, op("GET", pagePath+"/revisions/{revision_id}", "getSchoolWikiRevision"), patrolRead, r.revision)
+	app.Register(r.API, op("GET", pagePath+"/diff", "getSchoolWikiDiff"), patrolRead, r.diff)
 	app.Register(r.API, op("GET", pagePath+"/edit-context", "getSchoolWikiEditContext"), p, r.editContext)
 	app.Register(r.API, op("POST", base+"/pages", "createSchoolWikiPage"), p, r.createPage)
 	app.Register(r.API, op("POST", pagePath+"/drafts", "createSchoolWikiDraft"), p, r.createDraft)
@@ -125,7 +127,7 @@ func lineStats(before, after string) (*int32, *int32) {
 }
 
 func (r routes) historyList(ctx context.Context, in *backlinksInput) (*output[WikiHistory], error) {
-	c, pos, err := r.cursor(ctx, RecentInput{Filters: Filters{SchoolPath: in.SchoolPath}, Paging: in.Paging}, in.Code, "history")
+	c, pos, err := r.cursor(ctx, RecentInput{Filters: Filters{SchoolPath: in.SchoolPath}, Paging: in.Paging}, "history", in.Code, "")
 	if err != nil {
 		return nil, err
 	}

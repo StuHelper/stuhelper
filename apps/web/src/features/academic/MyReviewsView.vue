@@ -58,6 +58,10 @@ const write = useScopedMutation<string>(async (_, id) => {
   removing.value = undefined
   await api.invalidate()
 })
+function replyPreview(body: string) {
+  const text = body.replace(/\s+/g, ' ').trim()
+  return text.length > 80 ? text.slice(0, 80) + '…' : text
+}
 function edited(review: Review) {
   editing.value = undefined
   success.value = t(
@@ -101,6 +105,7 @@ function edited(review: Review) {
             :count="shownRows.length"
             :next="rows.data.value?.pages.at(-1)?.next_cursor ?? ''"
             :appending="rows.isFetchingNextPage.value"
+            :append-error="rows.isFetchNextPageError.value"
             :empty-text="t(`me.reviewEmpty.${tab}`)"
             @retry="rows.refetch()"
             @more="rows.fetchNextPage()"
@@ -109,13 +114,22 @@ function edited(review: Review) {
               <li v-for="row in shownRows" :key="row.kind === 'review' ? row.review.id : row.draft.id">
                 <div v-if="row.kind === 'review'" class="row-item">
                   <div class="row-main">
-                    <RouterLink
-                      class="row-title ugc"
-                      dir="auto"
-                      :to="`/me/reviews/${encodeURIComponent(row.review.id)}`"
-                    >
-                      {{ row.review.title || t('academic.editor.untitled') }}
-                    </RouterLink>
+                    <div class="row-heading">
+                      <StatusTag v-if="row.review.kind === 'reply'" tone="info">
+                        {{ t('academic.kind.reply') }}
+                      </StatusTag>
+                      <RouterLink
+                        class="row-title ugc"
+                        dir="auto"
+                        :to="`/me/reviews/${encodeURIComponent(row.review.id)}`"
+                      >
+                        {{
+                          row.review.title ||
+                          (row.review.kind === 'reply' ? replyPreview(row.review.body) : '') ||
+                          t('academic.editor.untitled')
+                        }}
+                      </RouterLink>
+                    </div>
                     <p class="row-meta">
                       <bdi class="wrap">{{ row.review.target_name }}</bdi>
                       <bdi v-if="row.review.term_name">{{ row.review.term_name }}</bdi>
@@ -208,5 +222,6 @@ function edited(review: Review) {
   </MeLayout>
 </template>
 <style scoped>
+.row-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .375rem; min-width: 0; }
 .urgent { color: var(--warning); font-weight: 550; }
 </style>

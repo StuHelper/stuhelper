@@ -10,11 +10,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/microcosm-cc/bluemonday"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
-	"golang.org/x/text/language"
 )
 
 // SupportedLocales are the 8 canonical user locales in sorted order.
@@ -23,21 +23,6 @@ var SupportedLocales = []string{
 }
 
 var (
-	localeTags = []language.Tag{
-		language.MustParse("zh-CN"),
-		language.MustParse("en-US"),
-		language.MustParse("fr-FR"),
-		language.MustParse("ru-RU"),
-		language.MustParse("ja-JP"),
-		language.MustParse("ko-KR"),
-		language.MustParse("es-ES"),
-		language.MustParse("ar-EG"),
-	}
-	localeByIndex = []string{
-		"zh-CN", "en-US", "fr-FR", "ru-RU", "ja-JP", "ko-KR", "es-ES", "ar-EG",
-	}
-	localeMatcher = language.NewMatcher(localeTags)
-
 	mdEngine = goldmark.New(
 		goldmark.WithExtensions(extension.Table, extension.Strikethrough),
 		goldmark.WithParserOptions(parser.WithAutoHeadingID()),
@@ -79,32 +64,8 @@ type ValidationIssue struct {
 	Message string `json:"message"`
 }
 
-// NegotiateLocale resolves an explicit query locale or Accept-Language header to one of the 8 user locales.
-// Returns (resolvedLocale, fellBackToDefault).
 func NegotiateLocale(explicit, acceptLanguage string) (string, bool) {
-	explicit = strings.TrimSpace(explicit)
-	if explicit != "" {
-		if slices.Contains(SupportedLocales, explicit) {
-			return explicit, false
-		}
-		if tag, err := language.Parse(explicit); err == nil {
-			_, idx, conf := localeMatcher.Match(tag)
-			if conf != language.No {
-				return localeByIndex[idx], false
-			}
-		}
-		return "zh-CN", true
-	}
-	if strings.TrimSpace(acceptLanguage) != "" {
-		if tags, _, err := language.ParseAcceptLanguage(acceptLanguage); err == nil && len(tags) > 0 {
-			_, idx, conf := localeMatcher.Match(tags...)
-			if conf != language.No {
-				return localeByIndex[idx], false
-			}
-			return "zh-CN", true
-		}
-	}
-	return "zh-CN", false
+	return appcore.NegotiateLegalLocale(explicit, acceptLanguage)
 }
 
 // RenderMarkdown substitutes template variables, converts Markdown to HTML via goldmark,

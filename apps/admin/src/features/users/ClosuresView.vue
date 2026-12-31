@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { retryPages } from '../../shared/editing'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Modal, Select, Space, Switch, Table, Tag } from 'ant-design-vue'
@@ -29,19 +30,21 @@ const status = ref<'closing' | 'disabled'>('closing')
 const actionable = ref(true)
 const target = ref<ClosureItem>()
 const reason = ref('')
+const retry = ref(false)
+const actionableFilter = computed(() => status.value === 'closing' && actionable.value ? true : undefined)
 
 const canManage = computed(() => hasPermission(principal.value, 'users.manage', true))
 
 const pages = useScopedPages<Schema['AdminClosurePage']>({
   name: 'admin-closures',
-  args: () => ({ status: status.value, actionable: actionable.value }),
+  args: () => ({ status: status.value, actionable: actionableFilter.value }),
   load: async (api, cursor) =>
     (
       await api().GET('/api/v1/admin/closures', {
         params: {
           query: {
             status: status.value,
-            actionable: actionable.value ? true : undefined,
+            actionable: actionableFilter.value,
             cursor,
             limit: 20,
           },
@@ -52,16 +55,25 @@ const pages = useScopedPages<Schema['AdminClosurePage']>({
 
 const rows = computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? [])
 
-const cancelClosure = useScopedMutation<{ id: string; reason?: string }>(async (http, input) => {
+const cancelClosure = useScopedMutation<{ id: string; reason?: string; retry: boolean }>(async (http, input) => {
   const epoch = sessionEpoch.value
-  await http.api().POST('/api/v1/admin/closures/{id}/cancel', {
+  await http.api().POST(input.retry ? '/api/v1/admin/closures/{id}/retry' : '/api/v1/admin/closures/{id}/cancel', {
     params: { path: { id: input.id } },
     body: { reason: input.reason },
   })
   target.value = undefined
   reason.value = ''
-  await client.invalidateQueries({ queryKey: ['admin-closures', epoch] })
+  await Promise.all(['admin-closures', 'admin-overview', 'admin-users'].map(name =>
+    client.invalidateQueries({ queryKey: [name, epoch] })))
 })
+
+function open(item: ClosureItem, retryRequest: boolean) {
+  if (cancelClosure.isPending.value) return
+  target.value = item
+  retry.value = retryRequest
+  reason.value = ''
+  cancelClosure.reset()
+}
 
 const columns = computed(() => [
   { key: 'user', title: t('users.username') },
@@ -83,7 +95,7 @@ const columns = computed(() => [
           { value: 'disabled', label: t('users.states.disabled') },
         ]"
       />
-      <Space>
+      <Space v-if="status === 'closing'">
         <Switch v-model:checked="actionable" />
         <span>{{ t('closures.actionableOnly') }}</span>
       </Space>
@@ -94,7 +106,7 @@ const columns = computed(() => [
       :error="pages.error.value ? errorCode(pages.error.value) : ''"
       :empty="!rows.length"
       retain-rows
-      @retry="pages.refetch()"
+      @retry="retryPages(pages)"
     >
       <Table
         :columns="columns"
@@ -109,7 +121,12 @@ const columns = computed(() => [
             <strong>{{ record.display_name }}</strong>
             <span class="ms-2 text-muted-foreground">@{{ record.username }}</span>
           </template>
-          <Tag v-else-if="column.key === 'status'" :color="stateColor(record.status)">
+          <div v-else-if="column.key === 'status' && record.closure_blocked_at">
+            <Tag color="red">{{ t('users.states.closing') }} · {{ t('page.teacherHomepage.runs.failureReason') }}</Tag>
+            <div>{{ format.dateTime(record.closure_blocked_at) }}</div>
+            {{ record.closure_blocked_reason }}
+          </div>
+          <Tag v-else-if="column.key === 'status'"  :color="stateColor(record.status)">
             {{ t('users.states.' + record.status) }}
           </Tag>
           <template v-else-if="column.key === 'requested'">
@@ -118,19 +135,10 @@ const columns = computed(() => [
           <template v-else-if="column.key === 'effective'">
             {{ record.closure_effective_at ? format.dateTime(record.closure_effective_at) : '—' }}
           </template>
-          <Button
-            v-else-if="column.key === 'actions' && canManage && record.actionable"
-            type="link"
-            @click="
-              () => {
-                target = record as ClosureItem
-                reason = ''
-                cancelClosure.reset()
-              }
-            "
-          >
-            {{ t('closures.cancelAction') }}
-          </Button>
+          <Space v-else-if="column.key === 'actions' && canManage && record.actionable && (!record.closure_blocked_at || principal?.is_super_admin)" wrap>
+            <Button v-if="record.closure_blocked_at" @click="open(record as ClosureItem, true)">{{ t('page.common.retry') }}</Button>
+            <Button type="link" @click="open(record as ClosureItem, false)">{{ t('closures.cancelAction') }}</Button>
+          </Space>
         </template>
       </Table>
       <Button
@@ -145,17 +153,18 @@ const columns = computed(() => [
 
     <Modal
       :open="!!target"
-      :title="t('closures.cancelConfirmTitle')"
+      :title="t(retry ? 'page.common.retry' : 'closures.cancelConfirmTitle')"
       :confirm-loading="cancelClosure.isPending.value"
       :ok-button-props="{ disabled: !principal?.is_super_admin && !reason.trim() }"
       @ok="
         target &&
-        cancelClosure.mutate({ id: target.id, reason: reason.trim() || undefined })
+        cancelClosure.mutate({ id: target.id, retry, reason: reason.trim() || undefined })
       "
-      @cancel="target = undefined"
+      @cancel="!cancelClosure.isPending.value && (target = undefined)"
     >
       <div v-if="target" class="flex flex-col gap-3">
-        <p class="m-0">{{ t('closures.cancelConfirmBody', { username: target.username }) }}</p>
+        <p v-if="retry">{{ t('closures.title') }} · @{{ target.username }} · {{ target.closure_blocked_reason }}</p>
+        <p v-else class="m-0">{{ t('closures.cancelConfirmBody', { username: target.username }) }}</p>
         <ReasonInput v-model="reason" />
         <Alert
           v-if="cancelClosure.error.value"

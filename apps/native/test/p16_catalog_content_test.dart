@@ -4,9 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stuhelper_native/core/ui.dart';
 import 'package:stuhelper_native/features/catalog/rating_display.dart';
-import 'package:stuhelper_native/platform/memory_preview.dart';
 
 import 'mobile_fixture.dart';
+import 'golden_test.dart' show loadGoldenFonts, viewport;
 import 'transport.dart';
 
 const _en = Locale('en', 'US');
@@ -75,6 +75,8 @@ final _review = {
   'signed': false,
   'revision': 1,
   'can_teacher_reply': false,
+  'can_republish': false,
+  'can_appeal': false,
   'created_at': sampleTime,
   'updated_at': sampleTime,
   'teacher_reply': false,
@@ -124,6 +126,21 @@ Map<String, Object> _summary(int count, {String target = 'course-0'}) => {
 };
 
 class _Content extends MobileFixture {
+  String reviewState = 'published';
+  bool allowed = false;
+  bool failDraftOnce = false;
+  Completer<void>? saveGate;
+  @override
+  FutureOr<ResponseBody> dispatch(RequestOptions o) {
+    final result = handle(o);
+    if (o.method == 'PATCH' &&
+        o.path.endsWith('/review-drafts/saved') &&
+        saveGate != null) {
+      return saveGate!.future.then((_) => result);
+    }
+    return result;
+  }
+
   int sampleCount = 3;
   String draftKind = 'course', target = 'West subject';
   bool enrolled = false, revokeOnSave = false;
@@ -332,8 +349,31 @@ class _Content extends MobileFixture {
         'next_cursor': '',
       });
     }
+    if (path.endsWith('/me/reviews/entry')) {
+      return ok({
+        ..._review,
+        'mine': true,
+        'state': reviewState,
+        'term_id': 'term',
+        'edit_until': '2033-12-01T00:00:00Z',
+        'grade': {'scale': 'percent', 'value': 88},
+        'assessment_method': 'closed_book',
+        'can_appeal': allowed,
+        'can_republish': allowed,
+      });
+    }
+    if (path.endsWith('/reviews/4234567890/actions')) {
+      return ok({'revision': 2, 'state': reviewState});
+    }
+    if (path.endsWith('/reviews/4234567890') && o.method == 'PATCH') {
+      return ok({..._review, 'revision': 2, 'mine': true});
+    }
     if (path.endsWith('/reviews/4234567890')) {
       return ok({..._review, 'replies': <Object>[]});
+    }
+    if (path.endsWith('/replies') && o.method == 'POST') {
+      calls.add(o);
+      return response({'code': 'internal'}, status: 503);
     }
     if (path.endsWith('/replies')) {
       return ok({
@@ -357,16 +397,29 @@ class _Content extends MobileFixture {
         'term_teacher_ids': {'term': <Object>[]},
       });
     }
+    if (path.endsWith('/review-drafts/saved') && o.method == 'DELETE') {
+      calls.add(o);
+      return response({'code': 'conflict'}, status: 409);
+    }
     if (path.endsWith('/review-drafts/saved')) {
-      return ok({
+      final result = ok({
         ...draft,
         if (o.method == 'PATCH') ...{
           'revision': 3,
           if (revokeOnSave) 'target_name': '',
         },
       });
+      return result;
     }
     if (path.endsWith('/review-drafts/saved/publish')) return ok(_review);
+    if (path.endsWith('/review-drafts') && o.method == 'POST') {
+      if (failDraftOnce) {
+        failDraftOnce = false;
+        calls.add(o);
+        return response({'code': 'internal'}, status: 503);
+      }
+      return ok(draft);
+    }
     if (path.endsWith('/review-drafts')) {
       return ok({
         'items': [draft],
@@ -484,25 +537,21 @@ class _Content extends MobileFixture {
         },
       });
     }
-    if (path.endsWith('/preview')) {
-      calls.add(o);
-      return ResponseBody.fromString(
-        'hello',
-        200,
-        headers: {
-          'content-type': ['text/plain'],
-        },
-      );
-    }
     return super.handle(o);
   }
 
   Iterable<RequestOptions> requests(String suffix) =>
       calls.where((o) => o.uri.path.endsWith(suffix));
-  Future<void> open(WidgetTester t, String route, {Locale locale = _en}) async {
+  Future<void> open(
+    WidgetTester t,
+    String route, {
+    Locale locale = _en,
+    ThemeMode mode = ThemeMode.system,
+  }) async {
     await mount(
       t,
       locale: locale,
+      mode: mode,
       extensions: [
         StuHelperNativeExtension(
           id: 'content',
@@ -557,6 +606,165 @@ Future<void> _tap(WidgetTester t, Finder button) async {
 }
 
 void main() {
+  for (final withdrawn in [true, false]) {
+    testWidgets(
+      'E10-012 H02-001 clearing grade and assessment is explicit, withdrawn=$withdrawn',
+      (t) async {
+        final f = _Content()
+          ..reviewState = withdrawn ? 'withdrawn' : 'published';
+        await f.open(t, '/editor?school=west&reviewId=entry');
+        for (final pair in [
+          ('academic.grade.scales.percent', 'academic.grade.scales.none'),
+          ('academic.assessment.methods.closed_book', 'common.notSpecified'),
+        ]) {
+          await _tap(t, find.text(_text(t, pair.$1)).first);
+          await _tap(t, find.text(_text(t, pair.$2)).last);
+        }
+        await _tap(
+          t,
+          find
+              .text(
+                _text(
+                  t,
+                  withdrawn ? 'academic.review.saveWithdrawn' : 'common.save',
+                ),
+              )
+              .last,
+        );
+        final sent = f.calls.singleWhere(
+          (r) =>
+              r.method == (withdrawn ? 'POST' : 'PATCH') &&
+              r.uri.path.contains('/reviews/4234567890'),
+        );
+        final data = withdrawn ? sent.data['input'] : sent.data;
+        expect(data, containsPair('clear_grade', true));
+        expect(data, containsPair('clear_assessment', true));
+        expect(data, isNot(contains('grade')));
+        expect(data, isNot(contains('assessment_method')));
+        expect(f.router(t).state.uri.path, '/drafts');
+      },
+    );
+  }
+  for (final allowed in [true, false]) {
+    for (final state in ['flagged', 'withdrawn']) {
+      testWidgets(
+        'E10-011 B06-004 owner action follows server $state allowed=$allowed',
+        (t) async {
+          final f = _Content()
+            ..reviewState = state
+            ..allowed = allowed;
+          await f.open(t, '/myReview?id=entry&school=west');
+          expect(find.text('My title'), findsOneWidget);
+          final k = state == 'flagged'
+              ? 'me.appeal'
+              : 'academic.review.republish';
+          expect(
+            find.text(_text(t, k)),
+            allowed ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
+  }
+  testWidgets(
+    'E10-022 draft deletion deletes saved draft and reloads without another delete',
+    (t) async {
+      final f = _Content();
+      await f.open(t, '/drafts?tab=drafts');
+      await _tap(t, find.text(_text(t, 'me.deleteDraft')));
+      await _tap(t, find.text(_text(t, 'common.confirm')));
+      expect(f.requests('/review-drafts/saved'), hasLength(1));
+      expect(f.requests('/review-drafts'), hasLength(2));
+    },
+  );
+  testWidgets('E10-014 reply retry uses the same key for the same text', (
+    t,
+  ) async {
+    final f = _Content();
+    await f.open(t, '/review?code=4234567890');
+    await _tap(t, find.byTooltip(_text(t, 'academic.review.reply')).last);
+    await t.enterText(find.byType(TextFormField).last, 'Retry my reply');
+    await t.pumpAndSettle();
+    final submit = find.widgetWithText(Run, _text(t, 'common.submit'));
+    await _tap(t, submit);
+    await _tap(t, submit);
+    final calls = f
+        .requests('/replies')
+        .where((o) => o.method == 'POST')
+        .toList();
+    expect(calls, hasLength(2));
+    expect(calls.first.headers['Idempotency-Key'], isNotEmpty);
+    expect(
+      calls.last.headers['Idempotency-Key'],
+      calls.first.headers['Idempotency-Key'],
+    );
+    expect(find.text('Retry my reply'), findsOneWidget);
+  });
+  testWidgets('E10-014 uncertain draft creation reuses the write key', (
+    t,
+  ) async {
+    final f = _Content()..failDraftOnce = true;
+    await f.open(t, '/editor?school=west&kind=course&id=west-target');
+    final button = find.text(_text(t, 'academic.editor.saveDraft'));
+    await _tap(t, button);
+    await _tap(t, button);
+    final calls = f
+        .requests('/review-drafts')
+        .where((o) => o.method == 'POST')
+        .toList();
+    expect(calls, hasLength(2));
+    expect(calls.first.headers['Idempotency-Key'], isNotEmpty);
+    expect(
+      calls.last.headers['Idempotency-Key'],
+      calls.first.headers['Idempotency-Key'],
+    );
+  });
+  testWidgets(
+    'E10-002 E10-023 draft publication locks keyboard input and direct entry leaves after success',
+    (t) async {
+      final f = _Content()..saveGate = Completer<void>();
+      await f.open(t, _editor);
+      final publish = find.text(_text(t, 'academic.editor.publish'));
+      await t.ensureVisible(publish);
+      await t.pumpAndSettle();
+      await t.tap(publish);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(
+        f.requests('/review-drafts/saved').where((o) => o.method == 'PATCH'),
+        hasLength(1),
+      );
+      expect(f.requests('/review-drafts/saved/publish'), isEmpty);
+      expect(find.byType(Input), findsWidgets);
+      expect(
+        t.widgetList<Input>(find.byType(Input)).every((e) => e.readOnly),
+        isTrue,
+      );
+      f.saveGate!.complete();
+      await t.pump();
+      await t.pumpAndSettle();
+      expect(f.requests('/review-drafts/saved/publish'), hasLength(1));
+      expect(f.router(t).state.uri.path, '/drafts');
+    },
+  );
+  testWidgets(
+    'E10-021 E09-002 H02-002 direct editor home honors unsaved confirmation',
+    (t) async {
+      final f = _Content();
+      await f.open(t, _editor);
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Saved writing'),
+        'Locally edited',
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip(_text(t, 'common.goHome')));
+      await t.pumpAndSettle();
+      expect(find.text(_text(t, 'common.leaveUnsaved')), findsOneWidget);
+      await _tap(t, find.text(_text(t, 'common.cancel')));
+      expect(find.text('Locally edited'), findsOneWidget);
+    },
+  );
+
   test('only server verdicts unlock the five rounded display levels', () {
     expect(ratingLevels(null), isNull);
     for (final (verdict, level) in [
@@ -695,7 +903,7 @@ void main() {
       final f = _Content();
       await f.open(t, _subject);
       for (final text in [
-        '3 credits',
+        _text(t, 'academic.subject.credits', {'credits': 3}),
         '32',
         'Required course',
         'West campus',
@@ -709,12 +917,15 @@ void main() {
         );
       }
       expect(_underProtection(find.byType(SliverAppBar)), findsNothing);
-      await _tap(t, find.text(_text(t, 'schedule.enroll')));
+      await _tap(t, find.text(_text(t, 'schedule.addCourse')));
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.text('Spring').hitTestable(), findsOneWidget);
       expect(f.requests('/offerings'), hasLength(1));
       expect(f.requests('/enrollments'), hasLength(1));
-      await _tap(t, find.text(_text(t, 'academic.offerings.addToSchedule')));
+      await _tap(
+        t,
+        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
+      );
       expect(f.requests('/offerings'), hasLength(2));
       expect(
         f.requests('/enrollments').where((o) => o.method == 'GET'),
@@ -839,21 +1050,16 @@ void main() {
     },
   );
 
-  testWidgets('resource metadata stays outside the successful preview', (
+  testWidgets('resource metadata and download stay outside protected content', (
     t,
   ) async {
     final f = _Content();
     await f.open(t, '/resource?code=5234567890');
     expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.text(_text(t, 'resources.download')), findsOneWidget);
+    expect(find.byType(ScopedPreview), findsNothing);
     expect(_protected, findsNothing);
-    await _tap(t, find.byType(ExpansionTile));
-    expect(_underProtection(find.byType(MemoryPreview)), findsOneWidget);
-    expect(_underProtection(find.text('Notes')), findsNothing);
-    expect(_underProtection(find.text('notes.txt')), findsNothing);
-    expect(
-      _underProtection(find.text(_text(t, 'resources.download'))),
-      findsNothing,
-    );
   });
 
   testWidgets(
@@ -864,7 +1070,7 @@ void main() {
       expect(find.byType(ShErrorCard), findsOneWidget);
       expect(_underProtection(find.byType(ShErrorCard)), findsNothing);
       expect(
-        _underProtection(find.text(_text(t, 'schedule.enroll'))),
+        _underProtection(find.text(_text(t, 'schedule.addCourse'))),
         findsNothing,
       );
       f.errorStatus = 403;
@@ -1049,7 +1255,7 @@ void main() {
         _underProtection(find.textContaining('Review body')),
         findsNothing,
       );
-      await _tap(t, find.text(_text(t, 'schedule.enroll')));
+      await _tap(t, find.text(_text(t, 'schedule.addCourse')));
       expect(find.text('Spring').hitTestable(), findsOneWidget);
       expect(f.requests('/offerings'), hasLength(1));
       expect(f.requests('/enrollments'), hasLength(1));
@@ -1058,14 +1264,16 @@ void main() {
   );
 
   testWidgets(
-    'a failed resource preview never protects the surrounding card or error',
+    'a failed download ticket keeps the file visible without reading bytes',
     (t) async {
-      final f = _Content()..failed = '/preview';
+      final f = _Content()..failed = '/download-ticket';
       await f.open(t, '/resource?code=5234567890');
-      await _tap(t, find.byType(ExpansionTile));
-      expect(find.byType(ShErrorCard), findsOneWidget);
+      await _tap(t, find.text(_text(t, 'resources.download')));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('notes.txt'), findsOneWidget);
       expect(_protected, findsNothing);
-      expect(f.requests('/preview'), hasLength(1));
+      expect(f.requests('/download-ticket'), hasLength(1));
+      expect(f.requests('/download'), isEmpty);
     },
   );
 
@@ -1165,7 +1373,10 @@ void main() {
         find.text(_text(t, 'academic.offerings.inSchedule')),
         findsNothing,
       );
-      await _tap(t, find.text(_text(t, 'academic.offerings.addToSchedule')));
+      await _tap(
+        t,
+        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
+      );
       expect(f.session.homeRefresh.value, before + 1);
       expect(
         find.text(_text(t, 'academic.offerings.inSchedule')),
@@ -1178,7 +1389,7 @@ void main() {
       expect(f.requests('/enrollments/entry').single.method, 'DELETE');
       expect(f.session.homeRefresh.value, before + 2);
       expect(
-        find.text(_text(t, 'academic.offerings.addToSchedule')),
+        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
         findsOneWidget,
       );
     },
@@ -1189,7 +1400,10 @@ void main() {
     (t) async {
       final f = _Content()..hasClass = true;
       await f.open(t, _subject);
-      await _tap(t, find.text(_text(t, 'academic.offerings.addToSchedule')));
+      await _tap(
+        t,
+        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
+      );
       final request = f
           .requests('/enrollments')
           .singleWhere((o) => o.method == 'POST');
@@ -1198,4 +1412,39 @@ void main() {
       expect(f.requests('/offerings'), hasLength(2));
     },
   );
+  group('reading and editor goldens', () {
+    setUpAll(loadGoldenFonts);
+    for (final locale in dictionaries.keys) {
+      testWidgets(
+        'E10-059 320dp 150% details and keyboard-safe editor ${locale.toLanguageTag()}',
+        (t) async {
+          viewport(t, const Size(320, 760), 1.5);
+          final f = _Content();
+          await f.open(t, _subject, locale: locale);
+          for (final path in [
+            _subject,
+            '/resource?school=east&code=5234567890',
+            '/profile',
+            _editor,
+          ]) {
+            if (path != _subject) {
+              f.router(t).go(path);
+              await t.pumpAndSettle();
+            }
+            expect(find.byType(ShErrorCard), findsNothing, reason: path);
+            expect(t.takeException(), isNull, reason: path);
+          }
+          t.view.viewInsets = const FakeViewPadding(bottom: 320);
+          addTearDown(t.view.resetViewInsets);
+          await t.pumpAndSettle();
+          final publish = find.text(_text(t, 'academic.editor.publish'));
+          await t.ensureVisible(publish);
+          await t.pumpAndSettle();
+          expect(publish.hitTestable(), findsOneWidget);
+          expect(t.getBottomRight(publish).dy, lessThanOrEqualTo(440));
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+  });
 }

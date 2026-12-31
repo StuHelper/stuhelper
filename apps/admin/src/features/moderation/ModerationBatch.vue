@@ -22,6 +22,7 @@ import {
   errorKey,
 } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { useDecisionLabels } from './decisionLabels'
 import { applyBatch, type Decision, type ModerationScope, type Schema, type Task } from './api'
 
 const props = defineProps<{
@@ -33,11 +34,12 @@ const props = defineProps<{
 const chosen = defineModel<string[]>('chosen', { required: true })
 const emit = defineEmits<{ changed: []; pending: [busy: boolean] }>()
 const { t } = useI18n()
+const { actionLabel } = useDecisionLabels()
 const format = useFormat()
 const { principal } = useRuntime()
 const invalidate = useInvalidateModeration()
 const reason = ref('')
-const batchAction = ref<Decision['action']>('approve')
+const batchAction = ref<Decision['action']>()
 const selected = computed(() => props.tasks.filter((task) => chosen.value.includes(task.id)))
 const actions = computed(() => {
   if (selected.value.some(row => row.module === 'wiki') &&
@@ -47,6 +49,10 @@ const actions = computed(() => {
   )
   return (allowed[0] ?? []).filter((action) => (selected.value[0]?.module !== 'wiki' || action === 'reject') && allowed.every((group) => group.includes(action)))
 })
+const actionOptions = computed(() => actions.value.map((value) => ({
+  value,
+  label: [...new Set(selected.value.map((task) => actionLabel(value, task.content_kind)))].join(' / '),
+})))
 type Outcome = {
   id: string
   ticket: string
@@ -57,18 +63,18 @@ type Outcome = {
 }
 const completed = shallowRef<Outcome[]>()
 const preview = shallowRef<Schema['BatchInputBody']>()
-const batchRows = computed(
-  () =>
-    completed.value ??
-    (preview.value &&
-      selected.value.map((task) => ({
-        id: task.id,
-        ticket: task.ticket_no,
-        kind: task.content_kind,
-        action: batchAction.value,
-        state: 'ready',
-      }))),
-)
+const batchRows = computed(() => {
+  if (completed.value) return completed.value
+  const action = preview.value?.action
+  if (!action) return
+  return selected.value.map((task) => ({
+    id: task.id,
+    ticket: task.ticket_no,
+    kind: task.content_kind,
+    action,
+    state: 'ready',
+  }))
+})
 const batch = useScopedMutation<Schema['BatchInputBody']>(async (http, body, key) => {
   const targets = selected.value
   const result = await applyBatch(http, props.scope, body, key)
@@ -93,6 +99,12 @@ const batch = useScopedMutation<Schema['BatchInputBody']>(async (http, body, key
 })
 const busy = computed(() => props.blocked || batch.isPending.value)
 const staleConflict = computed(() => errorKey(batch.error.value) === 'error.conflict')
+watch(() => JSON.stringify([props.scope, chosen.value]), () => {
+  preview.value = undefined
+  reason.value = ''
+  batchAction.value = undefined
+  if (!batch.isPending.value) completed.value = undefined
+}, { flush: 'sync' })
 watch(batch.isPending, (value) => emit('pending', value))
 watch(
   [chosen, batchAction, reason, actions],
@@ -100,15 +112,14 @@ watch(
     preview.value = undefined
     if (chosen.value.length) completed.value = undefined
     if (!batch.isPending.value) batch.reset()
-    const [first] = actions.value
-    if (first && !actions.value.includes(batchAction.value))
-      batchAction.value = first as Decision['action']
+    if (batchAction.value && !actions.value.includes(batchAction.value)) batchAction.value = undefined
   },
   { flush: 'sync', immediate: true },
 )
 function prepare() {
   if (
     busy.value ||
+    !batchAction.value ||
     !actions.value.includes(batchAction.value) ||
     !chosen.value.length ||
     selected.value.length !== chosen.value.length ||
@@ -152,13 +163,12 @@ const errorText = useErrorText()
             id="moderationview-field-5"
             v-model:value="batchAction"
             :disabled="busy || !actions.length"
-            :options="
-              actions.map((value) => ({ value, label: t(`page.moderation.actions.${value}`) }))
-            "
+            :placeholder="t('page.common.choose')"
+            :options="actionOptions"
           />
         </FormItem>
         <ReasonInput v-model="reason" />
-        <Button class="my-3" :disabled="busy || !actions.length" html-type="submit">{{
+        <Button class="my-3" :disabled="busy || !batchAction" html-type="submit">{{
           t('page.moderation.previewBatch')
         }}</Button>
       </Form>
@@ -177,8 +187,8 @@ const errorText = useErrorText()
               <span class="font-mono text-xs">{{ item.ticket }}</span>
               · {{ t(`page.moderation.taskKind.${item.kind}`) }}
             </div>
-            <Tag class="max-w-full whitespace-normal">{{
-              t(`page.moderation.actions.${item.action}`)
+            <Tag class="max-w-full whitespace-normal!">{{
+              actionLabel(item.action, item.kind)
             }}</Tag>
             <Tag
               :color="batch.error.value ? 'red' : item.state === 'ready' ? 'blue' : 'green'"

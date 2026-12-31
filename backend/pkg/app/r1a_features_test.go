@@ -243,7 +243,9 @@ func TestR1aReviewsHistoryFTSSearchPopularFavoritesExportFeedbackOpenPlatform(t 
 
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses?campus=main&sort=code", "", 200))
 	course := courses.Items[0]
-	terms := decode[[]struct{ ID string `json:"id"` }](t, member.do("GET", "schools/east/terms", "", 200))
+	terms := decode[[]struct {
+		ID string `json:"id"`
+	}](t, member.do("GET", "schools/east/terms", "", 200))
 	var teacherID string
 	if err := owner.QueryRow(t.Context(), `SELECT teacher_id::text FROM core.course_teachers WHERE course_id=$1 LIMIT 1`, course.ID).Scan(&teacherID); err != nil {
 		t.Fatal(err)
@@ -281,7 +283,7 @@ func TestR1aReviewsHistoryFTSSearchPopularFavoritesExportFeedbackOpenPlatform(t 
 	// 3. Favorites export with resolved routes.
 	member.do("POST", "favorites/targets/set", fmt.Sprintf(`{"target_kind":"course","target_id":%q}`, course.ID), 200)
 	exp := decode[favorites.FavoriteExport](t, member.do("GET", "favorites/export", "", 200))
-	if len(exp.Folders) == 0 || len(exp.Items) != 1 || exp.Items[0].RoutePath != "/schools/east/courses/"+course.ShortCode {
+	if len(exp.Folders) == 0 || len(exp.Items) != 1 || exp.Items[0].RoutePath != "/courses/"+course.ShortCode {
 		t.Fatalf("unexpected favorites export: %+v", exp)
 	}
 
@@ -337,7 +339,9 @@ func TestR1aReviewsHistoryFTSSearchPopularFavoritesExportFeedbackOpenPlatform(t 
 	tokReq.SetBasicAuth(appRes.ClientID, appRes.ClientSecret)
 	tokRec := httptest.NewRecorder()
 	api.ServeHTTP(tokRec, tokReq)
-	var tok struct{ AccessToken string `json:"access_token"` }
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
 	_ = json.Unmarshal(tokRec.Body.Bytes(), &tok)
 
 	callOpen := func(path string) *httptest.ResponseRecorder {

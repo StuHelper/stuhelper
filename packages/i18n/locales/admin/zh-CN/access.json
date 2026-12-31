@@ -1,5 +1,5 @@
 {
-  "page.access.intro": "平台管理员拥有全站权限。为其他管理员选择角色后，系统按你的权限确定可授权的范围。",
+  "page.access.intro": "超级管理员可管理全站。为其他账号授予角色时，只能选择你有权授予的范围。",
   "page.access.role": "角色",
   "page.access.administrator": "管理员授权",
   "page.access.scope": "范围",

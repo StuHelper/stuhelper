@@ -130,7 +130,7 @@ test('Wiki • directory, reading, links, favorites, feedback and audited emerge
     await switchSchool(operator, 'east')
     await field(operator, 'q').fill(root)
     await operator.getByRole('button').filter({ hasText: root }).click()
-    const impact = '可见直接子页 1 篇，可见后代共 1 篇'
+    const impact = '可见的下级词条共 1 篇，其中直接子页 1 篇。'
     await expect(operator.getByText(impact, { exact: true })).toBeVisible()
     const dialog = operator.getByRole('dialog')
     const adminPath = 'admin/schools/east/wiki/pages/' + rootCode
@@ -139,7 +139,7 @@ test('Wiki • directory, reading, links, favorites, feedback and audited emerge
       await button(operator, name).click()
       if (name === '隐藏词条') {
         await expect(dialog).toContainText(impact)
-        await expect(dialog).toContainText('不会级联删除子页')
+        await expect(dialog).toContainText('隐藏此词条会保留子页')
       }
       await field(dialog, 'reason').fill('Wiki E2E · ' + name)
       const endpoint = revision ? 'visibility' : 'history-access'

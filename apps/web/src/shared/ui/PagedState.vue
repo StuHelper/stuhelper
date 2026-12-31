@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onActivated, onBeforeUnmount, onDeactivated, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AsyncState, { type LoadStatus } from './AsyncState.vue'
 import EmptyState from './EmptyState.vue'
@@ -12,13 +12,16 @@ import ErrorNotice from './ErrorNotice.vue'
 // `auto` loads the next page when the end of the list comes within about two screens, so
 // scrolling does not stop at a button. A failed page waits for an explicit retry. Without
 // IntersectionObserver the button stays.
-const props = withDefaults(defineProps<{ status: LoadStatus; error: string; count: number; next: string; appending: boolean; emptyText?: string; retryLabel?: string; notFoundRetryMessage?: string; total?: number; filtered?: boolean; auto?: boolean }>(), { emptyText: '', retryLabel: '', notFoundRetryMessage: '', total: undefined, filtered: false, auto: false })
+const props = withDefaults(defineProps<{ status: LoadStatus; error: string; count: number; next: string; appending: boolean; appendError?: boolean; emptyText?: string; retryLabel?: string; notFoundRetryMessage?: string; total?: number; filtered?: boolean; auto?: boolean }>(), { emptyText: '', retryLabel: '', notFoundRetryMessage: '', total: undefined, filtered: false, auto: false })
 const emit = defineEmits<{ retry: []; more: [] }>()
 const { t, n } = useI18n()
 
 const canObserve = typeof IntersectionObserver !== 'undefined'
 const sentinel = ref<HTMLElement>()
 const near = ref(false)
+const active = ref(true)
+onDeactivated(() => { active.value = false })
+onActivated(() => { active.value = true })
 let observer: IntersectionObserver | undefined
 watch(sentinel, (element) => {
   observer?.disconnect()
@@ -31,7 +34,7 @@ watch(sentinel, (element) => {
 onBeforeUnmount(() => observer?.disconnect())
 // The observer reports only changes, so a page that still leaves the end in reach asks again
 // once it has arrived.
-watch(() => near.value && !!props.next && !props.appending && props.status === 'ready', (ready) => { if (ready) emit('more') })
+watch(() => active.value && near.value && !!props.next && !props.appending && props.status === 'ready', (ready) => { if (ready) emit('more') })
 </script>
 
 <template>
@@ -61,7 +64,7 @@ watch(() => near.value && !!props.next && !props.appending && props.status === '
       :code="error"
       :retry-label="retryLabel"
       :not-found-retry-message="notFoundRetryMessage"
-      @retry="next ? emit('more') : emit('retry')"
+      @retry="appendError ? emit('more') : emit('retry')"
     />
     <div
       v-else-if="next && auto && canObserve"

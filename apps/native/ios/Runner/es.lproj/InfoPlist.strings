@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "StuHelper usa la cámara para fotografiar documentos de verificación y escanear códigos QR de asistencia.";
+"NSPhotoLibraryUsageDescription" = "StuHelper accede a tu fototeca para subir avatares, archivos adjuntos, documentos de verificación y comprobantes de asistencia.";
+"NSFaceIDUsageDescription" = "Usa Face ID en este dispositivo para desbloquear tu credencial local de inicio de sesión o confirmar una acción sensible.";

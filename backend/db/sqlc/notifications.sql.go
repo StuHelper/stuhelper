@@ -12,12 +12,12 @@ import (
 )
 
 const aggregateNotification = `-- name: AggregateNotification :execrows
-UPDATE core.notifications n SET actor_count=n.actor_count+1, updated_at=now()
+UPDATE core.notifications n SET actor_count=n.actor_count+1, updated_at=greatest(n.updated_at+interval '1 microsecond',statement_timestamp())
 WHERE n.id = (
     SELECT x.id FROM core.notifications x
     WHERE x.owner_id=$1::text::uuid AND x.kind='interaction' AND x.read_at IS NULL
       AND x.source_module=$2 AND x.target_kind=$3 AND x.target_id=$4::text::uuid
-      AND x.title_key=$5 AND x.updated_at >= now()-make_interval(secs => $6::int)
+      AND x.title_key=$5 AND x.updated_at >= statement_timestamp()-make_interval(secs => $6::int)
     ORDER BY x.updated_at DESC,x.id DESC LIMIT 1 FOR UPDATE
 )
 `
@@ -202,8 +202,8 @@ func (q *Queries) ExpiredNotificationKeys(ctx context.Context, days int32) ([]Co
 }
 
 const insertNotification = `-- name: InsertNotification :exec
-INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,target_id,title_key,reason_code,params)
-VALUES ($1::text::uuid,$2,$3,$4,$5,nullif($6::text,'')::uuid,$7,$8,$9)
+INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,target_id,title_key,reason_code,params,created_at,updated_at)
+VALUES ($1::text::uuid,$2,$3,$4,$5,nullif($6::text,'')::uuid,$7,$8,$9,statement_timestamp(),statement_timestamp())
 `
 
 type InsertNotificationParams struct {
@@ -723,9 +723,9 @@ func (q *Queries) LockNotificationOwner(ctx context.Context, uid string) (LockNo
 }
 
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
-UPDATE core.notifications SET read_at=now()
+UPDATE core.notifications SET read_at=greatest(updated_at,statement_timestamp())
 WHERE owner_id=$1::text::uuid AND ($2::text='' OR box=$2)
-  AND read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int)
+  AND read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => $3::int)
 `
 
 type MarkAllNotificationsReadParams struct {
@@ -740,10 +740,10 @@ func (q *Queries) MarkAllNotificationsRead(ctx context.Context, arg MarkAllNotif
 }
 
 const markNotificationRead = `-- name: MarkNotificationRead :execrows
-UPDATE core.notifications SET read_at=coalesce(read_at,now())
+UPDATE core.notifications SET read_at=coalesce(read_at,greatest(updated_at,statement_timestamp()))
 WHERE owner_id=$1::text::uuid AND id=$2::text::uuid
-  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => $3::int))
-    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => $4::int)))
+  AND ((read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => $3::int))
+    OR (read_at IS NOT NULL AND read_at >= statement_timestamp()-make_interval(days => $4::int)))
 `
 
 type MarkNotificationReadParams struct {
@@ -853,7 +853,7 @@ SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interacti
     count(*) FILTER (WHERE box='system') AS system,
     max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
-WHERE owner_id=$1::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => $2::int)
+WHERE owner_id=$1::text::uuid AND read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => $2::int)
 `
 
 type NotificationUnreadCountParams struct {

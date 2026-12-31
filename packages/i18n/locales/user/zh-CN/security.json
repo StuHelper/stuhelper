@@ -10,15 +10,17 @@
   "security.closure.title": "注销账号",
   "security.closure.typeToConfirm": "输入“{phrase}”继续",
   "security.title": "账号与安全",
-  "devices.title": "已登录设备与会话",
+  "devices.title": "登录设备",
   "devices.current": "当前设备",
-  "devices.revoke": "退出登录",
+  "devices.revoke": "退出此次登录",
   "devices.others": "退出其他所有设备",
-  "devices.confirmOne": "确定让这台设备退出登录吗？",
-  "devices.confirmOthers": "确定让其他所有设备退出登录吗？",
+  "devices.confirmOne": "结束这台设备上的此次登录吗？",
+  "devices.confirmOthers": "除当前登录外，其他会话都会退出。继续吗？",
   "devices.bind": "生成微信绑定码",
-  "devices.hint": "请在 60 秒内将此码输入自己的微信小程序，切勿转发。",
+  "devices.hint": "在自己的微信小程序里输入此码。60 秒内有效，请勿转发。",
   "devices.web": "浏览器",
   "devices.native": "移动应用",
-  "devices.miniprogram": "微信小程序"
+  "devices.miniprogram": "微信小程序",
+  "security.closure.typeHint": "请输入「{phrase}」，不用输入引号。",
+  "security.closure.coolingDays": "冷静期为 {days} 天，生效前可随时在「账号与安全」中撤销。"
 }

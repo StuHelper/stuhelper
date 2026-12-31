@@ -729,6 +729,16 @@ func (q *Queries) ExpireOAuthWebhookDeliveries(ctx context.Context) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const failInterruptedWebhookDeliveries = `-- name: FailInterruptedWebhookDeliveries :exec
+UPDATE platform.oauth_webhook_deliveries SET status='failed',error_code='delivery_result_unknown'
+WHERE id=ANY($1::text[]::uuid[]) AND status IN ('pending','retrying')
+`
+
+func (q *Queries) FailInterruptedWebhookDeliveries(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, failInterruptedWebhookDeliveries, ids)
+	return err
+}
+
 const getDeletionNoticeForApp = `-- name: GetDeletionNoticeForApp :one
 SELECT
     id::text AS id, app_id::text AS app_id, user_ref, reason, scopes,

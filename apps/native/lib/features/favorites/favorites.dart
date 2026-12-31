@@ -403,43 +403,52 @@ class _FavoritesState extends State<_Favorites> {
               ListFavoriteItemsSort.newest: c.tr('favorites.newest'),
               ListFavoriteItemsSort.name2: c.tr('resources.name'),
             }, (v) => apply(() => sort = v)),
-            if (selected.isNotEmpty && writable) ...[
-              Choice<String>(c.tr('favorites.move'), destination, {
-                for (final f in list)
-                  if (f.id != folder?.id) f.id: _folderName(c, f),
-              }, (v) => setState(() => destination = v)),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
+            if (selected.isNotEmpty && writable)
+              Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text('${selected.length} / 100'),
-                  Run(
-                    c.tr('favorites.move'),
-                    writing || destination == null
-                        ? null
-                        : () => move(selected.toList(), destination!),
-                  ),
-                  Run(
-                    c.tr('favorites.remove'),
-                    writing
-                        ? null
-                        : () async {
-                            final ids = selected.toList();
-                            if (!await confirm(c, 'favorites.remove')) return;
-                            await write(() async {
-                              await s.api.batchRemoveFavoriteItems(
-                                idempotencyKey: nonce(),
-                                body: FavoriteSelection(itemIds: ids),
-                              );
-                            });
-                          },
-                  ),
-                  TextButton(
-                    onPressed: writing ? null : () => setState(clear),
-                    child: Text(c.tr('common.cancel')),
+                  Choice<String>(c.tr('favorites.move'), destination, {
+                    for (final f in list)
+                      if (f.id != folder?.id) f.id: _folderName(c, f),
+                  }, (v) => setState(() => destination = v)),
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '${selected.length} / 100',
+                        textDirection: TextDirection.ltr,
+                      ),
+                      Run(
+                        c.tr('favorites.move'),
+                        writing || destination == null
+                            ? null
+                            : () => move(selected.toList(), destination!),
+                      ),
+                      Run(
+                        c.tr('favorites.remove'),
+                        writing
+                            ? null
+                            : () async {
+                                final ids = selected.toList();
+                                if (!await confirm(c, 'favorites.remove')) {
+                                  return;
+                                }
+                                await write(() async {
+                                  await s.api.batchRemoveFavoriteItems(
+                                    idempotencyKey: nonce(),
+                                    body: FavoriteSelection(itemIds: ids),
+                                  );
+                                });
+                              },
+                      ),
+                      TextButton(
+                        onPressed: writing ? null : () => setState(clear),
+                        child: Text(c.tr('common.cancel')),
+                      ),
+                    ],
                   ),
                 ],
               ),
-            ],
           ]),
         ),
       ),
@@ -525,6 +534,33 @@ class _FavoritesState extends State<_Favorites> {
             ],
           );
         },
+        emptyBuilder: (context) {
+          final filtered =
+              folder != null || selectedKind != null || search.isNotEmpty;
+          return ShEmptyState(
+            [
+              if (folder != null) _folderName(context, folder),
+              context.tr(
+                search.isEmpty ? 'common.empty' : 'common.noOptionMatch',
+              ),
+            ].join(' · '),
+            icon: ShIconName.bookmark,
+            action: filtered
+                ? TextButton(
+                    onPressed: () => apply(() {
+                      input.clear();
+                      folderId = kind = query = '';
+                    }),
+                    child: Text(context.tr('common.clearFilters')),
+                  )
+                : c.enabled('courses')
+                ? TextButton(
+                    onPressed: () => context.visit('courses'),
+                    child: Text(context.tr('academic.subject.browseCourses')),
+                  )
+                : null,
+          );
+        },
         key: ValueKey(serial),
       ),
     ]);
@@ -535,7 +571,8 @@ Future<Uint8List> exportAllFavorites(
   ApiClient api, {
   bool Function()? active,
 }) async {
-  final items = <ExportedFavoriteItem>[];
+  final items = BytesBuilder(copy: false);
+  var hasItems = false;
   final folders = <String, ExportedFavoriteFolder>{};
   final cursors = <String>{};
   DateTime? exportedAt;
@@ -550,15 +587,22 @@ Future<Uint8List> exportAllFavorites(
     for (final folder in page.folders) {
       folders[folder.id] = folder;
     }
-    items.addAll(page.items);
+    for (final item in page.items) {
+      if (hasItems) items.addByte(44);
+      hasItems = true;
+      items.add(utf8.encode(jsonEncode(item)));
+    }
     after = page.nextAfterId;
     if (after != null && !cursors.add(after)) throw const FormatException();
   } while (after != null && after.isNotEmpty);
-  return utf8.encode(
-    jsonEncode({
-      'exported_at': exportedAt.toIso8601String(),
-      'folders': folders.values.toList(),
-      'items': items,
-    }),
-  );
+  if (active?.call() == false) throw StateError('Expired export');
+  final output = BytesBuilder(copy: false)
+    ..add(
+      utf8.encode(
+        '{"exported_at":${jsonEncode(exportedAt.toIso8601String())},"folders":${jsonEncode(folders.values.toList())},"items":[',
+      ),
+    )
+    ..add(items.takeBytes())
+    ..add(utf8.encode(']}'));
+  return output.takeBytes();
 }

@@ -9,7 +9,7 @@
   "legal.version": "Version",
   "legal.effectiveDate": "Effective date",
   "legal.publishedAt": "Published at",
-  "legal.requireReread": "Require re-reading / re-consent",
+  "legal.requireReread": "Require users to re-read",
   "legal.requiresConsent": "Consent required",
   "legal.requiresReading": "Reading gate",
   "legal.editDraft": "Edit draft",
@@ -38,5 +38,16 @@
   "legal.documents.review-faq": "Course Review FAQ",
   "legal.documents.sso-privacy": "Single Sign-On Privacy Policy",
   "legal.documents.sso-terms": "Single Sign-On Terms of Service",
-  "legal.documents.upload-license": "Upload License Agreement"
+  "legal.documents.upload-license": "Upload License Agreement",
+  "legal.status.inEffect": "In effect",
+  "legal.consentAutoReaccept": "Users must re-accept when a new version takes effect; the re-read toggle does not apply to mandatory agreements.",
+  "legal.saveBeforePreview": "Unsaved edits detected. Save the draft and preview again before publishing.",
+  "legal.conflictKept": "This draft was updated elsewhere. Your current edits are kept below so you can copy them before loading the latest version.",
+  "legal.loadLatest": "Load latest draft",
+  "legal.issues.missingEffectiveDate": "Missing effective date",
+  "legal.issues.missingLocaleContent": "{locale}: missing title or content",
+  "legal.issues.rawHtmlForbidden": "{locale}: raw HTML is not allowed",
+  "legal.issues.unsafeUrlScheme": "{locale}: unsafe URL scheme found",
+  "legal.issues.unknownVariable": "{locale}: unknown template variable “{name}”",
+  "legal.issues.unknownVariableGeneric": "{locale}: unknown template variable"
 }

@@ -9,9 +9,29 @@ part of 'role_view.dart';
 RoleView _$RoleViewFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
-    allowedKeys: const ['code', 'id', 'is_system', 'permissions', 'reserved'],
-    requiredKeys: const ['code', 'id', 'is_system', 'permissions', 'reserved'],
-    disallowNullValues: const ['code', 'id', 'is_system', 'reserved'],
+    allowedKeys: const [
+      'code',
+      'id',
+      'is_system',
+      'permissions',
+      'reserved',
+      'revision',
+    ],
+    requiredKeys: const [
+      'code',
+      'id',
+      'is_system',
+      'permissions',
+      'reserved',
+      'revision',
+    ],
+    disallowNullValues: const [
+      'code',
+      'id',
+      'is_system',
+      'reserved',
+      'revision',
+    ],
   );
   return RoleView(
     code: json['code'] as String,
@@ -21,6 +41,7 @@ RoleView _$RoleViewFromJson(Map<String, dynamic> json) {
         ?.map((e) => e as String)
         .toList(),
     reserved: json['reserved'] as bool,
+    revision: RoleView._read_revision(json['revision']),
   );
 }
 
@@ -30,4 +51,5 @@ Map<String, dynamic> _$RoleViewToJson(RoleView instance) => <String, dynamic>{
   'is_system': instance.isSystem,
   'permissions': instance.permissions,
   'reserved': instance.reserved,
+  'revision': ?RoleView._write_revision(instance.revision),
 };

@@ -68,7 +68,7 @@ func (*Extension) LockTargets(ctx context.Context, tx pgx.Tx, ids []string) erro
 	return q.LockHomepageControlsForModeration(ctx, ids)
 }
 
-func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
+func (e *Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task) (moderation.Preview, error) {
 	q := sqlc.New(tx)
 	target, err := q.GetTeacherHomepageModerationTarget(ctx, t.TargetID)
 	if err != nil {
@@ -127,11 +127,27 @@ func (*Extension) LoadPreview(ctx context.Context, tx pgx.Tx, t moderation.Task)
 			{Key: "page_visibility", Value: ctrl.PageVisibility},
 			{Key: "category", Value: t.Category},
 		}
+		al, err := loadSchoolAllowlist(ctx, q, target.SchoolID)
+		if err != nil {
+			return p, err
+		}
+		var sourceDigest string
+		if prof, perr := q.GetEffectiveTeacherHomepageProfile(ctx, sqlc.GetEffectiveTeacherHomepageProfileParams{
+			SchoolID:  target.SchoolID,
+			TeacherID: target.TeacherID,
+		}); perr == nil {
+			sourceDigest = prof.SourceDigest
+		} else if !errors.Is(perr, pgx.ErrNoRows) {
+			return p, perr
+		}
+		if homepageDisplayRevision(sourceDigest, ctrl.Revision, al.Revision) != t.TargetRevision {
+			p.Fields = append(p.Fields, moderation.Field{Key: "page_changed", Value: "true"})
+		}
 	}
 	return p, nil
 }
 
-func mergeHomepageRules(existing, incoming []HomepageFieldRule) []HomepageFieldRule {
+func mergeHomepageRules(existing, incoming []HomepageFieldRule) ([]HomepageFieldRule, error) {
 	out := slices.Clone(existing)
 	indexByKey := make(map[HomepageFieldSelector]int, len(out))
 	for i, r := range out {
@@ -146,7 +162,10 @@ func mergeHomepageRules(existing, incoming []HomepageFieldRule) []HomepageFieldR
 			out = append(out, r)
 		}
 	}
-	return out
+	if len(out) > 256 {
+		return nil, appcore.Conflict()
+	}
+	return out, nil
 }
 
 func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderation.Task, d moderation.Decision) (int32, string, error) {
@@ -213,7 +232,10 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, task moderatio
 					if nerr != nil {
 						return 0, "", appcore.Invalid()
 					}
-					nextRules = mergeHomepageRules(nextRules, norm)
+					nextRules, nerr = mergeHomepageRules(nextRules, norm)
+					if nerr != nil {
+						return 0, "", nerr
+					}
 				}
 				if payload.Kind == "supplement" {
 					nextIndep = true
@@ -380,10 +402,11 @@ func (*Extension) OverviewCards(ctx context.Context, tx pgx.Tx, actor appcore.Se
 	var schools []string
 	wantSchool := appcore.Dimension(school)
 	for _, g := range actor.Grants {
-		if g.Permission != teacherHomepageRead || g.GroupID != "*" {
-			continue
+		target := school
+		if target == "" {
+			target = g.School
 		}
-		if g.Module != "*" && g.Module != "teacher_homepage" {
+		if g.Permission != teacherHomepageRead || !appcore.Covers(g.Scope, teacherHomepageScope(target)) {
 			continue
 		}
 		if school != "" {
@@ -449,6 +472,9 @@ func (*Extension) MoveCatalog(ctx context.Context, tx pgx.Tx, p sqlc.MoveReviewT
 // CloseAccount removes user enrollments, recent courses, and closes pending teacher homepage requests.
 func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error {
 	q := sqlc.New(tx)
+	if err := q.DeleteEnrollmentSnapshots(ctx, uid); err != nil {
+		return err
+	}
 	if err := q.DeleteUserEnrollments(ctx, uid); err != nil {
 		return err
 	}

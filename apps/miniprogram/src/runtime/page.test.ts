@@ -222,7 +222,7 @@ it('replaces loaded post images on retry', async () => {
     'post',
   )
   await page.perform('load')
-  expect(state.model).toMatchObject({ images: ['image/png'] })
+  expect(state.model).toMatchObject({ images: ['1 · image/png'] })
   await page.perform('submit')
   expect(submitted).toMatchObject({ media_asset_ids: ['asset'] })
   page.onUnload()
@@ -707,7 +707,7 @@ it('loads a withdrawn review only by owner ID and enables editing', async () => 
       requests.push(new URL(o.url).pathname)
       return [
         200,
-        { id: 'owned', mine: true, state: 'withdrawn', kind: 'mentor', short_code: '1000000001' },
+        { id: 'owned', mine: true, state: 'withdrawn', can_republish: true, kind: 'mentor', short_code: '1000000001' },
       ]
     },
     '',
@@ -732,6 +732,7 @@ it('uses the typed action input to save a withdrawn mentor edit without course d
           target_kind: 'teacher',
           mine: true,
           state: 'withdrawn',
+          can_republish: true,
           revision: 3,
           short_code: '1000000001',
           body: 'old',
@@ -934,6 +935,7 @@ it('uses the school review list for text queries when search is disabled', async
   await page.perform('load')
   expect(reads.at(-1)).toBe('/api/v1/schools/east/reviews')
   session.capabilities.push('search')
+  change('q', 'Physics')
   await page.perform('load')
   expect(reads.at(-1)).toBe('/api/v1/search')
   page.onUnload()
@@ -1428,3 +1430,38 @@ it.each(['saved', 'new', 'signedOut'] as const)(
     page.onUnload()
   },
 )
+
+it('E06-002 E06-004 keeps the protected destination on mandatory consent and rebuilds on access changes', async () => {
+  const { rememberIntent, pendingIntent } = await import('./intent')
+  const { session, clearViews } = await import('./session')
+  rememberIntent('schedule', {}, 'east')
+  const { page, state } = await mount(() => import('../pages/consent'), () =>
+    [200, { accepted: false, documents: [{ title: 'Terms', document_key: 'terms', version: '1' }] }],
+  '', { consent: true, query: {} })
+  expect(state.consentRequired).toBe(true)
+  clearViews('access')
+  await vi.waitFor(() => expect(state).toMatchObject({ active: true, ready: true, consentRequired: true }))
+  expect(pendingIntent()?.route).toBe('schedule')
+  session.schools = [{ slug: 'east', name: 'East', status: 'active' } as typeof session.schools[number]]
+  session.principal!.consent_required = false
+  clearViews('access')
+  await vi.waitFor(() => expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/schedule?') }))
+  expect(pendingIntent()).toBeUndefined()
+  page.onUnload()
+})
+it('E07-032 returns from the public profile with unsaved inputs and clears on revocation', async () => {
+  const { page, state, change } = await mount(() => import('../subpackages/account/profile'), () => [200, {
+    username: 'member', display_name: 'Member', bio: 'Old', profile_revision: 1, avatar_url: '',
+    preferred_school: '', group_card_consent: {}, privacy_settings: {},
+  }], '', { query: {} })
+  change('bio', 'Unsent')
+  const opened = page.link({ currentTarget: { dataset: { route: 'publicProfile', username: 'member' } } } as unknown as Parameters<typeof page.link>[0])
+  page.onHide()
+  await opened
+  page.onShow()
+  expect(state.form).toMatchObject({ bio: 'Unsent' })
+  const { clearViews } = await import('./session')
+  clearViews('forbidden')
+  expect(state.form).toEqual({})
+  page.onUnload()
+})

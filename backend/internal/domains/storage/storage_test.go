@@ -654,3 +654,95 @@ func TestLocalPrimaryCloudReaderIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStagingTempLeaseAndExpiry(t *testing.T) {
+	e := NewAt(t.TempDir())
+	if err := os.MkdirAll(e.Staging(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-4 * time.Hour)
+	active, err := CreateStagingTemp(e.Staging(), "rep-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = active.Close() }()
+	if err = os.Chtimes(active.Name(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"avatar-123", "rep-456", "other-123", "00000000-0000-0000-0000-000000000000", "wiki-222"} {
+		file := filepath.Join(e.Staging(), name)
+		if err = os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if name != "wiki-222" {
+			if err = os.Chtimes(file, old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 2 {
+		if err = e.CleanTemps(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"avatar-123", "rep-456"} {
+		if _, err = os.Stat(filepath.Join(e.Staging(), name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(name, err)
+		}
+	}
+	for _, name := range []string{filepath.Base(active.Name()), "other-123", "00000000-0000-0000-0000-000000000000", "wiki-222"} {
+		if _, err = os.Stat(filepath.Join(e.Staging(), name)); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	if err = active.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.CleanTemps(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(active.Name()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
+func TestBHpanRefreshMissingDirectoryOnly(t *testing.T) {
+	var roots atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ DocID string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		d := bhpanDir{Dirs: []bhpanEntry{}, Files: []bhpanEntry{}}
+		switch in.DocID {
+		case "root":
+			roots.Add(1)
+			d.Dirs = []bhpanEntry{{ID: "new", Name: "ab"}}
+		case "old":
+			http.NotFound(w, r)
+			return
+		case "new":
+			d.Files = []bhpanEntry{{ID: "target", Name: key[9:], Size: 7}}
+		default:
+			t.Error(in.DocID)
+		}
+		_ = json.NewEncoder(w).Encode(d)
+	}))
+	defer server.Close()
+	store, err := newBHpan(bhpanConfig{cloud: server.URL, root: "root", token: "fixture", allowLoopbackForTest: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.shards.Store("ab", "old")
+	if size, err := store.Stat(t.Context(), key); err != nil || size != 7 {
+		t.Fatal(size, err)
+	}
+	for range 2 {
+		if _, err := store.Stat(t.Context(), "blobs/ab/10000000-0000-4000-8000-000000000002"); !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+	}
+	if roots.Load() != 1 {
+		t.Fatal(roots.Load())
+	}
+}

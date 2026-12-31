@@ -44,7 +44,7 @@
     </view>
     <block wx:if="{{!guest && model.name}}">
       <view class="column" wx:if="{{model.sections.length}}">
-        <view class="tabs"><t-sticky offset-top="{{0}}" z-index="{{12}}">
+        <view class="tabs"><t-sticky offset-top="{{navbarHeight}}" z-index="{{12}}">
       <view class="line me-tabs">
           <scroll-view class="strip grow" scroll-x show-scrollbar="{{false}}">
             <view class="strip-row u-tabs underline-tabs"><view wx:for="{{model.sections}}" wx:key="value" class="tab {{form.section===item.value?'selected':''}}" data-action="select" data-value="{{item.value}}" bindtap="act">{{item.name}}<view class="tab-mark" wx:if="{{form.section===item.value}}"/></view></view>

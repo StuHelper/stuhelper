@@ -92,5 +92,26 @@ func EvaluateContentPolicy(ctx context.Context, q *sqlc.Queries, school, kind, m
 
 // PreviewPolicy shares the read-only decision path with publication.
 func PreviewPolicy(ctx context.Context, q *sqlc.Queries, school, kind, mode, title, body string) (ContentPolicyDecision, error) {
-	return EvaluateContentPolicy(ctx, q, school, kind, mode, title, body)
+	if kind != "profile_nickname" {
+		return EvaluateContentPolicy(ctx, q, school, kind, mode, title, body)
+	}
+	// A nickname has a single text field. Match the publication check and
+	// include its additional screening settings without reading profiles.
+	result, err := EvaluateContentPolicy(ctx, q, "*", kind, "published", body)
+	if err != nil {
+		return result, err
+	}
+	settings, err := q.GetProfileScreeningSettings(ctx)
+	if err != nil {
+		return ContentPolicyDecision{}, err
+	}
+	return nicknamePolicy(result, settings.NicknameEnabled, settings.NicknameRule), nil
+}
+
+func nicknamePolicy(result ContentPolicyDecision, enabled bool, rule string) ContentPolicyDecision {
+	if enabled && result.Action != "reject" && (rule == "reject" || rule == "refer" && result.Action == "allow") {
+		result.Action, result.Reason = rule, "rule"
+		result.Rule = nil
+	}
+	return result
 }

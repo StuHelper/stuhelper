@@ -10,39 +10,40 @@
     <text wx:elif="{{ready && !model.uploadEnabled}}" class="notice">{{msg['notFound.disabled']}}</text>
     <block wx:elif="{{ready && model.uploadEnabled}}">
       <view class="card">
-        <t-input layout="vertical" label="{{msg['resources.name']}}" maxlength="200" value="{{form.title}}" data-field="title" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['resources.name']}}" maxlength="200" value="{{form.title}}" data-field="title" disabled="{{busy}}" bind:change="change"/>
         <text class="strong">{{msg['academic.course']}} · {{model.courseName}}</text>
         <block wx:if="{{!model.locked}}">
-          <t-input placeholder="{{msg['browse.searchCourses']}}" value="{{form.courseQuery}}" data-field="courseQuery" bind:change="change"/>
+          <t-input placeholder="{{msg['browse.searchCourses']}}" value="{{form.courseQuery}}" maxlength="128" data-field="courseQuery" disabled="{{busy}}" bind:change="change"/>
           <t-button data-action="search" bind:tap="act" size="small">{{msg['common.search']}}</t-button>
-          <t-radio-group value="{{form.course}}" options="{{model.courses}}" data-field="course" data-action="course" bind:change="change"/>
+          <t-button wx:if="{{model.moreCourses}}" size="small" data-action="moreCourses" bind:tap="act">{{msg['common.loadMore']}}</t-button>
+          <t-radio-group value="{{form.course}}" options="{{model.courses}}" data-field="course" data-action="course" disabled="{{busy}}" bind:change="change"/>
         </block>
         <block wx:if="{{form.course}}">
           <text class="strong">{{msg['resources.directory']}}</text>
-          <t-radio-group disabled="{{model.locked}}" options="{{model.directories}}" value="{{form.directory}}" data-field="directory" bind:change="change"/>
+          <t-radio-group disabled="{{busy || model.locked}}" options="{{model.directories}}" value="{{form.directory}}" data-field="directory" bind:change="change"/>
           <text class="strong">{{msg['academic.feed.teacher']}}</text>
-          <t-radio-group disabled="{{model.locked}}" options="{{model.teachers}}" value="{{form.teacher}}" data-field="teacher" bind:change="change"/>
+          <t-radio-group disabled="{{busy || model.locked}}" options="{{model.teachers}}" value="{{form.teacher}}" data-field="teacher" bind:change="change"/>
         </block>
         <text class="strong">{{msg['academic.feed.term']}}</text>
-        <t-radio-group disabled="{{model.locked}}" options="{{model.terms}}" value="{{form.term}}" data-field="term" bind:change="change"/>
+        <t-radio-group disabled="{{busy || model.locked}}" options="{{model.terms}}" value="{{form.term}}" data-field="term" bind:change="change"/>
         <text class="strong">{{msg['resources.category']}}</text>
-        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" data-action="category" bind:change="change"/>
+        <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" data-action="category" disabled="{{busy}}" bind:change="change"/>
         <block wx:for="{{model.fields}}" wx:key="field">
           <text class="strong">{{item.label}}</text>
-          <t-radio-group wx:if="{{item.type==='choice'}}" options="{{item.choices}}" value="{{form[item.field]}}" data-field="{{item.field}}" bind:change="change"/>
-          <t-input wx:else value="{{form[item.field]}}" data-field="{{item.field}}" maxlength="500" bind:change="change"/>
+          <t-radio-group wx:if="{{item.type==='choice'}}" options="{{item.choices}}" value="{{form[item.field]}}" data-field="{{item.field}}" disabled="{{busy}}" bind:change="change"/>
+          <t-input wx:else value="{{form[item.field]}}" data-field="{{item.field}}" maxlength="500" disabled="{{busy}}" bind:change="change"/>
         </block>
         <text class="strong">{{msg['resources.description']}}</text>
-        <t-textarea value="{{form.description}}" data-field="description" bind:change="change" maxlength="5000" autosize/>
+        <t-textarea value="{{form.description}}" data-field="description" disabled="{{busy}}" bind:change="change" maxlength="5000" autosize/>
         <text class="strong">{{msg['resources.access']}}</text>
-        <t-radio-group value="{{form.access}}" options="{{model.levels}}" data-field="access" bind:change="change"/>
+        <t-radio-group value="{{form.access}}" options="{{model.levels}}" data-field="access" disabled="{{busy}}" bind:change="change"/>
         <text class="strong">{{msg['resources.tags']}}</text>
-        <t-textarea value="{{form.tags}}" data-field="tags" placeholder="{{model.tagHint}}" maxlength="1320" bind:change="change" autosize/>
+        <t-textarea value="{{form.tags}}" data-field="tags" placeholder="{{model.tagHint}}" maxlength="1320" disabled="{{busy}}" bind:change="change" autosize/>
         <text class="strong">{{msg['resources.origin']}}</text>
-        <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" data-action="changeOrigin" bind:change="change"/>
-        <t-input layout="vertical" wx:if="{{form.origin==='known'}}" label="{{msg['resources.source']}}" maxlength="500" value="{{form.source}}" data-field="source" bind:change="change"/>
-        <t-input layout="vertical" label="{{msg['resources.author']}}" maxlength="200" value="{{form.author}}" data-field="author" bind:change="change"/>
-        <t-input layout="vertical" label="{{msg['resources.license']}}" maxlength="100" value="{{form.license}}" data-field="license" bind:change="change"/>
+        <t-radio-group value="{{form.origin}}" options="{{model.origins}}" data-field="origin" data-action="changeOrigin" disabled="{{busy}}" bind:change="change"/>
+        <t-input layout="vertical" wx:if="{{form.origin==='known'}}" label="{{msg['resources.source']}}" maxlength="500" value="{{form.source}}" data-field="source" disabled="{{busy}}" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['resources.author']}}" maxlength="200" value="{{form.author}}" data-field="author" disabled="{{busy}}" bind:change="change"/>
+        <t-input layout="vertical" label="{{msg['resources.license']}}" maxlength="100" value="{{form.license}}" data-field="license" disabled="{{busy}}" bind:change="change"/>
       </view>
       <view class="card">
         <text class="strong">{{msg['resources.files']}} · {{model.files.length}} / {{model.maxFiles}} · {{model.maxBytes}} B</text>
@@ -62,7 +63,7 @@
         <block wx:if="{{form.origin==='original'}}">
           <block wx:if="{{model.license}}">
             <t-button size="small" data-route="legalReading" data-slug="{{model.license.slug}}" data-version="{{model.license.version}}" data-digest="{{model.license.digest}}" bind:tap="link">{{msg['legal.readFull']}} · {{model.version}}</t-button>
-            <t-checkbox label="{{model.agreement}}" checked="{{flags.accepted}}" data-field="accepted" bind:change="change"/>
+            <t-checkbox label="{{model.agreement}}" checked="{{flags.accepted}}" data-field="accepted" disabled="{{busy}}" bind:change="change"/>
           </block>
           <text wx:else class="tag warn">{{msg['resources.uploadLicenseUnavailable']}}</text>
         </block>

@@ -1,5 +1,4 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<import src="../components/note.wxml"/>
 <view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
   <include src="../components/root-header.wxml"/>
   <include src="../components/sidebar.wxml"/>

@@ -52,13 +52,7 @@ var (
 	approvalSpec = app.BoolSpec("open_platform.app_approval_required", false, true)
 
 	// Canonical OAuth 2.0 scopes exposed by the open platform.
-	allScopes = []string{
-		"profile:read",
-		"catalog:read",
-		"groups:read",
-		"public_reviews:read",
-		"offline_access",
-	}
+	allScopes               = app.BuiltinOpenScopes()
 	clientCredentialsScopes = []string{
 		"catalog:read",
 		"groups:read",
@@ -108,7 +102,7 @@ func (*Extension) RegisterPolicies(r *app.Registry) {
 
 func (e *Extension) RegisterWorkers(w *river.Workers, pool *pgxpool.Pool) error {
 	river.AddWorker(w, &deliverWebhookWorker{ext: e, pool: pool})
-	river.AddWorker(w, &expireOpenPlatformWorker{pool: pool})
+	river.AddWorker(w, &expireOpenPlatformWorker{pool: pool, ext: e})
 	return nil
 }
 
@@ -244,7 +238,7 @@ func op(method, path, id string) huma.Operation {
 }
 
 type Mutation struct {
-	Key string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+	Key string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 }
 
 func readOpenPlatformPolicies(ctx context.Context, q *sqlc.Queries) (enabled, approvalRequired bool, err error) {

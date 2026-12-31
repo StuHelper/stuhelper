@@ -1,10 +1,16 @@
 {
-  "mp.bind": "微信绑定码（可选）",
+  "mp.bind": "微信绑定码（选填）",
   "mp.previous": "上一条",
   "mp.skip": "跳过",
   "mp.exportFile": "导出文件",
-  "mp.receipt": "审核回执单号",
+  "mp.receipt": "审核单号",
   "mp.upvote": "赞同",
   "mp.downvote": "不赞同",
-  "mp.compare": "课程对比"
+  "mp.compare": "对比",
+  "mp.postTitle": "标题（最多 120 字）",
+  "mp.favorited": "已收藏",
+  "mp.badge.student": "在校生",
+  "mp.badge.teacher": "教师",
+  "mp.badge.alumni": "校友",
+  "mp.badge.newcomer": "新生"
 }

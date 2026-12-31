@@ -17,11 +17,10 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: []; reload: []; busy: [value: boolean] }>()
 const { t } = useI18n()
 const { principal } = useRuntime()
-const { entry, kind, structure } = props
 const target = ref<Entry>()
 const reason = ref('')
-const valid = computed(() => principal.value?.is_super_admin || !!reason.value.trim())
-const status = entry.status === 'active' ? 'inactive' : 'active'
+const valid = computed(() => !isPending.value && (principal.value?.is_super_admin || !!reason.value.trim()))
+const status = computed(() => props.entry.status === 'active' ? 'inactive' : 'active')
 const { mutate, error, isPending } = useScopedMutation<{
   action: 'merge' | 'state'
   school: string
@@ -36,12 +35,12 @@ const { mutate, error, isPending } = useScopedMutation<{
 })
 watch(isPending, (value) => emit('busy', value))
 function act(action: 'merge' | 'state') {
-  if (isPending.value) return
+  if (isPending.value || !valid.value) return
   mutate({
     action,
-    school: structure.slug,
-    kind,
-    entry,
+    school: props.structure.slug,
+    kind: props.kind,
+    entry: props.entry,
     target: action === 'merge' ? target.value : undefined,
     reason: reason.value.trim() || undefined,
   })

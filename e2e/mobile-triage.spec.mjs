@@ -99,7 +99,7 @@ test('Portrait triage, revocation, and scoped web actions across all languages',
     'GET',
     'admin/community/posts/' + first.id + '/images/' + asset + '/preview',
   )
-  await button(card, asset).click()
+  await button(card, '图片 1').click()
   expect((await preview).headers()['cache-control']).toBe('no-store')
   const modal = page.getByRole('dialog')
   await expect(modal.locator('img')).toHaveAttribute('src', /^blob:/)
@@ -179,7 +179,10 @@ test('Portrait triage, revocation, and scoped web actions across all languages',
   await menu.click()
   await root.getByRole('menuitem', { name: 'Moderate' }).click()
   await button(drawer, 'Reveal author').click()
-  await button(root.getByRole('dialog').filter({ hasText: 'This lookup' }), 'Confirm').click()
+  await button(
+    root.getByRole('dialog').filter({ hasText: 'Viewing the author’s identity will be logged' }),
+    'Confirm',
+  ).click()
   await expect(drawer).toContainText('@member')
   await chooseOption(root, drawer.locator('.app-select-trigger').first(), 'Pin')
   const pinned = response(root, 'POST', 'admin/community/posts/' + first.id + '/moderate')

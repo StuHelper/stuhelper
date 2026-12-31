@@ -57,33 +57,38 @@ class _SquareState extends State<_Square> {
           if (!seen.contains(name))
             const SizedBox.shrink()
           else
-            ShPageScaffold(
-              key: ValueKey(name),
-              active: name == active,
-              root: 'square',
-              title: c.title('square'),
-              onRefresh: () async {
-                setState(() => revisions[name] = (revisions[name] ?? 0) + 1);
-              },
-              slivers: [
-                if (!c.session.member || c.school.isEmpty)
-                  PinnedHeaderSliver(
-                    child: ShSquareHeader(
-                      ShTabBar(tabs, name, select, large: true),
+            TickerMode(
+              enabled: name == active,
+              child: ShPageScaffold(
+                key: ValueKey(name),
+                active: name == active,
+                root: 'square',
+                title: c.title('square'),
+                onRefresh: () async {
+                  setState(() => revisions[name] = (revisions[name] ?? 0) + 1);
+                },
+                slivers: [
+                  if (!c.session.member || c.school.isEmpty)
+                    PinnedHeaderSliver(
+                      child: ShSquareHeader(
+                        ShTabBar(tabs, name, select, large: true),
+                      ),
                     ),
-                  ),
-                if (!c.session.member || c.school.isEmpty)
-                  box(accessPrompt(c, name))
-                else
-                  KeyedSubtree(
-                    key: ValueKey(revisions[name]),
-                    child: name == 'community'
-                        ? squareFeed(ShTabBar(tabs, name, select, large: true))
-                        : squareGroups(
-                            ShTabBar(tabs, name, select, large: true),
-                          ),
-                  ),
-              ],
+                  if (!c.session.member || c.school.isEmpty)
+                    box(accessPrompt(c, name))
+                  else
+                    KeyedSubtree(
+                      key: ValueKey(revisions[name]),
+                      child: name == 'community'
+                          ? squareFeed(
+                              ShTabBar(tabs, name, select, large: true),
+                            )
+                          : squareGroups(
+                              ShTabBar(tabs, name, select, large: true),
+                            ),
+                    ),
+                ],
+              ),
             ),
       ],
     );

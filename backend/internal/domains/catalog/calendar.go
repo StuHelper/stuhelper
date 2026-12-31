@@ -190,6 +190,10 @@ func deterministicEventUID(parts ...string) string {
 }
 
 func ExpandScheduleItem(userID string, row ScheduleItem) ([]CalendarOccurrence, error) {
+	return expandScheduleItem(userID, row, false)
+}
+
+func expandScheduleItem(userID string, row ScheduleItem, export bool) ([]CalendarOccurrence, error) {
 	if row.Timetable == nil || validateTimetableConfig(row.Timetable.WeekOneStart, row.Timetable.Timezone, row.Timetable.Periods) != nil {
 		return nil, ErrScheduleIncomplete
 	}
@@ -231,6 +235,7 @@ func ExpandScheduleItem(userID string, row ScheduleItem) ([]CalendarOccurrence, 
 	}
 
 	out := make([]CalendarOccurrence, 0, len(row.Meetings)*16)
+	duplicates := make(map[string]int)
 	for _, m := range row.Meetings {
 		if m.Weekday == nil || m.StartPeriod == nil || m.EndPeriod == nil || len(m.Weeks) == 0 {
 			return nil, ErrScheduleIncomplete
@@ -261,7 +266,15 @@ func ExpandScheduleItem(userID string, row ScheduleItem) ([]CalendarOccurrence, 
 			if err != nil || !end.After(start) {
 				return nil, ErrScheduleIncomplete
 			}
-			uid := deterministicEventUID(userID, row.Enrollment.SchoolID, row.Enrollment.TermID, classRef, m.ID, strconv.Itoa(int(week)))
+			// Full schedule saves replace database rows. Identify an occurrence by
+			// its class and actual slot, independent of the transient row ID.
+			slot := m.ID
+			if export {
+				key := fmt.Sprintf("%s/%d/%d/%d/%d/%s", row.Enrollment.CourseID, parsed.Weekday, parsed.StartPeriod, parsed.EndPeriod, week, m.Location)
+				duplicates[key]++
+				slot = fmt.Sprintf("%d/%s", duplicates[key], key)
+			}
+			uid := deterministicEventUID(userID, row.Enrollment.SchoolID, row.Enrollment.TermID, classRef, slot, strconv.Itoa(int(week)))
 			out = append(out, CalendarOccurrence{
 				UID: uid, StartPeriod: parsed.StartPeriod, EndPeriod: parsed.EndPeriod,
 				Start:       start.UTC(),
@@ -286,7 +299,7 @@ func BuildScheduleICS(userID string, items []ScheduleItem, timetable *Timetable,
 		if row.Timetable == nil {
 			row.Timetable = timetable
 		}
-		occ, err := ExpandScheduleItem(userID, row)
+		occ, err := expandScheduleItem(userID, row, true)
 		if err != nil {
 			return nil, err
 		}
@@ -302,6 +315,11 @@ func BuildScheduleICS(userID string, items []ScheduleItem, timetable *Timetable,
 		}
 	}
 
+	// go-ical rejects calendars without children. An empty subscription still
+	// needs the same calendar headers, CRLF endings and no placeholder event.
+	if len(events) == 0 {
+		return []byte("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//StuHelper//Schedule//EN\r\nCALSCALE:GREGORIAN\r\nEND:VCALENDAR\r\n"), nil
+	}
 	cal := ical.NewCalendar()
 	cal.Props.SetText(ical.PropVersion, "2.0")
 	cal.Props.SetText(ical.PropProductID, "-//StuHelper//Schedule//EN")

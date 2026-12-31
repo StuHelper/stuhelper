@@ -225,8 +225,10 @@ SELECT r.id FROM core.reviews r
 WHERE r.school_id = sqlc.arg(sid)::text::uuid AND (
     (r.target_kind = sqlc.arg(kind)::text AND r.target_id = sqlc.arg(source)::text::uuid)
     OR (sqlc.arg(kind)::text = 'teacher' AND sqlc.arg(source)::text <> sqlc.arg(target)::text
-        AND EXISTS (SELECT FROM core.review_teachers rt
-                    WHERE rt.review_id = r.id AND rt.teacher_id = sqlc.arg(source)::text::uuid))
+        AND (r.teacher_id=sqlc.arg(source)::text::uuid
+          OR EXISTS (SELECT FROM core.review_teachers rt
+                    WHERE rt.review_id = r.id AND rt.teacher_id = sqlc.arg(source)::text::uuid)
+          OR EXISTS (SELECT FROM core.reviews reply WHERE reply.root_id=r.id AND reply.teacher_id=sqlc.arg(source)::text::uuid)))
 )
 ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r;
 

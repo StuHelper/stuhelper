@@ -230,7 +230,9 @@ Page(
     }
     async function load(more = false) {
       const state = list()
-      if (kind === v.form.kind) state.q = [...v.form.q.trim()].slice(0, 200).join('')
+      if (kind === v.form.kind)
+        state.q = kind === 'review' && !has('search') ? '' :
+          [...v.form.q.trim()].slice(0, kind === 'resource' ? 150 : 128).join('')
       more = more && state.q === state.submitted
       show()
       if (!v.school || !session.principal) return
@@ -240,6 +242,7 @@ Page(
           signal,
         })
         signal.throwIfAborted()
+        if (v.form.q.trim() !== state.q) return
         const match = data!.items.find(
           (hit) => hit.short_code === state.q && hit.kind === kind && hit.school === v.school,
         )
@@ -266,6 +269,7 @@ Page(
         v.drawer(false)
         return load()
       },
+      browse: () => load(),
       resume() {
         if (!list().loaded) return load()
         list().q = v.form.q
@@ -337,5 +341,5 @@ Page(
         if (!list().loaded) await load()
       },
     }
-  }, { initial }),
+  }, { initial, diffItems: true }),
 )

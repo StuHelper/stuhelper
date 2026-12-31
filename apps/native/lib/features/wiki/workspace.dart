@@ -130,12 +130,18 @@ Widget wikiWorkspace(BuildContext c) {
                   ? wikiId.hasMatch(id)
                   : wikiId.hasMatch(item.draftId ?? ''));
           return Tile(
-            item.shortCode,
-            caption: context.tr(
-              item.draftId != null
-                  ? 'wiki.draft'
-                  : _decision(item.decisionAction),
-            ),
+            item.title.trim().isNotEmpty
+                ? item.title
+                : context.tr('academic.editor.untitled'),
+            caption: [
+              item.shortCode,
+              context.date(item.updatedAt),
+              context.tr(
+                item.draftId != null
+                    ? 'wiki.draft'
+                    : _decision(item.decisionAction),
+              ),
+            ].join(' · '),
             onTap: valid
                 ? () => context.visit('wikiEditor', {
                     'school': school,

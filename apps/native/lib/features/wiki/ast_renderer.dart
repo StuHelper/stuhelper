@@ -263,40 +263,47 @@ class WikiAstRenderer extends StatelessWidget {
           )) {
         return const SizedBox.shrink();
       }
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Table(
-          border: TableBorder.all(color: colors.outlineVariant),
-          defaultColumnWidth: const FixedColumnWidth(160),
-          children: [
-            for (final row in rows)
-              TableRow(
-                decoration: row.type == WikiNodeType.tableHeader
-                    ? BoxDecoration(color: colors.surfaceContainerHighest)
-                    : null,
-                children: [
-                  for (final cell in nested(row))
-                    Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: rich(
-                        cell,
-                        style: row.type == WikiNodeType.tableHeader
-                            ? styles.titleSmall
-                            : styles.bodyMedium,
-                        align: switch (cell.align?.toLowerCase()) {
-                          'left' => TextAlign.left,
-                          'right' => TextAlign.right,
-                          'center' => TextAlign.center,
-                          _ => TextAlign.start,
-                        },
-                      ),
+      Widget grid(Iterable<WikiNode> subset) => Table(
+        border: TableBorder.all(color: colors.outlineVariant),
+        defaultColumnWidth: const FixedColumnWidth(160),
+        children: [
+          for (final row in subset)
+            TableRow(
+              decoration: row.type == WikiNodeType.tableHeader
+                  ? BoxDecoration(color: colors.surfaceContainerHighest)
+                  : null,
+              children: [
+                for (final cell in nested(row))
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: rich(
+                      cell,
+                      style: row.type == WikiNodeType.tableHeader
+                          ? styles.titleSmall
+                          : styles.bodyMedium,
+                      align: switch (cell.align?.toLowerCase()) {
+                        'left' => TextAlign.left,
+                        'right' => TextAlign.right,
+                        'center' => TextAlign.center,
+                        _ => TextAlign.start,
+                      },
                     ),
-                  for (var i = nested(row).length; i < columns; i++)
-                    const SizedBox.shrink(),
-                ],
-              ),
-          ],
-        ),
+                  ),
+                for (var i = nested(row).length; i < columns; i++)
+                  const SizedBox.shrink(),
+              ],
+            ),
+        ],
+      );
+      return Column(
+        children: [
+          if (columns * 160 > MediaQuery.sizeOf(c).width - 48)
+            const ShIcon(ShIconName.arrowLeftRight, size: 16),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: grid(rows),
+          ),
+        ],
       );
     }
 
@@ -319,6 +326,7 @@ class WikiAstRenderer extends StatelessWidget {
           final heading = rich(
             n,
             style: style?.copyWith(
+              fontSize: const [24.0, 20.0, 18.0, 16.0, 15.0, 14.0][level - 1],
               fontWeight: level <= 3 ? FontWeight.w600 : FontWeight.w500,
             ),
             key: document.headings[n.anchor] == n
@@ -356,20 +364,18 @@ class WikiAstRenderer extends StatelessWidget {
         case WikiNodeType.paragraph:
           return rich(n);
         case WikiNodeType.list:
-          var number = n.start ?? 1;
+          final items = children.where((i) => i.type == WikiNodeType.listItem);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final item in children.where(
-                (i) => i.type == WikiNodeType.listItem,
-              ))
+              for (final (number, item) in items.indexed)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 8),
                       child: Text(
-                        n.ordered == true ? '${number++}.' : '•',
+                        n.ordered == true ? '${(n.start ?? 1) + number}.' : '•',
                         style: styles.titleMedium,
                       ),
                     ),

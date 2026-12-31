@@ -59,29 +59,36 @@ export async function resourceOptions(v: View) {
 export function associations(v: View, editing = false) {
   let course: Schema['CourseItem'] | undefined
   let courses: Schema['CourseItem'][] = []
+  let submitted = '', next: string | undefined
   let folders: Node[] = []
   const choice = (row: { id: string; name: string }) => option(row.id, row.name)
   function project() {
     const values = courses.map(choice)
     if (course && !values.some((x) => x.value === course!.id)) values.unshift(choice(course))
     v.set({
+      moreCourses: !!next,
       courses: editing ? values : [all(), ...values],
       courseName: course?.name ?? v.form.course,
       directories: [editing ? unset() : all(), ...directoryOptions(folders, v.form.course)],
       teachers: [unset(), ...(course?.teachers ?? []).map(choice)],
     })
   }
-  async function search(selected = false) {
+  async function search(selected = false, more = false) {
+    const q = (v.form.courseQuery ?? '').trim()
+    more = more && q === submitted
+    if (more && !next) return
     const id = selected ? v.form.course : undefined
     const { data } = await api().GET('/api/v1/schools/{school}/courses', {
       params: {
         path: { school: v.school },
-        query: { id, q: id ? undefined : v.form.courseQuery || undefined, limit: 20 },
+        query: { id, q: id ? undefined : q || undefined, cursor: more ? next : undefined, limit: 20 },
       },
       signal: v.signal,
     })
     v.signal.throwIfAborted()
-    courses = data?.items ?? []
+    submitted = q
+    next = id ? undefined : data?.next_cursor
+    courses = [...(more ? courses : []), ...(data?.items ?? [])]
     if (id) course = courses.find((item) => item.id === id)
     project()
   }
@@ -107,7 +114,7 @@ export function associations(v: View, editing = false) {
     }
     project()
   }
-  return { project, search: () => search(), change }
+  return { project, search: () => search(), more: () => search(false, true), change }
 }
 
 export function attributes(fields: Schema['AttributeField'][], form: Record<string, string>) {

@@ -220,9 +220,35 @@ func (a *routes) recentCourseRoutes() {
 		School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 		Limit  int32  `query:"limit" default:"20" minimum:"1" maximum:"50"`
 	}) (*output[[]RecentCourse], error) {
+		principal := appcore.Current(ctx)
+		var candidateSchools []string
+		if in.School != "" {
+			candidateSchools = []string{in.School}
+		} else {
+			var err error
+			candidateSchools, err = a.Queries().ListUserRecentCourseSchools(ctx, principal.ID)
+			if err != nil {
+				return nil, catalogError(err)
+			}
+		}
+		allowedSchools := make([]string, 0, len(candidateSchools))
+		for _, slug := range candidateSchools {
+			dec, err := a.EvaluateEligibility(ctx, appcore.EligibilityInput{
+				Action: "content.enter", School: slug, Principal: principal, Operation: "listRecentCourses",
+			})
+			if err != nil {
+				return nil, appcore.TransientError(ctx, "eligibility", err)
+			}
+			if dec.Allowed {
+				allowedSchools = append(allowedSchools, slug)
+			}
+		}
+		if len(allowedSchools) == 0 {
+			return catalogOutput([]RecentCourse{}, nil)
+		}
 		rows, err := a.Queries().ListRecentCourses(ctx, sqlc.ListRecentCoursesParams{
-			Uid:      appcore.Current(ctx).ID,
-			School:   in.School,
+			Uid:      principal.ID,
+			Schools:  allowedSchools,
 			PageSize: in.Limit,
 		})
 		if err != nil {
@@ -251,27 +277,34 @@ func (a *routes) recentCourseRoutes() {
 		return catalogOutput(items, nil)
 	})
 
-	appcore.Register(a.API, op("POST", schoolPath+"/courses/{short_code}/visit", "recordCourseVisit"), private, func(ctx context.Context, in *struct {
+	appcore.Register(a.API, op("POST", schoolPath+"/courses/{short_code}/visit", "recordCourseVisit"), catalogContent(appcore.CacheNoStore), func(ctx context.Context, in *struct {
 		SchoolPathInput
 		Code string `path:"short_code" pattern:"^[1-9][0-9]{9}$"`
-		Key  string `header:"Idempotency-Key" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" minLength:"8" maxLength:"128"`
 	}) (*output[VisitReceipt], error) {
 		uid := appcore.Current(ctx).ID
-		var courseID string
+		params := sqlc.RecordCourseVisitParams{Uid: uid, School: in.School, ShortCode: in.Code}
+		record := func(tx pgx.Tx) (VisitReceipt, error) {
+			id, err := sqlc.New(tx).RecordCourseVisit(ctx, params)
+			return VisitReceipt{CourseID: id}, err
+		}
+		if in.Key != "" {
+			opt := appcore.UserReplay(ctx, appcore.ReplayOptions{
+				Pool: a.Pool(), Scope: "course.visit:" + uid + ":" + in.School + ":" + in.Code,
+				Key: in.Key, Request: params,
+			}, appcore.UserActiveOnly)
+			return catalogOutput(appcore.RunAuthorized(ctx, opt, record))
+		}
+		var receipt VisitReceipt
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserActiveOnly); err != nil {
 				return err
 			}
-			q := sqlc.New(tx)
-			var e error
-			courseID, e = q.RecordCourseVisit(ctx, sqlc.RecordCourseVisitParams{
-				Uid:       uid,
-				School:    in.School,
-				ShortCode: in.Code,
-			})
-			return e
+			var err error
+			receipt, err = record(tx)
+			return err
 		})
-		return catalogOutput(VisitReceipt{CourseID: courseID}, err)
+		return catalogOutput(receipt, err)
 	})
 }
 

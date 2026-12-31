@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:io' show HttpDate;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -131,6 +132,22 @@ class PreviewCancellation {
 }
 
 const _purposeHeader = 'x-stuhelper-delivery-purpose';
+
+/// Capture the server date for this reading attempt only.
+final class ResponseClock {
+  static const _key = 'stuhelper.responseClock';
+  Map<String, Object?> get extra => {_key: this};
+  DateTime? serverTime;
+  void _capture(Headers headers) {
+    final value = headers['date']?.firstOrNull;
+    if (value == null) return;
+    try {
+      serverTime = HttpDate.parse(value);
+    } on Exception {
+      // An unavailable HTTP date never relaxes the server's reading gate.
+    }
+  }
+}
 
 /// Supply [extra] to a generated operation that must never return cacheable
 /// content. Response metadata stays local to this request, including streams.
@@ -753,7 +770,9 @@ class StuHelperApiClient {
         if (token.isCancelled || scope != _previewScope) {
           throw StateError('Expired preview');
         }
-        if (chunk.length > limit - buffer.length) throw const FormatException();
+        if (chunk.length > limit - buffer.length) {
+          throw const FormatException();
+        }
         buffer.add(chunk);
       }
       if (token.isCancelled || scope != _previewScope) {
@@ -817,6 +836,7 @@ class StuHelperApiClient {
     Uint8List bytes,
     String contentType, {
     String? idempotencyKey,
+    Map<String, String>? queryParameters,
   }) async {
     final uri = Uri.parse(path);
     final matched = extraBinaryEndpoints.any(
@@ -838,6 +858,7 @@ class StuHelperApiClient {
     final epoch = sessionEpoch;
     final result = await _dio.post<Map<String, dynamic>>(
       path,
+      queryParameters: queryParameters,
       data: bytes,
       options: Options(
         contentType: contentType,
@@ -1007,7 +1028,12 @@ class _SessionDio extends DioForNative {
       Future<void>? denial;
       Response<Object?>? refusal;
       void deny(int status) {
-        if (!current() || !sameIdentity() || denial != null) return;
+        if (!current() ||
+            !sameIdentity() ||
+            denial != null ||
+            status == 403 && token != c.access) {
+          return;
+        }
         // Keep the rejected response readable while invalidating siblings.
         final pending = request.cancelToken!;
         c._previews.remove(pending);
@@ -1098,6 +1124,9 @@ class _SessionDio extends DioForNative {
             rethrow;
           }
         }
+        (request.extra[ResponseClock._key] as ResponseClock?)?._capture(
+          response.headers,
+        );
         final tag = response.headers.value('etag');
         if (cacheable && cacheCurrent()) {
           c._cache.remove(key);

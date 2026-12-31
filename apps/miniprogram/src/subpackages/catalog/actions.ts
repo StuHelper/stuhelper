@@ -25,18 +25,21 @@ export function reviewActions(review: Schema['Review'], now = Date.now()) {
   const editing = published && !!edit_until && Date.parse(edit_until) > now
   const actions: Schema['ReviewAction']['action'][] = []
   if (mine) {
-    if (state === 'withdrawn') actions.push('republish', 'delete')
+    if (state === 'withdrawn') {
+      if (review.can_republish) actions.push('republish')
+      actions.push('delete')
+    }
     if (published || state === 'pending' || state === 'flagged') actions.push('withdraw')
     if (editing || state === 'pending' || state === 'flagged') actions.push('delete')
     if (published && !editing) {
       if (kind !== 'reply') actions.push('append')
       actions.push('request_edit', 'request_delete')
     }
-    if (state === 'hidden' || state === 'removed' || state === 'flagged') actions.push('appeal')
+    if (review.can_appeal) actions.push('appeal')
   } else if (published) actions.push('report')
   return {
     expired: published && !editing,
-    edit: mine && (editing || state === 'withdrawn'),
+    edit: mine && (editing || (state === 'withdrawn' && review.can_republish)),
     actions,
   }
 }

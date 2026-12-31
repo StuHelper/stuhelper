@@ -50,7 +50,7 @@ const searchQuery = useDebouncedValue(() => f.value.q, {
   resetOn: () => [f.value.folder_id, f.value.kind, f.value.sort],
 })
 const requestFilters = computed(() => ({ ...f.value, q: searchQuery.value }))
-const { data, error, isPending, refetch, isRefetching, isRefetchError, isFetchingNextPage, fetchNextPage } = useScopedPages<
+const { data, error, isPending, refetch, isRefetching, isRefetchError, isFetchNextPageError, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['FavoritePage']
 >({
   name: 'favorite-items',
@@ -87,9 +87,9 @@ watch(signature, () => {
   selected.value = []
   removing.value = false
 })
-watch(move, (next, prev) => {
-  if (!next && prev && 'ids' in prev) selected.value = []
-})
+function moveSelected() {
+  move.value = { ids: [...selected.value], onMoved: () => { selected.value = [] } }
+}
 const target = (i: Item) => ({ target_kind: i.target_kind, target_id: i.target_id })
 type Edit = { action: 'create' } | { action: 'rename' | 'delete'; folder: FolderRow }
 const edit = ref<Edit>()
@@ -141,19 +141,31 @@ const exporting = useScopedMutation<void, void>(async (http) => {
   let exportedAt = new Date().toISOString()
   let foldersList: Schema['ExportedFavoriteFolder'][] = []
   const itemsList: Schema['ExportedFavoriteItem'][] = []
-  for (let page = 0; page < 50; page++) {
+  const seen = new Set<string>()
+  const signal = http.binarySignal
+  for (;;) {
+    signal.throwIfAborted()
     const { data } = await api.GET('/api/v1/favorites/export', {
       params: { query: { after_id: afterId, limit: 100 } },
     })
     if (data?.delivery_purpose !== 'explicit_export') throw new Error('forbidden')
-    if (page === 0) {
+    if (!afterId) {
       exportedAt = data.exported_at
       foldersList = data.folders
     }
-    itemsList.push(...data.items)
+    for (const item of data.items) {
+      const code = item.current_code || item.target_code
+      const kind = kinds.find((k) => k === item.target_kind)
+      const path = !item.available || !code || !kind ? undefined
+        : kind === 'wiki' ? wikiPath(item.school_slug, code) : paths[kind] + encodeURIComponent(code)
+      itemsList.push({ ...item, route_path: path })
+    }
     if (!data.next_after_id) break
+    if (seen.has(data.next_after_id)) throw new Error('Repeated export cursor')
+    seen.add(data.next_after_id)
     afterId = data.next_after_id
   }
+  signal.throwIfAborted()
   const blob = new Blob(
     [JSON.stringify({ exported_at: exportedAt, folders: foldersList, items: itemsList }, null, 2)],
     { type: 'application/json' },
@@ -190,6 +202,7 @@ function confirmRemoval() {
         </button>
       </template>
     </PageHeader>
+    <ErrorNotice v-if="exporting.error.value" :code="errorCode(exporting.error.value)" @retry="exporting.mutate()" />
     <div class="layout">
       <aside class="card stack">
         <PagedState
@@ -198,6 +211,7 @@ function confirmRemoval() {
           :count="folders.folders.value.length"
           :next="folders.data.value?.pages.at(-1)?.next_cursor ?? ''"
           :appending="folders.isFetchingNextPage.value"
+          :append-error="folders.isFetchNextPageError.value"
           @more="folders.fetchNextPage()"
           @retry="folders.refetch()"
         >
@@ -260,7 +274,7 @@ function confirmRemoval() {
         </div>
         <div v-if="selected.length" class="tools">
           {{ selected.length }} / 100
-          <button class="btn" @click="move = { ids: [...selected] }">
+          <button class="btn" @click="moveSelected">
             {{ t('favorites.move') }}
           </button>
           <button class="btn btn-danger" @click="confirmRemoval">
@@ -278,6 +292,7 @@ function confirmRemoval() {
           :error="errorCode(error)"
           :next="data?.pages.at(-1)?.next_cursor ?? ''"
           :appending="isFetchingNextPage"
+          :append-error="isFetchNextPageError"
           @more="fetchNextPage()"
           @retry="refetch()"
         >

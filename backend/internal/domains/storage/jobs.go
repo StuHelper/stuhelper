@@ -94,6 +94,9 @@ type replicateWorker struct {
 	pool *pgxpool.Pool
 }
 
+func (*replicateWorker) Timeout(*river.Job[ReplicateBlobArgs]) time.Duration { return 20 * time.Minute }
+func (*drainWorker) Timeout(*river.Job[DrainNodeArgs]) time.Duration         { return 20 * time.Minute }
+
 func (w *replicateWorker) Work(ctx context.Context, job *river.Job[ReplicateBlobArgs]) error {
 	return w.ext.ReplicateBlob(ctx, w.pool, job.Args.BlobID)
 }
@@ -242,7 +245,7 @@ func (e *Extension) stageCiphertextCopy(ctx context.Context, src io.Reader, env 
 	if err := os.MkdirAll(e.Staging(), 0700); err != nil {
 		return nil, nil, err
 	}
-	tmp, err := os.CreateTemp(e.Staging(), "rep-*")
+	tmp, err := CreateStagingTemp(e.Staging(), "rep-*")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -387,7 +390,7 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 			primaryHealthy = r.State == "healthy"
 			continue
 		}
-		if r.State != "corrupt" {
+		if r.State != "corrupt" && !r.LeaseExpired {
 			exclude[r.NodeID] = true
 			excludeList = append(excludeList, r.NodeID)
 		}
@@ -423,7 +426,7 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 		if needed <= 0 {
 			break
 		}
-		ok, err := putManaged(ctx, q, provider, node, staged, row.ID, row.ObjectKey, row.StoredSizeBytes, "")
+		_, ok, err := putManaged(ctx, q, provider, node, staged, row.ID, row.ObjectKey, row.StoredSizeBytes, "")
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -445,7 +448,7 @@ func randomChunkIndex(numChunks uint32) uint32 {
 	return uint32(n.Uint64())
 }
 
-// VerifyReplicas audits up to 100 least-recently-verified healthy restricted
+// VerifyReplicas audits up to 100 least-recently-attempted healthy restricted
 // replicas with Stat + random 1 MiB AES-256-GCM chunk authentication.
 func (e *Extension) VerifyReplicas(ctx context.Context, pool *pgxpool.Pool) error {
 	q := sqlc.New(pool)
@@ -572,6 +575,11 @@ func (e *Extension) DrainNode(ctx context.Context, pool *pgxpool.Pool, nodeID st
 	return errors.Join(errs...)
 }
 
+func (e *Extension) verifyRetained(ctx context.Context, src io.ReadCloser, env objectstore.Envelope) error {
+	defer func() { _ = src.Close() }()
+	return objectstore.CopyAndVerifyEncrypted(ctx, e.keyring, env, src, io.Discard)
+}
+
 func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provider app.StorageReplicaProvider, q *sqlc.Queries, r sqlc.ListDrainingReplicasRow) error {
 	if r.BlobState == "deleting" || r.BlobState == "deleted" {
 		return deleteManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
@@ -609,13 +617,14 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 			if a.State == "healthy" {
 				if drv, ok := e.ForDriver(r.StorageDriver); ok {
 					if sz, serr := drv.Stat(ctx, a.RemoteKey); serr == nil && sz == r.StoredSizeBytes {
-						primaryHealthy = true
+						rc, openErr := drv.Open(ctx, a.RemoteKey)
+						primaryHealthy = openErr == nil && e.verifyRetained(ctx, rc, env) == nil
 					}
 				}
 			}
 			continue
 		}
-		if a.State != "corrupt" {
+		if a.State != "corrupt" && !a.LeaseExpired {
 			exclude[a.NodeID] = true
 			excludeList = append(excludeList, a.NodeID)
 		}
@@ -627,7 +636,10 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 					return serr
 				}
 				if !retired && serr == nil && sz == r.StoredSizeBytes {
-					otherHealthyManaged++
+					rc, openErr := provider.OpenReplica(ctx, a.NodeID, a.RemoteKey)
+					if openErr == nil && e.verifyRetained(ctx, rc, env) == nil {
+						otherHealthyManaged++
+					}
 				}
 			}
 		}
@@ -701,12 +713,17 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 					errs = append(errs, err)
 					break
 				}
-				ok, err := putManaged(ctx, q, provider, target, staged, r.BlobID, r.ObjectKey, r.StoredSizeBytes, "drain_")
+				remoteKey, ok, err := putManaged(ctx, q, provider, target, staged, r.BlobID, r.ObjectKey, r.StoredSizeBytes, "drain_")
 				if err != nil {
 					errs = append(errs, err)
 				}
 				if ok {
-					otherHealthyManaged++
+					rc, openErr := provider.OpenReplica(ctx, target.NodeID, remoteKey)
+					if openErr == nil && e.verifyRetained(ctx, rc, env) == nil {
+						otherHealthyManaged++
+					} else {
+						errs = append(errs, ErrIntegrity)
+					}
 				}
 			}
 		}
@@ -773,6 +790,15 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 			continue
 		}
 		if r.DriverKind != e.Kind() {
+			continue
+		}
+		// An older managed replica may have fallen outside this attempt page.
+		active, err := q.ListActiveBlobReplicas(ctx, r.BlobID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if slices.ContainsFunc(active, func(a sqlc.ListActiveBlobReplicasRow) bool { return a.PoolKind == "managed" }) {
 			continue
 		}
 		if err := e.Delete(ctx, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {

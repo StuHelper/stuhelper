@@ -226,7 +226,7 @@ SELECT
     p.discipline, p.email, p.phone, p.office_location, p.hire_date,
     p.biography_html, p.research_html, p.supervisors, p.extra_fields, p.sections,
     coalesce(p.photo_asset_id::text, '')::text AS photo_asset_id,
-    p.photo_width, p.photo_height, p.fetched_at, p.revision
+    p.photo_width, p.photo_height, p.source_digest, p.fetched_at, p.revision
 FROM core.teacher_homepage_profiles p
 LEFT JOIN core.teacher_homepage_match_decisions md
        ON md.school_id = p.school_id AND md.profile_id = p.id
@@ -247,7 +247,7 @@ FROM core.teachers original
 JOIN core.teachers t ON t.id = coalesce(original.canonical_id, original.id)
 JOIN core.schools s ON s.id = t.school_id
 LEFT JOIN core.campuses cp ON cp.id = t.campus_id AND cp.school_id = s.id
-LEFT JOIN core.departments d ON d.id = t.department_id AND d.school_id = s.id
+LEFT JOIN core.departments d ON d.id = t.department_id AND d.school_id = s.id AND d.status='active'
 WHERE s.slug = sqlc.arg(school)::text
   AND original.short_code = sqlc.arg(short_code)::text
   AND s.status = 'active' AND t.status = 'active';
@@ -351,7 +351,7 @@ JOIN core.teacher_homepage_sites st ON st.id = p.site_id AND st.school_id = p.sc
 LEFT JOIN core.teacher_homepage_match_decisions md ON md.school_id = p.school_id AND md.profile_id = p.id
 LEFT JOIN core.teachers bt ON bt.id = md.teacher_id AND bt.school_id = p.school_id
 WHERE p.school_id = sqlc.arg(school_id)::text::uuid
-  AND p.present = true
+  AND (p.present OR md.profile_id IS NOT NULL)
   AND (
       (sqlc.arg(status)::text = 'pending' AND p.match_reason <> '' AND md.profile_id IS NULL)
       OR (sqlc.arg(status)::text = 'decided' AND md.profile_id IS NOT NULL)
@@ -548,7 +548,10 @@ WHERE module = 'teacher_homepage'
 -- name: ListMyTeacherHomepageRequests :many
 SELECT t.id::text AS id, t.ticket_no, t.state, t.reason, t.payload, t.decision_action,
        t.decision_reason, t.created_at, t.decided_at,
-       coalesce(ra.media_asset_id::text, '')::text AS photo_asset_id
+       CASE WHEN EXISTS (
+           SELECT FROM core.media_assets a JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
+           WHERE a.id=ra.media_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s)
+       ) THEN '' ELSE coalesce(ra.media_asset_id::text, '') END::text AS photo_asset_id
 FROM platform.moderation_tasks t
 LEFT JOIN core.teacher_homepage_request_assets ra ON ra.task_id = t.id
 WHERE t.module = 'teacher_homepage'
@@ -679,3 +682,8 @@ SELECT id::text AS id FROM core.teachers
 WHERE school_id = sqlc.arg(school_id)::text::uuid
   AND id = ANY(sqlc.arg(ids)::text[]::uuid[])
   AND status = 'active';
+
+-- name: SetImportedHomepagePortrait :execrows
+UPDATE core.teacher_homepage_profiles
+SET photo_asset_id=sqlc.arg(asset_id)::text::uuid,photo_width=sqlc.arg(width)::int,photo_height=sqlc.arg(height)::int
+WHERE id=sqlc.arg(profile_id)::text::uuid AND school_id=sqlc.arg(school_id)::text::uuid;

@@ -100,6 +100,7 @@ const account = 'student@example.edu'
     </div>
 
     <div v-else-if="kind === 'sso'" class="body login">
+      <span class="example">{{ t('portal.showcase.example') }}</span>
       <img :src="logo" alt="" width="40" height="40" />
       <div class="title login-title">
         {{ t('portal.showcase.signIn') }}
@@ -194,18 +195,14 @@ pre { margin: 0; font: .875rem/1.9 var(--mono); white-space: pre-wrap; }
 .in .steps span.done { background: color-mix(in srgb, #0d9467 14%, transparent); color: #0d9467; }
 .steps svg { width: 16px; height: 16px; opacity: 0; scale: .3; transition: opacity .3s, scale .5s var(--spring); transition-delay: calc(.5s + var(--i, 0) * .45s); }
 .in .steps svg { opacity: 1; scale: 1; }
-.win.sso { width: min(360px, 100%); }
+.win.sso { width: min(360px, 100%); border: 1px solid var(--separator); }
+.example { position: absolute; inset-block-start: .75rem; inset-inline-end: 1rem; color: var(--label-2); font-size: .75rem; font-weight: 550; }
 .win.sso .bar { display: none; }
 .login { align-items: center; gap: 14px; padding-block-start: 34px; }
 .login img { border-radius: 10px; object-fit: contain; }
 .login-title { font-size: 1.25rem; }
 .field-mock { display: flex; align-items: center; width: 100%; height: 44px; padding-inline: 14px; border-radius: 12px; background: var(--fill); color: var(--label-2); font-size: .875rem; }
-.btn-mock { position: relative; display: grid; place-items: center; width: 100%; height: 44px; overflow: hidden; border-radius: var(--pill); background: #2d5bff; color: #fff; font-weight: 600; }
-.btn-mock::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: -60%; width: 50%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 28%), transparent); }
-.in .btn-mock::after { animation: sheen 3.6s ease-in-out 1s infinite; }
-@keyframes sheen { 0%, 60% { transform: none; } 100% { transform: translateX(420%); } }
-[dir="rtl"] .in .btn-mock::after { animation-name: sheen-rtl; }
-@keyframes sheen-rtl { 0%, 60% { transform: none; } 100% { transform: translateX(-420%); } }
+.btn-mock { position: relative; display: grid; place-items: center; width: 100%; height: 44px; overflow: hidden; border-radius: var(--pill); background: var(--accent-soft); color: var(--label-2); font-weight: 600; }
 .hint { color: var(--label-3); font-size: .8125rem; }
 .apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; margin-block-start: 8px; padding-block-start: 18px; border-block-start: .5px solid var(--separator); }
 .apps span { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding-inline: 11px; border-radius: var(--pill); background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--c); font-size: .8125rem; font-weight: 600; }
@@ -215,6 +212,5 @@ pre { margin: 0; font: .875rem/1.9 var(--mono); white-space: pre-wrap; }
   .lines i { transform: none; }
   .track i { width: 78%; }
   .steps span.done { background: color-mix(in srgb, #0d9467 14%, transparent); color: #0d9467; }
-  .btn-mock::after { display: none; }
 }
 </style>

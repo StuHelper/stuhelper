@@ -80,7 +80,7 @@ const errorText = useErrorText()
     }}</small>
     <span v-if="overflow">+{{ overflow }}</span>
   </button>
-  <SheetDialog v-if="src && open" open wide :title="t('community.image')" @close="open = false"
+  <SheetDialog v-if="src" :open="open" wide :title="t('community.image')" @close="open = false"
     ><img class="lightbox" :src="src" :alt="t('community.image')"
   /></SheetDialog>
 </template>

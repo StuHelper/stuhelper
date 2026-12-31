@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Button, Card, Tabs, TabPane, Empty } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -17,11 +18,22 @@ import CatalogTable from './CatalogTable.vue'
 import StructureModal from './StructureModal.vue'
 
 const { t } = useI18n()
+const route = useRoute()
 const { school, allows, manages } = useCatalogAccess()
 const schools = useAdminSchools()
 const terms = useAdminTerms()
 const structure = useStructure()
 const section = ref<keyof typeof sections>('campus')
+watch(
+  () => route.query.tab,
+  (raw) => {
+    const key = raw === 'terms' ? 'term' : typeof raw === 'string' ? raw : ''
+    if (key in sections && (key !== 'term' || allows('catalog.read'))) {
+      section.value = key as keyof typeof sections
+    }
+  },
+  { immediate: true },
+)
 const editing = ref<{
   kind: StructureKind
   row?: StructureRow

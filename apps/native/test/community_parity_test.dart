@@ -184,6 +184,30 @@ Future<void> tapLabel(WidgetTester t, String key) async {
 }
 
 void main() {
+  testWidgets('E10-001 E10-021 post picker and toolbar preserve text', (
+    t,
+  ) async {
+    final picker = PendingPicker();
+    final f = _Community()..picker = picker;
+    await f.open(t, 'publish');
+    await t.enterText(
+      find.widgetWithText(TextFormField, 'Book'),
+      'Local title',
+    );
+    await t.tap(find.textContaining(label('community.image')).last);
+    await t.pump();
+    expect(picker.requestedImage, isTrue);
+    f.session.didChangeAppLifecycleState(AppLifecycleState.paused);
+    await t.pump();
+    picker.result.complete(null);
+    f.session.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('Local title'), findsOneWidget);
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text(label('common.leaveUnsaved')), findsOneWidget);
+  });
+
   testWidgets(
     'group directory and member results use the shared V3 row and keep filters',
     (t) async {
@@ -370,6 +394,7 @@ void main() {
     (t) async {
       final f = _Community()..role = 'admin';
       await f.open(t, 'group');
+      await tapLabel(t, 'nav.settings');
       expect(find.text(label('groups.edit')), findsNothing);
       await tapLabel(t, 'groups.tabs.members');
       expect(find.text(label('groups.memberActions.remove')), findsOneWidget);
@@ -377,10 +402,27 @@ void main() {
     },
   );
   testWidgets(
+    'E10-025 E13-006 group validation marks the field before any write',
+    (t) async {
+      final f = _Community();
+      await f.open(t, 'group');
+      await tapLabel(t, 'nav.settings');
+      await tapLabel(t, 'groups.edit');
+      await t.enterText(find.widgetWithText(TextFormField, 'Club'), 'x');
+      await t.pumpAndSettle();
+      await tapLabel(t, 'common.submit');
+      expect(find.textContaining('2–80'), findsOneWidget);
+      expect(find.text('x'), findsOneWidget);
+      expect(f.writes, isEmpty);
+    },
+  );
+  testWidgets(
     'owner archive is a revision-only patch and fields remain editable',
     (t) async {
       final f = _Community();
       await f.open(t, 'group');
+      expect(find.text(label('groups.edit')), findsNothing);
+      await tapLabel(t, 'nav.settings');
       await tapLabel(t, 'groups.edit');
       expect(find.widgetWithText(TextFormField, '100'), findsOneWidget);
       expect(find.widgetWithText(TextFormField, 'Math'), findsOneWidget);
@@ -394,6 +436,8 @@ void main() {
     (t) async {
       final f = _Community();
       await f.open(t, 'group');
+      expect(find.text(label('groups.tabs.requests')), findsNothing);
+      await tapLabel(t, 'nav.settings');
       await tapLabel(t, 'groups.tabs.requests');
       await tapLabel(t, 'groups.requestStates.approved');
       expect(f.calls.last.uri.queryParameters['state'], 'approved');

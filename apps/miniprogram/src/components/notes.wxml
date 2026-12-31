@@ -1,4 +1,5 @@
-<view class="xhs-feed-grid">
+<import src="./note.wxml"/>
+<view class="xhs-feed-grid {{panel!=='none' || confirm?'covers-hidden':''}}">
   <view class="xhs-feed-col" wx:for="{{[0,1]}}" wx:for-item="col" wx:key="*this">
     <block wx:for="{{model.columns[col]}}" wx:for-item="pos" wx:key="*this">
       <template is="note" data="{{item: model.items[pos], channel: model.channelLabels[model.items[pos].channel], photo: model.images[model.items[pos].id] && model.images[model.items[pos].id][0], mini: routeName==='discover' && !form.explore, square: routeName==='feed', msg: msg, caps: caps, closing: closing}}"/>

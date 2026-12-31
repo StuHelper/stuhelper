@@ -49,7 +49,7 @@ function elf({ target = ANDROID, align = 16384, libc = 'libc.so', exports = symb
     u32(p, next - 256)
     next += b.write(name + '\0', next)
     u32(p + 4, type)
-    u64(p + 8, 2)
+    u64(p + 8, name === '.text' ? 6 : 2)
     u64(p + 16, start)
     u64(p + 24, start)
     u64(p + 32, size)
@@ -221,5 +221,19 @@ test('content digest covers uncommitted sources, root config, linker, ABI and ge
     assert.equal(Object.keys(baseline.inputs).length, 13)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('every native export needs a file-backed executable mapping', () => {
+  for (const target of [ANDROID, OHOS]) {
+    const readonly = elf({ target })
+    readonly.writeUInt32LE(4, 68)
+    assert.throws(() => auditElf(readonly, target), /executable PT_LOAD/)
+    const data = elf({ target })
+    data.writeBigUInt64LE(2n, 3072 + 64 * 6 + 8)
+    assert.throws(() => auditElf(data, target), /executable section/)
+    const truncated = elf({ target })
+    truncated.writeBigUInt64LE(2304n, 96)
+    assert.throws(() => auditElf(truncated, target), /executable PT_LOAD/)
   }
 })

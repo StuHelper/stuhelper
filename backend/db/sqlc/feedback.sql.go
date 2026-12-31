@@ -98,6 +98,15 @@ func (q *Queries) CreateFeedbackTicket(ctx context.Context, arg CreateFeedbackTi
 	return id, err
 }
 
+const deleteExpiredFeedbackTickets = `-- name: DeleteExpiredFeedbackTickets :exec
+DELETE FROM platform.feedback_tickets WHERE id=ANY($1::text[]::uuid[])
+`
+
+func (q *Queries) DeleteExpiredFeedbackTickets(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, deleteExpiredFeedbackTickets, ids)
+	return err
+}
+
 const deleteFeedbackTicket = `-- name: DeleteFeedbackTicket :exec
 DELETE FROM platform.feedback_tickets WHERE id = $1::text::uuid
 `
@@ -458,7 +467,8 @@ SELECT
 FROM platform.feedback_tickets t
 LEFT JOIN identity.users rep ON rep.id = t.reporter_id
 LEFT JOIN identity.users asg ON asg.id = t.assignee_id
-WHERE ($1::text = '' OR t.state = $1::text)
+WHERE ($1::text = '' OR t.state = $1::text
+       OR ($1::text='open' AND t.state IN ('new','processing')))
   AND ($2::text = '' OR t.source = $2::text)
   AND ($3::text = '' OR t.assignee_id = nullif($3::text, '')::uuid)
   AND (NOT $4::boolean OR t.suspicious = true)
@@ -838,6 +848,16 @@ func (q *Queries) LockFeedbackTicket(ctx context.Context, id string) (LockFeedba
 	return i, err
 }
 
+const recoverInterruptedFeedbackDeliveries = `-- name: RecoverInterruptedFeedbackDeliveries :exec
+UPDATE platform.feedback_messages SET delivery_state='unknown'
+WHERE direction='outbound' AND delivery_state='sending' AND created_at < now()-interval '15 minutes'
+`
+
+func (q *Queries) RecoverInterruptedFeedbackDeliveries(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recoverInterruptedFeedbackDeliveries)
+	return err
+}
+
 const touchFeedbackTicket = `-- name: TouchFeedbackTicket :exec
 UPDATE platform.feedback_tickets
 SET state = CASE WHEN state = 'new' THEN 'processing' ELSE state END,
@@ -848,6 +868,15 @@ WHERE id = $1::text::uuid
 
 func (q *Queries) TouchFeedbackTicket(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, touchFeedbackTicket, id)
+	return err
+}
+
+const touchMemberFeedbackTicket = `-- name: TouchMemberFeedbackTicket :exec
+UPDATE platform.feedback_tickets SET revision=revision+1,updated_at=now() WHERE id=$1::text::uuid
+`
+
+func (q *Queries) TouchMemberFeedbackTicket(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, touchMemberFeedbackTicket, id)
 	return err
 }
 

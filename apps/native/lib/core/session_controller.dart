@@ -139,19 +139,72 @@ class SessionController extends Notifier<Principal?>
   final scrollTop = ValueNotifier<String?>(null);
   final homeRefresh = ValueNotifier(0);
   final foreground = ValueNotifier(true);
+  final resumeError = ValueNotifier<String?>(null);
 
-  // Background cleanup advances denialEpoch even for a native picker. Keep
-  // the last foreground refusal or change of grants separate from that pause.
-  int _pickerDenial = 0;
-  (int, String, int?, int)? pickerOwner({bool schoolScoped = true}) =>
-      member && !closing
-      ? (
-          sessionEpoch,
-          http.principal,
-          schoolScoped ? schoolEpoch : null,
-          _pickerDenial,
-        )
-      : null;
+  int _systemPickerDepth = 0;
+  bool get inSystemPicker => _systemPickerDepth > 0;
+
+  /// Run a native OS picker (file/image/camera/SAF save) without invalidating
+  /// the active form on the temporary background pause. Previews still close
+  /// and the UI stays hidden while backgrounded; resume runs normal `recheck`.
+  Future<T?> runSystemPicker<T>(
+    Future<T?> Function() open, {
+    bool waitForForeground = true,
+    CancelToken? cancel,
+  }) async {
+    _systemPickerDepth++;
+    try {
+      final result = await open();
+      if (waitForForeground && !foreground.value) {
+        if (!await awaitForeground(cancel: cancel)) return null;
+      }
+      return result;
+    } finally {
+      _systemPickerDepth--;
+    }
+  }
+
+  Future<bool> awaitForeground({
+    Duration timeout = const Duration(seconds: 30),
+    CancelToken? cancel,
+  }) async {
+    if (foreground.value) return ref.mounted;
+    if (resumeError.value != null) return false;
+    final epoch = sessionEpoch, denial = denialEpoch, owner = http.principal;
+    final ready = Completer<bool>();
+    void check() {
+      if (ready.isCompleted) return;
+      if (!ref.mounted ||
+          resumeError.value != null ||
+          sessionEpoch != epoch ||
+          denialEpoch != denial ||
+          http.principal != owner) {
+        ready.complete(false);
+      } else if (foreground.value) {
+        ready.complete(true);
+      }
+    }
+
+    foreground.addListener(check);
+    resumeError.addListener(check);
+    navigation.addListener(check);
+    sensitive.addListener(check);
+    if (cancel != null) {
+      unawaited(
+        cancel.whenCancel.then((_) {
+          if (!ready.isCompleted) ready.complete(false);
+        }),
+      );
+    }
+    try {
+      return await ready.future.timeout(timeout, onTimeout: () => false);
+    } finally {
+      foreground.removeListener(check);
+      resumeError.removeListener(check);
+      navigation.removeListener(check);
+      sensitive.removeListener(check);
+    }
+  }
 
   int get schoolEpoch => http.schoolEpoch;
   bool get closing => user?.closureEffectiveAt != null;
@@ -161,6 +214,26 @@ class SessionController extends Notifier<Principal?>
   bool loadingSchools = false;
   int _loads = 0, _unreadRequest = 0;
   PendingIntent? _pendingIntent;
+  String? _returnPrincipal;
+  bool get awaitingReauthentication => _returnPrincipal != null && user == null;
+
+  /// Forget all current form data and credentials. Restore only the authorized
+  /// route, and only if the new login resolves to the original account.
+  Future<void> reauthenticate(
+    String route, {
+    Map<String, String> params = const {},
+  }) async {
+    if (!member || !foreground.value) return;
+    final meta =
+        routes[route] ??
+        _extensions.map((e) => e.routes[route]).nonNulls.firstOrNull;
+    if (meta == null || !meta.allows(this) || !meta.member) {
+      throw const FormatException();
+    }
+    remember(route, params, scoped: meta.schoolScoped);
+    await _reset(revoke: true, resume: pendingIntent);
+  }
+
   PendingIntent? get pendingIntent =>
       _pendingIntent?.attempt == _authSeq ? _pendingIntent : null;
   SchoolSummary? get currentSchool =>
@@ -182,6 +255,8 @@ class SessionController extends Notifier<Principal?>
       'tab',
       'mode',
       'category',
+      if (route == 'search') 'q',
+      if (route == 'notifications') ...['box', 'unread_only', 'section'],
       'channel',
       'course',
       'linked_kind',
@@ -193,6 +268,15 @@ class SessionController extends Notifier<Principal?>
       if (route == 'publish') ...['campus', 'zone'],
     };
     bool valid(String key, String value) => switch ((route, key)) {
+      ('search', 'q') =>
+        value.isNotEmpty &&
+            value.runes.length <= 128 &&
+            !RegExp(r'[\x00-\x1f]').hasMatch(value),
+      ('notifications', 'box') => ListNotificationsBox.values.any(
+        (box) => box.value == value,
+      ),
+      ('notifications', 'unread_only') => value == 'true' || value == 'false',
+      ('notifications', 'section') => value == 'preferences',
       ('legalReading', 'version') => legalVersionPattern.hasMatch(value),
       ('legalReading', 'digest') => digestPattern.hasMatch(value),
       _ =>
@@ -241,7 +325,7 @@ class SessionController extends Notifier<Principal?>
 
   void cancelIntent() {
     _pendingIntent = null;
-
+    _returnPrincipal = null;
     _flow = null;
   }
 
@@ -349,6 +433,7 @@ class SessionController extends Notifier<Principal?>
         cancelIntent();
       }
       http.changeSchool(slug);
+      // Route builders also observe navigation for initial selection.
       if (previous.isNotEmpty) schoolChanges.value++;
     }
   }
@@ -538,10 +623,7 @@ class SessionController extends Notifier<Principal?>
         cacheChanges.value++;
         _clearImages();
       },
-      onAuthorizationLost: () {
-        if (foreground.value) _pickerDenial = denialEpoch;
-        _clearUnread();
-      },
+      onAuthorizationLost: _clearUnread,
       onChallenge: challengeHandlers.isEmpty ? null : challengeHandlers.single,
       extraHeaders: hasExtraHeaders ? _mergedExtraHeaders : null,
       extraBinaryEndpoints: extraBinaryEndpoints,
@@ -565,6 +647,7 @@ class SessionController extends Notifier<Principal?>
         unreadCount,
         unreadError,
         foreground,
+        resumeError,
         schoolChanges,
         scrollTop,
         homeRefresh,
@@ -673,7 +756,9 @@ class SessionController extends Notifier<Principal?>
   }
 
   @override
-  void didHaveMemoryPressure() => http.releaseMemory();
+  void didHaveMemoryPressure() {
+    http.releaseMemory();
+  }
 
   // School changes retire school content without invalidating account forms.
   int _accountGeneration = 0;
@@ -701,13 +786,26 @@ class SessionController extends Notifier<Principal?>
     locale.value = next;
   }
 
-  Future<void> _reset({bool denied = false, bool revoke = false}) async {
+  Future<void> _reset({
+    bool denied = false,
+    bool revoke = false,
+    PendingIntent? resume,
+  }) async {
     _authSeq++;
     _flow = null;
     _checkSeq++;
     _confirming = null;
     _waiting = null;
     cancelIntent();
+    if (resume != null) {
+      _returnPrincipal = http.principal;
+      _pendingIntent = PendingIntent(
+        resume.route,
+        resume.params,
+        resume.school,
+        _authSeq,
+      );
+    }
     _loads++;
     loadingSchools = false;
     schoolsError = null;
@@ -979,11 +1077,12 @@ class SessionController extends Notifier<Principal?>
             previous.consentRequired != next.consentRequired ||
             jsonEncode(previous.grants) != jsonEncode(next.grants))) {
       http.invalidateAuthorization();
-      _pickerDenial = denialEpoch;
     }
     if (previous == null && http.principal != next.id) {
       http.changeSchool('');
     }
+    if (_returnPrincipal != null && _returnPrincipal != next.id) cancelIntent();
+    _returnPrincipal = null;
     http.principal = next.id;
     loginError.value = null;
     state = next;
@@ -1016,23 +1115,33 @@ class SessionController extends Notifier<Principal?>
     navigation.value++;
   }
 
+  Future<void> resume() async {
+    final lifecycle = ++_lifecycle;
+    bool current() => ref.mounted && lifecycle == _lifecycle;
+    resumeError.value = null;
+    try {
+      await recheck();
+    } catch (error) {
+      if (!current()) return;
+      loginError.value = problemKey(error);
+      if (user != null || http.access != null) {
+        // Do not reveal the previous principal while a transient failure
+        // leaves the session unverified. The shell provides a retry action.
+        resumeError.value = loginError.value;
+        return;
+      }
+    }
+    if (!current()) return;
+    foreground.value = true;
+    if (member && !closing) push.renewIfNeeded().ignore();
+    await refreshUnread();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       if (_confirming != null && foreground.value) return;
-      final lifecycle = ++_lifecycle;
-      unawaited(
-        recheck()
-            .then((_) async {
-              if (!ref.mounted || lifecycle != _lifecycle) return;
-              foreground.value = true;
-              if (member && !closing) push.renewIfNeeded().ignore();
-              await refreshUnread();
-            })
-            .catchError((Object error) {
-              if (ref.mounted) loginError.value = problemKey(error);
-            }),
-      );
+      unawaited(resume());
     } else if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -1041,8 +1150,14 @@ class SessionController extends Notifier<Principal?>
       _confirming = null;
       _waiting = null;
       if (vault case final BiometricGuard guard) guard.cancel();
+      resumeError.value = null;
       foreground.value = false;
-      http.invalidateAuthorization();
+      if (_systemPickerDepth > 0 && state != AppLifecycleState.detached) {
+        http.closePreviews();
+        _clearImages();
+      } else {
+        http.invalidateAuthorization();
+      }
     }
   }
 }

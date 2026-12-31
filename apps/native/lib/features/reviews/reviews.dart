@@ -1,5 +1,6 @@
 import '../../core/ui.dart';
 import '../favorites/favorites.dart';
+import '../community/fields.dart' show CommunityWrite;
 import '../moderation/report.dart';
 import '../moderation/triage.dart';
 
@@ -128,6 +129,88 @@ Widget reviewTile(
       ),
     ],
   );
+  final replyButton = Run(
+    c.tr('academic.review.reply'),
+    () async {
+      final s = c.session;
+      bool active() => c.mounted && s.foreground.value && s.member && !s.closing;
+      var signed = false, body = '';
+      final teacher = r.canTeacherReply;
+      final rootCode = r.rootShortCode ?? code;
+      final write = CommunityWrite();
+      await editPanel(
+        c,
+        c.tr('academic.review.reply'),
+        StatefulBuilder(
+          builder: (context, set) => StackList([
+            Input(
+              c.tr('academic.editor.body'),
+              (v) => body = v,
+              initial: body,
+              multiline: true,
+            ),
+            SwitchListTile(
+              title: Text(
+                c.tr(
+                  teacher
+                      ? 'academic.editor.officialTeacherReply'
+                      : 'academic.editor.signed',
+                ),
+              ),
+              value: teacher || signed,
+              onChanged: teacher ? null : (v) => set(() => signed = v),
+            ),
+            if (!teacher)
+              Run(c.tr('academic.editor.saveDraft'), () async {
+                if (!active()) return;
+                if (body.trim().isEmpty) throw const FormatException();
+                final input = NewDraft(
+                  kind: NewDraftKind.reply,
+                  school: r.school,
+                  targetKind: NewDraftTargetKind.fromJson(r.targetKind.value),
+                  targetId: r.targetId,
+                  rootId: r.rootId ?? r.id,
+                  parentId: r.id,
+                  payload: DraftPayload(body: body.trim(), signed: signed),
+                );
+                await write.run(['draft', input.toJson()], (key) async {
+                  await api.createReviewDraft(idempotencyKey: key, body: input);
+                });
+                if (!active() || !context.mounted) return;
+                context.pop();
+                if (c.mounted) c.toast('academic.editor.draftSaved');
+              }),
+            Run(
+              c.tr('common.submit'),
+              () async {
+                if (!active()) return;
+                if (body.trim().isEmpty) throw const FormatException();
+                final input = ReviewReply(
+                  body: body,
+                  signed: teacher || signed,
+                  teacherReply: teacher ? true : null,
+                  parentId: r.kind == ReviewKind.reply ? r.id : null,
+                );
+                await write.run(['reply', r.id, input.toJson()], (key) async {
+                  await api.replyToReview(
+                    shortCode: rootCode,
+                    idempotencyKey: key,
+                    body: input,
+                  );
+                });
+                if (!active() || !context.mounted) return;
+                context.pop();
+                reload();
+              },
+              filled: true,
+            ),
+          ]),
+        ),
+      );
+    },
+    icon: ShIconName.messageCircle,
+    count: r.replyCount,
+  );
   final title = r.title.isEmpty ? r.targetName : r.title;
   return Padding(
     padding: EdgeInsets.fromLTRB(10, detail ? 0 : 7, 10, 0),
@@ -148,7 +231,7 @@ Widget reviewTile(
                 child: Text(
                   meta,
                   style: Theme.of(c).textTheme.bodySmall
-                      ?.copyWith(color: c.tokens.label3),
+                      ?.copyWith(color: c.tokens.label2),
                 ),
               ),
               ?moderationMenu(c, r, reload),
@@ -222,128 +305,14 @@ Widget reviewTile(
                   );
                 }, icon: ShIconName.star),
               if (!c.session.closing && r.state == ReviewState.published)
-                Run(
-                  c.tr('academic.review.reply'),
-                  () async {
-                    final s = c.session, generation = s.sensitive.value;
-                    bool active() =>
-                        c.mounted &&
-                        generation == s.sensitive.value &&
-                        s.foreground.value &&
-                        s.member &&
-                        !s.closing;
-                    var signed = false, body = '', sending = false;
-                    await panel(
-                      c,
-                      c.tr('academic.review.reply'),
-                      StatefulBuilder(
-                        builder: (context, set) => StackList([
-                          Input(
-                            c.tr('academic.editor.body'),
-                            (v) => body = v,
-                            multiline: true,
-                          ),
-                          SwitchListTile(
-                            title: Text(
-                              c.tr(
-                                r.canTeacherReply
-                                    ? 'academic.editor.officialTeacherReply'
-                                    : 'academic.editor.signed',
-                              ),
-                            ),
-                            value: r.canTeacherReply || signed,
-                            onChanged: r.canTeacherReply
-                                ? null
-                                : (v) => set(() => signed = v),
-                          ),
-                          if (!r.canTeacherReply)
-                            Run(
-                              c.tr('academic.editor.saveDraft'),
-                              sending
-                                  ? null
-                                  : () async {
-                                      if (sending || !active()) return;
-                                      if (body.trim().isEmpty) {
-                                        throw const FormatException();
-                                      }
-                                      final root = r.rootId ?? r.id;
-                                      set(() => sending = true);
-                                      try {
-                                        await api.createReviewDraft(
-                                          idempotencyKey: nonce(),
-                                          body: NewDraft(
-                                            kind: NewDraftKind.reply,
-                                            school: r.school,
-                                            targetKind:
-                                                NewDraftTargetKind.fromJson(
-                                                  r.targetKind.value,
-                                                ),
-                                            targetId: r.targetId,
-                                            rootId: root,
-                                            parentId: r.id,
-                                            payload: DraftPayload(
-                                              body: body.trim(),
-                                              signed: signed,
-                                            ),
-                                          ),
-                                        );
-                                        if (!active() || !context.mounted) {
-                                          return;
-                                        }
-                                        context.pop();
-                                        if (c.mounted) {
-                                          c.toast('academic.editor.draftSaved');
-                                        }
-                                      } finally {
-                                        if (context.mounted) {
-                                          set(() => sending = false);
-                                        }
-                                      }
-                                    },
-                            ),
-                          Run(
-                            c.tr('common.submit'),
-                            sending
-                                ? null
-                                : () async {
-                                    if (sending || !active()) return;
-                                    if (body.trim().isEmpty) {
-                                      throw const FormatException();
-                                    }
-                                    set(() => sending = true);
-                                    try {
-                                      await api.replyToReview(
-                                        shortCode: r.rootShortCode ?? code,
-                                        idempotencyKey: nonce(),
-                                        body: ReviewReply(
-                                          body: body,
-                                          signed: r.canTeacherReply || signed,
-                                          teacherReply: r.canTeacherReply,
-                                          parentId: r.kind == ReviewKind.reply
-                                              ? r.id
-                                              : null,
-                                        ),
-                                      );
-                                      if (!active() || !context.mounted) return;
-                                      context.pop();
-                                      reload();
-                                    } finally {
-                                      if (context.mounted) {
-                                        set(() => sending = false);
-                                      }
-                                    }
-                                  },
-                            filled: true,
-                          ),
-                        ]),
-                      ),
-                    );
-                  },
-                  icon: ShIconName.messageCircle,
-                  count: r.replyCount,
-                ),
+                replyButton,
               if (r.mine)
-                ..._ownerActions(c, r, reload)
+                ..._ownerActions(
+                  c,
+                  r,
+                  reload,
+                  publicDetail: detail && !ownerView,
+                )
               else if (r.state == ReviewState.published)
                 report(c, (category, reason) async {
                   await api.actOnReview(
@@ -593,7 +562,7 @@ Widget review(BuildContext c) {
           (r, refresh) => reviewTile(
             c,
             r,
-            refresh,
+            reload,
             detail: true,
             protectBody: true,
             showTarget: false,
@@ -665,7 +634,12 @@ Widget drafts(BuildContext c, {String? section}) {
               if (!await confirm(c, 'me.deleteDraftConfirm') || !c.mounted) {
                 return;
               }
-              await api.deleteReviewDraft(id: d.id);
+              try {
+                await api.deleteReviewDraft(id: d.id);
+              } catch (error) {
+                if (statusOf(error) == 409) refresh();
+                rethrow;
+              }
               refresh();
             }),
           ],
@@ -682,8 +656,88 @@ Widget drafts(BuildContext c, {String? section}) {
   ]);
 }
 
-List<Widget> _ownerActions(BuildContext c, Review r, VoidCallback reload) {
-  final api = c.session.api;
+class _OwnerReviewAction extends StatefulWidget {
+  const _OwnerReviewAction({
+    super.key,
+    required this.review,
+    required this.type,
+    required this.label,
+    required this.reload,
+    required this.publicDetail,
+    this.confirmation,
+    this.reason = false,
+    this.body = false,
+  });
+  final Review review;
+  final ReviewActionAction type;
+  final String label;
+  final VoidCallback reload;
+  final bool publicDetail, reason, body;
+  final String? confirmation;
+  @override
+  State<_OwnerReviewAction> createState() => _OwnerReviewActionState();
+}
+
+class _OwnerReviewActionState extends State<_OwnerReviewAction> {
+  final write = CommunityWrite();
+
+  @override
+  Widget build(BuildContext c) => Run(c.tr(widget.label), () async {
+    final r = widget.review;
+    final type = widget.type;
+    if (widget.confirmation != null &&
+        (!await confirm(c, widget.confirmation!) || !c.mounted)) {
+      return;
+    }
+    String? content, why;
+    if (widget.body) {
+      final edit = type == ReviewActionAction.requestEdit;
+      content = await prompt(
+        c,
+        c.tr(edit ? 'academic.review.proposedBody' : 'academic.followUp'),
+        initial: edit ? r.body : '',
+      );
+      if (content == null || content.isEmpty || !c.mounted) return;
+    }
+    if (widget.reason) {
+      why = await prompt(c, c.tr('academic.review.reason'));
+      if (why == null || why.isEmpty || !c.mounted) return;
+    }
+    final input = ReviewAction(
+      action: type,
+      expectedRevision: r.revision,
+      body: content,
+      reason: why,
+    );
+    late ActionResult receipt;
+    await write.run([r.shortCode, input.toJson()], (key) async {
+      receipt = await c.session.api.actOnReview(
+        shortCode: r.shortCode,
+        idempotencyKey: key,
+        body: input,
+      );
+    });
+    if (c.mounted && receipt.taskId != null) {
+      await showTaskReceipt(c, receipt.taskId);
+    }
+    if (!c.mounted) return;
+    if (widget.publicDetail &&
+        r.kind != ReviewKind.reply &&
+        (type == ReviewActionAction.withdraw ||
+            type == ReviewActionAction.delete)) {
+      c.finishPage(c.route('drafts', {'tab': 'published'}));
+      return;
+    }
+    widget.reload();
+  });
+}
+
+List<Widget> _ownerActions(
+  BuildContext c,
+  Review r,
+  VoidCallback reload, {
+  required bool publicDetail,
+}) {
   final published = r.state == ReviewState.published;
   final withdrawn = r.state == ReviewState.withdrawn;
   final editing = published && (r.editUntil?.isAfter(DateTime.now()) ?? false);
@@ -694,40 +748,17 @@ List<Widget> _ownerActions(BuildContext c, Review r, VoidCallback reload) {
     String? confirmation,
     bool reason = false,
     bool body = false,
-  }) => Run(c.tr(label), () async {
-    if (confirmation != null &&
-        (!await confirm(c, confirmation) || !c.mounted)) {
-      return;
-    }
-    String? content, why;
-    if (body) {
-      final edit = type == ReviewActionAction.requestEdit;
-      content = await prompt(
-        c,
-        c.tr(edit ? 'academic.review.proposedBody' : 'academic.followUp'),
-        initial: edit ? r.body : '',
-      );
-      if (content == null || content.isEmpty || !c.mounted) return;
-    }
-    if (reason) {
-      why = await prompt(c, c.tr('academic.review.reason'));
-      if (why == null || why.isEmpty || !c.mounted) return;
-    }
-    final receipt = await api.actOnReview(
-      shortCode: r.shortCode,
-      idempotencyKey: nonce(),
-      body: ReviewAction(
-        action: type,
-        expectedRevision: r.revision,
-        body: content,
-        reason: why,
-      ),
-    );
-    if (c.mounted && receipt.taskId != null) {
-      await showTaskReceipt(c, receipt.taskId);
-    }
-    reload();
-  });
+  }) => _OwnerReviewAction(
+    key: ValueKey((r.id, type)),
+    review: r,
+    type: type,
+    label: label,
+    reload: reload,
+    publicDetail: publicDetail,
+    confirmation: confirmation,
+    reason: reason,
+    body: body,
+  );
   return [
     if (!c.session.closing && (editing || withdrawn))
       Run(c.tr('academic.review.edit'), () async {
@@ -751,7 +782,7 @@ List<Widget> _ownerActions(BuildContext c, Review r, VoidCallback reload) {
       if (r.kind != ReviewKind.reply)
         action(ReviewActionAction.append, 'academic.followUp', body: true),
     ],
-    if (!c.session.closing && withdrawn)
+    if (!c.session.closing && withdrawn && r.canRepublish)
       action(
         ReviewActionAction.republish,
         'academic.review.republish',
@@ -785,11 +816,7 @@ List<Widget> _ownerActions(BuildContext c, Review r, VoidCallback reload) {
         'common.delete',
         confirmation: 'academic.review.deleteConfirm',
       ),
-    if (const {
-      ReviewState.flagged,
-      ReviewState.hidden,
-      ReviewState.removed,
-    }.contains(r.state))
+    if (r.canAppeal && !c.session.closing)
       action(ReviewActionAction.appeal, 'me.appeal', reason: true),
   ];
 }
@@ -815,11 +842,8 @@ Widget reviewVotes(BuildContext c) => Pages<MyReviewVote>(
     return (items: p.items, next: p.nextCursor);
   },
   (vote, refresh) => Tile(
-    vote.shortCode,
-    caption: [
-      c.tr('search.votes.review'),
-      c.tr(vote.vote > 0 ? 'search.votes.up' : 'search.votes.down'),
-    ].join(' · '),
+    '${c.tr('search.votes.review')} · ${c.tr(vote.vote > 0 ? 'search.votes.up' : 'search.votes.down')}',
+    caption: [vote.shortCode].join(' · '),
     onTap: () async {
       await c.push<void>(c.route('review', {'code': vote.shortCode}));
       refresh();

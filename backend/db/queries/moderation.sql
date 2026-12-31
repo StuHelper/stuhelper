@@ -101,7 +101,7 @@ RETURNING id::text;
 -- name: AppealDecision :one
 SELECT id::text FROM platform.moderation_decisions
 WHERE module=sqlc.arg(module) AND target_id=sqlc.arg(target)::text::uuid
-  AND school_id=sqlc.arg(sid)::text::uuid AND adverse AND applied_revision<=sqlc.arg(revision)::int
+  AND school_id=sqlc.arg(sid)::text::uuid AND adverse AND content_kind<>'review_append' AND applied_revision<=sqlc.arg(revision)::int
 ORDER BY applied_revision DESC,id DESC LIMIT 1;
 
 -- name: LockOwnedAppeal :one

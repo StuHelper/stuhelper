@@ -36,7 +36,7 @@ func (q *Queries) AddAppealMessage(ctx context.Context, arg AddAppealMessagePara
 const appealDecision = `-- name: AppealDecision :one
 SELECT id::text FROM platform.moderation_decisions
 WHERE module=$1 AND target_id=$2::text::uuid
-  AND school_id=$3::text::uuid AND adverse AND applied_revision<=$4::int
+  AND school_id=$3::text::uuid AND adverse AND content_kind<>'review_append' AND applied_revision<=$4::int
 ORDER BY applied_revision DESC,id DESC LIMIT 1
 `
 

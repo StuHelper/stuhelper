@@ -3,7 +3,7 @@ import { useVisibleContent } from '../../shared/composables/visibleContent'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { PenSquare } from 'lucide-vue-next'
+import { PenSquare, SlidersHorizontal } from 'lucide-vue-next'
 import { useScopedPages, useDebouncedValue, errorCode } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
 import { useToast } from '../../shared/ui/toast'
@@ -28,6 +28,7 @@ const { school, schools, profile } = useActiveSchool()
 const slug = computed(() => school.value?.slug ?? '')
 const meta = useMeta(() => slug.value)
 const composing = ref(false)
+const filtersOpen = ref(false)
 watch(slug, () => {
   composing.value = false
 })
@@ -58,6 +59,7 @@ const active = computed(() =>
         replace(key === 'linked_kind' ? { linked_kind: '', linked_id: '' } : { [key]: '' }),
     })),
 )
+const extraCount = computed(() => active.value.filter(({ key }) => key !== 'q' && key !== 'zone').length)
 const searchQuery = useDebouncedValue(() => f.value.q, {
   resetOn: () => {
     const { campus, zone, channel, linked_kind, linked_id } = f.value
@@ -89,7 +91,7 @@ const feed = useScopedPages<Schema['CommunityPageCommunityPost']>({
     ).data!
   },
 })
-const { isPending, error, refetch, isFetchingNextPage, fetchNextPage } = feed
+const { isPending, error, refetch, isFetchNextPageError, isFetchingNextPage, fetchNextPage } = feed
 const data = useVisibleContent(feed)
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
 function saved(result: Receipt) {
@@ -97,10 +99,9 @@ function saved(result: Receipt) {
   toast(t('resources.' + result.state))
   void router.push(result.state === 'pending' ? '/me/posts' : postPath(result.short_code))
 }
+const failed = computed(() => [meta, schools, profile].find(q => q.error.value))
 function retryOptions() {
-  schools.refetch()
-  profile.refetch()
-  meta.refetch()
+  void failed.value?.refetch()
 }
 </script>
 <template>
@@ -121,8 +122,8 @@ function retryOptions() {
       </template>
     </PageHeader>
     <ErrorNotice
-      v-if="schools.error.value || profile.error.value || meta.error.value"
-      :code="errorCode(schools.error.value || profile.error.value || meta.error.value)"
+      v-if="failed"
+      :code="errorCode(failed.error.value)"
       @retry="retryOptions"
     />
     <template v-if="school">
@@ -145,6 +146,15 @@ function retryOptions() {
           maxlength="150"
           @update:model-value="replace({ q: $event })"
         />
+        <button
+          type="button" class="btn filter-toggle" aria-controls="community-filters"
+          :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen"
+        >
+          <SlidersHorizontal aria-hidden="true" />{{ t('common.filters') }}
+          <span v-if="extraCount" class="tag">{{ extraCount }}</span>
+        </button>
+      </div>
+      <div id="community-filters" class="stack extra-filters" :class="{ expanded: filtersOpen }">
         <AppSelect
           class="select"
           :aria-label="t('catalog.campus')"
@@ -154,40 +164,41 @@ function retryOptions() {
           <option value="">{{ t('catalog.campus') }} · {{ t('common.all') }}</option>
           <option v-for="c in school.campuses" :key="c.id" :value="c.slug">{{ c.name }}</option>
         </AppSelect>
+        <ChipScroller :label="t('community.channel')" :active="f.channel">
+          <button
+            v-for="k in ['', ...channels(f.zone, meta.data.value)]"
+            :key="k"
+            class="d-chip"
+            :aria-pressed="f.channel === k"
+            @click="replace({ channel: k })"
+          >
+            {{ t(k ? channelLabel(k, options) : 'common.all') }}
+          </button>
+        </ChipScroller>
+        <LinkedTarget
+          class="linked-filter"
+          :school="slug"
+          :options="options"
+          :kind="linkedKind"
+          :id="linkedKind ? f.linked_id : ''"
+          @change="(linked_kind, linked_id) => replace({ linked_kind, linked_id })"
+        />
+        <FilterBar
+          :items="active"
+          @clear-all="
+            replace({ zone: '', channel: '', campus: '', q: '', linked_kind: '', linked_id: '' })
+          "
+        />
       </div>
-      <ChipScroller :label="t('community.channel')" :active="f.channel">
-        <button
-          v-for="k in ['', ...channels(f.zone, meta.data.value)]"
-          :key="k"
-          class="d-chip"
-          :aria-pressed="f.channel === k"
-          @click="replace({ channel: k })"
-        >
-          {{ t(k ? channelLabel(k, options) : 'common.all') }}
-        </button>
-      </ChipScroller>
-      <LinkedTarget
-        class="linked-filter"
-        :school="slug"
-        :options="options"
-        :kind="linkedKind"
-        :id="linkedKind ? f.linked_id : ''"
-        @change="(linked_kind, linked_id) => replace({ linked_kind, linked_id })"
-      />
-      <FilterBar
-        :items="active"
-        @clear-all="
-          replace({ zone: '', channel: '', campus: '', q: '', linked_kind: '', linked_id: '' })
-        "
-      />
       <PagedState
-        v-if="!meta.error.value"
+        v-if="!failed"
         :status="error ? 'error' : isPending ? 'loading' : 'ready'"
         :error="errorCode(error)"
         :count="rows.length"
         :filtered="!!active.length"
         :next="data?.pages.at(-1)?.next_cursor ?? ''"
         :appending="isFetchingNextPage"
+        :append-error="isFetchNextPageError"
         @more="fetchNextPage()"
         @retry="refetch()"
       >
@@ -196,7 +207,7 @@ function retryOptions() {
             <article v-if="isStub(p)" class="card muted">
               {{ t('community.unavailable') }}
             </article>
-            <PostCard v-else :post="p" :channel-label="channelLabel(p.channel, options)" @changed="refetch()" />
+            <PostCard v-else :post="p" :channel-label="channelLabel(p.channel, options)" :refresh="refetch" />
           </template>
         </div>
       </PagedState>
@@ -218,7 +229,14 @@ function retryOptions() {
 .community-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; max-inline-size: 100%; }
 .community-actions :deep(.school-picker) { flex: 0 1 auto; }
 .community .linked-filter { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 18rem)); }
+.filter-toggle { display: none; }
+.extra-filters > .select { max-inline-size: 18rem; }
 @media (max-width: 760px) {
+  .filter-toggle { display: inline-flex; }
+  .extra-filters:not(.expanded) { display: none; }
+  .community { gap: .75rem; }
+  .community > .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .community > .tools > :first-child { grid-column: 1 / -1; }
   .community .linked-filter { grid-template-columns: minmax(0, 1fr); }
   .community-actions :deep(.school-picker) { flex: 1 1 7rem; }
 }

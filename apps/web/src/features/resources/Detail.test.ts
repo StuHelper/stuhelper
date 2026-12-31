@@ -4,7 +4,6 @@ import { defineComponent, h } from 'vue'
 import { RouterView } from 'vue-router'
 import { createShell, useRuntime } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
-import { deferred } from '../../../../../packages/test-utils/deferred'
 import { provideAccess } from '../account/access'
 import { provideFavorites } from '../favorites/state'
 import Detail from './Detail.vue'
@@ -14,17 +13,17 @@ let stop: () => void
 afterEach(() => {
   stop()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'
   history.replaceState({}, '', '/')
   localStorage.clear()
 })
 
-function mountDetail(
-  preview: (id: string) => Response,
-  { unlocked, shrink }: { unlocked?: boolean; shrink?: boolean } = {},
-) {
+function mountDetail() {
+  document.cookie = 'stuhelper_csrf=test; Path=/'
   let rt!: ReturnType<typeof useRuntime>
-  const state = { sessions: 0, details: 0, version: 'v1', unlocked }
-  const previews: string[] = []
+  const entitlement = { unlocked: false, covered_by_plan: false }
+  const requests: string[] = []
   const files = ['abc', 'def'].map((id) => ({
     id,
     display_name: id,
@@ -34,37 +33,22 @@ function mountDetail(
   vi.stubGlobal('fetch', async (req: Request) => {
     const path = new URL(req.url).pathname
     if (path.endsWith('/auth/session')) {
-      state.sessions++
-      return Response.json({
-        id: 'member',
-        permissions: shrink && state.sessions === 1 ? ['reviews.moderate'] : [],
-        grants: [],
-      })
+      return Response.json({ id: 'member', permissions: [], grants: [] })
     }
     if (path.endsWith('/system/capabilities')) return Response.json({ enabled: [] })
     if (path.endsWith('/resources/1234567890')) {
-      state.details++
       return Response.json({
         id: 'resource',
         short_code: '1234567890',
         school: 'east',
         access: 'restricted',
-        version: { id: state.version, title: 'Notes', origin_kind: 'unknown', files },
-        entitlement:
-          state.unlocked === undefined
-            ? undefined
-            : {
-                unlocked: state.unlocked,
-                covered_by_plan: false,
-              },
+        version: { id: 'v1', title: 'Notes', origin_kind: 'unknown', files },
+        entitlement,
       })
     }
-    if (path.endsWith('/preview')) {
-      const id = path.split('/').at(-2)!
-      previews.push(id)
-      // Bound a regression so repeated immediate denials cannot starve the test runner.
-      if (previews.length > 2) throw new Error('Unexpected preview retry')
-      return preview(id)
+    if (path.includes('/files/')) {
+      requests.push(path)
+      if (path.endsWith('/download-ticket')) return Response.json({ download_path: '/export' })
     }
     throw new Error(path)
   })
@@ -85,74 +69,27 @@ function mountDetail(
   stop = () => app.unmount()
   app.mount(host)
   const refresh = () => rt.client.invalidateQueries({ queryKey: ['resource'] })
-  return { rt, state, previews, host, refresh }
+  return { entitlement, requests, host, refresh }
 }
 
-it('stops at the first 403 headers across L1 purge and detail remount, then allows a new version', async () => {
-  const body = deferred<unknown>()
-  const denied = new Response(null, { status: 403 })
-  vi.spyOn(denied, 'json').mockReturnValue(body.promise)
-  // Narrower grants on the same account revoke binaries and remount the detail's children.
-  const { rt, state, previews, host, refresh } = mountDetail(
-    () => (previews.length === 1 ? denied : new Response('new')),
-    { shrink: true },
-  )
-  rt.http.cache.set('cached', 'tag', 'private')
-  rt.client.setQueryData(['other'], 'private')
-  try {
-    await vi.waitFor(() => {
-      expect(state.sessions).toBe(2)
-      expect(state.details).toBeGreaterThanOrEqual(2)
-      expect(host.textContent).toContain('Notes')
-    })
-    expect(rt.http.cache.get('cached')).toBeUndefined()
-    expect(rt.client.getQueryData(['other'])).toBeUndefined()
-    await refresh()
-    expect(previews).toEqual(['abc'])
-    expect(host.textContent).toContain(zh['error.forbidden'])
-    state.version = 'v2'
-    await refresh()
-    await vi.waitFor(() => expect(host.querySelector('pre')?.textContent).toBe('new'))
-    expect(previews).toEqual(['abc', 'abc'])
-  } finally {
-    body.resolve({ code: 'entitlement_required' })
-  }
-})
-
-it('skips explicitly locked files, resumes on unlock and allows switching away from a denial', async () => {
-  const { state, previews, host } = mountDetail(
-    (id) =>
-      id === 'abc'
-        ? Response.json({ code: 'entitlement_required' }, { status: 403 })
-        : new Response(id),
-    { unlocked: false },
-  )
-  await vi.waitFor(() => expect(host.textContent).toContain('Notes'))
-  expect(previews).toEqual([])
-  expect(host.textContent).toContain(zh['error.entitlement_required'])
-  state.unlocked = true
-  host.querySelector<HTMLButtonElement>('.card [role=alert] button')!.click()
-  await vi.waitFor(() => {
-    expect(state.sessions).toBe(2)
-    expect(state.details).toBeGreaterThanOrEqual(3)
-    expect(host.querySelector('.card [role=alert]')).toBeTruthy()
-  })
-  expect(previews).toEqual(['abc'])
-  host.querySelectorAll<HTMLButtonElement>('.card .line button')[1]!.click()
-  await vi.waitFor(() => expect(host.querySelector('pre')?.textContent).toBe('def'))
-  expect(previews).toEqual(['abc', 'def'])
-})
-
-it('allows an explicit retry when a scoped denial clears without a new version', async () => {
-  let allowed = false
-  const { host, previews, refresh } = mountDetail(() =>
-    allowed ? new Response('ok') : new Response(null, { status: 403 }),
-  )
-  await vi.waitFor(() => expect(host.textContent).toContain(zh['error.forbidden']))
-  allowed = true
+it('only requests the selected download on click after the resource is unlocked', async () => {
+  const { entitlement, requests, host, refresh } = mountDetail()
+  const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  const button = () => host.querySelector<HTMLButtonElement>('.card .btn-primary')
+  await vi.waitFor(() => expect(host.textContent).toContain(zh['resources.locked']))
+  expect(button()).toBeNull()
+  entitlement.unlocked = true
   await refresh()
-  expect(previews).toEqual(['abc'])
-  host.querySelector<HTMLButtonElement>('.card [role=alert] button')!.click()
-  await vi.waitFor(() => expect(host.querySelector('pre')?.textContent).toBe('ok'))
-  expect(previews).toEqual(['abc', 'abc'])
+  await vi.waitFor(() => expect(button()?.textContent).toContain(zh['resources.download']))
+  host.querySelectorAll<HTMLButtonElement>('.card .line button')[1]!.click()
+  await vi.waitFor(() => expect(host.querySelector('.chosen')?.textContent).toContain('def'))
+  expect(requests).toEqual([])
+  expect(host.querySelector('.card pre, .card canvas, .card img')).toBeNull()
+  button()!.click()
+  await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+  expect(requests).toEqual(['/api/v1/resources/1234567890/files/def/download-ticket'])
+  entitlement.unlocked = false
+  entitlement.covered_by_plan = true
+  await refresh()
+  expect(button()).not.toBeNull()
 })

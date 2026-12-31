@@ -33,18 +33,18 @@ ON CONFLICT DO NOTHING RETURNING dedup_key;
 
 -- Only bump the latest row if the window was recently widened or re-enabled.
 -- name: AggregateNotification :execrows
-UPDATE core.notifications n SET actor_count=n.actor_count+1, updated_at=now()
+UPDATE core.notifications n SET actor_count=n.actor_count+1, updated_at=greatest(n.updated_at+interval '1 microsecond',statement_timestamp())
 WHERE n.id = (
     SELECT x.id FROM core.notifications x
     WHERE x.owner_id=sqlc.arg(uid)::text::uuid AND x.kind='interaction' AND x.read_at IS NULL
       AND x.source_module=sqlc.arg(source_module) AND x.target_kind=sqlc.arg(target_kind) AND x.target_id=sqlc.arg(target)::text::uuid
-      AND x.title_key=sqlc.arg(title_key) AND x.updated_at >= now()-make_interval(secs => sqlc.arg(seconds)::int)
+      AND x.title_key=sqlc.arg(title_key) AND x.updated_at >= statement_timestamp()-make_interval(secs => sqlc.arg(seconds)::int)
     ORDER BY x.updated_at DESC,x.id DESC LIMIT 1 FOR UPDATE
 );
 
 -- name: InsertNotification :exec
-INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,target_id,title_key,reason_code,params)
-VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(box),sqlc.arg(kind),sqlc.arg(source_module),sqlc.arg(target_kind),nullif(sqlc.arg(target)::text,'')::uuid,sqlc.arg(title_key),sqlc.arg(reason_code),sqlc.arg(params));
+INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,target_id,title_key,reason_code,params,created_at,updated_at)
+VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(box),sqlc.arg(kind),sqlc.arg(source_module),sqlc.arg(target_kind),nullif(sqlc.arg(target)::text,'')::uuid,sqlc.arg(title_key),sqlc.arg(reason_code),sqlc.arg(params),statement_timestamp(),statement_timestamp());
 
 -- name: NotificationUnreadCount :one
 SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interaction,
@@ -53,18 +53,18 @@ SELECT count(*) AS total, count(*) FILTER (WHERE box='interaction') AS interacti
     count(*) FILTER (WHERE box='system') AS system,
     max(updated_at)::timestamptz AS latest_updated_at
 FROM core.notifications
-WHERE owner_id=sqlc.arg(uid)::text::uuid AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int);
+WHERE owner_id=sqlc.arg(uid)::text::uuid AND read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => sqlc.arg(unread_days)::int);
 
 -- name: MarkNotificationRead :execrows
-UPDATE core.notifications SET read_at=coalesce(read_at,now())
+UPDATE core.notifications SET read_at=coalesce(read_at,greatest(updated_at,statement_timestamp()))
 WHERE owner_id=sqlc.arg(uid)::text::uuid AND id=sqlc.arg(id)::text::uuid
-  AND ((read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int))
-    OR (read_at IS NOT NULL AND read_at >= now()-make_interval(days => sqlc.arg(read_days)::int)));
+  AND ((read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => sqlc.arg(unread_days)::int))
+    OR (read_at IS NOT NULL AND read_at >= statement_timestamp()-make_interval(days => sqlc.arg(read_days)::int)));
 
 -- name: MarkAllNotificationsRead :exec
-UPDATE core.notifications SET read_at=now()
+UPDATE core.notifications SET read_at=greatest(updated_at,statement_timestamp())
 WHERE owner_id=sqlc.arg(uid)::text::uuid AND (sqlc.arg(box)::text='' OR box=sqlc.arg(box))
-  AND read_at IS NULL AND updated_at >= now()-make_interval(days => sqlc.arg(unread_days)::int);
+  AND read_at IS NULL AND updated_at >= statement_timestamp()-make_interval(days => sqlc.arg(unread_days)::int);
 
 -- name: DeleteNotification :execrows
 DELETE FROM core.notifications WHERE owner_id=sqlc.arg(uid)::text::uuid AND id=sqlc.arg(id)::text::uuid;

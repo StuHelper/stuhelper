@@ -182,8 +182,8 @@ test('Wiki collaboration • drafts, scoped review, conflicts, patrol and govern
       await expect(reviewer.getByTestId('triage-card')).toContainText('edited by member')
     }
 
-    async function expectOptionalCategory() {
-      await button(reviewer, '驳回').click()
+    async function expectOptionalCategory(label = '驳回') {
+      await button(reviewer, label).click()
       const sheet = reviewer.locator('.ant-drawer-content:visible')
       await field(sheet, 'reason').fill('review without a violation')
       await expect(button(sheet, '保存处理决定')).toBeEnabled()
@@ -268,7 +268,7 @@ test('Wiki collaboration • drafts, scoped review, conflicts, patrol and govern
     await act(reviewer, button(dialog, '隐藏词条'), 'admin/' + path + '/visibility')
     await expect(button(reviewer, '恢复词条')).toBeVisible()
     await button(reviewer, '恢复此版本').first().click()
-    await expect(dialog).toContainText('恢复第 2 版后，词条将重新公开，校内用户可见')
+    await expect(dialog).toContainText('系统将用第 2 版创建新修订并发布。词条会重新显示，请核对所属学校和校区。')
     await field(dialog, 'reason').fill('restore verified source')
     await field(dialog, 'summary').fill('restore v2')
     const rolled = await act(reviewer, button(dialog, '恢复并重新发布'), 'admin/' + path + '/rollbacks')
@@ -293,7 +293,7 @@ test('Wiki collaboration • drafts, scoped review, conflicts, patrol and govern
     await page.keyboard.press('Escape')
     await reviewer.goto(triage + '&group_id=' + group)
     await expect(reviewer.getByTestId('triage-card')).toContainText('check reported revision')
-    await expectOptionalCategory()
+    await expectOptionalCategory('驳回举报并保留词条')
     await reviewer.goto(queue + '&module=wiki&group_id=' + group)
     const reportRow = reviewer.locator('tr').filter({ hasText: '词条举报' })
     await expect(reportRow.getByRole('checkbox')).toBeDisabled()
@@ -304,7 +304,7 @@ test('Wiki collaboration • drafts, scoped review, conflicts, patrol and govern
     await expect(detail).not.toContainText(group)
     await expect(detail).not.toContainText('spam')
     await expect(detail.getByText('check reported revision', { exact: false })).toHaveCount(1)
-    await decide('驳回', ticket.id)
+    await decide('驳回举报并保留词条', ticket.id)
 
     await reviewer.goto(desk + 'wiki?school=east')
     await field(reviewer, 'short_code').fill(code)
@@ -379,7 +379,7 @@ test('Wiki collaboration • mobile new page, private draft and same-account sta
   await otherSource.fill('stale copy')
   await second.locator('.page-back').click()
   const dialog = second.getByRole('dialog')
-  await expect(dialog).toContainText('有尚未保存的内容')
+  await expect(dialog).toContainText('未保存的修改')
   await button(dialog, '取消').click()
   await expect(otherSource).toHaveValue('stale copy')
   await button(second, '删除草稿').click()
@@ -422,7 +422,7 @@ test('Wiki collaboration • mobile new page, private draft and same-account sta
   const stale = response(second, 'PUT', save)
   await button(second, '保存草稿').click()
   expect((await ok(stale, 409)).code).toBe('wiki_draft_changed')
-  await expect(second.getByRole('alert')).toContainText('草稿已在其他地方更新')
+  await expect(second.getByRole('alert')).toContainText('草稿在别处改过')
   await expect(second.getByRole('textbox', { name: 'Markdown' })).toHaveValue('stale copy')
   await second.close()
   await button(page, '删除草稿').click()

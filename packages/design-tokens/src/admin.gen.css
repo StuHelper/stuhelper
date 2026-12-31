@@ -13,6 +13,9 @@
   --muted-foreground: rgba(102, 102, 112, 1);
   --border: rgba(225, 225, 229, 1);
   --primary: rgba(0, 113, 227, 1);
+  --button-primary: rgba(0, 113, 227, 1);
+  --button-danger: rgba(220, 35, 35, 1);
+  --danger-label: rgba(220, 35, 35, 1);
   --primary-foreground: rgba(255, 255, 255, 1);
   --link: rgba(0, 113, 227, 1);
   --link-hover: rgba(25, 132, 245, 1);
@@ -37,6 +40,9 @@ html.dark, html[data-theme="dark"] {
   --muted-foreground: rgba(158, 158, 168, 1);
   --border: rgba(54, 54, 58, 1);
   --primary: rgba(47, 140, 255, 1);
+  --button-primary: rgba(39, 115, 209, 1);
+  --button-danger: rgba(194, 69, 69, 1);
+  --danger-label: rgba(230, 106, 106, 1);
   --primary-foreground: rgba(255, 255, 255, 1);
   --link: rgba(125, 183, 255, 1);
   --link-hover: rgba(166, 206, 255, 1);

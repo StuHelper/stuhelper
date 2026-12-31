@@ -15,10 +15,10 @@ Map<String, num>? ratingScores(ReviewSummary? summary, {ReviewTrend? term}) {
       summary.recommendation == ReviewSummaryRecommendation.unrated ||
       summary.ratedCount <= 0 ||
       summary.reviewCount <= 0 ||
-      (term != null && term.reviewCount <= 0)) {
+      term != null) {
     return null;
   }
-  final scores = term?.averages ?? summary.averages;
+  final scores = summary.averages;
   final values = {
     'recommendation': scores.recommendation,
     'quality': scores.quality,
@@ -46,8 +46,18 @@ Map<String, int>? ratingLevels(ReviewSummary? summary) {
   };
 }
 
-Map<String, int>? termLevels(ReviewSummary? summary, ReviewTrend? term) {
-  if (term == null) return null;
-  final scores = ratingScores(summary, term: term);
-  return scores?.map((key, value) => MapEntry(key, value.round()));
+// A trend has no eligibility verdict. Callers must supply the individual
+// term summary when showing a recommendation.
+Map<String, int>? termLevels(
+  ReviewSummary? summary,
+  ReviewTrend? term, {
+  ReviewSummary? termSummary,
+}) {
+  if (term == null ||
+      summary == null ||
+      termSummary?.targetId != summary.targetId ||
+      termSummary?.targetKind != summary.targetKind) {
+    return null;
+  }
+  return ratingLevels(termSummary);
 }

@@ -15,7 +15,7 @@ const reason = defineModel<string>()
       name="reason"
       :maxlength="500"
       :required="!principal?.is_super_admin"
-      pattern=".*\S.*"
+      :pattern="principal?.is_super_admin ? undefined : '.*\\S.*'"
       :placeholder="t('policies.reason')"
     />
   </label>

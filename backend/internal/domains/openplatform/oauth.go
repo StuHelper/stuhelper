@@ -346,9 +346,7 @@ func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeade
 		bearer.SubjectUserID = user.UserID
 		bearer.principal = app.Principal{ID: user.UserID, Username: user.Username, DisplayName: user.DisplayName}
 	}
-	// Charge an authenticated request independently: a later denial or lookup
-	// failure must neither refund it nor keep the quota row locked.
-	quota, err := e.api.Queries().ConsumeOAuthQuota(ctx, bearer.ClientID)
+	quota, err := q.ConsumeOAuthQuota(ctx, bearer.ClientID)
 	if err != nil {
 		return nil, app.TransientError(ctx, "openPlatformQuota", err)
 	}
@@ -360,17 +358,23 @@ func (e *Extension) introspectBearerTx(ctx context.Context, tx pgx.Tx, authHeade
 	return bearer, nil
 }
 
-func (e *Extension) schoolBearerTx(ctx context.Context, tx pgx.Tx, authHeader, scope, school, operation string) (*openBearer, error) {
-	bearer, err := e.introspectBearerTx(ctx, tx, authHeader, scope)
-	if err != nil {
-		return nil, err
-	}
+func (e *Extension) introspectBearer(ctx context.Context, authHeader, requiredScope string) (*openBearer, error) {
+	var bearer *openBearer
+	err := pgx.BeginFunc(ctx, e.api.Pool(), func(tx pgx.Tx) error {
+		var err error
+		bearer, err = e.introspectBearerTx(ctx, tx, authHeader, requiredScope)
+		return err
+	})
+	return bearer, err
+}
+
+func (e *Extension) checkSchoolBearerTx(ctx context.Context, tx pgx.Tx, bearer *openBearer, scope, school, operation string) error {
 	exists, err := sqlc.New(tx).ActiveSchoolExists(ctx, school)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !exists {
-		return nil, app.NotFound()
+		return app.NotFound()
 	}
 	actions := []string{"content.enter"}
 	if scope == "public_reviews:read" {
@@ -383,13 +387,13 @@ func (e *Extension) schoolBearerTx(ctx context.Context, tx pgx.Tx, authHeader, s
 			// public access. Never substitute the developer or a browser user.
 			decision, err := e.api.EvaluateEligibility(ctx, in)
 			if err != nil || !decision.Allowed {
-				return nil, app.Forbidden()
+				return app.Forbidden()
 			}
 		} else if problem := e.api.CheckEligibility(ctx, in); problem != nil {
-			return nil, problem
+			return problem
 		}
 	}
-	return bearer, nil
+	return nil
 }
 
 func (e *Extension) authenticateConfidentialClient(ctx context.Context, q *sqlc.Queries, authHeader string) (sqlc.GetOAuthAppByClientIDRow, error) {
@@ -727,23 +731,20 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Authorization string `header:"Authorization"`
 	}) (*out[OpenProfile], error) {
 		var profile OpenProfile
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.introspectBearerTx(ctx, tx, in.Authorization, "profile:read")
-			if err != nil {
-				return err
-			}
-			if ar.PairwiseSubject == "" {
-				return app.Forbidden()
-			}
-			profile.Sub = ar.PairwiseSubject
-			// A default display name can itself contain the global login.
-			name := strings.ToLower(ar.principal.DisplayName)
-			if !strings.Contains(name, strings.ToLower(ar.principal.Username)) && !strings.Contains(name, ar.SubjectUserID) {
-				profile.DisplayName = ar.principal.DisplayName
-			}
-			return nil
-		})
-		return reply(profile, err)
+		ar, err := e.introspectBearer(ctx, in.Authorization, "profile:read")
+		if err != nil {
+			return reply(profile, err)
+		}
+		if ar.PairwiseSubject == "" {
+			return reply(profile, app.Forbidden())
+		}
+		profile.Sub = ar.PairwiseSubject
+		// A default display name can itself contain the global login.
+		name := strings.ToLower(ar.principal.DisplayName)
+		if !strings.Contains(name, strings.ToLower(ar.principal.Username)) && !strings.Contains(name, ar.SubjectUserID) {
+			profile.DisplayName = ar.principal.DisplayName
+		}
+		return reply(profile, nil)
 	})
 
 	// Bearer-authenticated Open API: active courses in an active school (scope: catalog:read).
@@ -754,9 +755,12 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
 	}) (*out[OpenCoursePage], error) {
 		var page OpenCoursePage
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "catalog:read", in.School, "openSchoolCourses")
-			if err != nil {
+		ar, err := e.introspectBearer(ctx, in.Authorization, "catalog:read")
+		if err != nil {
+			return reply(page, err)
+		}
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := e.checkSchoolBearerTx(ctx, tx, ar, "catalog:read", in.School, "openSchoolCourses"); err != nil {
 				return err
 			}
 			codec := app.Codec[string]{
@@ -819,9 +823,12 @@ func (e *Extension) registerOAuth(a *app.API) {
 			ID string
 		}
 		var page OpenGroupPage
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "groups:read", in.School, "openSchoolGroups")
-			if err != nil {
+		ar, err := e.introspectBearer(ctx, in.Authorization, "groups:read")
+		if err != nil {
+			return reply(page, err)
+		}
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := e.checkSchoolBearerTx(ctx, tx, ar, "groups:read", in.School, "openSchoolGroups"); err != nil {
 				return err
 			}
 			codec := app.Codec[timePos]{
@@ -880,9 +887,12 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
 	}) (*out[OpenTeacherPage], error) {
 		var page OpenTeacherPage
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "catalog:read", in.School, "openSchoolTeachers")
-			if err != nil {
+		ar, err := e.introspectBearer(ctx, in.Authorization, "catalog:read")
+		if err != nil {
+			return reply(page, err)
+		}
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := e.checkSchoolBearerTx(ctx, tx, ar, "catalog:read", in.School, "openSchoolTeachers"); err != nil {
 				return err
 			}
 			codec := app.Codec[string]{
@@ -933,9 +943,12 @@ func (e *Extension) registerOAuth(a *app.API) {
 		Limit         int32  `query:"limit" default:"20" minimum:"1" maximum:"100"`
 	}) (*out[OpenReviewPage], error) {
 		var page OpenReviewPage
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			ar, err := e.schoolBearerTx(ctx, tx, in.Authorization, "public_reviews:read", in.School, "openSchoolReviews")
-			if err != nil {
+		ar, err := e.introspectBearer(ctx, in.Authorization, "public_reviews:read")
+		if err != nil {
+			return reply(page, err)
+		}
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			if err := e.checkSchoolBearerTx(ctx, tx, ar, "public_reviews:read", in.School, "openSchoolReviews"); err != nil {
 				return err
 			}
 			codec := app.Codec[string]{

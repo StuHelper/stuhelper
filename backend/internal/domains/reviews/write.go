@@ -395,6 +395,15 @@ func (w Writer) Edit(ctx context.Context, code string, expected int32, edit Edit
 }
 
 func (r *Review) apply(edit EditReview) error {
+	if edit.ClearGrade && edit.Grade != nil || edit.ClearAssessment && edit.AssessmentMethod != nil {
+		return ErrInvalid
+	}
+	if edit.ClearGrade {
+		r.Grade = nil
+	}
+	if edit.ClearAssessment {
+		r.AssessmentMethod = ""
+	}
 	if edit.Body != nil {
 		r.Body = *edit.Body
 	}
@@ -645,7 +654,14 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 		}
 		kind = "review_delete_request"
 	case "appeal":
-		if r.State != "hidden" && r.State != "removed" && r.State != "flagged" {
+		allowed, err := canAppeal(ctx, w.Tx, r)
+		if err != nil {
+			return out, err
+		}
+		if !allowed {
+			if r.State == "hidden" || r.State == "removed" {
+				return out, ErrConflict
+			}
 			return out, ErrInvalid
 		}
 		kind = "review_appeal"

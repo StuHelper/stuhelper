@@ -274,7 +274,7 @@ type noopWatermarkHook struct {
 func (h *noopWatermarkHook) Capability() string { return h.capName }
 func (h *noopWatermarkHook) Register(*API)      {}
 func (h *noopWatermarkHook) TransformFile(_ context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
-	if !strings.HasSuffix(in.FileName, ".txt") || in.Inline {
+	if !strings.HasSuffix(in.FileName, ".txt") {
 		return nil, false, nil
 	}
 	rc, err := open()

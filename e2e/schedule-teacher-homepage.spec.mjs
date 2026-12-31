@@ -52,8 +52,8 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
 
     await expect(page.getByTestId('timetable-week-one')).toBeVisible()
     await page.getByTestId('timetable-week-one').fill(currentMondayISO())
-    await button(page, 'Add period').click()
-    await button(page, 'Add period').click()
+    await page.getByRole('button', { name: /^Add period/ }).click()
+    await page.getByRole('button', { name: /^Add period/ }).click()
 
     const savedTimetable = page.waitForResponse(
       (r) => r.request().method() === 'PUT' && r.url().includes('/timetable'),
@@ -216,7 +216,7 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     await member.goto(web + '/teachers?school=east')
     const teacherLink = member.locator('a.row-title').filter({ hasText: matchedTeacherName }).first()
     await expect(teacherLink).toBeVisible()
-    const teacherCode = (await teacherLink.getAttribute('href')).split('/').pop()
+    const teacherCode = new URL(await teacherLink.getAttribute('href'), web).pathname.split('/').pop()
     await teacherLink.click()
 
     const hpPanel = member.locator('.homepage-panel')

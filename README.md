@@ -1,29 +1,34 @@
 # StuHelper
 
-StuHelper 是一个开源校园服务基础平台（AGPL-3.0），采用单向 Open-Core 架构：公开仓提供通用校园基础服务与多端基础框架，校级定制、风控和生产运维能力在扩展仓中通过编译期接口单向接入。
+学生可以用 StuHelper 搜索课程和教师、查课表、写评价、分享资料、加入群组或参与校园讨论。管理员可以分配权限、调整业务策略、审核内容和查阅审计。用户端提供八种语言，阿拉伯语使用从右向左的布局。管理端提供中英文。
 
-M0 至 M3c 和本轮加固已完成。用户可在 Web 上登录、签署协议、管理资料，检索多校课程和教师，发布评价、分享资料、参与社区讨论、整理收藏并接收站内通知。Admin 提供四维授权、策略中心、内容审核和审计查询。Web 支持 8 种语言，按需加载非中文词典，阿拉伯语使用 RTL 布局。Admin 提供中英文。
-
-后端在 `internal/domains` 下组织 12 个领域和独立的 `system` 服务。`app.New` 组装的内建扩展中，社区、资料、评课、收藏、媒体、通知 6 个参与账号注销清理。存储支持本地目录、S3、COS 和 BHpan。详见[架构说明](docs/architecture.md)。
+本仓按 AGPL-3.0 发布，可独立运行。学校定制通过扩展接口接入，依赖从扩展指向公开核心。存储支持本地目录、S3、COS 和 BHpan。想先体验界面，可直接使用下面的 Docker Compose。
 
 ## 本地体验
 
-在仓库根目录运行 `docker compose up`。首次启动会自动构建镜像、初始化 PostgreSQL 18、执行数据库迁移与最小权限授权，并写入本地演示账号：
+在仓库根目录运行 `docker compose up`。首次启动会构建镜像、初始化 PostgreSQL 18、执行迁移和授权，并写入隔离开发环境的演示账号。
 
 | 入口 | 地址 | 用户名 | 密码 |
 | --- | --- | --- | --- |
 | 用户端 Web | [http://localhost:5173](http://localhost:5173) | `member` | `demo-member` |
 | 管理台 Admin | [http://localhost:5174](http://localhost:5174) | `admin` | `demo-admin` |
 
-两个前端共用同一主机的会话 Cookie；如需同时登录两个身份，请分别使用无痕窗口或不同的浏览器配置文件。
+两个前端共享同一主机的会话 Cookie。同时使用两种身份时，请分开浏览器配置文件或使用无痕窗口。
 
 Docker Compose 配置仅供本地开发使用。运行 `docker compose down` 可停止服务（默认保留数据卷）。
 
 ## 开发与测试
 
-准备 Go 1.27.5、Node 24、pnpm 12.30.1、PostgreSQL 18 和 [.flutter-version](.flutter-version) 指定的 Flutter Stable。参见[原生端开发说明](apps/native/README.md)。Linux amd64 和 arm64 可用 `./scripts/install-tools.sh` 安装并校验固定版本的 sqlc、actionlint、golangci-lint 和 gitleaks，也可在命令后指定工具名。Make 自动从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具。
+全仓开发按以下清单准备。只开发小程序时可先看[小程序入门](apps/miniprogram/README.md)，原生端联调见[Flutter 开发说明](apps/native/README.md)。
 
-运行测试前，需将 `STUHELPER_TEST_PG_BIN` 指向包含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向具备建库与建角色权限的隔离测试实例：
+| 用途 | 工具 |
+|---|---|
+| 后端和前端 | Go 1.27.5、Node 24、pnpm 12.30.1、PostgreSQL 18 |
+| 原生端与共享内核 | [Flutter 3.50.4](.flutter-version)、rustup 和锁定的 Rust 1.101.0 及 WASM 目标（`rust-toolchain.toml`） |
+| 生成绑定 | libclang 开发包（Linux CI 使用 `libclang-dev`）、cbindgen 0.29.4 |
+| 开发检查 | Linux amd64 和 arm64 上的 `./scripts/install-tools.sh` 安装并校验 cbindgen、sqlc、actionlint、golangci-lint 和 gitleaks。可指定其中一个工具名。Make 从 `${STUHELPER_TOOLS_DIR:-$HOME/.cache/stuhelper-tools}/bin` 查找工具 |
+
+测试前，将 `STUHELPER_TEST_PG_BIN` 指向含 `initdb` 和 `pg_ctl` 的目录，或将 `TEST_DATABASE_URL` 指向有建库、建角色权限的隔离实例。在根目录执行下列命令。
 
 ```sh
 ./scripts/install-tools.sh
@@ -34,31 +39,46 @@ make check-security
 make test-e2e
 ```
 
-`make check-security` 需要联网。它用 gitleaks 扫描 Git 历史和工作目录，用 govulncheck 检查 Go 漏洞，并运行 `pnpm audit --audit-level=moderate`。独立的 `Security` 工作流在推送到 `develop` 或 `main`、PR 目标为这两个分支之一时运行安全扫描，也支持手动触发（`workflow_dispatch`），不跳过文档改动；`CI` 中 `verify` 与 `backend` 并行，`e2e` 复用 `verify` 的构建产物。详见[研发流程](docs/workflow.md)。
+`make check-security` 需要联网，单独检查 Git 历史、工作目录、Go 调用路径与前端依赖。工作流的触发条件和单项复现方法见[研发流程](docs/workflow.md)。
 
 Go 测试包通过 `TestMain` 调用 `testpg.Run(m)`，按进程共享本地 PG18 实例。使用外部实例时，测试只管理自己创建的库和角色。相同迁移和种子配置的测试可共用一个 `testpg.Template`，每个用例克隆独立数据库，单独创建受限角色并执行真实授权。样例文件复制到各用例的 `Config.StorageRoot`。修改环境变量或全局日志的测试串行运行。
 
-全栈 E2E 默认占用本机 `4310`–`4312` 端口。
+每份全栈 E2E 脚本在回环地址上动态分配后端、Web、管理端和测试 OIDC 提供方的端口。手动体验用上面的 Compose 地址。
 
 ### 后端子命令与环境变量
 
-编译后的 `bin/server` 提供以下子命令：`migrate`、`print-grants`、`validate-config`、`serve`、`export-openapi`、`export-i18n-keys`。
+按 `bin/server` 的子命令准备配置。数据库连接通过进程环境传入，运行服务和迁移使用不同身份。
+
+| 子命令 | 必要条件与结果 |
+|---|---|
+| `serve`、`validate-config` | 提供运行角色的 `DATABASE_URL`、允许来源和游标签名密钥，按启用的功能补齐配置。前者启动服务，后者校验配置 |
+| `migrate` | 用迁移所有者的 `DATABASE_URL`。无种子时可以省略来源，提供后仍会校验。写演示数据须指定本机来源 |
+| `print-grants` | 按运行角色名输出 SQL。由迁移所有者执行，见[授权核对步骤](SECURITY.md) |
+| `export-openapi`、`export-i18n-keys` | 离线导出，不需要数据库连接或登录服务凭据 |
 
 | 环境变量 | 用途与默认值 |
 | --- | --- |
-| `DATABASE_URL` | 必填。迁移和执行授权 SQL 用所有者连接，服务用受限角色连接。 |
-| `STUHELPER_ORIGINS` | 必填。用逗号分隔完整来源，不带路径。非本机来源必须使用 HTTPS。 |
-| `STUHELPER_CURSOR_KEY` | 服务必填。用于签名分页游标，至少 32 字节，同一服务的实例共用。 |
-| `STUHELPER_WEBHOOK_SECRET_KEY`、`STUHELPER_WEBHOOK_SECRET_KEYS_PREV` | 可选，生产推荐配置。用于加密开放平台 Webhook 签名密钥（至少 32 字节，未配置时回退至 `STUHELPER_CURSOR_KEY`）。轮换时先将旧密钥移入逗号分隔的 `STUHELPER_WEBHOOK_SECRET_KEYS_PREV`，启用新 `STUHELPER_WEBHOOK_SECRET_KEY` 发布，待旧记录完成重加密或过期后再移除旧密钥。 |
+| `DATABASE_URL` | 连接目标库，身份取决于上表中的操作 |
+| `STUHELPER_ORIGINS` | 逗号分隔的完整来源，不带路径。只要包含非本机来源，整组都须使用 HTTPS |
+| `STUHELPER_CURSOR_KEY` | 至少 32 字节，用于签名分页游标，同一服务的实例共用 |
+| `STUHELPER_WEBHOOK_SECRET_KEY`、`STUHELPER_WEBHOOK_SECRET_KEYS_PREV` | 可选的 Webhook 现用密钥和逗号分隔的历史密钥。每项至少 32 字节，不能只配置历史列表 |
 | `STUHELPER_ADDR` | HTTP 监听地址，默认 `:8080`。 |
 | `STUHELPER_RUNTIME_ROLE` | 已创建的受限运行角色，默认 `stuhelper_runtime`。 |
 | `STUHELPER_STORAGE_DRIVER`、`STUHELPER_STORAGE_ROOT` | 默认 `local` 和 `data/storage`。迁移与服务进程共用可写目录，远端驱动也需本地暂存。其他 `STUHELPER_STORAGE_*` 变量见[存储配置](docs/architecture.md#存储媒体与资料)。 |
 
 演示数据仅供隔离环境使用。只有在 `migrate` 时指定本机来源并显式设置 `STUHELPER_DEV_SEED=1` 才写入种子。运行 `serve` 前关闭它。密码登录默认关闭，在隔离环境设置 `STUHELPER_LOCAL_AUTH=1` 可独立开启。
 
-启用 OIDC 时配置 `STUHELPER_OIDC_ISSUER`、`STUHELPER_OIDC_CLIENT_ID`、`STUHELPER_OIDC_CLIENT_SECRET` 与 `STUHELPER_OIDC_REDIRECT_URL`。回调地址使用浏览器访问的同源 `/api/v1/auth/oidc/callback`，在服务商处登记完整 URL。首次登录按签发者和主体创建账号，关闭注册后已绑定的账号仍可登录。
+启用 OIDC 时设置 `STUHELPER_OIDC_ISSUER`、`STUHELPER_OIDC_CLIENT_ID` 和 `STUHELPER_OIDC_REDIRECT_URL`。按客户端的注册要求提供 `STUHELPER_OIDC_CLIENT_SECRET`。回调使用浏览器访问的同源 `/api/v1/auth/oidc/callback`，向服务商登记完整 URL。首次登录按签发者和主体创建账号，关闭注册后已绑定账号仍可登录。
+
+### Webhook 密钥轮换
+
+未配置专用密钥时，服务用游标签名密钥保护 Webhook 签名密钥。启用专用密钥后只读显式列出的版本。首次切换时，将仍用于解密存量记录的原游标密钥纳入历史列表，与新密钥同时生效。后续轮换同样保留仍有引用的版本。
+
+切换前后在隔离环境验证已有订阅能投递。确认相关密文已迁移或记录已删除后，才能移除旧密钥。等待一段时间无法替代这项核对。
 
 ## 目录结构
+
+[后端领域目录](backend/internal/domains)包含 18 个业务领域和独立的 `system` 服务。组合入口（`backend/pkg/app/app.go`）注册 22 个内建扩展，其中 12 个参与账号注销。变更跨域写入前先核对[架构说明](docs/architecture.md)中的加锁和清理顺序。
 
 ```text
 backend/   服务端入口、公开扩展接口（pkg/app）、领域模块、迁移与 sqlc 查询

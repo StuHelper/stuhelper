@@ -22,12 +22,13 @@ const memberPrincipal = {
   is_super_admin: false,
 }
 
-it('keeps core behavior intact when launched with empty extensions', async () => {
+it.each(['', 'invalid', 'en-US'])('E06-003 boots with empty extensions and a bad or failed stored locale %s', async (locale) => {
+  if (locale === 'en-US') vi.doMock('../subpackages/locales/en-US', () => { throw new Error('offline') })
   const navigateTo = vi.fn()
   const downloadHeaders: Record<string, string>[] = []
   const downloadFile = vi.fn()
   vi.stubGlobal('wx', {
-    getStorageSync: () => '',
+    getStorageSync: (key: string) => key === 'locale' ? locale : '' ,
     setStorageSync: vi.fn(),
     removeStorageSync: vi.fn(),
     navigateTo,
@@ -64,7 +65,9 @@ it('keeps core behavior intact when launched with empty extensions', async () =>
 
   boot.launch([])
   await boot.ready
+  if (locale === 'en-US') vi.doUnmock('../subpackages/locales/en-US')
   expect(ui.loadedLocale).toBe('zh-CN')
+  expect(session.schools).toHaveLength(1)
   expect(meta('unknownExtRoute')).toBeUndefined()
   go('unknownExtRoute')
   openTarget('unknownKind', '123')

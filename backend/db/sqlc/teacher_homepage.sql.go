@@ -334,7 +334,7 @@ SELECT
     p.discipline, p.email, p.phone, p.office_location, p.hire_date,
     p.biography_html, p.research_html, p.supervisors, p.extra_fields, p.sections,
     coalesce(p.photo_asset_id::text, '')::text AS photo_asset_id,
-    p.photo_width, p.photo_height, p.fetched_at, p.revision
+    p.photo_width, p.photo_height, p.source_digest, p.fetched_at, p.revision
 FROM core.teacher_homepage_profiles p
 LEFT JOIN core.teacher_homepage_match_decisions md
        ON md.school_id = p.school_id AND md.profile_id = p.id
@@ -377,6 +377,7 @@ type GetEffectiveTeacherHomepageProfileRow struct {
 	PhotoAssetID   string             `json:"photo_asset_id"`
 	PhotoWidth     pgtype.Int4        `json:"photo_width"`
 	PhotoHeight    pgtype.Int4        `json:"photo_height"`
+	SourceDigest   string             `json:"source_digest"`
 	FetchedAt      pgtype.Timestamptz `json:"fetched_at"`
 	Revision       int32              `json:"revision"`
 }
@@ -408,6 +409,7 @@ func (q *Queries) GetEffectiveTeacherHomepageProfile(ctx context.Context, arg Ge
 		&i.PhotoAssetID,
 		&i.PhotoWidth,
 		&i.PhotoHeight,
+		&i.SourceDigest,
 		&i.FetchedAt,
 		&i.Revision,
 	)
@@ -831,7 +833,10 @@ func (q *Queries) ListMatchedSiteStats(ctx context.Context, arg ListMatchedSiteS
 const listMyTeacherHomepageRequests = `-- name: ListMyTeacherHomepageRequests :many
 SELECT t.id::text AS id, t.ticket_no, t.state, t.reason, t.payload, t.decision_action,
        t.decision_reason, t.created_at, t.decided_at,
-       coalesce(ra.media_asset_id::text, '')::text AS photo_asset_id
+       CASE WHEN EXISTS (
+           SELECT FROM core.media_assets a JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
+           WHERE a.id=ra.media_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s)
+       ) THEN '' ELSE coalesce(ra.media_asset_id::text, '') END::text AS photo_asset_id
 FROM platform.moderation_tasks t
 LEFT JOIN core.teacher_homepage_request_assets ra ON ra.task_id = t.id
 WHERE t.module = 'teacher_homepage'
@@ -1042,7 +1047,7 @@ JOIN core.teacher_homepage_sites st ON st.id = p.site_id AND st.school_id = p.sc
 LEFT JOIN core.teacher_homepage_match_decisions md ON md.school_id = p.school_id AND md.profile_id = p.id
 LEFT JOIN core.teachers bt ON bt.id = md.teacher_id AND bt.school_id = p.school_id
 WHERE p.school_id = $1::text::uuid
-  AND p.present = true
+  AND (p.present OR md.profile_id IS NOT NULL)
   AND (
       ($2::text = 'pending' AND p.match_reason <> '' AND md.profile_id IS NULL)
       OR ($2::text = 'decided' AND md.profile_id IS NOT NULL)
@@ -1712,7 +1717,7 @@ FROM core.teachers original
 JOIN core.teachers t ON t.id = coalesce(original.canonical_id, original.id)
 JOIN core.schools s ON s.id = t.school_id
 LEFT JOIN core.campuses cp ON cp.id = t.campus_id AND cp.school_id = s.id
-LEFT JOIN core.departments d ON d.id = t.department_id AND d.school_id = s.id
+LEFT JOIN core.departments d ON d.id = t.department_id AND d.school_id = s.id AND d.status='active'
 WHERE s.slug = $1::text
   AND original.short_code = $2::text
   AND s.status = 'active' AND t.status = 'active'
@@ -1791,6 +1796,34 @@ func (q *Queries) RetireHomepageTasksOnTeacherMerge(ctx context.Context, arg Ret
 		return nil, err
 	}
 	return items, nil
+}
+
+const setImportedHomepagePortrait = `-- name: SetImportedHomepagePortrait :execrows
+UPDATE core.teacher_homepage_profiles
+SET photo_asset_id=$1::text::uuid,photo_width=$2::int,photo_height=$3::int
+WHERE id=$4::text::uuid AND school_id=$5::text::uuid
+`
+
+type SetImportedHomepagePortraitParams struct {
+	AssetID   string `json:"asset_id"`
+	Width     int32  `json:"width"`
+	Height    int32  `json:"height"`
+	ProfileID string `json:"profile_id"`
+	SchoolID  string `json:"school_id"`
+}
+
+func (q *Queries) SetImportedHomepagePortrait(ctx context.Context, arg SetImportedHomepagePortraitParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setImportedHomepagePortrait,
+		arg.AssetID,
+		arg.Width,
+		arg.Height,
+		arg.ProfileID,
+		arg.SchoolID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setTeacherHomepageRefreshRunJobID = `-- name: SetTeacherHomepageRefreshRunJobID :exec

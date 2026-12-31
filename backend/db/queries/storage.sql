@@ -111,14 +111,17 @@ WHERE b.id = sqlc.arg(blob_id)::text::uuid
   AND b.protection_class = 'restricted'
   AND b.state = 'ready'
 ON CONFLICT (blob_id, pool_kind, node_id) DO UPDATE SET
+    id = EXCLUDED.id,
     driver_kind = EXCLUDED.driver_kind,
     remote_key = EXCLUDED.remote_key,
     remote_revision = '',
     stored_size_bytes = EXCLUDED.stored_size_bytes,
     state = 'syncing',
     last_error_code = '',
-    updated_at = now()
+    updated_at = statement_timestamp()
 WHERE core.storage_replicas.state IN ('corrupt', 'deleted')
+   OR (core.storage_replicas.state='syncing'
+       AND core.storage_replicas.updated_at < statement_timestamp()-interval '30 minutes')
 RETURNING id::text;
 
 -- name: ListHealthyBlobReplicas :many
@@ -142,7 +145,8 @@ SELECT
     driver_kind,
     remote_key,
     stored_size_bytes,
-    state
+    state,
+    (state='syncing' AND updated_at<statement_timestamp()-interval '30 minutes')::boolean AS lease_expired
 FROM core.storage_replicas
 WHERE blob_id = sqlc.arg(blob_id)::text::uuid
   AND state NOT IN ('deleted','retired_unverified')
@@ -157,7 +161,7 @@ SET state = 'healthy',
     last_error_code = '',
     updated_at = now()
 WHERE id = sqlc.arg(id)::text::uuid
-  AND state IN ('syncing', 'corrupt', 'healthy');
+  AND state='syncing';
 
 -- name: MarkStorageReplicaCorrupt :exec
 UPDATE core.storage_replicas
@@ -205,6 +209,20 @@ WHERE pool_kind = 'managed'
   AND state IN ('syncing', 'healthy', 'corrupt');
 
 -- name: ListReplicasForVerification :many
+-- Rotate the oldest attempts first, including unsuccessful ones. Only a
+-- successful verifier advances verified_at.
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.state = 'healthy'
+  AND b.protection_class = 'restricted'
+  AND b.state = 'ready'
+ORDER BY r.updated_at, r.id LIMIT sqlc.arg(batch_limit)::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -225,13 +243,24 @@ SELECT
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
 JOIN core.storage_envelopes e ON e.blob_id = b.id
-WHERE r.state = 'healthy'
-  AND b.protection_class = 'restricted'
-  AND b.state = 'ready'
-ORDER BY r.verified_at ASC NULLS FIRST, r.id ASC
-LIMIT sqlc.arg(batch_limit)::int;
+JOIN attempted a ON a.id=r.id
+ORDER BY r.updated_at, r.id;
 
 -- name: ListDrainingReplicas :many
+-- Rotate the oldest attempts first, including unsuccessful ones. Only a
+-- successful verifier advances verified_at.
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
+WHERE r.pool_kind = 'managed'
+  AND r.state = 'draining'
+  AND (sqlc.arg(node_id)::text = '' OR r.node_id = sqlc.arg(node_id)::text)
+ORDER BY r.updated_at, r.id LIMIT sqlc.arg(batch_limit)::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -254,13 +283,23 @@ SELECT
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
 LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
-WHERE r.pool_kind = 'managed'
-  AND r.state = 'draining'
-  AND (sqlc.arg(node_id)::text = '' OR r.node_id = sqlc.arg(node_id)::text)
-ORDER BY r.id ASC
-LIMIT sqlc.arg(batch_limit)::int;
+JOIN attempted a ON a.id=r.id
+ORDER BY r.updated_at, r.id;
 
 -- name: ListOrphanReplicasForGC :many
+-- Rotate the oldest attempts first, including unsuccessful ones. Only a
+-- successful verifier advances verified_at.
+WITH candidates AS MATERIALIZED (
+ SELECT r.id FROM core.storage_replicas r
+JOIN core.media_blobs b ON b.id = r.blob_id
+WHERE r.state NOT IN ('deleted','retired_unverified')
+  AND b.state IN ('deleting', 'deleted')
+  AND (sqlc.arg(blob_id)::text = '' OR r.blob_id = nullif(sqlc.arg(blob_id)::text, '')::uuid)
+ORDER BY r.updated_at, r.id LIMIT sqlc.arg(batch_limit)::int FOR UPDATE OF r SKIP LOCKED
+), attempted AS (
+ UPDATE core.storage_replicas sr SET updated_at=statement_timestamp()
+ FROM candidates c WHERE sr.id=c.id RETURNING sr.id
+)
 SELECT
     r.id::text AS replica_id,
     r.blob_id::text AS blob_id,
@@ -270,11 +309,8 @@ SELECT
     r.remote_key
 FROM core.storage_replicas r
 JOIN core.media_blobs b ON b.id = r.blob_id
-WHERE r.state NOT IN ('deleted','retired_unverified')
-  AND b.state IN ('deleting', 'deleted')
-  AND (sqlc.arg(blob_id)::text = '' OR r.blob_id = nullif(sqlc.arg(blob_id)::text, '')::uuid)
-ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC
-LIMIT sqlc.arg(batch_limit)::int;
+JOIN attempted a ON a.id=r.id
+ORDER BY CASE WHEN r.pool_kind = 'managed' THEN 0 ELSE 1 END, r.id ASC;
 
 -- name: LockEnvelopesForRewrap :many
 SELECT
@@ -320,3 +356,18 @@ WITH deficient AS (
 SELECT count(*)::bigint AS under_replicated_blobs,
        coalesce(array_agg(id::text ORDER BY id) FILTER (WHERE sqlc.arg(batch_limit)::int>0),'{}')::text[] AS blob_ids
 FROM deficient;
+
+-- name: StartPrimaryRepair :one
+-- Claim a ready blob before writing to the immutable primary key. A fresh
+-- replica ID fences late completions from earlier attempts.
+WITH live AS MATERIALIZED (
+ SELECT b.* FROM core.media_blobs b WHERE b.id=sqlc.arg(blob_id)::text::uuid
+ AND b.state='ready' AND b.protection_class='restricted' FOR UPDATE
+)
+INSERT INTO core.storage_replicas(blob_id,pool_kind,node_id,driver_kind,remote_key,stored_size_bytes,state)
+SELECT id,'primary','primary',storage_driver,object_key,stored_size_bytes,'syncing' FROM live
+ON CONFLICT (blob_id,pool_kind,node_id) DO UPDATE SET
+ id=excluded.id,state='syncing',updated_at=statement_timestamp(),last_error_code=''
+WHERE core.storage_replicas.state IN ('healthy','corrupt','deleted')
+ OR (core.storage_replicas.state='syncing' AND core.storage_replicas.updated_at<statement_timestamp()-interval '30 minutes')
+RETURNING id::text;

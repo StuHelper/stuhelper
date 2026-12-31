@@ -13,6 +13,8 @@ class PatchReviewInputBody {
   const PatchReviewInputBody({
     this.assessmentMethod,
     this.body,
+    this.clearAssessment,
+    this.clearGrade,
     this.disclosures,
     required this.expectedRevision,
     this.grade,
@@ -35,6 +37,12 @@ class PatchReviewInputBody {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? body;
+
+  @JsonKey(name: "clear_assessment", disallowNullValue: true, includeIfNull: false)
+  final bool? clearAssessment;
+
+  @JsonKey(name: "clear_grade", disallowNullValue: true, includeIfNull: false)
+  final bool? clearGrade;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final List<String>? disclosures;

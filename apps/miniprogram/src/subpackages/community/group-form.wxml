@@ -1,23 +1,25 @@
 <view class="card stack">
   <text class="title">{{msg[model.create?'groups.new':'groups.edit']}}</text>
-  <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-    <t-form-item name="name" label="{{msg['groups.fields.name']}}"><t-input maxlength="80" value="{{form.name}}" data-field="name" bind:change="change"/></t-form-item>
-    <t-textarea placeholder="{{msg['groups.fields.description']}}" maxlength="2000" value="{{form.description}}" data-field="description" bind:change="change" autosize/>
-    <t-form-item name="tags" label="{{msg['groups.fields.tags']}} · 6"><t-textarea value="{{form.tags}}" data-field="tags" bind:change="change" autosize/></t-form-item>
-    <t-form-item name="limit" label="{{msg['groups.fields.memberLimit']}} · 2–2000"><t-input type="number" value="{{form.limit}}" data-field="limit" bind:change="change"/></t-form-item>
+  <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+    <t-form-item name="name" label="{{msg['groups.fields.name']}}"><t-input maxlength="80" value="{{form.name}}" data-field="name" disabled="{{busy}}" bind:change="change"/></t-form-item>
+    <t-textarea placeholder="{{msg['groups.fields.description']}}" maxlength="2000" value="{{form.description}}" data-field="description" disabled="{{busy}}" bind:change="change" autosize/>
+    <t-form-item name="tags" label="{{msg['groups.fields.tags']}} · 6"><t-textarea value="{{form.tags}}" data-field="tags" disabled="{{busy}}" bind:change="change" autosize/></t-form-item>
+    <t-form-item name="limit" label="{{msg['groups.fields.memberLimit']}} · 2–2000"><t-input type="number" value="{{form.limit}}" data-field="limit" disabled="{{busy}}" bind:change="change"/></t-form-item>
     <block wx:if="{{model.create && model.campuses.length>1}}">
       <text>{{msg['catalog.campus']}}</text>
-      <t-radio-group value="{{form.campusId}}" options="{{model.campuses}}" data-field="campusId" bind:change="change"/>
+      <t-radio-group value="{{form.campusId}}" options="{{model.campuses}}" data-field="campusId" disabled="{{busy}}" bind:change="change"/>
     </block>
     <text>{{msg['groups.kind']}}</text>
-    <t-radio-group value="{{form.kind}}" options="{{model.kinds}}" data-field="kind" bind:change="change"/>
+    <t-radio-group value="{{form.kind}}" options="{{model.kinds}}" data-field="kind" disabled="{{busy}}" bind:change="change"/>
     <text>{{msg['groups.fields.joinMode']}}</text>
-    <t-radio-group value="{{form.mode}}" options="{{model.modes}}" data-field="mode" bind:change="change"/>
+    <t-radio-group value="{{form.visibility==='members_only'?'invite_only':form.mode}}" options="{{model.modes}}" data-field="mode" disabled="{{busy || form.visibility==='members_only'}}" bind:change="change"/>
+    <text wx:if="{{form.visibility==='members_only'}}" class="muted">{{msg['groups.membersOnlyInviteHint']}}</text>
     <text>{{msg['groups.fields.visibility']}}</text>
-    <t-radio-group value="{{form.visibility}}" options="{{model.visibility}}" data-field="visibility" bind:change="change"/>
+    <t-radio-group value="{{form.visibility}}" options="{{model.visibility}}" data-field="visibility" data-action="visibility" disabled="{{busy}}" bind:change="change"/>
+    <text wx:if="{{model.editing && model.group.visibility!=='members_only' && form.visibility==='members_only'}}" class="notice">{{msg['groups.membersOnlyCancelRequestsHint']}}</text>
     <view class="row">
-      <t-button data-action="{{model.create?'submit':'update'}}" bind:tap="act" loading="{{busy}}" size="small" theme="primary">{{msg[model.create?'groups.createAction':'common.save']}}</t-button>
-      <t-button wx:if="{{model.editing && model.group.state==='published'}}" data-action="archive" data-confirm="groups.archiveAction" bind:tap="act" size="small" theme="danger">{{msg['groups.archiveAction']}}</t-button>
+      <t-button disabled="{{busy}}" data-action="{{model.create?'submit':'update'}}" data-confirm="{{model.editing && model.group.visibility!=='members_only' && form.visibility==='members_only'?'groups.membersOnlyCancelRequestsHint':''}}" bind:tap="act" loading="{{busy}}" size="small" theme="primary">{{msg[model.create?'groups.createAction':'common.save']}}</t-button>
+      <t-button wx:if="{{model.editing && model.group.state==='published'}}" data-action="archive" data-confirm="groups.archiveHint" bind:tap="act" size="small" theme="danger">{{msg['groups.archiveAction']}}</t-button>
       <t-button data-action="cancel" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>
     </view>
   </t-form>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Bell, Check, Globe, LogOut, Monitor, Settings, UserRound } from 'lucide-vue-next'
-import { useCapabilities, useOidcLogin, useTheme, type ThemeChoice } from '@stuhelper/vue-core'
+import { useToast } from '../../shared/ui/toast'
+import { useErrorText, useCapabilities, useOidcLogin, useTheme, type ThemeChoice } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import SignIn from '../../features/account/SignIn.vue'
 import {
@@ -16,19 +17,21 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from 'reka-ui'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useAccess } from '../../features/account/access'
 import ProfileAvatar from '../../features/account/ProfileAvatar.vue'
 import SessionNotice from '../../shared/ui/SessionNotice.vue'
+import { useThemeTransition } from '../transition'
 import { useLocaleChange } from './localeChange'
 
 const { t, locale } = useI18n()
 const { principal, logout, loading, signInOptions, localAuth, oidc, signInOpen, signInUrl, login, returnTo } =
   useAccess()
 const capabilities = useCapabilities()
-const { themeChoice, setThemeChoice } = useTheme()
+const { themeChoice } = useTheme()
+const changeTheme = useThemeTransition()
 
 // On the narrowest phones the bar has no room for the appearance and language buttons, so the
 // account menu offers both; wider screens keep them in the bar and this part is not rendered.
@@ -48,21 +51,29 @@ const themes: { value: ThemeChoice; label: string }[] = [
   { value: 'light', label: 'account.menu.themeLight' },
   { value: 'dark', label: 'account.menu.themeDark' },
 ]
-function chooseTheme(value: unknown) {
-  if (value === 'system' || value === 'light' || value === 'dark') setThemeChoice(value)
+const menuOpen = ref(false)
+async function chooseTheme(value: unknown) {
+  if (value !== 'system' && value !== 'light' && value !== 'dark') return
+  const box = document.activeElement?.getBoundingClientRect() ?? document.body.getBoundingClientRect()
+  menuOpen.value = false
+  await nextTick()
+  changeTheme(value, box)
 }
 const { change: chooseLocale, localeOptions } = useLocaleChange()
 const oidcStart = useOidcLogin()
+const toast = useToast()
+const errorText = useErrorText()
+watch(oidcStart.error, (error) => { if (error) toast(errorText(error)) })
 </script>
 
 <template>
   <SessionNotice />
-  <DropdownMenuRoot v-if="principal" :modal="false" :dir="locale === 'ar-EG' ? 'rtl' : 'ltr'">
+  <DropdownMenuRoot v-if="principal" v-model:open="menuOpen" :modal="false" :dir="locale === 'ar-EG' ? 'rtl' : 'ltr'">
     <DropdownMenuTrigger class="avatar" data-testid="account" :aria-label="t('nav.account')">
       <ProfileAvatar class="account-icon" :nickname="principal.display_name || principal.username" />
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
-      <DropdownMenuContent class="menu" align="end" :side-offset="8">
+      <DropdownMenuContent class="menu account-menu" align="end" :side-offset="8">
         <DropdownMenuItem as-child>
           <RouterLink class="menu-item menu-head" to="/me">
             <span class="menu-name truncate">{{ principal.display_name }}</span>
@@ -96,7 +107,7 @@ const oidcStart = useOidcLogin()
               {{ t('account.menu.appearance') }}
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
-              <DropdownMenuSubContent class="menu" :side-offset="4">
+              <DropdownMenuSubContent class="menu account-menu" :side-offset="4">
                 <DropdownMenuRadioGroup :model-value="themeChoice" @update:model-value="chooseTheme">
                   <DropdownMenuRadioItem
                     v-for="item in themes"
@@ -117,7 +128,7 @@ const oidcStart = useOidcLogin()
               {{ t('language.label') }}
             </DropdownMenuSubTrigger>
             <DropdownMenuPortal>
-              <DropdownMenuSubContent class="menu" :side-offset="4">
+              <DropdownMenuSubContent class="menu account-menu" :side-offset="4">
                 <DropdownMenuRadioGroup :model-value="locale" @update:model-value="chooseLocale">
                   <DropdownMenuRadioItem
                     v-for="option in localeOptions"
@@ -173,6 +184,9 @@ const oidcStart = useOidcLogin()
 </style>
 <style>
 /* The menu is teleported out of this component, so these rules cannot be scoped. */
+@media (max-width: 480px) {
+  .account-menu[data-state="closed"] { animation: none; display: none; }
+}
 .menu-item.menu-head { display: grid; gap: 1px; justify-items: start; }
 .menu-head .menu-name { font-weight: 600; }
 .menu-head small { color: var(--label-3); font-size: .75rem; }

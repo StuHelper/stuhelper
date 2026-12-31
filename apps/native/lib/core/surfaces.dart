@@ -136,20 +136,28 @@ class NativeRouteBody extends StatefulWidget {
 }
 
 class _NativeRouteBodyState extends State<NativeRouteBody> {
-  late final version = context.session.schoolEpoch;
+  late int version = context.session.schoolEpoch;
+  late bool initiallyEmpty = context.session.http.school.isEmpty;
 
   @override
   Widget build(BuildContext context) {
     if (!widget.schoolScoped) return widget.builder(context);
     final session = context.session;
     return ListenableBuilder(
-      listenable: session.schoolChanges,
+      listenable: Listenable.merge([session.schoolChanges, session.navigation]),
       builder: (c, _) {
+        if (initiallyEmpty && session.http.school.isNotEmpty) {
+          version = session.schoolEpoch;
+          initiallyEmpty = false;
+        }
         if (version != session.schoolEpoch) {
           const empty = SizedBox.shrink();
           return widget.sliver ? box(empty) : empty;
         }
-        return session.http.inSchool(version, () => widget.builder(c));
+        return KeyedSubtree(
+          key: ValueKey(version),
+          child: session.http.inSchool(version, () => widget.builder(c)),
+        );
       },
     );
   }
@@ -190,13 +198,14 @@ class _ProtectedContentState extends State<ProtectedContentScope> {
     return ListenableBuilder(
       listenable: Listenable.merge([session.sensitive, session.foreground]),
       builder: (c, _) {
-        if (!session.foreground.value ||
-            !session.member ||
-            currentGeneration != generation) {
+        if (!session.member ||
+            currentGeneration != generation ||
+            (!session.foreground.value && !session.inSystemPicker)) {
           const empty = SizedBox.shrink();
           return widget.sliver ? box(empty) : empty;
         }
-        final active = TickerMode.valuesOf(c).enabled;
+        final active =
+            session.foreground.value && TickerMode.valuesOf(c).enabled;
         var content = widget.child;
         for (final ext in c.extensions) {
           final wrap = ext.protectedContentBuilder;
@@ -204,9 +213,15 @@ class _ProtectedContentState extends State<ProtectedContentScope> {
             content = wrap(c, content, sliver: widget.sliver, active: active);
           }
         }
-        return widget.sliver || identical(content, widget.child)
+        final wrapped = widget.sliver || identical(content, widget.child)
             ? content
             : ClipRect(child: content);
+        return widget.sliver
+            ? SliverOffstage(
+                offstage: !session.foreground.value,
+                sliver: wrapped,
+              )
+            : Offstage(offstage: !session.foreground.value, child: wrapped);
       },
     );
   }
@@ -240,7 +255,9 @@ class _ShPageTitleState extends State<ShPageTitle> {
   @override
   void didUpdateWidget(ShPageTitle oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.title != widget.title) page?.bindTitle(this);
+    if (oldWidget.title != widget.title || page?.titleOwner != this) {
+      page?.bindTitle(this);
+    }
   }
 
   @override
@@ -253,6 +270,40 @@ class _ShPageTitleState extends State<ShPageTitle> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Only show a saved state when the server has acknowledged a draft.
+class ShDraftStatus extends StatelessWidget {
+  const ShDraftStatus({
+    super.key,
+    required this.dirty,
+    required this.busy,
+    this.saved = false,
+    this.error,
+  });
+  final bool dirty, busy, saved;
+  final String? error;
+  @override
+  Widget build(BuildContext c) {
+    final message = busy
+        ? 'common.loading'
+        : error ??
+              (dirty
+                  ? 'profile.unsaved'
+                  : saved
+                  ? 'academic.editor.draftSaved'
+                  : null);
+    if (message == null) return const SizedBox.shrink();
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        c.tr(message),
+        style: Theme.of(c).textTheme.bodySmall?.copyWith(
+          color: !busy && error != null ? c.tokens.danger : c.secondary,
+        ),
+      ),
+    );
+  }
+}
+
 class ShPageScaffold extends StatefulWidget {
   const ShPageScaffold({
     super.key,
@@ -263,12 +314,13 @@ class ShPageScaffold extends StatefulWidget {
     this.leading,
     this.active = true,
     this.actions = const [],
+    this.bottomBar,
     this.onRefresh,
   });
   final String title;
   final String? root;
   final bool fullBleed;
-  final Widget? leading;
+  final Widget? leading, bottomBar;
   final bool active;
   final List<Widget> slivers, actions;
   final Future<void> Function()? onRefresh;
@@ -281,8 +333,10 @@ class _ShPageState extends State<ShPageScaffold> {
   late final session = context.session;
   _ShPageTitleState? titleOwner;
   String? bodyTitle;
+  late int _accountEpoch = session.accountGeneration;
 
   void bindTitle(_ShPageTitleState? owner) {
+    _accountEpoch = session.accountGeneration;
     titleOwner = owner;
     // The body mounts after the app bar. Only the latest mounted body may
     // publish a title when this frame finishes.
@@ -296,6 +350,18 @@ class _ShPageState extends State<ShPageScaffold> {
   }
 
   void clearTitle() {
+    final owner = titleOwner;
+    if (owner != null &&
+        owner.mounted &&
+        session.foreground.value &&
+        owner.context
+                .findAncestorWidgetOfExactType<NativeRouteBody>()
+                ?.schoolScoped ==
+            false &&
+        _accountEpoch == session.accountGeneration) {
+      return;
+    }
+    _accountEpoch = session.accountGeneration;
     titleOwner = null;
     if (bodyTitle != null) setState(() => bodyTitle = null);
   }
@@ -345,7 +411,7 @@ class _ShPageState extends State<ShPageScaffold> {
         if (root == null && widget.title.isNotEmpty)
           SliverAppBar(
             toolbarHeight:
-                (widget.fullBleed ? 42 : 50) +
+                (widget.fullBleed ? 48 : 50) +
                 (MediaQuery.textScalerOf(c).scale(18) - 18).clamp(0, 30),
             centerTitle: true,
             pinned: true,
@@ -356,7 +422,7 @@ class _ShPageState extends State<ShPageScaffold> {
                     ? IconButton(
                         tooltip: MaterialLocalizations.of(c).backButtonTooltip,
                         icon: const ShIcon(ShIconName.chevronLeft, size: 21),
-                        onPressed: () => c.pop(),
+                        onPressed: () => Navigator.maybePop(c),
                       )
                     : null),
             titleSpacing: 4,
@@ -400,6 +466,9 @@ class _ShPageState extends State<ShPageScaffold> {
               ? view
               : RefreshIndicator(onRefresh: widget.onRefresh!, child: view),
         ),
+        bottomNavigationBar: widget.bottomBar == null
+            ? null
+            : SafeArea(top: false, child: widget.bottomBar!),
       ),
     );
   }
@@ -442,7 +511,7 @@ class ShNavButton extends StatelessWidget {
     onPressed: tap,
     icon: icon,
     style: IconButton.styleFrom(
-      minimumSize: const Size(34, 40),
+      minimumSize: const Size.square(48),
       padding: EdgeInsets.zero,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     ),
@@ -473,7 +542,7 @@ class ShGlassButton extends StatelessWidget {
       child: InkWell(
         onTap: tap,
         child: Container(
-          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           padding: EdgeInsets.symmetric(horizontal: pill ? 10 : 0, vertical: 4),
           child: Center(
             widthFactor: 1,
@@ -504,7 +573,10 @@ class ShNav extends StatelessWidget {
   Widget build(BuildContext c) {
     final header = title;
     final compact = header is ShTabBar && header._compact;
-    final double sideWidth = actions.length > 2 ? 102 : 68;
+    final sideWidth = actions.length * 48.0;
+    final leadingWidth = compact && MediaQuery.sizeOf(c).width >= 410
+        ? 68.0
+        : 48.0;
     return Material(
       color: c.surface,
       child: Column(
@@ -515,8 +587,8 @@ class ShNav extends StatelessWidget {
               children: [
                 ConstrainedBox(
                   constraints: BoxConstraints(
-                    minWidth: compact ? 0 : sideWidth,
-                    maxWidth: sideWidth,
+                    minWidth: leading == null ? 0 : 44,
+                    maxWidth: leadingWidth,
                   ),
                   child: Align(
                     widthFactor: 1,
@@ -524,7 +596,7 @@ class ShNav extends StatelessWidget {
                     child: leading,
                   ),
                 ),
-                if (compact && leading != null) const SizedBox(width: 6),
+                if (compact && leading != null) const SizedBox(width: 4),
                 Expanded(child: Center(child: header)),
                 SizedBox(
                   width: compact ? null : sideWidth,
@@ -558,7 +630,7 @@ class ShSchoolPill extends StatelessWidget {
     return TextButton(
       onPressed: () => ShSchoolPickerSheet.open(c),
       style: TextButton.styleFrom(
-        minimumSize: const Size(0, 24),
+        minimumSize: const Size(44, 48),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: glass ? const Color(0x26ffffff) : c.surface,
@@ -1085,7 +1157,7 @@ class ShCompactRow extends StatelessWidget {
                             style: Theme.of(c).textTheme.bodySmall?.copyWith(
                               fontSize: 11.5,
                               height: 1.3,
-                              color: c.tokens.label3,
+                              color: c.tokens.label2,
                             ),
                           ),
                       ],
@@ -1100,7 +1172,7 @@ class ShCompactRow extends StatelessWidget {
                         textAlign: TextAlign.end,
                         style: Theme.of(c).textTheme.bodySmall?.copyWith(
                           fontSize: inline ? 12 : 12.5,
-                          color: c.tokens.label3,
+                          color: c.tokens.label2,
                         ),
                       ),
                     ),
@@ -1110,7 +1182,7 @@ class ShCompactRow extends StatelessWidget {
                     ShIcon(
                       ShIconName.chevronRight,
                       size: 15,
-                      color: c.tokens.label3,
+                      color: c.tokens.label2,
                     ),
                   ],
                 ],
@@ -1138,13 +1210,13 @@ class ShBadge extends StatelessWidget {
     builder: (_, n, child) => Badge(
       isLabelVisible: n != null && n > 0,
       alignment: AlignmentDirectional.topEnd,
-      offset: const Offset(4, -6),
-      largeSize: 14,
+      offset: Offset(Directionality.of(c) == TextDirection.rtl ? -4 : 4, -6),
+      largeSize: 16,
       backgroundColor: c.tokens.badgeFill,
       textColor: c.tokens.onBadge,
-      textStyle: const TextStyle(
-        fontSize: 9.5,
-        fontFamily: 'Roboto',
+      textStyle: TextStyle(
+        fontSize: 10.5,
+        fontFamily: ShSharedTokens.font.first,
         fontFamilyFallback: ShSharedTokens.font,
         height: 1.2,
         fontWeight: FontWeight.w600,
@@ -1258,7 +1330,7 @@ class ShEligibilityBanner extends StatelessWidget {
           ),
           child: FilledButton(
             style: FilledButton.styleFrom(
-              minimumSize: const Size(0, 31),
+              minimumSize: const Size(44, 48),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               shape: const StadiumBorder(),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1301,7 +1373,7 @@ class ShEmptyState extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        shGlyph(icon, size: 28, color: c.tokens.label3),
+        shGlyph(icon, size: 28, color: c.tokens.label2),
         const SizedBox(height: 6),
         Text(
           message,
@@ -1379,7 +1451,7 @@ class ShErrorCard extends StatelessWidget {
                 onPressed: retry,
                 style: TextButton.styleFrom(
                   foregroundColor: c.secondary,
-                  minimumSize: const Size(0, 36),
+                  minimumSize: const Size(44, 44),
                 ),
                 icon: const ShIcon(ShIconName.refreshCw, size: 15),
                 label: Text(c.tr('common.retry')),
@@ -1454,9 +1526,25 @@ class ShSchoolPickerSheet extends StatefulWidget {
 
 class _PickerState extends State<ShSchoolPickerSheet> {
   String query = '';
-  bool save = false;
+  final search = TextEditingController();
+
   @override
-  Widget build(BuildContext c) {
+  void dispose() {
+    search.dispose();
+    super.dispose();
+  }
+
+  void clearSearch() {
+    search.clear();
+    setState(() => query = '');
+  }
+
+  @override
+  Widget build(BuildContext c) => ListenableBuilder(
+    listenable: c.session.navigation,
+    builder: (context, _) => content(context),
+  );
+  Widget content(BuildContext c) {
     final s = c.session;
     final items = s.schools
         .where(
@@ -1478,50 +1566,87 @@ class _PickerState extends State<ShSchoolPickerSheet> {
           MediaQuery.viewInsetsOf(c).bottom,
         ),
         child: FractionallySizedBox(
-          heightFactor: .8,
-          child: Column(
-            children: [
-              ShSectionHeader(c.tr('home.chooseSchool')),
-              if (s.schoolsError case final error?)
-                Text(
-                  c.tr(error),
-                  style: TextStyle(color: Theme.of(c).colorScheme.error),
+          heightFactor: MediaQuery.viewInsetsOf(c).bottom > 0 ? 1 : .8,
+          child: CustomScrollView(
+            slivers: [
+              box(ShSectionHeader(c.tr('home.chooseSchool'))),
+              box(
+                TextField(
+                  controller: search,
+                  decoration: InputDecoration(
+                    prefixIconConstraints: const BoxConstraints.tightFor(
+                      width: 40,
+                    ),
+                    prefixIcon: const Center(
+                      heightFactor: 1,
+                      child: ShIcon(ShIconName.search, size: 18),
+                    ),
+                    hintText: c.tr('common.search'),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: c.tr('common.clearSearch'),
+                            onPressed: clearSearch,
+                            icon: const ShIcon(ShIconName.x),
+                          ),
+                  ),
+                  onChanged: (v) =>
+                      setState(() => query = v.trim().toLowerCase()),
                 ),
-              TextField(
-                decoration: InputDecoration(
-                  prefixIcon: const ShIcon(ShIconName.search),
-                  hintText: c.tr('common.search'),
-                ),
-                onChanged: (v) =>
-                    setState(() => query = v.trim().toLowerCase()),
               ),
-              if (s.member)
-                CheckboxListTile(
-                  value: save,
-                  onChanged: (v) => setState(() => save = v!),
-                  title: Text(c.tr('home.makeDefault')),
+              if (s.loadingSchools)
+                box(const LinearProgressIndicator())
+              else if (s.schoolsError case final error?)
+                box(
+                  StackList([
+                    Text(c.tr(error)),
+                    Run(c.tr('common.retry'), s.loadSchools),
+                  ]),
+                )
+              else if (items.isEmpty)
+                box(
+                  ShEmptyState(
+                    c.tr(
+                      query.isEmpty
+                          ? 'browse.noSchool'
+                          : 'common.noOptionMatch',
+                    ),
+                    icon: ShIconName.graduationCap,
+                    action: query.isEmpty
+                        ? Run(c.tr('common.retry'), s.loadSchools)
+                        : TextButton(
+                            onPressed: clearSearch,
+                            child: Text(c.tr('common.clearSearch')),
+                          ),
+                  ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: items.length,
+                  itemBuilder: (_, i) {
+                    final school = items[i];
+                    return ShCompactRow(
+                      school.name,
+                      caption: school.code,
+                      icon: school.slug == s.http.school
+                          ? ShIconName.check
+                          : ShIconName.graduationCap,
+                      trailing: !s.member || s.closing
+                          ? null
+                          : IconButton(
+                              tooltip:
+                                  "${c.tr('home.makeDefault')} · ${school.name}",
+                              icon: const ShIcon(ShIconName.star),
+                              onPressed: () => Navigator.pop(c, (
+                                slug: school.slug,
+                                save: true,
+                              )),
+                            ),
+                      onTap: () =>
+                          Navigator.pop(c, (slug: school.slug, save: false)),
+                    );
+                  },
                 ),
-              Expanded(
-                child: items.isEmpty
-                    ? ShEmptyState(c.tr('common.empty'))
-                    : ListView.builder(
-                        itemCount: items.length,
-                        itemBuilder: (_, i) {
-                          final school = items[i];
-                          return ShCompactRow(
-                            school.name,
-                            caption: school.code,
-                            icon: school.slug == s.http.school
-                                ? ShIconName.check
-                                : ShIconName.graduationCap,
-                            onTap: () => Navigator.pop(c, (
-                              slug: school.slug,
-                              save: save,
-                            )),
-                          );
-                        },
-                      ),
-              ),
             ],
           ),
         ),
@@ -1682,7 +1807,7 @@ class _TabMark extends StatelessWidget {
   );
 }
 
-class ShTabBar extends StatelessWidget {
+class ShTabBar extends StatefulWidget {
   const ShTabBar(
     this.items,
     this.value,
@@ -1698,51 +1823,87 @@ class ShTabBar extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   bool get _compact => items.length >= 4;
   @override
-  Widget build(BuildContext c) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: padding,
-    child: Row(
-      spacing: _compact
-          ? 12
-          : large
-          ? 16
-          : 18,
-      children: [
-        for (final e in items.entries)
-          Semantics(
-            selected: e.key == value,
-            child: Stack(
-              alignment: Alignment.bottomCenter,
-              children: [
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: Size(0, 40),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: EdgeInsets.zero,
-                    foregroundColor: e.key == value
-                        ? c.tokens.label
-                        : large
-                        ? c.tokens.label3
-                        : c.secondary,
-                  ),
-                  onPressed: () => select(e.key),
-                  child: Text(
-                    e.value,
-                    style: TextStyle(
-                      fontSize: large ? 15 : 14,
-                      fontWeight: e.key == value
-                          ? FontWeight.w500
-                          : FontWeight.w400,
+  State<ShTabBar> createState() => _TabBarState();
+}
+
+class _TabBarState extends State<ShTabBar> {
+  final selected = GlobalKey();
+
+  void reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = selected.currentContext;
+      if (!mounted || c == null || !TickerMode.valuesOf(c).enabled) return;
+      final row = Scrollable.of(c, axis: Axis.horizontal);
+      row.position.ensureVisible(c.findRenderObject()!, alignment: .5);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reveal();
+  }
+
+  @override
+  void didUpdateWidget(ShTabBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value ||
+        !mapEquals(oldWidget.items, widget.items)) {
+      reveal();
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final ShTabBar(:padding, :items, :value, :large, :select) = widget;
+    final compact = widget._compact;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: padding,
+      child: Row(
+        spacing: compact
+            ? 4
+            : large
+            ? 16
+            : 18,
+        children: [
+          for (final e in items.entries)
+            Semantics(
+              key: e.key == value ? selected : null,
+              selected: e.key == value,
+              child: Stack(
+                alignment: Alignment.bottomCenter,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size.square(44),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                      foregroundColor: e.key == value
+                          ? c.tokens.label
+                          : large
+                          ? c.tokens.label2
+                          : c.secondary,
+                    ),
+                    onPressed: () => select(e.key),
+                    child: Text(
+                      e.value,
+                      style: TextStyle(
+                        fontSize: large ? 15 : 14,
+                        fontWeight: e.key == value
+                            ? FontWeight.w500
+                            : FontWeight.w400,
+                      ),
                     ),
                   ),
-                ),
-                if (e.key == value) _TabMark(large ? 22 : 20),
-              ],
+                  if (e.key == value) _TabMark(large ? 22 : 20),
+                ],
+              ),
             ),
-          ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class ShSquareHeader extends StatelessWidget {
@@ -1803,62 +1964,76 @@ class ShFilterChipBar extends StatelessWidget {
     super.key,
     this.flat = false,
     this.sort = false,
+    this.wrap = false,
   });
-  final bool flat, sort;
+  final bool flat, sort, wrap;
   final Map<String, String> items;
   final String value;
   final ValueChanged<String> select;
   @override
   Widget build(BuildContext c) {
+    final buttons = [
+      for (final e in items.entries)
+        Semantics(
+          selected: e.key == value,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: wrap
+                      ? const Size(38, 44)
+                      : const Size.square(44),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: flat
+                        ? 0
+                        : wrap
+                        ? 6
+                        : 9,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: flat
+                      ? null
+                      : sort
+                      ? (e.key == value ? c.tokens.fill : null)
+                      : e.key == value
+                      ? c.tokens.chipOn
+                      : c.tokens.surfaceSunken,
+                  foregroundColor: e.key == value
+                      ? (flat || sort ? c.tokens.label : c.tokens.onChip)
+                      : c.tokens.label2,
+                ),
+                onPressed: () => select(e.key),
+                child: Text(
+                  e.value,
+                  style: TextStyle(
+                    fontSize: flat ? 13.5 : 12,
+                    fontWeight: e.key == value
+                        ? FontWeight.w500
+                        : FontWeight.w400,
+                  ),
+                ),
+              ),
+              if (flat && e.key == value) const _TabMark(16, height: 2),
+            ],
+          ),
+        ),
+    ];
+    const inset = EdgeInsets.symmetric(vertical: 8);
+    if (wrap) {
+      return Padding(
+        padding: inset,
+        child: Wrap(spacing: 4, runSpacing: 4, children: buttons),
+      );
+    }
     final scroll = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: flat
           ? null
           : sort
           ? const EdgeInsetsDirectional.fromSTEB(0, 3, 10, 3)
-          : const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        spacing: flat ? 16 : 5,
-        children: [
-          for (final e in items.entries)
-            Semantics(
-              selected: e.key == value,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: Size(0, flat ? 36 : 26),
-                      padding: EdgeInsets.symmetric(horizontal: flat ? 0 : 9),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      backgroundColor: flat
-                          ? null
-                          : sort
-                          ? (e.key == value ? c.tokens.fill : null)
-                          : e.key == value
-                          ? c.tokens.chipOn
-                          : c.tokens.surfaceSunken,
-                      foregroundColor: e.key == value
-                          ? (flat || sort ? c.tokens.label : c.tokens.onChip)
-                          : c.tokens.label3,
-                    ),
-                    onPressed: () => select(e.key),
-                    child: Text(
-                      e.value,
-                      style: TextStyle(
-                        fontSize: flat ? 13.5 : 12,
-                        fontWeight: e.key == value
-                            ? FontWeight.w500
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  if (flat && e.key == value) const _TabMark(16, height: 2),
-                ],
-              ),
-            ),
-        ],
-      ),
+          : inset,
+      child: Row(spacing: flat ? 16 : 5, children: buttons),
     );
     return flat
         ? Padding(

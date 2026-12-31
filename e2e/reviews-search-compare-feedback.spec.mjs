@@ -35,15 +35,15 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
     const courseLinks = member.locator('li.line a.name')
     await expect(courseLinks.first()).toBeVisible()
     const mathLink = member.locator('li.line').filter({ hasText: '高等数学' }).locator('a.name')
-    const mathCode = (await mathLink.getAttribute('href')).split('/').pop()
+    const mathCode = new URL(await mathLink.getAttribute('href'), web).pathname.split('/').pop()
     const visitReq = response(member, 'POST', 'schools/east/courses/' + mathCode + '/visit')
     await mathLink.click()
     expect((await visitReq).status()).toBe(200)
 
     // Add first course to compare & favorites.
     await button(member, '加入对比').click()
-    await member.locator('.favorite-button').click()
-    await expect(member.locator('.favorite-button')).toHaveAttribute('aria-pressed', 'true')
+    await member.locator('.subject-head .favorite-button').click()
+    await expect(member.locator('.subject-head .favorite-button')).toHaveAttribute('aria-pressed', 'true')
 
     // Submit signed review v1.
     const editor = member.locator('form.editor.card')
@@ -78,13 +78,36 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
     expect((await updatedReview).status()).toBe(200)
 
     // 2) Add a second course to compare & verify /compare SVG radar chart + table + Arabic RTL.
-    await member.goto(web + '/courses?school=east')
-    await member.locator('li.line a.name').nth(1).click()
+    await member.locator('.subnav a[href^="/courses"]').click()
+    const second = member.locator('li.line').filter({ hasText: '线性代数' }).locator('a.name')
+    const secondCode = new URL(await second.getAttribute('href'), web).pathname.split('/').pop()
+    expect(secondCode).not.toBe(mathCode)
+    await second.click()
     await button(member, '加入对比').click()
-    await member.goto(web + '/compare')
-    await expect(member.locator('svg.radar-svg')).toBeVisible()
-    await expect(member.locator('svg.radar-svg polygon')).not.toHaveCount(0)
-    await expect(member.locator('.compare-table')).toContainText('高等数学')
+    const summaries = new Map()
+    member.on('response', res => {
+      const url = new URL(res.url())
+      if (url.pathname === '/api/v1/schools/east/reviews/summary' && url.searchParams.get('target_kind') === 'course')
+        summaries.set(url.searchParams.get('target_id'), res)
+    })
+    await member.locator('.compare-tray a').click()
+    const polygons = member.locator('svg.radar-svg polygon[fill-opacity]')
+    await expect(polygons).toHaveCount(2)
+    await expect(member.locator('.radar-legend bdi')).toHaveText(['高等数学', '线性代数'])
+    await expect(member.locator('.compare-table thead bdi')).toHaveText(['高等数学', '线性代数'])
+    expect(summaries.size).toBe(2)
+    for (const [id, res] of summaries) {
+      expect([200, 304]).toContain(res.status())
+      if (res.status() === 200) {
+        const data = await res.json()
+        expect(data.target_id).toBe(id)
+        expect(data.review_count).toBeGreaterThanOrEqual(3)
+      }
+    }
+    const samples = member.locator('.compare-table tbody tr').first()
+    await expect(samples.locator('td')).toHaveText(['4', '3'])
+    await expect(member.locator('.compare-table tbody tr').nth(1).locator('td')).toHaveText(['5.00', '2.00'])
+    expect(await polygons.nth(0).getAttribute('points')).not.toBe(await polygons.nth(1).getAttribute('points'))
     await member.setViewportSize({ width: 360, height: 780 })
     await changeLanguage(member, 'ar-EG')
     await noOverflow(member)
@@ -102,10 +125,17 @@ test('R1a • review edit history, search FTS/popular, course compare, favorites
     // 4) Favorites JSON export.
     await member.goto(web + '/me/favorites')
     const exportRes = response(member, 'GET', 'favorites/export')
+    const downloaded = member.waitForEvent('download')
     await member.getByTestId('favorites-export-btn').click()
     const exported = await exportRes
     expect(exported.status()).toBe(200)
     const exportJson = await exported.json()
+    const artifact = await downloaded
+    expect(await artifact.failure()).toBeNull()
+    const { readFile } = await import('node:fs/promises')
+    const saved = JSON.parse(await readFile(await artifact.path(), 'utf8'))
+    expect(saved.items).toEqual(exportJson.items)
+    expect(saved.folders).toEqual(exportJson.folders)
     expect(exportJson.items.some((i) => i.title_snapshot.includes('高等数学') && i.route_path.includes('/courses/'))).toBe(true)
 
     // 5) Member submits feedback ticket on /me/feedback.

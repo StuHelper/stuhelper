@@ -13,7 +13,7 @@ func LockRoleInTx(ctx context.Context, tx pgx.Tx, id string) (sqlc.RolesRow, err
 	q := sqlc.New(tx)
 	var r sqlc.RolesRow
 	row, err := q.LockRole(ctx, id)
-	r.ID, r.Code, r.IsSystem = row.ID, row.Code, row.IsSystem
+	r.ID, r.Code, r.IsSystem, r.Revision = row.ID, row.Code, row.IsSystem, row.Revision
 	if err != nil {
 		return r, err
 	}

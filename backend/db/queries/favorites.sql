@@ -221,3 +221,9 @@ WHERE f.owner_id = sqlc.arg(uid)::text::uuid
   AND (sqlc.arg(after_id)::text = '' OR f.id > nullif(sqlc.arg(after_id)::text, '')::uuid)
 ORDER BY f.id ASC
 LIMIT sqlc.arg(page_size)::int;
+
+-- name: LockFavoriteSchool :one
+SELECT s.slug FROM core.schools s JOIN (
+    SELECT school_id FROM core.courses WHERE sqlc.arg(kind)::text='course' AND id=sqlc.arg(target)::text::uuid
+    UNION ALL SELECT school_id FROM core.teachers WHERE sqlc.arg(kind)::text='teacher' AND id=sqlc.arg(target)::text::uuid
+        ) original ON original.school_id=s.id FOR SHARE OF s;

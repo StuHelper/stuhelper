@@ -363,7 +363,7 @@ func (*Extension) CloseAccount(ctx context.Context, tx pgx.Tx, uid string) error
 					// pending/hidden/removed groups transition to (or remain in) 'removed' and close open tasks
 					// so no appeal or submission can later re-publish an ownerless group.
 					nextState := "removed"
-					if stateRow.State == "published" {
+					if stateRow.State == "published" || stateRow.State == "archived" {
 						nextState = "archived"
 					}
 					if stateRow.State != nextState {

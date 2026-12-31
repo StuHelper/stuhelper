@@ -55,7 +55,7 @@ function retryRevoke() {
 
       <p v-if="grants.isPending.value" class="m-0 muted">{{ t('common.loading') }}</p>
       <EmptyState
-        v-else-if="!grants.data.value?.length"
+        v-else-if="!grants.error.value && !grants.data.value?.length"
         :text="t('openPlatform.authorizedApps.empty')"
       />
       <div v-else class="op-stack">

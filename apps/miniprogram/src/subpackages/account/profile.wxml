@@ -37,7 +37,7 @@
           </view>
         </view>
         <view class="card">
-          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" maxlength="{{32}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
             <text wx:if="{{model.changed}}" class="muted">{{model.changed}}</text>
             <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" maxlength="{{80}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
@@ -69,9 +69,11 @@
           <text class="title">{{msg['profile.privacy']}}</text>
           <text class="muted">{{msg['profile.visibilityHint']}}</text>
           <t-cell wx:for="{{model.privacyKeys}}" wx:key="*this" title="{{msg['profile.'+item]}}"><t-switch slot="note" value="{{flags[item]}}" data-field="{{item}}" bind:change="change" data-action="privacy" disabled="{{busy}}"/></t-cell>
-          <text class="title">{{msg['privacy.groupCardTitle']}}</text>
-          <text class="muted">{{msg['privacy.groupCardHint']}}</text>
-          <t-cell wx:for="{{model.groupCardKeys}}" wx:key="*this" title="{{msg['privacy.groupCard.'+item]}}"><t-switch slot="note" value="{{flags['gc_'+item]}}" data-field="{{'gc_'+item}}" bind:change="change" data-action="privacy" disabled="{{busy}}"/></t-cell>
+          <block wx:if="{{model.showGroupCard}}">
+            <text class="title">{{msg['privacy.groupCardTitle']}}</text>
+            <text class="muted">{{msg['privacy.groupCardHint']}}</text>
+            <t-cell wx:for="{{model.groupCardKeys}}" wx:key="*this" title="{{msg['privacy.groupCard.'+item]}}"><t-switch slot="note" value="{{flags['gc_'+item]}}" data-field="{{'gc_'+item}}" bind:change="change" data-action="privacy" disabled="{{busy}}"/></t-cell>
+          </block>
         </view>
       </block>
       <view class="group" wx:if="{{model.accountOnly}}">
@@ -80,14 +82,15 @@
         <view wx:if="{{model.grants}}" class="list-row" data-route="grants" bindtap="link"><text class="grow">{{msg['openPlatform.authorizedApps.title']}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/></view>
       </view>
       <view class="card">
-        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+        <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
           <view class="line error"><sh-icon name="shieldCheck" size="{{15}}"/><text class="strong">{{msg['security.closure.title']}}</text></view>
           <text>{{msg['security.closure.hint']}}</text>
           <block wx:if="{{!model.closing}}">
-            <text class="muted">{{msg['profile.grace']}}</text>
+            <text class="muted">{{model.grace}}</text>
             <t-checkbox label="{{msg['security.closure.scope']}}" checked="{{flags.acknowledge}}" data-field="acknowledge" bind:change="change" disabled="{{busy}}"/>
-            <t-form-item name="phrase" label="{{model.hint}}"><t-input value="{{form.phrase}}" data-field="phrase" bind:change="change" disabled="{{busy}}"/></t-form-item>
-            <t-button data-action="close" bind:tap="act" size="small" theme="danger" data-confirm="security.closure.request" disabled="{{busy || !flags.acknowledge || form.phrase!==msg['security.closure.phrase']}}">{{msg['security.closure.submit']}}</t-button>
+            <t-form-item name="phrase" label="{{model.hint}}"><t-input value="{{form.phrase}}" data-field="phrase" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
+            <text class="muted">{{model.typeHint}}</text>
+            <t-button data-action="close" bind:tap="act" size="small" theme="danger" data-confirm="security.closure.request" disabled="{{busy || !flags.acknowledge || !model.phraseMatch}}">{{msg['security.closure.submit']}}</t-button>
           </block>
           <block wx:else>
             <text>{{model.effective}}</text>

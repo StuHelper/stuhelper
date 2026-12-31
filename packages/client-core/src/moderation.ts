@@ -1,9 +1,11 @@
-import type { components } from './generated/openapi.gen'
+import type { components, paths } from './generated/openapi.gen'
 import { VIOLATION_CATEGORIES } from './generated/moderation.gen'
 import type { HttpClient } from './http'
 
 type Schema = components['schemas']
 type Decision = Schema['DecideInputBody']
+export type ResourceModeration =
+  paths['/api/v1/admin/resources/{id}/moderate']['post']['requestBody']['content']['application/json']
 export type Action =
   | Decision['action']
   | Schema['CommunityModeration']['action']
@@ -204,12 +206,13 @@ export async function moderate(
   target: Target,
   input: Command,
   key: string,
+  signal?: AbortSignal,
 ) {
   const api = http.api()
   const params = { path: { id: input.id }, header: { 'Idempotency-Key': key } }
   const common = { expected_revision: input.revision, reason: input.reason }
   const body = { ...common, category: input.category, action: input.action as Decision['action'] }
-  if (input.task) await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body })
+  if (input.task) await api.POST('/api/v1/admin/moderation/tasks/{id}/decisions', { params, body, signal })
   else if (module === 'wiki') throw new TypeError('Wiki governance requires a page revision')
   else if (module === 'community')
     await api.POST(
@@ -219,18 +222,20 @@ export async function moderate(
       {
         params,
         body: { ...common, action: input.action as Schema['CommunityModeration']['action'] },
+        signal,
       },
     )
   else if (module === 'groups')
     await api.POST('/api/v1/admin/groups/{id}/moderate', {
       params,
       body: { ...body, action: input.action as Schema['AdminModerateBody']['action'] },
+      signal,
     })
-  else
-    await api.POST(
-      module === 'reviews'
-        ? '/api/v1/admin/reviews/{id}/moderate'
-        : '/api/v1/admin/resources/{id}/moderate',
-      { params, body },
-    )
+  else if (module === 'resources')
+    await api.POST('/api/v1/admin/resources/{id}/moderate', {
+      params,
+      body: { ...body, action: input.action as ResourceModeration['action'] },
+      signal,
+    })
+  else await api.POST('/api/v1/admin/reviews/{id}/moderate', { params, body, signal })
 }

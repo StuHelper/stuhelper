@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useId, watch } from 'vue'
 import type { Review } from './api'
-import { useReviewDraft, type ReviewEditorProps } from './reviewDraft'
+import { useReviewDraft, type ReviewEditorProps, type TeacherDisclosureField } from './reviewDraft'
 import DraftConflict from './DraftConflict.vue'
 import { useI18n } from 'vue-i18n'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
@@ -48,6 +48,7 @@ const {
   gradeIncomplete,
   signed,
   teacherReply,
+  activeDisclosures,
   readingGateSlug,
   onReadingConfirmed,
   ratings,
@@ -75,6 +76,22 @@ const {
   () => emit('cancel'),
 )
 
+const signature = computed(() => {
+  const composer = context.data.value
+  return composer && 'teacher_reply_signature' in composer ? composer.teacher_reply_signature : ''
+})
+const disclosureKeys: Record<TeacherDisclosureField, string> = {
+  real_name: 'academic.editor.disclosureFields.real_name',
+  department: 'academic.editor.disclosureFields.department',
+  gender: 'academic.editor.disclosureFields.gender',
+  teacher: 'academic.editor.disclosureFields.teacher',
+  organization: 'academic.editor.disclosureFields.organization',
+}
+const signedHintText = computed(() => {
+  if (!activeDisclosures.value.length) return t('academic.editor.signedHint')
+  const fields = format.value.list(activeDisclosures.value.map((field) => t(disclosureKeys[field])))
+  return t('academic.editor.signedTeacherHint', { fields })
+})
 const enrollmentChoices = computed(() => {
   const keys = canClaimEnrolled.value
     ? (['enrolled', 'not_enrolled', 'unknown'] as const)
@@ -84,10 +101,16 @@ const enrollmentChoices = computed(() => {
 const titleLimit = 200
 const bodyLimit = 16000
 // The counters sit under the fields and are not part of their labels, so each field keeps its plain name.
+const formEl = ref<HTMLFormElement>()
 const bodyField = ref<HTMLTextAreaElement>()
 // An inline reply opens where the reader clicked, ready to type.
 onMounted(() => {
   if (props.inline) bodyField.value?.focus({ preventScroll: true })
+})
+watch([error, uncertain], ([err, unc]) => {
+  if (err || unc) {
+    void nextTick(() => formEl.value?.scrollIntoView?.({ block: 'nearest' }))
+  }
 })
 const titleId = useId()
 const bodyId = useId()
@@ -106,6 +129,7 @@ watch(
   <!-- An inline editor sits inside a review card (a reply under it): no card of its own,
        no heading, the text field first and the actions on one line. -->
   <form
+    ref="formEl"
     class="editor stack"
     :class="inline ? 'inline' : 'card'"
     novalidate
@@ -121,7 +145,7 @@ watch(
       :error="errorCode(context.error.value)"
       @retry="context.refetch()"
     />
-    <p v-if="expires && draft?.withdrawn" class="notice notice-warning small">
+    <p v-if="expires" class="notice notice-warning small">
       {{ remaining(expires) }}
     </p>
 
@@ -299,7 +323,7 @@ watch(
             <span>{{ t('academic.editor.signed') }}</span>
           </label>
           <p class="field-hint">
-            {{ t('academic.editor.signedHint') }}
+            {{ signedHintText }}
           </p>
         </div>
       </div>
@@ -329,15 +353,14 @@ watch(
       <label
         v-if="inline && !teacherReply"
         class="check switch inline-identity"
-        :title="t('academic.editor.signedHint')"
+        :title="signedHintText"
       >
         <input v-model="signed" :disabled="locked" type="checkbox" />
         <span>{{ t('academic.editor.signed') }}</span>
       </label>
-      <label v-if="teacherReply" class="check switch inline-identity">
-        <input type="checkbox" checked disabled />
-        {{ t('academic.editor.officialTeacherReply') }}
-      </label>
+      <span v-if="teacherReply" class="inline-identity small" dir="auto">
+        {{ signature ? t('academic.editor.replySignature', { signature }) : t('academic.editor.officialTeacherReply') }}
+      </span>
       <button
         class="btn btn-primary"
         type="submit"
@@ -353,6 +376,9 @@ watch(
         {{ t('common.cancel') }}
       </button>
     </div>
+    <p v-if="inline && !teacherReply && signed && activeDisclosures.length" class="small muted">
+      {{ signedHintText }}
+    </p>
     <ReadingGateModal
       v-if="readingGateSlug"
       :open="!!readingGateSlug"
@@ -371,7 +397,7 @@ watch(
 .editor.inline .row-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .editor.inline .textarea { min-height: 4.5rem; background: var(--surface); }
 .editor.inline .form-actions { align-items: center; justify-content: flex-end; }
-.inline-identity { margin-inline-end: auto; font-size: .875rem; }
+.inline-identity { overflow-wrap: anywhere; margin-inline-end: auto; font-size: .875rem; }
 /* In a card the long hints stay out; the full editor keeps them. */
 .editor.inline .missing, .editor.inline .row-control > .field-hint { display: none; }
 .editor-body { display: grid; gap: 0; min-width: 0; margin: 0; padding: 0; border: 0; }

@@ -53,7 +53,26 @@ Page({
       v.set({ history: history.map(versionRow), historyMore: !!cursor })
     }
 
+    async function extras(result: Schema['WikiPage']) {
+      v.set({ extrasError: false })
+      const outcomes = await Promise.allSettled([
+        backlinks().then(() => {
+          if (result === page) v.set({ backlinksReady: true })
+        }),
+        has('favorites') && api().GET('/api/v1/favorites/items', {
+          params: { query: { kind: 'wiki', target_ids: result.id } }, signal,
+        }).then(({ data }) => {
+          if (result !== page) return
+          favorite = data!.items.some((i) => i.target_id === result.id && i.target_kind === 'wiki')
+          v.set({ favorite, favoriteReady: true })
+        }),
+      ])
+      if (!signal.aborted && result === page)
+        v.set({ extrasError: outcomes.some((outcome) => outcome.status === 'rejected') })
+    }
+
     return {
+      extras: () => page && extras(page),
       ...body.actions,
       project,
       async load() {
@@ -81,23 +100,11 @@ Page({
           })
         })
         signal.throwIfAborted()
-        // Optional reads must not block navigation. The client handles terminal denials.
-        void Promise.allSettled([
-          backlinks().then(() => {
-            if (result === page) v.set({ backlinksReady: true })
-          }),
-          has('favorites') && api().GET('/api/v1/favorites/items', {
-            params: { query: { kind: 'wiki', target_ids: id } }, signal,
-          }).then(({ data }) => {
-            if (result !== page) return
-            favorite = data!.items.some((i) => i.target_id === id && i.target_kind === 'wiki')
-            v.set({ favorite, favoriteReady: true })
-          }),
-        ])
+        void extras(result)
       },
       more: () => backlinks(true),
       async favorite() {
-        if (!page || !has('favorites')) return
+        if (!page || session.principal?.closure_effective_at || !has('favorites')) return
         const body = { target_kind: 'wiki' as const, target_id: page.id }
         const options = { params: mutation(), body, signal }
         if (favorite) await api().POST('/api/v1/favorites/targets/remove', options)

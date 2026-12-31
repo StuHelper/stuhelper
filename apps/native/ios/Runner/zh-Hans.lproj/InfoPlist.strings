@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "StuHelper 需要使用相机拍摄身份认证材料并扫描课程考勤二维码。";
+"NSPhotoLibraryUsageDescription" = "StuHelper 需要访问相册以选择并上传头像、附件、认证材料及考勤图片。";
+"NSFaceIDUsageDescription" = "使用本机面容 ID 解锁本地登录凭据或确认敏感操作。";

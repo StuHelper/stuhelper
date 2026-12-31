@@ -4,10 +4,14 @@ import { EditorView, keymap } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
 import { autocompletion, type CompletionContext } from '@codemirror/autocomplete'
 import { markdown } from '@codemirror/lang-markdown'
-import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language'
+import { syntaxHighlighting, defaultHighlightStyle, HighlightStyle } from '@codemirror/language'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { useRuntime } from '@stuhelper/vue-core'
 
+// CodeMirror's default URL and syntax colours assume a light background.
+const highlighting = HighlightStyle.define(defaultHighlightStyle.specs.map((spec) =>
+  'color' in spec ? { ...spec, color: `color-mix(in srgb, ${spec.color} 42%, var(--label))` } : spec,
+))
 const props = defineProps<{ school: string }>()
 const model = defineModel<string>({ required: true })
 const { http } = useRuntime()
@@ -54,7 +58,7 @@ onMounted(() => {
       extensions: [
         markdown(),
         history(),
-        syntaxHighlighting(defaultHighlightStyle),
+        syntaxHighlighting(highlighting),
         autocompletion({ override: [complete] }),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.lineWrapping,
@@ -72,12 +76,14 @@ watch(model, (value) => {
 })
 onBeforeUnmount(() => view?.destroy())
 
-function insert(prefix: string, suffix: string) {
+function insert(prefix: string, suffix: string, fallback = '') {
   if (!view) return
   const { from, to } = view.state.selection.main
+  if (prefix.startsWith('#') && view.state.doc.lineAt(from).from < from) prefix = '\n' + prefix
+  const selected = view.state.sliceDoc(from, to) || fallback
   view.dispatch({
-    changes: { from, to, insert: prefix + view.state.sliceDoc(from, to) + suffix },
-    selection: { anchor: from + prefix.length, head: to + prefix.length },
+    changes: { from, to, insert: prefix + selected + suffix },
+    selection: { anchor: from + prefix.length, head: from + prefix.length + selected.length },
     scrollIntoView: true,
   })
   view.focus()
@@ -89,6 +95,8 @@ defineExpose({ insert })
 
 <style scoped>
 .source {
+  background: var(--surface);
+  color: var(--label);
   border: 1px solid var(--separator);
   border-radius: var(--radius-sm);
 }

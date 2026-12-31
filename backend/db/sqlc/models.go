@@ -178,6 +178,15 @@ type CoreDepartment struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreEnrollmentSnapshot struct {
+	UserID         pgtype.UUID        `json:"user_id"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	SourceID       string             `json:"source_id"`
+	SourceRevision int64              `json:"source_revision"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CoreFavoriteFolder struct {
 	ID        pgtype.UUID        `json:"id"`
 	OwnerID   pgtype.UUID        `json:"owner_id"`
@@ -204,26 +213,27 @@ type CoreFavoriteItem struct {
 }
 
 type CoreGroup struct {
-	ID             pgtype.UUID        `json:"id"`
-	ShortCode      string             `json:"short_code"`
-	SchoolID       pgtype.UUID        `json:"school_id"`
-	CampusID       pgtype.UUID        `json:"campus_id"`
-	CreatorID      pgtype.UUID        `json:"creator_id"`
-	OwnerID        pgtype.UUID        `json:"owner_id"`
-	Kind           string             `json:"kind"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Tags           []string           `json:"tags"`
-	JoinMode       string             `json:"join_mode"`
-	Visibility     string             `json:"visibility"`
-	MemberLimit    int32              `json:"member_limit"`
-	MemberCount    int32              `json:"member_count"`
-	State          string             `json:"state"`
-	DecisionReason string             `json:"decision_reason"`
-	Revision       int32              `json:"revision"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	SearchTsv      interface{}        `json:"search_tsv"`
+	ID                 pgtype.UUID        `json:"id"`
+	ShortCode          string             `json:"short_code"`
+	SchoolID           pgtype.UUID        `json:"school_id"`
+	CampusID           pgtype.UUID        `json:"campus_id"`
+	CreatorID          pgtype.UUID        `json:"creator_id"`
+	OwnerID            pgtype.UUID        `json:"owner_id"`
+	Kind               string             `json:"kind"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Tags               []string           `json:"tags"`
+	JoinMode           string             `json:"join_mode"`
+	Visibility         string             `json:"visibility"`
+	MemberLimit        int32              `json:"member_limit"`
+	MemberCount        int32              `json:"member_count"`
+	State              string             `json:"state"`
+	PreModerationState string             `json:"pre_moderation_state"`
+	DecisionReason     string             `json:"decision_reason"`
+	Revision           int32              `json:"revision"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	SearchTsv          interface{}        `json:"search_tsv"`
 }
 
 type CoreGroupAnnouncement struct {
@@ -926,28 +936,29 @@ type CoreVisibleCourse struct {
 }
 
 type CoreVisibleGroup struct {
-	ID             pgtype.UUID        `json:"id"`
-	ShortCode      string             `json:"short_code"`
-	SchoolID       pgtype.UUID        `json:"school_id"`
-	CampusID       pgtype.UUID        `json:"campus_id"`
-	CreatorID      pgtype.UUID        `json:"creator_id"`
-	OwnerID        pgtype.UUID        `json:"owner_id"`
-	Kind           string             `json:"kind"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Tags           []string           `json:"tags"`
-	JoinMode       string             `json:"join_mode"`
-	Visibility     string             `json:"visibility"`
-	MemberLimit    int32              `json:"member_limit"`
-	MemberCount    int32              `json:"member_count"`
-	State          string             `json:"state"`
-	DecisionReason string             `json:"decision_reason"`
-	Revision       int32              `json:"revision"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
-	SearchTsv      interface{}        `json:"search_tsv"`
-	SchoolSlug     string             `json:"school_slug"`
-	CampusSlug     string             `json:"campus_slug"`
+	ID                 pgtype.UUID        `json:"id"`
+	ShortCode          string             `json:"short_code"`
+	SchoolID           pgtype.UUID        `json:"school_id"`
+	CampusID           pgtype.UUID        `json:"campus_id"`
+	CreatorID          pgtype.UUID        `json:"creator_id"`
+	OwnerID            pgtype.UUID        `json:"owner_id"`
+	Kind               string             `json:"kind"`
+	Name               string             `json:"name"`
+	Description        string             `json:"description"`
+	Tags               []string           `json:"tags"`
+	JoinMode           string             `json:"join_mode"`
+	Visibility         string             `json:"visibility"`
+	MemberLimit        int32              `json:"member_limit"`
+	MemberCount        int32              `json:"member_count"`
+	State              string             `json:"state"`
+	PreModerationState string             `json:"pre_moderation_state"`
+	DecisionReason     string             `json:"decision_reason"`
+	Revision           int32              `json:"revision"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	SearchTsv          interface{}        `json:"search_tsv"`
+	SchoolSlug         string             `json:"school_slug"`
+	CampusSlug         string             `json:"campus_slug"`
 }
 
 type CoreVisibleResource struct {
@@ -1677,6 +1688,7 @@ type PlatformRole struct {
 	IsSystem  bool               `json:"is_system"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Revision  int32              `json:"revision"`
 }
 
 type PlatformRoleBinding struct {

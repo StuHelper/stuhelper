@@ -12,7 +12,7 @@ use stuhelper_core_rs::sha256::{
     sha256_oneshot,
 };
 use stuhelper_core_rs::wiki::{
-    WIKI_MAX_INPUT_BYTES, WIKI_MAX_OUTPUT_BYTES, encode_wiki_index, validate_and_index_wiki,
+    WIKI_MAX_INPUT_BYTES, WIKI_MAX_OUTPUT_BYTES, buffers_overlap, prepare_wiki_index,
 };
 use stuhelper_core_rs::{SH_CORE_ABI_VERSION, SH_CORE_CAPABILITIES, SH_CORE_MAX_ALLOC_BYTES};
 
@@ -52,6 +52,9 @@ pub extern "C" fn sh_core_alloc(byte_len: u32) -> *mut u8 {
     unsafe { alloc_zeroed(layout) }
 }
 
+/// # Safety
+/// A non-null pointer must be a live allocation returned by `sh_core_alloc`
+/// with this exact length. All other users must have released it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_free(ptr: *mut u8, byte_len: u32) {
     let len = byte_len as usize;
@@ -82,6 +85,8 @@ pub extern "C" fn sh_core_cancel_token_new() -> *mut ShCancelToken {
     new_handle(ShCancelToken::new())
 }
 
+/// # Safety
+/// A non-null token must remain live for the duration of this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_cancel_token_cancel(token: *mut ShCancelToken) {
     if token.is_null() {
@@ -91,6 +96,9 @@ pub unsafe extern "C" fn sh_core_cancel_token_cancel(token: *mut ShCancelToken) 
     unsafe { (*token).cancel() };
 }
 
+/// # Safety
+/// A non-null token must come from `sh_core_cancel_token_new`. All workers
+/// and cancellation requests must have finished using it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_cancel_token_free(token: *mut ShCancelToken) {
     if token.is_null() {
@@ -100,6 +108,9 @@ pub unsafe extern "C" fn sh_core_cancel_token_free(token: *mut ShCancelToken) {
     let _ = unsafe { Box::from_raw(token) };
 }
 
+/// # Safety
+/// Provide readable input, a writable length word and exclusive output storage
+/// of the stated sizes. Keep any supplied token alive for the entire call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_wiki_index_v1(
     in_ptr: *const u8,
@@ -119,6 +130,15 @@ pub unsafe extern "C" fn sh_core_wiki_index_v1(
     if len > WIKI_MAX_INPUT_BYTES || out_cap as usize > WIKI_MAX_OUTPUT_BYTES {
         return ShErrorCode::LimitExceeded.as_i32();
     }
+    if buffers_overlap(
+        in_ptr.addr(),
+        len,
+        out_ptr.addr(),
+        out_cap as usize,
+        out_len.addr(),
+    ) {
+        return ShErrorCode::InvalidArg.as_i32();
+    }
     // SAFETY: caller guarantees valid buffer [in_ptr, in_ptr + len).
     let input = unsafe { slice::from_raw_parts(in_ptr, len) };
     // SAFETY: cancel_token is either null or a valid ShCancelToken pointer.
@@ -128,32 +148,35 @@ pub unsafe extern "C" fn sh_core_wiki_index_v1(
         Some(unsafe { &*cancel_token })
     };
 
-    let indexed = match validate_and_index_wiki(input, cancel) {
+    let plan = match prepare_wiki_index(input, cancel) {
         Ok(v) => v,
         Err(e) => return e.as_i32(),
     };
-    let encoded = match encode_wiki_index(&indexed) {
-        Ok(v) => zeroize::Zeroizing::new(v),
+    let required = match plan.encoded_len() {
+        Ok(v) => v,
         Err(e) => return e.as_i32(),
     };
 
-    let required = encoded.len() as u32;
     // SAFETY: out_len checked non-null above.
-    unsafe { *out_len = required };
+    unsafe { *out_len = required as u32 };
 
-    if (out_cap as usize) < encoded.len() {
+    if (out_cap as usize) < required {
         return ShErrorCode::BufferTooSmall.as_i32();
     }
     if out_ptr.is_null() {
         return ShErrorCode::InvalidArg.as_i32();
     }
-    // SAFETY: caller guarantees valid writable buffer [out_ptr, out_ptr + out_cap) >= encoded.len().
-    unsafe {
-        ptr::copy_nonoverlapping(encoded.as_ptr(), out_ptr, encoded.len());
+    // SAFETY: the caller owns the writable range. No initialized bytes are
+    // assumed and the live input anchors do not overlap this range.
+    let output = unsafe { slice::from_raw_parts_mut(out_ptr.cast(), required) };
+    match plan.write_into(output) {
+        Ok(()) => ShErrorCode::Ok.as_i32(),
+        Err(e) => e.as_i32(),
     }
-    ShErrorCode::Ok.as_i32()
 }
 
+/// # Safety
+/// Provide readable input for nonzero lengths and writable storage for the digest.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_oneshot(
     in_ptr: *const u8,
@@ -195,6 +218,9 @@ pub extern "C" fn sh_core_sha256_stream_init() -> *mut ShSha256Ctx {
     })
 }
 
+/// # Safety
+/// The context must be live and exclusively borrowed. A nonempty chunk must
+/// be readable for its stated length and disjoint from the context.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_update(
     ctx: *mut ShSha256Ctx,
@@ -226,6 +252,9 @@ pub unsafe extern "C" fn sh_core_sha256_stream_update(
     }
 }
 
+/// # Safety
+/// The context must be live and exclusively borrowed. Provide writable digest
+/// storage disjoint from the context.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
     ctx: *mut ShSha256Ctx,
@@ -254,6 +283,9 @@ pub unsafe extern "C" fn sh_core_sha256_stream_finalize(
     ShErrorCode::Ok.as_i32()
 }
 
+/// # Safety
+/// A non-null context must be a live result of `sh_core_sha256_stream_init`
+/// with no outstanding users.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx: *mut ShSha256Ctx) {
     if ctx.is_null() {
@@ -266,6 +298,31 @@ pub unsafe extern "C" fn sh_core_sha256_stream_free(ctx: *mut ShSha256Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wiki_rejects_overlapping_ranges_and_distinguishes_version_errors() {
+        let mut input = *b"SHWK\x01\0\0\0\x01\0\0\0\0\0\0\0\xff\xff\xff\xff\0\0\0\0";
+        let original = input;
+        let mut len = 88;
+        let mut output = [0xa5u32; 4];
+        let p = input.as_mut_ptr();
+        let dest = output.as_mut_ptr();
+        let wiki =
+            |p, dst, length| unsafe { sh_core_wiki_index_v1(p, 24, dst, 16, length, ptr::null()) };
+        assert_eq!(
+            wiki(p, p.wrapping_add(1), &mut len),
+            ShErrorCode::InvalidArg.as_i32()
+        );
+        assert_eq!(wiki(p, dest.cast(), dest), ShErrorCode::InvalidArg.as_i32());
+        assert_eq!(input, original);
+        input[4] = 2;
+        assert_eq!(
+            wiki(input.as_ptr(), dest.cast(), &mut len),
+            ShErrorCode::AbiMismatch.as_i32()
+        );
+        assert_eq!(output, [0xa5; 4]);
+        assert_eq!(len, 88);
+    }
 
     #[test]
     fn c_abi_rejects_invalid_buffers_and_malformed_metadata() {

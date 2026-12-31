@@ -38,7 +38,9 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
-.grid {
+.schedule-grid {
+  display: flex;
+  flex-direction: column;
   min-width: 100%;
   width: max-content;
 }

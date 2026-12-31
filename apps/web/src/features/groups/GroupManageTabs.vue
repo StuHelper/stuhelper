@@ -20,6 +20,7 @@ import {
 } from './api'
 
 const props = defineProps<{
+  canRevoke: boolean
   groupId: string
   groupState: Group['state']
   section: 'requests' | 'invites'
@@ -79,17 +80,19 @@ function createInvite(payload: { id: string; maxUses?: number; expiresDays?: num
     onSuccess: (inv) => {
       if (!active || props.section !== 'invites' || seq !== inviteTabSeq) return
       freshInvite.value = inv.code ? inv : null
-      if (inv.code) toast(t('groups.inviteCreated'))
+      toast(t(inv.code ? 'groups.inviteCreated' : 'groups.inviteReplayed'))
     },
   })
 }
 
 function submitCreateInvite() {
-  if (inviteCreateMut.isPending.value) return
+  if (inviteCreateMut.isPending.value || props.groupState !== 'published' ||
+    !Number.isInteger(invMaxUses.value) || invMaxUses.value < 1 || invMaxUses.value > 500 ||
+    !Number.isInteger(invExpiresDays.value) || invExpiresDays.value < 1 || invExpiresDays.value > 30) return
   createInvite({
     id: props.groupId,
-    maxUses: Number(invMaxUses.value) || 20,
-    expiresDays: Number(invExpiresDays.value) || 7,
+    maxUses: invMaxUses.value,
+    expiresDays: invExpiresDays.value,
   })
 }
 
@@ -99,7 +102,7 @@ function retryCreateInvite() {
 }
 
 function revokeInvite(inviteId: string) {
-  if (inviteRevokeMut.isPending.value) return
+  if (!props.canRevoke || inviteRevokeMut.isPending.value) return
   inviteRevokeMut.mutate(
     { id: props.groupId, inviteId },
     {
@@ -142,6 +145,7 @@ async function copyText(text: string) {
       <AppSelect v-model="reqState" class="select" :aria-label="t('groups.tabs.requests')">
         <option value="pending">{{ t('groups.requestStates.pending') }}</option>
         <option value="approved">{{ t('groups.requestStates.approved') }}</option>
+        <option value="canceled">{{ t('groups.requestStates.canceled') }}</option>
         <option value="rejected">{{ t('groups.requestStates.rejected') }}</option>
         <option value="">{{ t('common.all') }}</option>
       </AppSelect>
@@ -158,6 +162,7 @@ async function copyText(text: string) {
       :count="requestRows.length"
       :next="reqNext"
       :appending="requests.isFetchingNextPage.value"
+      :append-error="requests.isFetchNextPageError.value"
       :empty-text="t('groups.emptyRequests')"
       @retry="requests.refetch()"
       @more="requests.fetchNextPage()"
@@ -209,7 +214,7 @@ async function copyText(text: string) {
             v-model.number="invMaxUses"
             class="input"
             name="invite-max-uses"
-            type="number"
+            type="number" required
             min="1"
             max="500"
           />
@@ -220,7 +225,7 @@ async function copyText(text: string) {
             v-model.number="invExpiresDays"
             class="input"
             name="invite-expires-days"
-            type="number"
+            type="number" required
             min="1"
             max="30"
           />
@@ -247,7 +252,7 @@ async function copyText(text: string) {
       </div>
     </form>
 
-    <div data-testid="invite-revoke-notice">
+    <div v-if="canRevoke" data-testid="invite-revoke-notice">
       <MutationNotice
         :busy="inviteRevokeMut.isPending.value"
         :error="inviteRevokeMut.error.value ? errorCode(inviteRevokeMut.error.value) : ''"
@@ -264,6 +269,7 @@ async function copyText(text: string) {
       :count="inviteRows.length"
       :next="invNext"
       :appending="invites.isFetchingNextPage.value"
+      :append-error="invites.isFetchNextPageError.value"
       :empty-text="t('groups.emptyInvites')"
       @retry="invites.refetch()"
       @more="invites.fetchNextPage()"
@@ -277,7 +283,7 @@ async function copyText(text: string) {
             <StatusTag v-if="inv.revoked_at" tone="danger">{{ t('groups.revoked') }}</StatusTag>
           </div>
           <button
-            v-if="!inv.revoked_at"
+            v-if="canRevoke && !inv.revoked_at"
             class="btn btn-sm"
             type="button"
             :disabled="inviteRevokeMut.isPending.value"

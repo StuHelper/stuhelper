@@ -74,7 +74,7 @@ class _MeState extends State<_Me> {
             'resources',
             ShIconName.folderOpen,
             label: c.tr('me.resourceDrafts'),
-            params: {'mine': '1'},
+            params: {'mine': '1', 'tab': 'drafts'},
           ),
       ],
     ];
@@ -142,7 +142,12 @@ class _MeState extends State<_Me> {
       title: c.title('me'),
       root: 'me',
       onRefresh: () async {
-        await s.recheck();
+        try {
+          await s.recheck();
+        } catch (error) {
+          if (c.mounted) c.toast(problemKey(error));
+          return;
+        }
         if (mounted) setState(() => revision++);
       },
       slivers: [
@@ -161,35 +166,44 @@ class _MeState extends State<_Me> {
                       spacing: 7,
                       children: [
                         const ShMenuButton(glass: true),
-                        const Spacer(),
-                        if (user != null)
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: MediaQuery.sizeOf(c).width * .46,
-                            ),
-                            child: ShGlassButton(
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 4,
-                                children: [
-                                  const ShIcon(ShIconName.penLine, size: 12),
-                                  Flexible(
-                                    child: Text(
-                                      c.tr('me.profile.edit'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w500,
+                        if (user == null)
+                          const Spacer()
+                        else
+                          Expanded(
+                            child: Align(
+                              alignment: AlignmentDirectional.centerEnd,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: MediaQuery.sizeOf(c).width * .46,
+                                ),
+                                child: ShGlassButton(
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    spacing: 4,
+                                    children: [
+                                      const ShIcon(
+                                        ShIconName.penLine,
+                                        size: 12,
                                       ),
-                                    ),
+                                      Flexible(
+                                        child: Text(
+                                          c.tr('me.profile.edit'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                  c.tr('me.profile.edit'),
+                                  () => c.visit('profile'),
+                                  pill: true,
+                                ),
                               ),
-                              c.tr('me.profile.edit'),
-                              () => c.visit('profile'),
-                              pill: true,
                             ),
                           ),
                         if (c.allowed('notifications'))
@@ -239,14 +253,24 @@ class _MeState extends State<_Me> {
                                     onTap: () => c.visit('publicProfile', {
                                       'username': user.username,
                                     }),
-                                    child: Text(
-                                      '@${user.username}',
-                                      textDirection: TextDirection.ltr,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Color(0xadffffff),
-                                        fontSize: 11.5,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        minHeight: 44,
+                                        minWidth: 44,
+                                      ),
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: Text(
+                                          '@${user.username}',
+                                          textDirection: TextDirection.ltr,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xe6ffffff),
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -262,11 +286,19 @@ class _MeState extends State<_Me> {
                           runSpacing: 4,
                           children: [
                             if (s.currentSchool case final school?)
-                              _GlassTag(
-                                school.name,
-                                verified
-                                    ? ShIconName.badgeCheck
-                                    : ShIconName.graduationCap,
+                              InkWell(
+                                onTap: () => ShSchoolPickerSheet.open(c),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: 44,
+                                  ),
+                                  child: _GlassTag(
+                                    school.name,
+                                    verified
+                                        ? ShIconName.badgeCheck
+                                        : ShIconName.graduationCap,
+                                  ),
+                                ),
                               ),
                             for (final e in identity)
                               if (e.badgeKey != null)
@@ -393,7 +425,7 @@ class _MeState extends State<_Me> {
                                 ),
                                 child: TextButton.icon(
                                   style: TextButton.styleFrom(
-                                    minimumSize: const Size(0, 38),
+                                    minimumSize: const Size(44, 44),
                                     tapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                     padding: EdgeInsets.zero,
@@ -478,6 +510,25 @@ class _MeState extends State<_Me> {
                       : null,
                 );
               },
+              emptyBuilder: (c) => ShEmptyState(
+                c.tr('common.empty'),
+                action: Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final route in [
+                      'courses',
+                      'teachers',
+                      'resources',
+                      'community',
+                    ])
+                      if (c.enabled(route))
+                        TextButton(
+                          onPressed: () => c.visit(route),
+                          child: Text(c.title(route)),
+                        ),
+                  ],
+                ),
+              ),
               grouped: true,
               indent: 48,
               key: ValueKey(revision),

@@ -46,21 +46,19 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
-.resources :is(pre, img, canvas, progress) {
+.resources progress {
   max-inline-size: 100%;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 .resources .file {
   padding-block: 0.6rem;
   border-block-start: 1px solid var(--separator);
-}
-.resources .preview {
-  overflow: auto;
-  max-block-size: 75vh;
 }
 @media (max-width: 760px) {
   .resources .columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.resources :is(.drop input, .line > .btn) { max-inline-size: 100%; }
+.resources .page-actions .btn-icon { flex: none; aspect-ratio: 1; }
+.resources :is([role="alert"], h2[tabindex]) { scroll-margin-block-start: 1rem; }

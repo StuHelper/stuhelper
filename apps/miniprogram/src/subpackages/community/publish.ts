@@ -18,6 +18,7 @@ const editor = screen('publish', (v) => {
     prepared = false
   let transfer: AbortController | undefined
   const files: { id: string; name: string }[] = []
+  let stale = false
   signal.addEventListener(
     'abort',
     () => {
@@ -30,11 +31,12 @@ const editor = screen('publish', (v) => {
   )
   const picker = targetPicker(v, () => meta?.extension_channels ?? [])
   const writable = () =>
-    prepared && !signal.aborted && !!session.principal && !session.principal.closure_effective_at
+    prepared && !stale && !signal.aborted && !!session.principal && !session.principal.closure_effective_at
   function project() {
     if (!meta) return
     picker.project()
     v.set({
+      titleLength: [...v.form.title].length,
       allow: meta.allow_anonymous,
       pending: meta.moderation_mode === 'pending',
       edit: !!original,
@@ -109,7 +111,8 @@ const editor = screen('publish', (v) => {
     signal.throwIfAborted()
     files.length = 0
     for (const image of original?.images ?? [])
-      files.push({ id: image.media_asset_id, name: image.mime_type })
+      files.push({ id: image.media_asset_id, name: (files.length + 1) + ' · ' + image.mime_type })
+    stale = false
     prepared = true
     v.set({ disabled: false, conflict: false })
     project()
@@ -118,8 +121,14 @@ const editor = screen('publish', (v) => {
     load,
     project,
     ...picker.actions,
+    async restored() {
+      if (!prepared) return
+      warn()
+      await picker.restore(v.form.linkedKind || '', v.form.linkedId || '')
+      project()
+    },
     conflict() {
-      if (original) v.set({ conflict: true })
+      if (original) { stale = true; v.set({ conflict: true }) }
     },
     reload() {
       prepared = false
@@ -219,7 +228,7 @@ const editor = screen('publish', (v) => {
             }),
           )
       prepared = false
-      wx.disableAlertBeforeUnload?.({})
+      v.saved()
       if (data?.state === 'pending') {
         v.done('resources.pending')
         go('feed', { section: 'posts', mine: '1' })
@@ -227,13 +236,15 @@ const editor = screen('publish', (v) => {
       else v.back()
     },
   }
-})
+}, { keepDraft: true })
 Page({
   ...editor,
   change(this: Binding, e: Parameters<typeof editor.change>[0]) {
     if (!this.context || this.busy) return
     if (e.currentTarget.dataset.field !== 'targetQuery') warn()
     editor.change.call(this, e)
+    if (e.currentTarget.dataset.field === 'title')
+      this.context.set({ titleLength: [...this.context.form.title].length })
   },
   act(this: Binding, e: Parameters<typeof editor.act>[0]) {
     if (!this.context || this.busy) return

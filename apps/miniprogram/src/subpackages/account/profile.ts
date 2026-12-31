@@ -3,6 +3,7 @@ import { screen, type Binding } from '../../runtime/page'
 import { api, http, recheck } from '../../runtime/http'
 import { session, type Schema } from '../../runtime/session'
 import { allowed, has } from '../../runtime/routes'
+import { miniProgramExtensions } from '../../runtime/extensions'
 import { upload } from '../../runtime/files'
 import { languages, ui, t } from '../../runtime/i18n'
 import { avatarSource, readPublicProfile, usernamePattern } from './profile.shared'
@@ -38,8 +39,11 @@ const profile = screen('profile', (v) => {
   const section = v.query.section
   const accountOnly = section === 'account' || section === 'closure'
   let saved: Profile | undefined
+  let coolingDays = 0
   let warned = false
   let transfer: AbortController | undefined
+  const showGroupCard = () =>
+    miniProgramExtensions().some((ext) => !!ext.groupCardCapability && has(ext.groupCardCapability))
   function guard(dirty: boolean) {
     if (warned === dirty) return
     warned = dirty
@@ -58,15 +62,22 @@ const profile = screen('profile', (v) => {
     if (!saved) return
     const dirty = !!Object.keys(changes(saved)).length
     guard(dirty)
-    v.set({ dirty, notice: '' })
+    v.set({ dirty, notice: '', phraseMatch: (form.phrase || '').trim() === t('security.closure.phrase') })
   }
   function project() {
     if (!saved) return
     const instant = (date: string) => formatInstant(date, ui.loadedLocale)
+    const phrase = t('security.closure.phrase')
     v.set({
       changed: saved.username_changed_at ? t('profile.changed', { time: instant(saved.username_changed_at) }) : '',
       effective: saved.closure_effective_at ? t('profile.effective', { time: instant(saved.closure_effective_at) }) : '',
-      hint: t('security.closure.typeToConfirm', { phrase: t('security.closure.phrase') }),
+      grace: coolingDays
+        ? t('security.closure.coolingDays', { days: coolingDays })
+        : t('profile.grace'),
+      hint: t('security.closure.typeToConfirm', { phrase }),
+      typeHint: t('security.closure.typeHint', { phrase }),
+      phraseMatch: (form.phrase || '').trim() === phrase,
+      showGroupCard: showGroupCard(),
       languages: languages.map(({ value, name }) => ({ label: name, value })),
       schools: session.schools.filter((s) => s.status === 'active').map((s) => ({ value: s.slug, label: s.name })),
       grants: allowed('grants'),
@@ -92,10 +103,18 @@ const profile = screen('profile', (v) => {
     edited()
   }
   async function load(keepDraft = false) {
-    const { data } = await api().GET('/api/v1/profile/me', { signal })
+    const [{ data }, closureStatus] = await Promise.all([
+      api().GET('/api/v1/profile/me', { signal }),
+      api().GET('/api/v1/profile/closure', { signal }).catch((error) => {
+        if (signal.aborted || (error instanceof HttpError && [401, 403].includes(error.status))) throw error
+        return undefined
+      }),
+    ])
     signal.throwIfAborted()
+    coolingDays = closureStatus?.data?.cooling_days ?? 0
     apply(data!, keepDraft)
     v.fill({ phrase: '' }, { acknowledge: false })
+    v.set({ phraseMatch: false })
   }
   async function patch(changes: Patch, keepDraft = true) {
     if (!saved || saved.closure_effective_at || session.principal?.closure_effective_at) return
@@ -109,7 +128,7 @@ const profile = screen('profile', (v) => {
       apply(data!, keepDraft)
     } catch (error) {
       if (error instanceof HttpError && error.status === 409) {
-        await load(true)
+        await load(keepDraft)
         if (changes.username && saved.profile_revision === revision) {
           v.set({ notice: t('profile.taken') })
           return
@@ -186,7 +205,7 @@ const profile = screen('profile', (v) => {
       const enabled = value === 'true'
       if (privacyKeys.some((k) => k === field))
         await patch({ privacy_settings: { [field]: enabled } })
-      else if (groupCardKeys.some((k) => 'gc_' + k === field))
+      else if (showGroupCard() && groupCardKeys.some((k) => 'gc_' + k === field))
         await patch({ group_card_consent: { [field.slice(3)]: enabled } })
     },
     async save() {

@@ -13,9 +13,10 @@
   "legal.status.published": "Publié",
   "legal.status.archived": "Archivé",
   "legal.readingGate.title": "Guide de lecture obligatoire",
-  "legal.readingGate.description": "Veuillez lire jusqu’en bas et attendre la fin du décompte avant de confirmer.",
-  "legal.readingGate.scrollHint": "Faites défiler jusqu’en bas pour activer la confirmation.",
+  "legal.readingGate.description": "Veuillez lire jusqu’à la fin et attendre la fin du compte à rebours avant de confirmer.",
+  "legal.readingGate.scrollHint": "Faites défiler jusqu’à la fin et attendez la fin du compte à rebours pour activer la confirmation.",
   "legal.readingGate.waitSeconds": "Poursuivez la lecture ({seconds}s)",
   "legal.readingGate.confirm": "J’ai lu et je confirme",
-  "legal.readingGate.confirmed": "Lecture confirmée"
+  "legal.readingGate.confirmed": "Lecture confirmée",
+  "legal.status.inEffect": "En vigueur"
 }

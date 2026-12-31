@@ -19,13 +19,36 @@ import (
 type Mutation struct {
 	Key string `header:"Idempotency-Key" required:"true"`
 }
+type MutualAidInput struct {
+	Status      string  `json:"status,omitempty" enum:"open,in_progress,completed,closed"`
+	Location    *string `json:"location,omitempty" maxLength:"200"`
+	TimeHint    *string `json:"time_hint,omitempty" maxLength:"200"`
+	ContactHint *string `json:"contact_hint,omitempty" maxLength:"200"`
+}
+
+func (in MutualAidInput) merge(aid *MutualAid) error {
+	if in.Status != "" && in.Status != aid.Status {
+		return app.Invalid()
+	}
+	if in.Location != nil {
+		aid.Location = *in.Location
+	}
+	if in.TimeHint != nil {
+		aid.TimeHint = *in.TimeHint
+	}
+	if in.ContactHint != nil {
+		aid.ContactHint = *in.ContactHint
+	}
+	return nil
+}
+
 type CommunityFields struct {
-	Tags       []string   `json:"tags,omitempty" maxItems:"4" uniqueItems:"true"`
-	Anonymous  *bool      `json:"anonymous,omitempty"`
-	LinkedKind *string    `json:"linked_kind,omitempty" pattern:"^([a-z][a-z0-9_]{1,31})?$"`
-	LinkedID   string     `json:"linked_id,omitempty" format:"uuid"`
-	Aid        *MutualAid `json:"mutual_aid,omitempty"`
-	Assets     []string   `json:"media_asset_ids,omitempty" maxItems:"9" uniqueItems:"true"`
+	Tags       []string        `json:"tags,omitempty" maxItems:"4" uniqueItems:"true"`
+	Anonymous  *bool           `json:"anonymous,omitempty"`
+	LinkedKind *string         `json:"linked_kind,omitempty" pattern:"^([a-z][a-z0-9_]{1,31})?$"`
+	LinkedID   string          `json:"linked_id,omitempty" format:"uuid"`
+	Aid        *MutualAidInput `json:"mutual_aid,omitempty"`
+	Assets     []string        `json:"media_asset_ids,omitempty" maxItems:"9" uniqueItems:"true"`
 }
 type NewPost struct {
 	CommunityFields
@@ -151,6 +174,19 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 	if len(slices.Compact(sorted)) != len(ids) {
 		return app.Invalid()
 	}
+	if len(ids) > 0 {
+		existing, err := q.CommunityPostImages(ctx, t.ID)
+		if err != nil {
+			return err
+		}
+		same := len(existing) == len(ids)
+		for i := 0; same && i < len(ids); i++ {
+			same = strings.EqualFold(existing[i].ID, ids[i])
+		}
+		if same {
+			return nil
+		}
+	}
 	for _, id := range sorted {
 		row, err := q.LockCommunityImage(ctx, sqlc.LockCommunityImageParams{ID: id, Uid: t.uid, PostID: t.ID})
 		mime, size := row.MimeType, row.SizeBytes
@@ -174,8 +210,10 @@ func (t target) images(ctx context.Context, tx pgx.Tx, ids []string) error {
 func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFields, channel string) (CommunityReceipt, error) {
 	q := sqlc.New(tx)
 	create := t.ID == ""
+	operation := "editCommunityPost"
 	if create {
 		t.channel = channel
+		operation = "createCommunityPost"
 	}
 	t.title, t.body = strings.TrimSpace(t.title), strings.TrimSpace(t.body)
 	if t.title == "" || t.body == "" {
@@ -186,7 +224,7 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 			Action:    "community.post",
 			School:    t.school,
 			Principal: app.Current(ctx),
-			Operation: "createCommunityPost",
+			Operation: operation,
 		}); prob != nil {
 			return CommunityReceipt{}, prob
 		}
@@ -206,6 +244,7 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 		return CommunityReceipt{}, err
 	}
 
+	previousKind, previousID := t.linkedKind, t.linkedID
 	newLink := b.LinkedKind != nil && (*b.LinkedKind != t.linkedKind || !strings.EqualFold(t.linkedID, b.LinkedID))
 	if b.LinkedKind != nil {
 		t.linkedKind, t.linkedID = *b.LinkedKind, b.LinkedID
@@ -256,11 +295,9 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 			t.aid = &MutualAid{Status: "open"}
 		}
 		if b.Aid != nil {
-			if b.Aid.Status != "" && b.Aid.Status != t.aid.Status {
-				return CommunityReceipt{}, app.Invalid()
+			if err := b.Aid.merge(t.aid); err != nil {
+				return CommunityReceipt{}, err
 			}
-			b.Aid.Status = t.aid.Status
-			t.aid = b.Aid
 		}
 	} else if b.Aid != nil {
 		return CommunityReceipt{}, app.Invalid()
@@ -342,20 +379,32 @@ func (t target) save(ctx context.Context, tx pgx.Tx, a *app.API, b CommunityFiel
 			}
 		}
 	}
-	if a != nil && state == "published" && (create || oldState != "published") {
-		if err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
-			Module:     "community",
-			Action:     "published",
-			SchoolID:   t.sid,
-			TargetKind: "community_post",
-			TargetID:   t.ID,
-			AuthorID:   t.uid,
-		}); err != nil {
+	if a != nil && (state == "published" && (create || oldState != "published" || newLink) ||
+		oldState == "published" && state != "published") {
+		event := t.lifecycle(state)
+		event.PreviousLinkedKind, event.PreviousLinkedID = previousKind, previousID
+		if err = a.NotifyContentLifecycle(ctx, tx, event); err != nil {
 			return CommunityReceipt{}, err
 		}
 	}
 	return t.submitted(ctx, tx)
 }
+func (t target) lifecycle(state string) app.ContentLifecycleEvent {
+	event := app.ContentLifecycleEvent{Module: "community", Action: state, SchoolID: t.sid, TargetKind: t.kind(), TargetID: t.ID, AuthorID: t.uid}
+	if t.post == "" {
+		event.LinkedKind, event.LinkedID = t.linkedKind, t.linkedID
+		event.PreviousLinkedKind, event.PreviousLinkedID = t.linkedKind, t.linkedID
+	}
+	return event
+}
+
+func publishComment(ctx context.Context, tx pgx.Tx, api *app.API, t target) error {
+	if err := notifyComment(ctx, tx, api, t); err != nil || api == nil {
+		return err
+	}
+	return api.NotifyContentLifecycle(ctx, tx, t.lifecycle("published"))
+}
+
 func (t target) submitted(ctx context.Context, tx pgx.Tx) (CommunityReceipt, error) {
 	if t.State == "pending" {
 		return t.queue(ctx, tx, "", t.uid, "", "")
@@ -430,7 +479,7 @@ func (t target) comment(ctx context.Context, tx pgx.Tx, b NewComment, api *app.A
 		if err = sqlc.New(tx).AdjustCommentCount(ctx, sqlc.AdjustCommentCountParams{PostID: t.post, Delta: 1}); err != nil {
 			return CommunityReceipt{}, err
 		}
-		if err = notifyComment(ctx, tx, api, t); err != nil {
+		if err = publishComment(ctx, tx, api, t); err != nil {
 			return CommunityReceipt{}, err
 		}
 	}

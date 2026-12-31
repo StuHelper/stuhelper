@@ -47,6 +47,7 @@ const errorText = useErrorText()
     :aria-label="label"
     :title="label"
     :aria-pressed="!!folder"
+    :aria-busy="change.isPending.value || isFetching || undefined"
     :disabled="change.isPending.value || isFetching || (!error && folder === undefined)"
     @click.stop="toggle"
   >

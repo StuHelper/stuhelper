@@ -1,43 +1,34 @@
-# 移动端工具链、构建矩阵与许可证管理规范
+# 移动端构建与制品核验
 
-本文定义公开核心仓在引入共享 Rust 计算内核与跨端移动端门禁后的工具链版本锁定、日常开发最小依赖设计、`Makefile` 目标分工、制品缓存策略、构建目标与三端原生交叉编译矩阵、容器构建同步与第三方许可证管理要求。
+## 1. 按任务准备工具
 
-## 1. 工具链锁定与按需依赖分层
+只查文档和规格需要 Git 检出、Make 与 Node 24。改计算内核再安装 rustup，重新生成绑定还需要 libclang。常规开发与 Linux CI 无需安装 NDK、Xcode 或 OpenHarmony SDK。全仓版本和数据库准备见[开发环境](../../README.md#开发与测试)。
 
-公开核心仓的核心工程原则是：**普通业务开发与常规 Linux CI 不得强迫安装 Android NDK、Xcode 或 OpenHarmony SDK**。工具链按变更类型分层按需激活：
+| 任务 | 运行入口 | 需要核对的结果 |
+|---|---|---|
+| 文档与规格 | `make check-mobile-spec` | 指定的 18 份文档及锚点、8 份规格、规则引用、43 个页面、开发约定字节数和 31 个文件的依赖边界 |
+| Rust 和宿主库 | `make test-rust-core` | 锁定依赖运行 Rust 和 FFI 测试，编译本机动态库，检查导出、特性和制品校验脚本 |
+| Web 与小程序内核 | `make build-core-wasm` | 构建或验证缓存的 `wiki.wasm` 及压缩文件，把原始模块复制到 Web 生成目录，运行构建脚本测试 |
+| Flutter 联调 | `make test-native` | 先准备宿主库，再检查平台桥、分析 Dart 并运行 Flutter 测试 |
+| 移动端联调 | `make test-mobile` | 包含规格检查、WASM、小程序类型检查、单测和构建，以及 `test-native` |
+| 契约、查询或 ABI 变化 | `make generate` | 生成头文件、绑定、平台桥、词典、设计令牌、sqlc 与 OpenAPI 客户端。按[研发流程](../workflow.md)检查差异和未跟踪文件 |
 
-| 变更类型 | 本地必需工具 | 触发的构建与验证 |
-| --- | --- | --- |
-| **仅改文档、规格** | Node.js 24 | `make check-mobile-spec` 独立执行，零 Rust 工具链依赖 |
-| **普通 Dart / TypeScript UI 调试** | 既有前端与 Flutter 工具链，首次构建安装 rustup | `make build-core-wasm` 和 `make test-rust-core` 准备本机测试制品。Cargo 复用增量缓存，无需移动端交叉编译工具链。 |
-| **Phase 1A+：修改 Rust 纯计算逻辑** | 额外安装 `rust-toolchain.toml` 锁定的 Rust Stable + `wasm32v1-none`（`wasm32v1-none` 对应 WebAssembly Core 1.0 且默认启用 `+mutable-globals`，仅作为 `#![no_std]` 候选构建路径，仍须通过最终严格 MVP 校验）目标 | `cargo test`、Linux 宿主 `.so` 供 `flutter test` 实际调用 `dart:ffi`、Node 24 原生 Brotli 产出 `.wasm.br` 供 Node VM 实测 |
-| **Phase 1A+：修改 C ABI 头文件或导出签名** | 额外使用固定版 `cbindgen` + `ffigen`（依赖 `libclang`） | 执行 `make generate` 重新生成 `.h` 与 `*.gen.dart` 并通过生成差异检查防止漂移（`git diff --exit-code`）；日常未改 ABI 时直接消费已提交的生成文件 |
-| **Phase 1A 最小链接 / Phase 1B 原生制品构建** | 对应平台的 Android NDK / macOS Xcode / OpenHarmony SDK | Phase 1A 在删除任意平台原有 Dart 生产算法前完成该平台最小原生链接与宿主装配验证；独立工作流 `rust-mobile-artifacts.yml` 生成三端制品，签名、发布和设备性能验收另行执行 |
+`test-kernel` 是规划中的聚合入口，当前 [Makefile](../../Makefile) 没有这个目标。按上表选择 Rust、WASM 或移动联调命令。
 
-### 版本锁定文件（状态：`required`，Phase 1A 引入）
+### 版本与安装来源
 
-- 根目录 `rust-toolchain.toml` 锁定单一 Rust Stable 版本与所需 WASM 目标组件；如预编译 `std` 导致最终 `.wasm` 无法通过 `wasm-tools validate --features=mvp` 严格 MVP 校验，按 [wasm.md](wasm.md) 评估 `#![no_std]` + `alloc` 候选路径（含明确 `wasm32v1-none` 默认启用 `+mutable-globals`、仍须通过最终严格 MVP 二进制校验的约束）；若锁定 Stable 工具链与预编译 `core` / `alloc` 仍无法产出合规 MVP 二进制，必须中止交付并按工具链评审流程处理。
-- 根目录提交 `Cargo.lock`，锁定全部公开核心 Rust 依赖。
-- 构建期命令行工具（`cbindgen`、`wasm-tools` 及可选 `wasm-opt`）按固定版本号与架构级 SHA-256 纳入 `scripts/install-tools.sh` 管理；绑定生成环境固定在可复现的 Linux 工具镜像或受控工具目录中。
-- 生成的文本契约文件（`.h` 头文件与 `*.gen.dart`）随源码提交并由生成漂移门禁校验；**所有二进制编译产物（`.so`、`.a`、`.xcframework`、`.wasm`、`.wasm.br`）均不得提交进 Git 源码树**。
+- `rust-toolchain.toml` 锁定 Rust 1.101.0。虽然安装了两个 WASM 目标，构建脚本使用 `wasm32v1-none`。依赖版本见 `Cargo.lock`。
+- Linux 安装脚本（`scripts/install-tools.sh`）提供 cbindgen 0.29.4、sqlc、actionlint、golangci-lint 和 gitleaks。Flutter 工程锁定 ffigen 20.1.1 和 Pigeon 29.2.0。生成机需要 libclang 开发包。
+- 最终 MVP 检查由仓内 `validate-mvp` 调用 wasmparser 完成。安装器不提供 `wasm-tools` 或 `wasm-opt`，另作诊断时自行记录安装来源与版本。
+- 生成的头文件和 Dart 绑定随代码提交。`.so`、`.a`、`.xcframework`、`.wasm` 和 `.wasm.br` 由构建流程交付，禁止提交进 Git。
 
-## 2. `Makefile` 目标与持续集成工作流分工
+## 2. 从哪里查 CI 结果
 
-| 目标 / 工作流 | 生效阶段与状态 | 职责说明 |
-| --- | --- | --- |
-| `make check-mobile-spec` | Phase 0A（`current`） | 执行 `scripts/check-mobile-spec.mjs` 及其单元测试：校验 `AGENTS.md` 字节预算、文档站内链接与标题锚点、`spec/mobile/` 完整结构校验、真实 `current` 验证锚点、36 页清单与渲染模式一致性以及通用 Open-Core 边界 |
-| `make test-mobile` | Phase 0A（`current`）→ Phase 1A 扩展 | Phase 0A 聚合 `check-mobile-spec`、`scripts/p01-weapp-globals.test.mjs`、小程序类型检查/单测/构建（含体积与 VM 门禁）与 `make test-native`；Phase 1A 起纳入宿主 FFI、真实 `.wasm.br` VM 与黄金向量校验 |
-| `.github/workflows/mobile-spec.yml` | Phase 0A（`current`） | 轻量工作流，当 `AGENTS.md`、`README.md`、`CONTRIBUTING.md`、`THIRD_PARTY_NOTICES.md`、`Makefile`、`docs/**`、`spec/**`、小程序配置、规格检查与验证脚本或工作流变更时直接调用 `make check-mobile-spec`，填补主 `ci.yml` 忽略纯 `.md` 改动的检查盲区 |
-| `.github/workflows/ci.yml` | Phase 0A（`current`） | `verify` 任务同步执行 `make check-mobile-spec` 与 `scripts/p01-weapp-globals.test.mjs`，确保代码与文档改动在完整 CI 中一致受检 |
-| `make generate` | `current` | 在现有设计令牌、`sqlc`、OpenAPI、TS/Dart 客户端与多语言生成流程中加入 cbindgen 0.29.4、ffigen 20.1.1、Pigeon 29.2.0 与 ArkTS 清单。Linux 生成机需要 libclang，日常检查直接使用提交的文本绑定。 |
-| `make test-rust-core` | Phase 1A（`current`） | 运行 Rust 内核与 FFI 单测，构建 Linux 宿主动态库并审计工作区、依赖特性与 C 符号。`make test-native` 先执行此目标。 |
-| `make build-core-wasm` | Phase 1A（`current`） | 构建 `.wasm`，运行 `wasm-tools validate --features=mvp`（或等价 `wasmparser` 配置）校验严格 MVP 特性集、零 `imports`、零导出 `Global` 与内存页上限，通过 Node 24 `zlib` 生成确定性 `.wasm.br` 及制品清单 |
-| `make test-kernel` | Phase 1A（`required`） | 运行 Rust 单元测试、黄金向量、非法输入、内存上界及宿主 FFI 与 WASM 逐项比较两端的测试结果 |
-| `rust-mobile-artifacts.yml` | Phase 1B（`current`） | Rust 源码、工作区配置、ABI 或制品检查变更、发版标签与手动触发三端构建，输出带 SHA-256 的制品清单。Android 检查打包后的动态库和合并 Manifest，iOS 对两个架构切片执行链接裁剪审计，OHOS 校验 SDK 摘要、目标标记与系统库依赖。 |
+常规推送和 PR 的规格检查由 [Mobile Spec](../../.github/workflows/mobile-spec.yml) 按路径触发。手动触发 [CI](../../.github/workflows/ci.yml) 时，`verify` 也会执行 `make check-mobile-spec`。原生库另看 [Rust mobile artifacts](../../.github/workflows/rust-mobile-artifacts.yml)，由对应源码、配置和脚本变更、版本标签或手动操作触发。签名包与真机数据单独验收。
 
-## 3. 按内容摘要索引的制品缓存
+## 3. 区分制品清单和本机缓存
 
-制品缓存键必须覆盖实际输入内容（包含本地工作区尚未提交的源码改动）以及完整的构建、链接与导出签名参数，禁止仅以 Git 提交哈希作为缓存键，避免开发者或自动化代理修改 `.rs` 或配置后继续误测旧二进制产物：
+[原生制品检查脚本](../../scripts/check-mobile-artifacts.mjs)记录以下 13 项输入及总摘要。源文件按实际内容计算，包含工作区中尚未提交的修改。
 
 ```text
 public_source_digest                   # crates/** 全部源码文件内容摘要（含未提交改动）
@@ -46,7 +37,7 @@ cargo_lock_digest                      # Cargo.lock 摘要
 build_config_and_cargo_config_digest   # .cargo/config.toml 与构建脚本摘要
 linker_and_rustflags_digest            # RUSTFLAGS、链接器与链接参数摘要
 rust_toolchain_version                 # rust-toolchain.toml 锁定版本
-target_triple                          # 例如 x86_64-unknown-linux-gnu / wasm32-unknown-unknown
+target_triple                          # 例如 aarch64-linux-android
 target_features                        # 例如 mvp
 build_profile                          # release / test
 abi_version                            # 导出 C/WASM ABI 主版本号
@@ -55,27 +46,24 @@ generator_versions                     # cbindgen / ffigen 版本
 compression_parameters                 # Brotli quality 等压缩参数
 ```
 
-在标准 `ubuntu-latest` CI 中缓存 `~/.cargo` 与 `target/`，独立记录冷构建耗时与热缓存增量耗时（目标预算见 `spec/mobile/performance.json`）。
+[WASM 构建脚本](../../scripts/build-core-wasm.mjs)的本机快速缓存另算 `inputSha256`。它覆盖工作区清单和锁文件、工具链、Cargo 配置、ABI 与 WASM 规格、脚本、各 crate 的 Rust 源码和清单，以及 rustc 与 Cargo 的实际版本、上级目录和 `CARGO_HOME` 中的配置摘要、`wasmBuildSettings` 选出的编译和链接环境（含 `RUSTFLAGS` 与 `CARGO_ENCODED_RUSTFLAGS`）。实际模块路径从 Cargo 报告的唯一 WASM 制品读取。命中时还会复核模块与 ABI 版本、两份文件的长度和摘要、导出及内存限制。
 
-## 4. 构建目标与三端原生交叉编译矩阵
+怀疑缓存过旧时运行 `FORCE_WASM_BUILD=1 make build-core-wasm`。标准 CI 尚未配置 `~/.cargo` 与 `target/` 的恢复保存，也未分开记录冷构建和热缓存耗时。相关耗时仍是[预算目标](../../spec/mobile/performance.json)。
 
-完整目标定义记录于 [spec/mobile/artifacts.json](../../spec/mobile/artifacts.json)（状态：`required`，Phase 1A 完成宿主机、WASM 与三端最小链接装配前置，Phase 1B 完成正式按需原生制品流水线）：
+## 4. 原生库和宿主验证
 
-| 目标平台 | Rust Target Triple | 产物形态 | 强制校验项 |
-| --- | --- | --- | --- |
-| **Linux 宿主测试与 CI** | `x86_64-unknown-linux-gnu` | `libstuhelper_core_ffi.so` | `cargo test`、`flutter test` 真实 `dart:ffi` 加载、符号与 ABI 版本、黄金向量一致 |
-| **Android** | `aarch64-linux-android`（按发行需求扩展 `armeabi-v7a`） | `jniLibs/<abi>/libstuhelper_core.so` | NDK 链接、最小 SDK 兼容、**16 KiB ELF 页对齐校验**、APK/AAB 打包实测与真机调用 |
-| **iOS** | `aarch64-apple-ios` + 模拟器目标 | 静态库打包为 `.xcframework` | 宿主引入随制品交付的 `StuHelperCore.xcconfig`，通过强制链接 13 个符号防止 Xcode 死代码裁剪（配合 `DynamicLibrary.process()`）、签名 Release 包真机与模拟器验证 |
-| **OpenHarmony NEXT** | `aarch64-unknown-linux-ohos` | `ohos/entry/libs/arm64-v8a/libstuhelper_core.so` | 显式使用 OHOS SDK Clang 与 sysroot 编译；`readelf -h/-d` 与 `nm -D` 校验目标 ABI 及仅依赖 OHOS musl libc；HAP 打包与真机加载验证 |
-| **Web / 微信小程序** | `wasm32-unknown-unknown`（或受控 `#![no_std]` MVP 目标） | Web：内容哈希 `.wasm`；小程序：分包 `.wasm.br` | `wasm-tools validate --features=mvp` / `wasmparser` 特性集、零 `imports`、零 `Global` 导出、初始/最大内存页上限、压缩解压原始摘要一致 |
+| 目标 | 当前工作流产物与检查 | 发行时另验 |
+|---|---|---|
+| Linux 宿主 | `x86_64-unknown-linux-gnu` 上加载 `libstuhelper_core_ffi.so`，检查 ABI 和共享向量 | 仅作宿主回归 |
+| Android | `android-arm64` 包含 `aarch64-linux-android` 的 `libstuhelper_core.so` 和清单。脚本检查 API 24 链接、16 KiB ELF 段对齐、debug APK 内的库和合并清单 | 发行 APK 或 AAB 的架构、摘要、签名和设备调用 |
+| iOS | `ios-xcframework` 提供 `StuHelperCore.xcframework`、`StuHelperCore.xcconfig` 和清单。检查 `aarch64-apple-ios` 与 `aarch64-apple-ios-sim` 两个切片和裁剪后的 13 个入口 | 宿主按配套配置链接，用 `DynamicLibrary.process()` 解析，再验签名包和设备 |
+| OpenHarmony NEXT | `ohos-arm64` 提供 `aarch64-unknown-linux-ohos` 的 `ohos/entry/libs/arm64-v8a/libstuhelper_core.so` 和清单。用 OHOS SDK 的 Clang 与 sysroot 构建，核对 ELF 目标、依赖和导出 | [两份签名 HAP 的实机加载和渲染](../../apps/native/docs/openharmony.md) |
 
-### OpenHarmony NEXT 显式装配约束
+预览鸿蒙 SDK 的 Native Assets 钩子可能暴露 Linux 目标。按制品清单显式装配，禁止换用普通 Linux ARM64 库。脚本直接解析 ELF，人工复核时可另用 `readelf -h`、`readelf -d` 和 `nm -D`。
 
-如 [apps/native/docs/openharmony.md](../../apps/native/docs/openharmony.md) 所记录，锁定预览分支 `oh-3.50.0-preview` 的 `native_assets/targets.dart` 向构建钩子暴露 `targetOS: OS.linux`。因此 OpenHarmony NEXT 的 Rust 动态库严禁依赖默认构建钩子按 `targetOS` 自动挑选制品，也严禁使用普通 Linux ARM64 `.so` 替代，必须由独立装配流程按 `aarch64-unknown-linux-ohos` 目标清单显式拷贝并执行 ELF 与符号检查。
+## 5. Web 和微信产物
 
-## 5. 容器镜像构建同步要求
-
-`Dockerfile` 的 `wasm` 阶段独立编译并验证共享内核，`ui` 阶段从该阶段复制 `wiki.wasm`。构建上下文排除本机 `target/` 和生成的 Web 制品。
+`wasm32v1-none` 产出的原始模块按[WASM 交付规范](wasm.md)验证。Web 发布内容哈希文件，小程序分包使用 Brotli 压缩版。根目录 `Dockerfile` 的 `wasm` 阶段编译并验证，`ui` 阶段复制 `wiki.wasm`。本机 `target/` 和生成的 Web 文件不进入构建上下文。
 
 ## 6. 第三方组件与许可证管理
 

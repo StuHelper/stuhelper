@@ -1,7 +1,7 @@
 {
   "favorites.title": "مفضلاتي",
   "favorites.add": "إضافة إلى المفضلة",
-  "favorites.saved": "تم الحفظ، إدارة المفضلة",
+  "favorites.saved": "إدارة المفضلة",
   "favorites.move": "نقل إلى مجلد",
   "favorites.remove": "إزالة من المفضلة",
   "favorites.default": "المجلد الافتراضي",
@@ -11,7 +11,7 @@
   "favorites.name": "اسم المجلد (حتى 20 حرفًا)",
   "favorites.migrate": "عند الحذف ستنتقل العناصر إلى المجلد الافتراضي.",
   "favorites.newest": "المحفوظة مؤخرًا",
-  "favorites.unavailable": "المحتوى غير متاح",
+  "favorites.unavailable": "هذا العنصر المفضّل غير متاح حاليًا",
   "capability.favorites": "مفضلاتي",
   "favorites.export": "تصدير JSON"
 }

@@ -8,8 +8,11 @@ bool _wikiVisible(Notification n) =>
     shortCodePattern.hasMatch(n.targetCode) &&
     schoolSlugPattern.hasMatch(n.params.school ?? '');
 
-Widget inbox(BuildContext c) =>
-    const ScopedRouteContent<void>('notifications', _Inbox());
+Widget inbox(BuildContext c) => const ScopedRouteContent<void>(
+  'notifications',
+  _Inbox(),
+  keepFormWhenCovered: true,
+);
 
 Future<void> showPreferences(BuildContext c) async {
   final s = c.session;
@@ -313,7 +316,7 @@ class _InboxState extends State<_Inbox> {
         ),
         ShNavButton(
           const ShIcon(ShIconName.check, size: 19),
-          c.tr('notifications.markRead'),
+          '${c.tr('notifications.readAll')} · ${label(c, selected)}',
           markRead,
         ),
       ],
@@ -352,6 +355,27 @@ class _InboxState extends State<_Inbox> {
             ),
           ),
         ),
+        if (!filters && (selected.isNotEmpty || unread))
+          box(
+            Wrap(
+              children: [
+                if (selected.isNotEmpty)
+                  InputChip(
+                    label: Text(label(c, selected)),
+                    onDeleted: writing
+                        ? null
+                        : () => setState(() => selected = ''),
+                  ),
+                if (unread)
+                  InputChip(
+                    label: Text(c.tr('notifications.unreadOnly')),
+                    onDeleted: writing
+                        ? null
+                        : () => setState(() => unread = false),
+                  ),
+              ],
+            ),
+          ),
         if (filters) ...[
           PinnedHeaderSliver(
             child: Material(
@@ -389,7 +413,7 @@ class _InboxState extends State<_Inbox> {
                           foregroundColor: unread
                               ? c.tokens.onChip
                               : c.secondary,
-                          minimumSize: const Size(0, 30),
+                          minimumSize: const Size.square(44),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
                         onPressed: writing
@@ -485,7 +509,7 @@ class _InboxState extends State<_Inbox> {
                               relativeTime(c, n.updatedAt),
                               style: TextStyle(
                                 fontSize: 11,
-                                color: c.tokens.label3,
+                                color: c.tokens.label2,
                                 fontFeatures: tabular,
                               ),
                             ),
@@ -510,7 +534,7 @@ class _InboxState extends State<_Inbox> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: c.tokens.label3,
+                                    color: c.tokens.label2,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -538,7 +562,7 @@ class _InboxState extends State<_Inbox> {
                     padding: EdgeInsets.zero,
                     iconSize: 18,
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(24, 40),
+                      minimumSize: const Size.square(48),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -586,9 +610,7 @@ class _InboxState extends State<_Inbox> {
   }
 
   Future<void> markRead() async {
-    if (!current || writing) {
-      return;
-    }
+    if (!current || writing) return;
     final box = selected;
     await write(
       () => s.api.markAllNotificationsRead(
@@ -813,11 +835,8 @@ VoidCallback? notificationAction(BuildContext c, Notification n) {
           meta.school && scopedSchool.isEmpty) {
         return null;
       }
-      return () => c.visit(target.route, {
-        ...target.params,
-        'id': id,
-        'school': scopedSchool,
-      });
+      return () =>
+          c.visit(target.route, {...target.params, 'school': scopedSchool});
     }
     if (n.targetKind == 'feedback_ticket') {
       return c.allowed('feedbackDetail')

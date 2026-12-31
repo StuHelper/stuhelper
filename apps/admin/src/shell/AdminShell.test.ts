@@ -30,6 +30,7 @@ it('expands the active group, follows its tab and defaults only required school 
     { path: '/teachers', component, meta: { title: 'page.teacherHomepage.title', group: 'academic', menu: true, requireSchool: true } },
     { path: '/matches', component, meta: { title: 'page.teacherHomepage.matchingTitle', group: 'academic', activeMenu: '/teachers', requireSchool: true } },
     { path: '/queue', component, meta: { title: 'page.moderation.queueTitle', group: 'moderation', menu: true, requireSchool: true, globalModule: 'profiles' } },
+    { path: '/restricted', component, meta: { title: 'users.title' } },
   ]
   const menus = routes.filter(({ meta }) => meta.menu)
   let runtime!: ReturnType<typeof useRuntime>
@@ -40,7 +41,9 @@ it('expands the active group, follows its tab and defaults only required school 
       consent_required: false, closure_effective_at: null, permissions: [], grants: [],
     }, runtime.csrf())
     const route = useRoute()
-    return () => h(AdminShell, { ready: true, menus, current: route.meta as RouteMeta })
+    return () => route.path === '/restricted'
+      ? h(AdminShell, { ready: true, menus: menus.filter((item) => item.path === '/queue') })
+      : h(AdminShell, { ready: true, menus, current: route.meta as RouteMeta })
   })
   const app = createShell(root, routes, admin, {})
   const host = document.createElement('div')
@@ -63,6 +66,14 @@ it('expands the active group, follows its tab and defaults only required school 
     await router.push('/queue?module=profiles')
     await nextTick()
     expect(runtime.school.value).toBe('')
+    // G02-007. A rejected navigation must not close the active tab.
+    const rejected = vi.fn(() => false)
+    const removeGuard = router.beforeEach(rejected)
+    host.querySelector<HTMLButtonElement>('.tabs .active button')!.click()
+    await vi.waitFor(() => expect(rejected).toHaveBeenCalled())
+    expect(host.querySelector('.tabs .active a')?.getAttribute('href')).toContain('/queue')
+    expect(router.currentRoute.value.path).toBe('/queue')
+    removeGuard()
     await router.push('/teachers?school=west')
     await nextTick()
     expect(runtime.school.value).toBe('west')
@@ -82,6 +93,12 @@ it('expands the active group, follows its tab and defaults only required school 
     await nextTick()
     expect(tabs.scrollLeft).toBe(120)
     expect(nav.scrollTop).toBe(60)
+    await router.push('/restricted')
+    expect(host.textContent).toContain(admin['en-US']['error.forbidden'])
+    const back = host.querySelector<HTMLButtonElement>('.ant-layout-content button')!
+    expect(back.textContent).toBe(admin['en-US']['shell.backToWorkspace'])
+    back.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/queue'))
   } finally {
     app.unmount()
     host.remove()

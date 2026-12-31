@@ -129,9 +129,11 @@ class StuHelperNativeExtension {
     this.loginBuilder,
     this.resolveNotification,
     this.moderationModuleKeys = const {},
+    this.groupCardCapability,
   });
 
   final String id;
+  final String? groupCardCapability;
   final Map<String, AppRouteMeta> routes;
   final List<NativeSlotEntry> entries;
   final Map<String, Map<String, String>> i18nBundles;

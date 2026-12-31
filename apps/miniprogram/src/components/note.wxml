@@ -1,13 +1,14 @@
 <template name="note">
   <view class="xhs-note">
     <block wx:if="{{item.authorName}}">
-      <view class="xhs-cover xhs-cover-{{item.cover}} {{mini?'mini':item.photoCount?'photo':''}}" style="{{mini||item.photoCount?'':'height: '+item.height+'px;'}}" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && (item.state!=='published' || item.unavailable_reason)?'1':'0'}}" bindtap="link">
+      <view data-photo-id="{{item.id}}" class="xhs-cover xhs-cover-{{item.cover}} {{item.photoCount?'post-cover':''}} {{mini?'mini':item.photoCount?'photo':''}}" style="{{mini||item.photoCount?'':'height: '+item.height+'px;'}}" data-route="post" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{item.mine && (item.state!=='published' || item.unavailable_reason)?'1':'0'}}" bindtap="link">
         <canvas wx:if="{{photo && !photo.failed}}" type="2d" id="post-image-{{photo.index}}"/>
         <view class="between">
           <text class="xhs-cover-chip clip" wx:if="{{channel}}">{{channel}}</text>
           <text wx:if="{{item.photoCount}}" class="xhs-cover-chip">{{item.photoCount}}</text>
           <text wx:elif="{{item.tags.length}}" class="clip">{{item.tags[0]}}</text>
         </view>
+        <view wx:if="{{item.photoCount && photo && photo.failed}}" class="xhs-cover-chip retry-cover" data-id="{{item.id}}" data-action="retryCover" catchtap="act" aria-role="button">{{msg['common.retry']}}</view>
         <text wx:if="{{!photo || photo.failed}}" class="xhs-highlight clamp">{{item.body || item.title}}</text>
       </view>
       <view class="column xhs-note-body">
@@ -28,13 +29,13 @@
           <view class="avatar portrait-{{item.avatar}}">{{item.initial}}</view>
           <text wx:if="{{item.author.username}}" class="clip grow" data-route="publicProfile" data-username="{{item.author.username}}" bindtap="link">{{item.authorName}}</text>
           <text wx:else class="clip grow">{{item.authorName}}</text>
-          <view wx:if="{{!item.unavailable_reason && item.state==='published' && !closing}}" class="inline-meta {{item.liked?'liked':''}}" data-action="like" data-id="{{item.id}}" bindtap="act" aria-role="button" aria-label="{{msg['community.like']}}"><sh-icon size="{{12}}" name="heart" filled="{{item.liked}}"/><text class="numbers">{{item.like_count}}</text></view>
+          <view wx:if="{{!item.unavailable_reason && item.state==='published' && !closing}}" class="inline-meta note-action {{item.liked?'liked':''}}" data-action="like" data-id="{{item.id}}" bindtap="act" aria-role="button" aria-pressed="{{!!item.liked}}" aria-label="{{msg['community.like']}} · {{item.like_count}}"><sh-icon size="{{12}}" name="heart" filled="{{item.liked}}"/><text class="numbers">{{item.like_count}}</text></view>
         </view>
         <view wx:if="{{square}}" class="row xhs-byline">
           <text class="clip grow">{{item.date}}{{item.campusName?' · '+item.campusName:''}}</text>
           <block wx:if="{{!item.unavailable_reason && item.state==='published'}}">
             <view class="inline-meta" data-route="post" data-section="comments" data-school="{{item.school}}" data-code="{{item.short_code}}" bindtap="link" aria-label="{{msg['community.comments']}}"><sh-icon size="{{13}}" name="messageCircle"/>{{item.comment_count}}</view>
-            <view wx:if="{{!closing && caps.favorites}}" class="{{item.favorited?'saved':''}}" data-action="favorite" data-id="{{item.id}}" bindtap="act" aria-label="{{msg['favorites.add']}}"><sh-icon size="{{14}}" name="bookmark" filled="{{item.favorited}}"/></view>
+            <view wx:if="{{!closing && caps.favorites}}" aria-role="button" aria-pressed="{{!!item.favorited}}" class="note-action {{item.favorited?'saved':''}}" data-action="favorite" data-id="{{item.id}}" bindtap="act" aria-label="{{item.favorited?msg['favorites.remove']:msg['favorites.add']}}"><sh-icon size="{{14}}" name="bookmark" filled="{{item.favorited}}"/></view>
           </block>
           <sh-mod-action module="community" target="{{item}}"/>
         </view>

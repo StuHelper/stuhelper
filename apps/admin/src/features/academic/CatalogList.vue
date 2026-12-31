@@ -54,7 +54,7 @@ function search() {
 async function reload() {
   const previous = editing.value
   if (!previous) return
-  await client.invalidateQueries({ queryKey: ['admin-catalog'] })
+  await client.invalidateQueries({ queryKey: ['admin-catalog'], refetchType: 'none' })
   const result = await pages.refetch()
   if (result.error || previous !== editing.value) return
   const entry = rows.value.find((r) => r.id === previous.entry?.id)

@@ -1,9 +1,9 @@
 {
   "capability.feedback": "피드백 문의",
-  "feedback.title": "피드백 및 문의",
-  "feedback.description": "오류 제보나 건의 사항을 제출하고 답변 진행 상황을 확인하세요.",
+  "feedback.title": "의견 및 이의 신청",
+  "feedback.description": "문제 신고, 제안, 이의 신청을 하고 답변을 확인하세요.",
   "feedback.newTicket": "새 문의 작성",
-  "feedback.empty": "아직 제출한 문의가 없습니다.",
+  "feedback.empty": "아직 의견이나 이의 신청이 없습니다. 문제가 있으면 알려 주세요.",
   "feedback.detailTitle": "문의 상세",
   "feedback.category": "분류",
   "feedback.subject": "제목",
@@ -24,7 +24,7 @@
   "feedback.states.new": "접수됨",
   "feedback.states.processing": "처리 중",
   "feedback.states.resolved": "해결됨",
-  "feedback.states.spam": "스팸",
-  "feedback.attachmentRejected": "첨부 파일이 검사를 통과하지 못했습니다.",
+  "feedback.states.spam": "스팸으로 분류되어 보관됨",
+  "feedback.attachmentRejected": "첨부 파일이 검사를 통과하지 못해 열 수 없습니다.",
   "feedback.attachmentUnavailable": "현재 이 첨부 파일을 다운로드할 수 없습니다."
 }

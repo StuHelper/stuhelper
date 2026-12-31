@@ -68,6 +68,11 @@ it('labels an unpublished page in the receipt for a batch rejection of wiki_subm
       })
     }),
   )
+  host.querySelector('.ant-select-selector')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  const option = () => document.querySelector<HTMLElement>('.ant-select-item-option')
+  await vi.waitFor(() => expect(option()?.textContent).toBe(messages['zh-CN']['page.moderation.actions.reject']))
+  option()!.click()
+  await nextTick()
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
   await nextTick()
   const apply = messages['zh-CN']['page.moderation.applyBatch']

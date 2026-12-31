@@ -365,7 +365,9 @@ ORDER BY d.id DESC LIMIT sqlc.arg(page_size);
 -- name: RetireReviewTasks :exec
 UPDATE platform.moderation_tasks SET state='failed',updated_at=now(),revision=revision+1
 WHERE module='reviews' AND target_id=sqlc.arg(target)::text::uuid AND state='waiting'
- AND content_kind<>'review_append' AND (sqlc.arg(keep_id)::text='' OR id<>nullif(sqlc.arg(keep_id),'')::uuid);
+ AND (content_kind<>'review_append' OR EXISTS (
+      SELECT FROM core.reviews root WHERE root.id=sqlc.arg(target)::text::uuid AND root.state='deleted'
+ )) AND (sqlc.arg(keep_id)::text='' OR id<>nullif(sqlc.arg(keep_id),'')::uuid);
 
 -- name: RefreshReviewSearch :exec
 UPDATE platform.moderation_tasks t SET search_text=r.short_code || ' ' || r.title || ' ' || r.body
@@ -380,11 +382,11 @@ ORDER BY r.id ASC LIMIT sqlc.arg(page_size)::int + 1;
 
 -- name: FocusedReplyIDs :many
 WITH RECURSIVE chain AS (
-    SELECT r.id,r.parent_id,0 AS depth FROM core.reviews r
+    SELECT r.id,r.parent_id,0 AS depth,ARRAY[r.id] AS visited FROM core.reviews r
     WHERE r.root_id=sqlc.arg(root)::text::uuid AND r.id=sqlc.arg(focus)::text::uuid AND r.state='published'
     UNION ALL
-    SELECT p.id,p.parent_id,c.depth+1 FROM chain c JOIN core.reviews p ON p.id=c.parent_id
-    WHERE p.root_id=sqlc.arg(root)::text::uuid AND p.state='published' AND c.depth<20
+    SELECT p.id,p.parent_id,c.depth+1,array_append(c.visited,p.id) FROM chain c JOIN core.reviews p ON p.id=c.parent_id
+    WHERE p.root_id=sqlc.arg(root)::text::uuid AND p.state='published' AND NOT (p.id=ANY(c.visited))
 )
 SELECT chain.id::text FROM chain
 WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=sqlc.arg(root)::text::uuid)
@@ -639,3 +641,72 @@ SELECT * FROM hits
 WHERE (relevance, name COLLATE "C", id, kind) > (@last_rank::int, @last_label::text, @last_id::text, @last_kind::text)
 ORDER BY relevance, name COLLATE "C", id, kind
 LIMIT @page_size;
+
+-- name: ReconcileTeacherNotes :one
+WITH notes AS MATERIALIZED (
+    SELECT * FROM core.review_teacher_notes
+    WHERE school_id=sqlc.arg(sid)::text::uuid AND course_id IN (sqlc.arg(source)::text::uuid,sqlc.arg(target)::text::uuid) ORDER BY id FOR UPDATE
+), pairs AS MATERIALIZED (
+    SELECT src.*,dst.id AS dst_id,dst.deleted AS restore,
+      (src.teacher_id,src.assessment,src.references_text,src.office_hours)
+      IS DISTINCT FROM (dst.teacher_id,dst.assessment,dst.references_text,dst.office_hours) AS different
+    FROM notes src JOIN notes dst USING(owner_id)
+    WHERE src.course_id=sqlc.arg(source)::text::uuid AND dst.course_id=sqlc.arg(target)::text::uuid AND NOT src.deleted
+), restored AS (
+    UPDATE core.review_teacher_notes n SET teacher_id=p.teacher_id,assessment=p.assessment,
+      references_text=p.references_text,office_hours=p.office_hours,deleted=false,
+      revision=n.revision+1,updated_at=now()
+    FROM pairs p WHERE n.id=p.dst_id AND p.restore
+)
+SELECT EXISTS(SELECT FROM pairs WHERE NOT restore AND different)::boolean;
+
+-- name: MoveOfficialReplies :many
+UPDATE core.reviews SET teacher_id=sqlc.arg(target)::text::uuid,revision=revision+1,updated_at=now()
+WHERE school_id=sqlc.arg(sid)::text::uuid AND teacher_id=sqlc.arg(source)::text::uuid RETURNING id::text AS id;
+
+-- name: RefreshOfficialReplyTasks :exec
+WITH changed AS (
+    SELECT * FROM core.reviews WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[])
+), history AS (
+    INSERT INTO core.review_histories(review_id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,change_origin,target_id,term_id,teacher_ids)
+    SELECT id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,'reassign',target_id,term_id,ARRAY[teacher_id] FROM changed
+)
+UPDATE platform.moderation_tasks t SET target_revision=r.revision,revision=t.revision+1,updated_at=now()
+FROM changed r WHERE t.module='reviews' AND t.target_id=r.id AND t.target_revision=r.revision-1 AND t.state='waiting';
+
+-- name: CanAppealReview :one
+SELECT EXISTS (
+    SELECT FROM (
+        SELECT id FROM platform.moderation_decisions
+        WHERE module='reviews' AND target_id=sqlc.arg(id)::text::uuid AND school_id=sqlc.arg(sid)::text::uuid AND adverse AND applied_revision<=sqlc.arg(revision)::int
+        ORDER BY applied_revision DESC,id DESC LIMIT 1
+    ) d WHERE NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.appeal_decision_id=d.id)
+)::boolean;
+
+-- name: MoveReplyDrafts :exec
+WITH locked AS MATERIALIZED (
+ SELECT d.id FROM core.review_drafts d WHERE d.root_id=sqlc.arg(root_id)::text::uuid
+   AND d.target_id<>sqlc.arg(target)::text::uuid ORDER BY d.id FOR UPDATE
+)
+UPDATE core.review_drafts d SET target_id=sqlc.arg(target)::text::uuid,revision=d.revision+1,updated_at=now()
+FROM locked l WHERE d.id=l.id;
+
+-- name: LatestManualReviewEnrollment :one
+SELECT e.term_id::text AS term_id,
+       coalesce((
+           SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
+           FROM (
+               SELECT unnest(e.teacher_ids) AS tid
+               UNION SELECT ca.teacher_id FROM core.class_assignments ca WHERE ca.class_id=e.class_id
+           ) x
+           JOIN core.teachers teacher ON teacher.id=x.tid AND teacher.school_id=e.school_id AND teacher.status='active'
+       ),'{}'::text[])::text[] AS teacher_ids
+FROM core.user_enrollments e JOIN core.terms t ON t.id=e.term_id AND t.status='active'
+WHERE e.user_id=sqlc.arg(uid)::text::uuid AND e.school_id=sqlc.arg(sid)::text::uuid
+  AND e.course_id=sqlc.arg(course_id)::text::uuid AND e.active AND e.source='manual'
+  AND (e.class_id IS NULL OR EXISTS (
+      SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+      WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
+        AND tc.term_id=e.term_id AND tc.course_id=e.course_id
+  ))
+ORDER BY t.starts_on DESC,e.updated_at DESC,e.id DESC LIMIT 1;

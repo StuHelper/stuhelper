@@ -11,11 +11,11 @@
       <scroll-view scroll-y class="filters">
         <view class="card">
           <text class="title">{{msg['common.filters']}}</text>
-          <t-input layout="vertical" label="{{msg['catalog.school']}}" value="{{form.filterSchool}}" data-field="filterSchool" bind:change="change"/>
-          <t-input layout="vertical" label="{{msg['catalog.campus']}}" value="{{form.filterCampus}}" data-field="filterCampus" bind:change="change"/>
-          <t-input layout="vertical" label="{{msg['common.search']}}" value="{{form.keyword}}" data-field="keyword" bind:change="change"/>
-          <t-radio-group value="{{form.module}}" options="{{model.modules}}" data-field="module" bind:change="change"/>
-          <t-radio-group wx:if="{{form.module==='wiki' && model.boards.length > 1}}" value="{{form.board}}" options="{{model.boards}}" data-field="board" bind:change="change"/>
+          <t-input layout="vertical" label="{{msg['catalog.school']}}" value="{{form.filterSchool}}" data-field="filterSchool" disabled="{{busy}}" bind:change="change"/>
+          <t-input layout="vertical" label="{{msg['catalog.campus']}}" value="{{form.filterCampus}}" data-field="filterCampus" disabled="{{busy}}" bind:change="change"/>
+          <t-input layout="vertical" label="{{msg['common.search']}}" value="{{form.keyword}}" data-field="keyword" disabled="{{busy}}" bind:change="change"/>
+          <t-radio-group value="{{form.module}}" options="{{model.modules}}" data-field="module" disabled="{{busy}}" bind:change="change"/>
+          <t-radio-group wx:if="{{form.module==='wiki' && model.boards.length > 1}}" value="{{form.board}}" options="{{model.boards}}" data-field="board" disabled="{{busy}}" bind:change="change"/>
           <t-button data-action="apply" bind:tap="act" size="small" theme="primary">{{msg['common.confirm']}}</t-button>
         </view>
       </scroll-view>

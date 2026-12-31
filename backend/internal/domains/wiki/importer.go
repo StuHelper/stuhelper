@@ -17,6 +17,7 @@ import (
 	"github.com/StuHelper/stuhelper/backend/internal/number"
 	"github.com/StuHelper/stuhelper/backend/internal/objectstore"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type importTx struct {
@@ -156,7 +157,9 @@ func (j *importTx) reserve(ctx context.Context, in app.WikiSnapshotInput) error 
 	return nil
 }
 
-// Serialize blob locks by digest, even for simultaneous imports at different schools.
+// Lock all reusable objects in the UUID order used by media release and
+// expiry. Missing objects are created in digest order without acquiring
+// additional locks on existing rows if a concurrent import wins the insert.
 func (j *importTx) attach(ctx context.Context) error {
 	type reference struct {
 		page *sourcePage
@@ -175,12 +178,32 @@ func (j *importTx) attach(ctx context.Context) error {
 			files[img.SHA256] = img
 		}
 	}
-	for _, sha := range slices.Sorted(maps.Keys(refs)) {
+	digests := slices.Sorted(maps.Keys(refs))
+	if len(digests) == 0 {
+		return nil
+	}
+	existing, err := j.q.WikiLockImportBlobs(ctx, sqlc.WikiLockImportBlobsParams{
+		Driver: j.Kind(), ProtectionClass: j.ProtectionClassFor("wiki_image"), Digests: digests,
+	})
+	if err != nil {
+		return err
+	}
+	locked := make(map[string]string, len(existing))
+	for _, b := range existing {
+		if b.State != "ready" {
+			return app.Conflict()
+		}
+		locked[b.Sha256] = b.ID
+	}
+	for _, sha := range digests {
 		img := files[sha]
 		before := len(j.created)
-		blob, err := j.put(ctx, j.tx, img)
-		if err != nil {
-			return err
+		blob := locked[sha]
+		if blob == "" {
+			blob, err = j.put(ctx, j.tx, img)
+			if err != nil {
+				return err
+			}
 		}
 		j.stats.UniqueBlobs++
 		if img.derivative != nil {
@@ -230,9 +253,12 @@ func (j *importTx) publish(ctx context.Context, p *sourcePage, checked bool) err
 		return errors.New("wiki image binding mismatch")
 	}
 	hash := sha256.Sum256([]byte(body))
-	lines := strings.Count(strings.TrimSuffix(body, "\n"), "\n") + 1
-	if err = j.q.WikiImportRevision(ctx, sqlc.WikiImportRevisionParams{Page: p.id, Revision: p.revision, Title: p.Title, Slug: p.Slug,
-		Markdown: body, Summary: p.Summary, Hash: hash[:], Lines: int32(lines)}); err != nil {
+	arg := sqlc.WikiImportRevisionParams{Page: p.id, Revision: p.revision, Title: p.Title, Slug: p.Slug, Markdown: body, Summary: p.Summary, Hash: hash[:]}
+	if added, removed := lineStats("", body); added != nil {
+		arg.Added = pgtype.Int4{Int32: *added, Valid: true}
+		arg.Removed = pgtype.Int4{Int32: *removed, Valid: true}
+	}
+	if err = j.q.WikiImportRevision(ctx, arg); err != nil {
 		return err
 	}
 	if err = j.q.WikiImportControl(ctx, sqlc.WikiImportControlParams{Page: p.id, Revision: p.revision, Checked: checked}); err != nil {

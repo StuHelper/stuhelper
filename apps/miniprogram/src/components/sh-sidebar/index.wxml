@@ -1,5 +1,5 @@
 <view class="sb-mask {{visible?'sb-visible':''}}" bindtap="close" aria-hidden="true" catchtouchmove="stopScroll"/>
-<view class="xhs-sidebar {{visible?'sb-open':''}} {{dir}}" aria-hidden="{{!visible}}" style="direction: {{dir}}; padding-top: {{top}}px;">
+<view class="xhs-sidebar {{visible?'sb-open':''}} {{dir}}" aria-hidden="{{!visible}}" style="direction: {{dir}}; padding-top: {{top}}px;" bind:transitionend="closed">
   <scroll-view scroll-y class="sb-scroll" show-scrollbar="{{false}}">
     <view class="sb-card group-row" bindtap="choose" aria-role="button">
       <view class="icon-tile tile-blue"><sh-icon name="bookOpen" filled="{{true}}" size="{{17}}"/></view>

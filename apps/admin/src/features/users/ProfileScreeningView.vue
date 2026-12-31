@@ -10,6 +10,7 @@ import {
   useScopedMutation,
   useScopedQuery,
 } from '@stuhelper/vue-core'
+import { isConflict } from '../../shared/editing'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -20,8 +21,9 @@ const { t } = useI18n()
 const errorText = useErrorText()
 const { principal, client, sessionEpoch } = useRuntime()
 
-const query = useScopedQuery('admin-profile-screening', async (api) =>
-  (await api().GET('/api/v1/admin/profile-screening')).data!,
+const query = useScopedQuery(
+  'admin-profile-screening',
+  async (api) => (await api().GET('/api/v1/admin/profile-screening')).data!,
 )
 
 const nicknameEnabled = ref(false)
@@ -53,9 +55,9 @@ const save = useScopedMutation<{
 }>(async (http, body) => {
   const epoch = sessionEpoch.value
   await http.api().PUT('/api/v1/admin/profile-screening', { body })
-  saved.value = true
   reason.value = ''
   await client.invalidateQueries({ queryKey: ['admin-profile-screening', epoch] })
+  saved.value = true
 })
 
 const rules: Rule[] = ['pass', 'refer', 'reject']
@@ -63,29 +65,33 @@ const rules: Rule[] = ['pass', 'refer', 'reject']
 function submit() {
   if (!query.data.value || save.isPending.value) return
   saved.value = false
-  save.mutate({
-    expected_revision: query.data.value.revision,
-    nickname_enabled: nicknameEnabled.value,
-    nickname_rule: nicknameRule.value,
-    avatar_enabled: avatarEnabled.value,
-    avatar_rule: avatarRule.value,
-    reason: reason.value.trim() || undefined,
-  })
+  save.mutate(
+    {
+      expected_revision: query.data.value.revision,
+      nickname_enabled: nicknameEnabled.value,
+      nickname_rule: nicknameRule.value,
+      avatar_enabled: avatarEnabled.value,
+      avatar_rule: avatarRule.value,
+      reason: reason.value.trim() || undefined,
+    },
+    {
+      onError(err) {
+        if (isConflict(err)) void query.refetch()
+      },
+    },
+  )
 }
 </script>
 
 <template>
-  <AdminPage
-    :title="t('profileScreening.title')"
-    :description="t('profileScreening.description')"
-  >
+  <AdminPage :title="t('profileScreening.title')" :description="t('profileScreening.description')">
     <LoadState
       :status="query.error.value ? 'error' : query.data.value ? 'ready' : 'loading'"
       :error="query.error.value ? errorCode(query.error.value) : ''"
       @retry="query.refetch()"
     >
       <Card v-if="query.data.value" class="max-w-2xl">
-        <Form layout="vertical" @submit.prevent="submit">
+        <Form :disabled="save.isPending.value" layout="vertical" @submit.prevent="submit">
           <FormItem :label="t('profileScreening.nicknameEnabled')">
             <Switch v-model:checked="nicknameEnabled" data-testid="screening-nickname-enabled" />
           </FormItem>
@@ -94,9 +100,7 @@ function submit() {
               v-model:value="nicknameRule"
               :disabled="!nicknameEnabled"
               data-testid="screening-nickname-rule"
-              :options="
-                rules.map((r) => ({ value: r, label: t('profileScreening.rules.' + r) }))
-              "
+              :options="rules.map((r) => ({ value: r, label: t('profileScreening.rules.' + r) }))"
             />
           </FormItem>
           <FormItem :label="t('profileScreening.avatarEnabled')">
@@ -107,9 +111,7 @@ function submit() {
               v-model:value="avatarRule"
               :disabled="!avatarEnabled"
               data-testid="screening-avatar-rule"
-              :options="
-                rules.map((r) => ({ value: r, label: t('profileScreening.rules.' + r) }))
-              "
+              :options="rules.map((r) => ({ value: r, label: t('profileScreening.rules.' + r) }))"
             />
           </FormItem>
           <ReasonInput v-model="reason" />

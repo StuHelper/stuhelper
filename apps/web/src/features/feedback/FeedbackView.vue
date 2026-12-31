@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { wikiFeedback } from '../wiki/paths'
 import { useI18n } from 'vue-i18n'
-import { MessageSquarePlus, Paperclip, X } from 'lucide-vue-next'
+import { MessageSquarePlus } from 'lucide-vue-next'
 import { errorCode, useErrorText, useFormat } from '@stuhelper/vue-core'
-import { useUploadSession } from '../../shared/composables/upload'
+import FeedbackAttachments from './FeedbackAttachments.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
@@ -27,7 +27,6 @@ const { t } = useI18n()
 const format = useFormat()
 const errorText = useErrorText()
 const toast = useToast()
-const uploader = useUploadSession()
 
 const pages = useMyFeedbackTickets()
 const rows = computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? [])
@@ -38,15 +37,23 @@ const subject = ref('')
 const body = ref('')
 const attachments = ref<{ id: string; name: string }[]>([])
 const uploading = ref(false)
-const uploadError = ref('')
 
 const createTicket = useCreateFeedbackTicket()
 const selectedId = ref('')
 const detail = useMyFeedbackDetail(() => selectedId.value)
-const replyBody = ref('')
+type Reply = { body: string; files: { id: string; name: string }[]; uploading: boolean }
+const drafts = reactive(new Map<string, Reply>())
+function draft(id: string) {
+  if (!drafts.has(id)) drafts.set(id, { body: '', files: [], uploading: false })
+  return drafts.get(id)!
+}
+const reply = computed(() => draft(selectedId.value))
 const replyMutation = useReplyMyFeedbackTicket()
 
 const route = useRoute()
+watch(() => route.query.ticket, (id) => {
+  if (typeof id === 'string' && /^[a-zA-Z0-9-]{1,64}$/.test(id)) selectedId.value = id
+}, { immediate: true })
 watch(
   () => route.query,
   (query) => {
@@ -67,31 +74,8 @@ function stateTone(state: string) {
   return 'warning'
 }
 
-async function onPickFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || attachments.value.length >= 5) return
-  uploadError.value = ''
-  uploading.value = true
-  try {
-    uploader.start()
-    const res = await uploader.upload(
-      '',
-      file,
-      { purpose: 'feedback_attachment', filename: file.name, declared_size: file.size },
-      () => {},
-    )
-    if (res.asset_id) attachments.value.push({ id: res.asset_id, name: file.name })
-  } catch (err) {
-    uploadError.value = errorText(err)
-  } finally {
-    uploading.value = false
-  }
-}
-
 function submitNew() {
-  if (!subject.value.trim() || !body.value.trim() || createTicket.isPending.value) return
+  if (uploading.value || !subject.value.trim() || !body.value.trim() || createTicket.isPending.value) return
   createTicket.mutate(
     {
       category: category.value,
@@ -112,14 +96,21 @@ function submitNew() {
   )
 }
 
+const replying = computed(() => replyMutation.variables.value?.id === selectedId.value && replyMutation.isPending.value)
 function submitReply() {
-  if (!selectedId.value || !replyBody.value.trim() || replyMutation.isPending.value) return
+  const id = selectedId.value
+  const current = reply.value
+  const text = current.body
+  if (!id || !text.trim() || current.uploading || replyMutation.isPending.value) return
   replyMutation.mutate(
-    { id: selectedId.value, body: replyBody.value.trim() },
+    { id, body: text.trim(), media_asset_ids: current.files.map((item) => item.id) },
     {
       onSuccess: () => {
-        replyBody.value = ''
-        toast(t('feedback.replied'))
+        if (current.body === text) {
+          current.body = ''
+          current.files = []
+        }
+        if (selectedId.value === id) toast(t('feedback.replied'))
       },
     },
   )
@@ -141,6 +132,7 @@ function submitReply() {
       :count="rows.length"
       :next="pages.data.value?.pages.at(-1)?.next_cursor ?? ''"
       :appending="pages.isFetchingNextPage.value"
+      :append-error="pages.isFetchNextPageError.value"
       @more="pages.fetchNextPage()"
       @retry="pages.refetch()"
     >
@@ -177,10 +169,12 @@ function submitReply() {
       @close="!createTicket.isPending.value && (creating = false)"
     >
       <form class="stack" @submit.prevent="submitNew">
+        <fieldset class="stack create-fields" :disabled="createTicket.isPending.value">
         <label class="field">
           <span class="field-label">{{ t('feedback.category') }}</span>
           <AppSelect
             class="select"
+            :disabled="createTicket.isPending.value"
             :model-value="category"
             @update:model-value="
               category = feedbackCategories.find((c) => c === $event) ?? 'general'
@@ -199,33 +193,8 @@ function submitReply() {
           <span class="field-label">{{ t('feedback.body') }}</span>
           <textarea v-model="body" class="textarea" name="body" rows="5" maxlength="20000" required />
         </label>
-        <div class="stack-sm">
-          <label class="btn btn-sm attach-label">
-            <Paperclip aria-hidden="true" />
-            {{ t('feedback.addAttachment') }} ({{ attachments.length }}/5)
-            <input
-              type="file"
-              class="visually-hidden"
-              accept="image/*,application/pdf,text/plain"
-              :disabled="uploading || attachments.length >= 5"
-              @change="onPickFile"
-            />
-          </label>
-          <p v-if="uploadError" class="notice notice-error small" role="alert">{{ uploadError }}</p>
-          <ul v-if="attachments.length" class="row attach-list">
-            <li v-for="att in attachments" :key="att.id" class="tag">
-              <span>{{ att.name }}</span>
-              <button
-                type="button"
-                class="icon-x"
-                :aria-label="t('common.remove')"
-                @click="attachments = attachments.filter((x) => x.id !== att.id)"
-              >
-                <X :size="14" />
-              </button>
-            </li>
-          </ul>
-        </div>
+        <FeedbackAttachments v-model="attachments" v-model:uploading="uploading" :disabled="createTicket.isPending.value" />
+        </fieldset>
         <p v-if="createTicket.error.value" class="notice notice-error" role="alert">
           {{ errorText(createTicket.error.value) }}
         </p>
@@ -246,7 +215,7 @@ function submitReply() {
       :title="detail.data.value?.subject || t('feedback.detailTitle')"
       @close="selectedId = ''"
     >
-      <div v-if="detail.data.value" class="stack">
+      <div v-if="detail.data.value && detail.data.value.id === selectedId" :key="selectedId" class="stack">
         <div class="row">
           <span class="mono small">{{ detail.data.value.ticket_no }}</span>
           <StatusTag :tone="stateTone(detail.data.value.state)">
@@ -280,21 +249,22 @@ function submitReply() {
           @submit.prevent="submitReply"
         >
           <textarea
-            v-model="replyBody"
+            v-model="reply.body" :disabled="replying"
             class="textarea"
             rows="3"
             maxlength="20000"
             :placeholder="t('feedback.replyPlaceholder')"
             required
           />
-          <p v-if="replyMutation.error.value" class="notice notice-error" role="alert">
+          <FeedbackAttachments :key="selectedId" v-model="reply.files" v-model:uploading="reply.uploading" :disabled="replying" />
+          <p v-if="replyMutation.variables.value?.id === selectedId && replyMutation.error.value" class="notice notice-error" role="alert">
             {{ errorText(replyMutation.error.value) }}
           </p>
           <div class="form-actions">
             <button
               class="btn btn-primary btn-sm"
               type="submit"
-              :disabled="replyMutation.isPending.value || !replyBody.trim()"
+              :disabled="replyMutation.isPending.value || reply.uploading || !reply.body.trim()"
             >
               {{ t('feedback.sendReply') }}
             </button>
@@ -313,9 +283,7 @@ function submitReply() {
 
 <style scoped>
 .ticket-btn { width: 100%; border: 0; background: none; text-align: start; font: inherit; color: inherit; cursor: pointer; }
-.attach-label { justify-self: start; cursor: pointer; }
-.attach-list { flex-wrap: wrap; gap: 0.375rem; list-style: none; padding: 0; margin: 0; }
-.icon-x { border: 0; background: none; color: inherit; padding: 0; margin-inline-start: 0.25rem; cursor: pointer; display: inline-flex; }
+.create-fields { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .messages { list-style: none; padding: 0; margin: 0; }
 .msg-staff { border-inline-start: 3px solid var(--accent-fill); }
 </style>

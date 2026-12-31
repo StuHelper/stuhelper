@@ -12,7 +12,7 @@ function close() {
 </script>
 
 <template>
-  <SheetDialog
+  <SheetDialog confirmation
     :open="open"
     :title="title"
     :description="message"

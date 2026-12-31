@@ -27,15 +27,18 @@ Page(
     const popularKinds = (['course', 'teacher', 'resource'] as const).filter((key) =>
       kinds.includes(key),
     )
-    let popularKind = popularKinds[0]
+    let popularKind = popularKinds.find((k) => k === v.query.popularKind) ?? popularKinds[0]
     let kind = kinds.find((k) => k === v.query.kind)
-    let school = '',
-      campus = ''
+    const defaultSchool = v.school || session.schools[0]?.slug || ''
+    let school = session.schools.find((s) => s.slug === v.query.filterSchool)?.slug || ''
     let submitted: { q: string; kind?: Kind; school?: string; campus?: string } | undefined
     const campuses = () => session.schools.find((row) => row.slug === school)?.campuses ?? []
-    const scope = () => school || v.school || session.schools[0]?.slug || ''
+    let campus = campuses().find((c) => c.slug === v.query.campus)?.slug || ''
+    const scope = () => school || defaultSchool
     function showFilters() {
       const all = { id: '', name: t('search.all') }
+      v.school = scope()
+      Object.assign(v.query, { q: v.form.q, kind: kind || '', filterSchool: school, campus, popularKind })
       v.set({
         filters: [
           {
@@ -81,7 +84,7 @@ Page(
             ...hit,
             key: hit.kind + ':' + hit.id,
             description: [
-              hit.school,
+              session.schools.find((s) => s.slug === hit.school)?.name,
               hit.code,
               hit.short_code,
               hit.kind === 'post' && hit.title ? t('community.' + hit.title) : hit.title,
@@ -95,7 +98,7 @@ Page(
       }
     })
     async function load() {
-      const q = [...v.form.q.trim()].slice(0, 200).join('')
+      const q = [...v.form.q.trim()].slice(0, 128).join('')
       if (q !== v.form.q) v.fill({ q })
       submitted = undefined
       showFilters()
@@ -116,6 +119,7 @@ Page(
       load,
       project: showFilters,
       input({ value }) {
+        v.query.q = value
         if (!value || /^[1-9]\d{9}$/.test(value)) return load()
       },
       more: () => (submitted ? results(true) : undefined),

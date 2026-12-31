@@ -218,6 +218,8 @@ function editor(v: View) {
     context = latest
     if (!editable()) {
       source.saved()
+      stale = blocked = false
+      draft = undefined
       v.fill(empty)
       diff.clear()
       conflict = false
@@ -300,6 +302,10 @@ function editor(v: View) {
       saved()
       if (request_review && direct()) v.fill({}, { review: true })
     }
+    if (request_review && context && !context.can_submit_review) {
+      project()
+      throw new HttpError(409, 'conflict')
+    }
     if (!writable() || !context || !(request_review ? context.can_submit_review : context.can_direct_publish))
       throw new HttpError(409, 'wiki_page_changed')
     const body = {
@@ -317,6 +323,7 @@ function editor(v: View) {
     diff.clear()
     v.fill(empty)
     clean()
+    v.saved()
     blocked = true
     project()
     if (data?.state === 'published') return go('wikiPage', { school, code })
@@ -358,6 +365,13 @@ function editor(v: View) {
     },
     load,
     reload: load,
+    restored() {
+      if (!editable()) return v.fill(empty)
+      edited()
+      project()
+      updateDiff()
+      if (writable()) source.schedule()
+    },
     edited,
     location() {
       edited()
@@ -403,6 +417,7 @@ function editor(v: View) {
       work = draft = undefined
       conflict = false
       alert(false)
+      v.saved()
       blocked = true
       v.fill(empty)
       source.reset()
@@ -431,7 +446,7 @@ function editor(v: View) {
   }
 }
 
-const definition = screen('wikiEditor', editor, { incremental: true })
+const definition = screen('wikiEditor', editor, { incremental: true, keepDraft: true })
 Page({
   ...definition,
   change(this: Binding, event: Parameters<typeof definition.change>[0]) {

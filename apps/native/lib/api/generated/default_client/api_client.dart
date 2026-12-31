@@ -70,6 +70,7 @@ import 'models/change.dart' show Change;
 import 'models/check_input_body.dart' show CheckInputBody;
 import 'models/closure.dart' show Closure;
 import 'models/closure_status.dart' show ClosureStatus;
+import 'models/comment_moderation.dart' show CommentModeration;
 import 'models/community_identity.dart' as models show CommunityIdentity;
 import 'models/community_meta.dart' show CommunityMeta;
 import 'models/community_moderation.dart' show CommunityModeration;
@@ -121,6 +122,7 @@ import 'models/decision_receipt.dart' show DecisionReceipt;
 import 'models/delete_draft_input_body.dart' show DeleteDraftInputBody;
 import 'models/delete_moderation_rule_request.dart' show DeleteModerationRuleRequest;
 import 'models/delete_moderation_term_request.dart' show DeleteModerationTermRequest;
+import 'models/delete_role_input_body.dart' show DeleteRoleInputBody;
 import 'models/deletion_notice.dart' show DeletionNotice;
 import 'models/deletion_notice_page.dart' as models show DeletionNoticePage;
 import 'models/department.dart' show Department;
@@ -298,12 +300,14 @@ import 'models/refresh_input_body.dart' show RefreshInputBody;
 import 'models/replace_admin_class_assignments_request.dart'
     show ReplaceAdminClassAssignmentsRequest;
 import 'models/replace_admin_class_schedules_request.dart' show ReplaceAdminClassSchedulesRequest;
+import 'models/replace_role_input_body.dart' show ReplaceRoleInputBody;
 import 'models/reply_admin_feedback_ticket_request.dart' show ReplyAdminFeedbackTicketRequest;
 import 'models/report_group_body.dart' show ReportGroupBody;
 import 'models/report_input_body.dart' show ReportInputBody;
 import 'models/request_body.dart' show RequestBody;
 import 'models/resource.dart' show Resource;
 import 'models/resource_course.dart' as models show ResourceCourse;
+import 'models/resource_moderation.dart' show ResourceModeration;
 import 'models/resources_page.dart' show ResourcesPage;
 import 'models/reveal_review_author_row.dart' as models show RevealReviewAuthorRow;
 import 'models/review.dart' show Review;
@@ -811,7 +815,7 @@ abstract class ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required CommunityModeration body,
+    required CommentModeration body,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "POST",
@@ -842,7 +846,7 @@ abstract class ApiClient {
     Options? options,
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
-    @Body() required CommunityModeration body,
+    @Body() required CommentModeration body,
   });
   Future<models.CommunityPageCommunityPost> adminCommunityPosts({
     Map<String, Object?> extra = const {},
@@ -2622,7 +2626,7 @@ abstract class ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required DecideInputBody body,
+    required ResourceModeration body,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "POST",
@@ -2653,7 +2657,7 @@ abstract class ApiClient {
     Options? options,
     @Path('id') required String id,
     @Header('Idempotency-Key') required String idempotencyKey,
-    @Body() required DecideInputBody body,
+    @Body() required ResourceModeration body,
   });
   Future<models.ReviewPage> listAdminReviews({
     Map<String, Object?> extra = const {},
@@ -2955,7 +2959,7 @@ abstract class ApiClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
-    required RoleChange body,
+    required ReplaceRoleInputBody body,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "PUT",
@@ -2984,18 +2988,15 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Path('id') required String id,
-    @Body() required RoleChange body,
+    @Body() required ReplaceRoleInputBody body,
   });
-  Future<void> deleteRole({
+  Future<void> _deleteRoleWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
     required String id,
-    models.ReasonInput? body,
+    required DeleteRoleInputBody body,
   }) async {
-    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
-      throw ArgumentError('Invalid path segment.');
-    }
     final _options = (options ?? Options()).copyWith(
       method: "DELETE",
       responseType: ResponseType.json,
@@ -3006,16 +3007,24 @@ abstract class ApiClient {
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
-      validateStatus: (status) => status != null && (status == 204),
     );
     await _transport.request<dynamic>(
-      "/api/v1/admin/roles/" + Uri.encodeComponent(id),
+      "/api/v1/admin/roles/" + id.toString(),
       options: _options,
-      data: body == null ? null : convert.jsonEncode(body),
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
   }
 
+  @DELETE('/api/v1/admin/roles/{id}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<void> deleteRole({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('id') required String id,
+    @Body() required DeleteRoleInputBody body,
+  });
   Future<List<School>?> listAdminSchools({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11852,6 +11861,7 @@ abstract class ApiClient {
     required models.GetReviewComposerTargetKind targetKind,
     String? targetId,
     String? targetCode,
+    bool? teacherReply,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
       throw ArgumentError('Invalid path segment.');
@@ -11870,6 +11880,7 @@ abstract class ApiClient {
         "target_kind": targetKind.toJson(),
         if (targetId != null) "target_id": targetId,
         if (targetCode != null) "target_code": targetCode,
+        if (teacherReply != null) "teacher_reply": teacherReply,
       },
       cancelToken: cancelToken,
     );
@@ -13467,7 +13478,7 @@ class _ApiClientWithOptions extends _ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required CommunityModeration body,
+    required CommentModeration body,
   }) {
     return options == null
         ? super.moderateCommunityComment(
@@ -14329,7 +14340,7 @@ class _ApiClientWithOptions extends _ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required DecideInputBody body,
+    required ResourceModeration body,
   }) {
     return options == null
         ? super.moderateResource(
@@ -14474,7 +14485,7 @@ class _ApiClientWithOptions extends _ApiClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
-    required RoleChange body,
+    required ReplaceRoleInputBody body,
   }) {
     return options == null
         ? super.replaceRole(
@@ -14485,6 +14496,31 @@ class _ApiClientWithOptions extends _ApiClient {
             body: body,
           )
         : _replaceRoleWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          );
+  }
+
+  @override
+  Future<void> deleteRole({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required DeleteRoleInputBody body,
+  }) {
+    return options == null
+        ? super.deleteRole(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            id: id,
+            body: body,
+          )
+        : _deleteRoleWithOptions(
             extra: extra,
             cancelToken: cancelToken,
             options: options,

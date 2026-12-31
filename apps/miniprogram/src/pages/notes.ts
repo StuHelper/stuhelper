@@ -19,6 +19,7 @@ export function note(post: VisiblePost) {
   const count = post.state === 'published' && !post.unavailable_reason ? post.images?.length : 0
   return {
     ...post,
+    images: undefined,
     body: post.body.slice(0, 320),
     linked_card: card,
     refLabel,

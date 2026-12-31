@@ -8,10 +8,23 @@ part 'replace_admin_class_schedules_request.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ReplaceAdminClassSchedulesRequest {
-  const ReplaceAdminClassSchedulesRequest({this.reason, required this.schedules});
+  const ReplaceAdminClassSchedulesRequest({
+    required this.expectedRevision,
+    this.reason,
+    required this.schedules,
+  });
 
   factory ReplaceAdminClassSchedulesRequest.fromJson(Map<String, Object?> json) =>
       _$ReplaceAdminClassSchedulesRequestFromJson(json);
+
+  @JsonKey(
+    name: "expected_revision",
+    required: true,
+    disallowNullValue: true,
+    fromJson: ReplaceAdminClassSchedulesRequest._read_expectedRevision,
+    toJson: ReplaceAdminClassSchedulesRequest._write_expectedRevision,
+  )
+  final int expectedRevision;
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? reason;
@@ -19,5 +32,19 @@ class ReplaceAdminClassSchedulesRequest {
   @JsonKey(required: true, disallowNullValue: true)
   final List<ClassScheduleInput> schedules;
 
+  static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_expectedRevision(int value) => value;
+
   Map<String, Object?> toJson() => _$ReplaceAdminClassSchedulesRequestToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

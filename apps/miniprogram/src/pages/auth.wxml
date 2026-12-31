@@ -1,7 +1,7 @@
 <page-meta page-style="background-color: var(--bg)"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <view class="login-hero">
-    <sh-navbar hero dir="{{dir}}" back language="{{model.language}}" data-action="chooseLanguage" bind:action="act"/>
+    <sh-navbar hero dir="{{dir}}" back language="{{model.language || ''}}" data-action="chooseLanguage" bind:action="act"/>
     <view class="column brand">
       <view class="emblem"><sh-icon name="bookOpen" size="{{28}}" filled="{{true}}"/></view>
       <text class="headline">{{msg['mobile.loginWelcome']}}</text>

@@ -19,8 +19,8 @@ export function notificationTarget(item: NotificationTarget): Destination | unde
     case 'teacher_homepage':
       return mine === '0' && validCode && school.school
         ? {
-            route: item.target_kind === 'wiki_page' ? 'wikiPage' : 'homepage',
-            params: { code, ...school },
+            route: item.target_kind === 'wiki_page' ? 'wikiPage' : 'subject',
+            params: item.target_kind === 'wiki_page' ? { code, ...school } : { kind: 'teacher', code, ...school },
           }
         : undefined
     case 'role_binding':

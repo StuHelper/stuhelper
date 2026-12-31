@@ -5,6 +5,7 @@ import { RouterView } from 'vue-router'
 import { createShell } from '@stuhelper/vue-core'
 import messages from '@stuhelper/i18n/user'
 import { provideAccess } from '../account/access'
+import { answerConfirm, question } from '../../shared/ui/confirm'
 import { isSafeOAuthRedirect } from './api'
 import OAuthAuthorizeView from './OAuthAuthorizeView.vue'
 import AuthorizedAppsView from './AuthorizedAppsView.vue'
@@ -12,6 +13,7 @@ import DeveloperAppsView from './DeveloperAppsView.vue'
 
 let stop: (() => void) | undefined
 afterEach(() => {
+  answerConfirm(false)
   stop?.()
   stop = undefined
   vi.restoreAllMocks()
@@ -86,7 +88,10 @@ it('validates safe OAuth redirect URIs', () => {
     'javascript:alert(1)',
     'not-a-url',
   ]
-  for (const uri of valid) expect(isSafeOAuthRedirect(uri), uri).toBe(true)
+  for (const uri of valid) {
+    expect(isSafeOAuthRedirect(uri, 'public'), uri).toBe(true)
+    expect(isSafeOAuthRedirect(uri, 'confidential'), uri).toBe(uri.startsWith('https:'))
+  }
   for (const uri of invalid) expect(isSafeOAuthRedirect(uri), uri).toBe(false)
 })
 
@@ -209,6 +214,8 @@ it('closes sheets, retries uncertain create/rotate with same Idempotency-Key, an
     }
     if (url.pathname.endsWith('/webhooks') && r.method === 'GET') return Response.json(webhooksList)
     if (url.pathname.endsWith('/webhooks') && r.method === 'POST') {
+      if ((await r.json()).url === 'https://localhost/ev')
+        return Response.json({ code: 'invalid' }, { status: 422 })
       const createdWh = {
         id: '01944000-0000-7000-8000-00000000d101',
         app_id: createdApp.id,
@@ -265,6 +272,13 @@ it('closes sheets, retries uncertain create/rotate with same Idempotency-Key, an
   nameInput.value = 'Retry App'
   nameInput.dispatchEvent(new Event('input'))
   const redirectInput = dialog.querySelectorAll<HTMLTextAreaElement>('textarea')[1]!
+  expect(dialog.textContent).toContain(zh['openPlatform.fields.confidentialRedirectUris'])
+  redirectInput.value = 'http://127.0.0.1:8080/cb'
+  redirectInput.dispatchEvent(new Event('input'))
+  dialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(dialog.querySelector('[role=alert]')?.textContent)
+    .toContain(zh['openPlatform.fields.confidentialRedirectUris']))
+  expect(appPostCount).toBe(0)
   redirectInput.value = 'https://app.example.org/cb'
   redirectInput.dispatchEvent(new Event('input'))
   dialog.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -281,6 +295,13 @@ it('closes sheets, retries uncertain create/rotate with same Idempotency-Key, an
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeTruthy())
   const whDialog = document.querySelector<HTMLElement>('[role="dialog"]')!
   const urlInput = whDialog.querySelector<HTMLInputElement>('input[type="url"]')!
+  expect(urlInput.dir).toBe('ltr')
+  expect(whDialog.textContent).toContain(zh['openPlatform.webhooks.purpose'])
+  urlInput.value = 'https://localhost/ev'
+  urlInput.dispatchEvent(new Event('input'))
+  whDialog.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(whDialog.querySelector('[role=alert]')?.textContent)
+    .toContain(zh['openPlatform.webhooks.invalidUrl']))
   urlInput.value = 'https://hooks.example.org/ev'
   urlInput.dispatchEvent(new Event('input'))
   whDialog.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -288,12 +309,13 @@ it('closes sheets, retries uncertain create/rotate with same Idempotency-Key, an
     expect(whDialog.querySelector('[data-testid="one-time-webhook-secret"]')?.textContent).toBe('whsec_test_modal_val'),
   )
 
-  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  expect(whDialog.querySelector('.op-secret-box strong')?.textContent).toBe(zh['openPlatform.webhooks.oneTimeSecretTitle'])
   findButton(whDialog, zh['openPlatform.developers.rotateSecret'])!.click()
   await vi.waitFor(() => expect(findButton(whDialog, zh['common.retryOriginal'])).toBeTruthy())
 
   whDialog.querySelector<HTMLButtonElement>('.sheet-close')!.click()
-  expect(confirmSpy).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(question.value?.message).toBe(zh['common.leaveUncertain']))
+  answerConfirm(false)
   expect(document.querySelector('[role="dialog"]')).toBeTruthy()
 
   findButton(whDialog, zh['common.retryOriginal'])!.click()
@@ -431,8 +453,9 @@ it('withdraws one scope without accidentally revoking the whole grant', async ()
   expect(urls[0].searchParams.getAll('scopes')).toEqual(['profile:read'])
 })
 
-it.each(['public', 'confidential'])('acknowledges deletion notices for %s clients in order', async (client_type) => {
-  const app = makeApp({ client_type })
+it('only offers member deletion acknowledgements to public clients', async () => {
+  const app = makeApp({ client_type: 'public' })
+  const confidential = makeApp({ id: 'confidential' })
   const notice = {
     id: 'notice', app_id: app.id, acknowledgement: 'pending', ack_note: '',
     scopes: ['profile:read'], user_ref: 'pairwise-subject', reason: 'revocation',
@@ -443,7 +466,7 @@ it.each(['public', 'confidential'])('acknowledges deletion notices for %s client
     const { pathname } = new URL(r.url)
     if (pathname.endsWith('/auth/session'))
       return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
-    if (pathname.endsWith('/me/developer-apps')) return Response.json({ items: [app] })
+    if (pathname.endsWith('/me/developer-apps')) return Response.json({ items: [confidential, app] })
     if (pathname.endsWith('/' + app.id + '/notices')) return Response.json({ items: [notice] })
     if (pathname.endsWith('/' + app.id + '/notices/notice/acknowledge') && r.method === 'POST') {
       notice.acknowledgement = (await r.json()).acknowledgement
@@ -452,9 +475,13 @@ it.each(['public', 'confidential'])('acknowledges deletion notices for %s client
     }
     return Response.json({})
   })
-  const { host } = mountView('/developers', '/developers', DeveloperAppsView, 'openPlatform.developers.title')
-  await vi.waitFor(() => expect(host.querySelector('article .op-actions button')).toBeTruthy())
-  host.querySelector<HTMLButtonElement>('article .op-actions button')!.click()
+  const { host, zh, findButton } = mountView('/developers', '/developers', DeveloperAppsView, 'openPlatform.developers.title')
+  await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(2))
+  const [server, browser] = host.querySelectorAll('article')
+  expect(server.textContent).toContain('/api/v1/open/notices')
+  expect(findButton(server, zh['openPlatform.notices.title'])).toBeUndefined()
+  expect(browser.textContent).not.toContain('/api/v1/open/notices')
+  findButton(browser, zh['openPlatform.notices.title'])!.click()
   const actions = () => document.querySelectorAll<HTMLButtonElement>('[role=dialog] article .op-actions button')
   await vi.waitFor(() => expect(document.body.textContent).toContain('pairwise-subject'))
   for (const [index, count] of [2, 2, 1].entries()) {
@@ -467,4 +494,44 @@ it.each(['public', 'confidential'])('acknowledges deletion notices for %s client
   }
   await vi.waitFor(() => expect(actions()).toHaveLength(0))
   expect(transitions).toEqual(['received', 'retention_exception', 'deleted'])
+})
+
+it('localizes webhook deliveries and stops fetching them before deleting the selected endpoint', async () => {
+  const app = makeApp()
+  const hook = { id: 'hook', url: 'https://hooks.example.org/ev', enabled: true, events: ['webhook.test'] }
+  let deleted = false
+  let deliveryRequests = 0
+  vi.stubGlobal('fetch', async (r: Request) => {
+    const { pathname } = new URL(r.url)
+    if (pathname.endsWith('/auth/session'))
+      return Response.json({ id: 'u1', username: 'alice', display_name: 'Alice', grants: [], permissions: [] })
+    if (pathname.endsWith('/me/developer-apps')) return Response.json({ items: [app] })
+    if (pathname.endsWith('/webhooks')) return Response.json(deleted ? [] : [hook])
+    if (pathname.endsWith('/hook/deliveries')) {
+      deliveryRequests++
+      return Response.json({ items: ['network_error', 'disabled'].map((error_code, i) => ({
+        id: String(i), event_type: 'webhook.test', created_at: app.created_at, error_code,
+        status: i ? 'failed' : 'retrying', attempt_count: i ? 0 : 3,
+      })) })
+    }
+    if (pathname.endsWith('/webhooks/hook') && r.method === 'DELETE') {
+      deleted = true
+      return new Response(null, { status: 204 })
+    }
+    return Response.json({})
+  })
+  const { host, zh, findButton } = mountView('/developers', '/developers', DeveloperAppsView, 'openPlatform.developers.title')
+  await vi.waitFor(() => expect(host.textContent).toContain(app.name))
+  findButton(host, zh['openPlatform.webhooks.title'])!.click()
+  await vi.waitFor(() => expect(document.body.textContent).toContain(hook.url))
+  const dialog = document.querySelector<HTMLElement>('[role=dialog]')!
+  findButton(dialog, zh['openPlatform.webhooks.deliveries'])!.click()
+  await vi.waitFor(() => expect(dialog.textContent).toContain(zh['openPlatform.deliveryErrors.network_error']))
+  expect(dialog.textContent).toContain(zh['openPlatform.deliveryErrors.disabled'])
+  for (const count of ['0', '3'])
+    expect(dialog.textContent).toContain(zh['openPlatform.webhooks.attempts'].replace('{count}', count))
+  findButton(dialog, zh['openPlatform.webhooks.delete'])!.click()
+  await vi.waitFor(() => expect(dialog.textContent).toContain(zh['openPlatform.webhooks.empty']))
+  expect(dialog.querySelector('h3')).toBeNull()
+  expect(deliveryRequests).toBe(1)
 })

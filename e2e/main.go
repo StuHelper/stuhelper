@@ -48,7 +48,19 @@ func run() error {
 		}
 		return runSpecs([]string{*spec}, *grep)
 	}
-	for _, required := range []string{
+	if err := verifySpecs(files); err != nil {
+		return err
+	}
+	// Start the long layout matrix first so it can overlap the shorter specs.
+	if i := slices.Index(files, "e2e/visual-layout-parity.spec.mjs"); i > 0 {
+		files[0], files[i] = files[i], files[0]
+	}
+	return runSpecs(files, "")
+}
+
+func verifySpecs(files []string) error {
+	required := []string{
+		"community-favorites.spec.mjs", "groups.spec.mjs", "notifications.spec.mjs", "openplatform.spec.mjs", "resources.spec.mjs", "reviews-moderation.spec.mjs",
 		"auth-profile.spec.mjs",
 		"catalog-search.spec.mjs",
 		"sso.spec.mjs",
@@ -63,16 +75,16 @@ func run() error {
 		"wiki-collab.spec.mjs",
 		"wiki-delegate.spec.mjs",
 		"visual-layout-parity.spec.mjs",
-	} {
+	}
+	for _, required := range required {
 		if !slices.Contains(files, "e2e/"+required) {
 			return fmt.Errorf("missing %s", required)
 		}
 	}
-	// Start the long layout matrix first so it can overlap the shorter specs.
-	if i := slices.Index(files, "e2e/visual-layout-parity.spec.mjs"); i > 0 {
-		files[0], files[i] = files[i], files[0]
+	if len(files) != len(required) {
+		return fmt.Errorf("unexpected browser specs %v; register new fixtures and postconditions", files)
 	}
-	return runSpecs(files, "")
+	return nil
 }
 
 func runSpecs(files []string, grep string) error {
@@ -221,6 +233,27 @@ func runSpec(template testpg.Database, source, spec, grep string, assigned *sync
 			return err
 		}
 	}
+	if spec == "reviews-search-compare-feedback.spec.mjs" {
+		// Keep both courses above the rating threshold, with distinct series.
+		_, err = p.Exec(ctx, `WITH reviewers AS (
+ INSERT INTO identity.users(username,display_name)
+ SELECT 'compare_'||i,'Compare '||i FROM generate_series(1,3) i RETURNING id
+), targets AS (
+ SELECT c.id,c.school_id,c.campus_id,c.course_code,
+ (SELECT tc.term_id FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id
+  WHERE tc.course_id=c.id AND tm.starts_on<=current_date ORDER BY tm.starts_on DESC LIMIT 1) AS term
+ FROM core.courses c JOIN core.schools s ON s.id=c.school_id
+ WHERE s.slug='east' AND c.course_code IN ('MATH101','MATH102')
+)
+ INSERT INTO core.reviews(short_code,school_id,campus_id,kind,target_kind,target_id,term_id,author_id,enrollment_status,state,body,ratings,published_at)
+ SELECT (8500000000+row_number() OVER(ORDER BY c.id,u.id))::text,c.school_id,c.campus_id,'course','course',c.id,c.term,u.id,'unknown','published','Comparison sample',
+ CASE WHEN c.course_code='MATH101' THEN '{"recommendation":5,"quality":4,"difficulty":3,"workload":2,"grading":1}'::jsonb
+ ELSE '{"recommendation":2,"quality":3,"difficulty":4,"workload":5,"grading":1}'::jsonb END,now()
+ FROM targets c CROSS JOIN reviewers u`)
+		if err != nil {
+			return err
+		}
+	}
 	if spec == "resources.spec.mjs" || spec == "community-favorites.spec.mjs" {
 		// One full cursor page plus a trailing row for public, owner and admin views.
 		if _, err = p.Exec(ctx, `
@@ -320,12 +353,8 @@ func runSpec(template testpg.Database, source, spec, grep string, assigned *sync
 	if spec == "visual-layout-parity.spec.mjs" {
 		browserEnv = append(browserEnv, "STUHELPER_E2E_ADMIN_SUBPATH=1")
 	}
-	if spec == "storage-encryption.spec.mjs" {
-		browserEnv = append(browserEnv,
-			"STUHELPER_STORAGE_CONTENT_KEY=e2e-r5a-active-storage-content-key-v2-0123456789abcdef",
-			"STUHELPER_STORAGE_CONTENT_KEYS_PREV=e2e-r5a-previous-storage-content-key-v1-fedcba9876543210",
-			"STUHELPER_STORAGE_RESTRICTED_PURPOSES=resource_file",
-		)
+	if spec == "legal-review-faq.spec.mjs" {
+		browserEnv = append(browserEnv, "STUHELPER_LEGAL_MIN_READ_SECONDS=20")
 	}
 	local := "1"
 	if spec == "sso.spec.mjs" {
@@ -335,10 +364,53 @@ func runSpec(template testpg.Database, source, spec, grep string, assigned *sync
 	if grep != "" {
 		args = append(args, "--grep", grep)
 	}
-	test := exec.Command("pnpm", args...)
-	test.Env = append(browserEnv, "STUHELPER_LOCAL_AUTH="+local)
-	test.Stdout, test.Stderr = os.Stdout, os.Stderr
-	if err = test.Run(); err != nil {
+	runBrowser := func(extra ...string) error {
+		test := exec.Command("pnpm", args...)
+		test.Env = append(append(slices.Clone(browserEnv), "STUHELPER_LOCAL_AUTH="+local), extra...)
+		test.Stdout, test.Stderr = os.Stdout, os.Stderr
+		return test.Run()
+	}
+	var rotationFile, previousKey string
+	switch spec {
+	case "storage-encryption.spec.mjs":
+		// Restart only the test servers. Keep the same database and storage,
+		// so the second process must accept an actual previous-key envelope.
+		oldKey, newKey := rand.Text()+rand.Text(), rand.Text()+rand.Text()
+		const purposes = "STUHELPER_STORAGE_RESTRICTED_PURPOSES=resource_file"
+		if err = runBrowser(purposes, "STUHELPER_STORAGE_CONTENT_KEY="+oldKey, "STUHELPER_STORAGE_CONTENT_KEYS_PREV=", "E2E_ROTATION_FILE="); err != nil {
+			return err
+		}
+		var code string
+		err = p.QueryRow(ctx, `SELECT r.short_code,f.id::text,e.key_id
+ FROM core.resources r JOIN core.resource_files f ON f.version_id=r.active_version_id
+ JOIN core.media_assets a ON a.id=f.media_asset_id JOIN core.storage_envelopes e ON e.blob_id=a.blob_id
+ WHERE r.uploader_id=$1 AND r.title='Encrypted Analysis Notes' AND f.display_name='encrypted-notes.txt'`, memberID).Scan(&code, &rotationFile, &previousKey)
+		if err != nil {
+			return fmt.Errorf("previous key fixture: %w", err)
+		}
+		err = runBrowser(purposes, "STUHELPER_STORAGE_CONTENT_KEY="+newKey, "STUHELPER_STORAGE_CONTENT_KEYS_PREV="+oldKey,
+			"E2E_ROTATION_FILE="+rotationFile, "E2E_ROTATION_CODE="+code, "E2E_PREVIOUS_KEY_ID="+previousKey)
+	case "sso.spec.mjs":
+		if err = runBrowser("E2E_SSO_ORIGIN=" + web); err != nil {
+			return err
+		}
+		// A real single-origin callback for each SPA, using only the cloned
+		// database and the local test identity provider.
+		adminCallback := admin + "/api/v1/auth/oidc/callback"
+		provider, startErr := testoidc.Start(testoidc.Config{ClientID: "browser", Secret: secret, RedirectURL: adminCallback, Subject: "operator"})
+		if startErr != nil {
+			return startErr
+		}
+		defer provider.Close()
+		if _, err = p.Exec(ctx, `INSERT INTO identity.user_identities(user_id,issuer,subject)
+ SELECT id,$1,'operator' FROM identity.users WHERE username='admin'`, provider.URL); err != nil {
+			return err
+		}
+		err = runBrowser("STUHELPER_OIDC_ISSUER="+provider.URL, "STUHELPER_OIDC_REDIRECT_URL="+adminCallback, "E2E_SSO_ORIGIN="+admin)
+	default:
+		err = runBrowser()
+	}
+	if err != nil {
 		return err
 	}
 	// Check revoked grants in every database, including specs that create temporary operators.
@@ -376,6 +448,17 @@ func runSpec(template testpg.Database, source, spec, grep string, assigned *sync
 		log.Printf("PG18 confirmed upload license evidence for %d version(s)", confirmed)
 	}
 	switch spec {
+	case "legal-review-faq.spec.mjs":
+		var accepted int
+		err = p.QueryRow(ctx, `SELECT count(DISTINCT c.version) FROM identity.legal_consents c
+ JOIN platform.legal_document_versions d ON d.slug=c.document_key AND c.version=d.version AND c.digest=d.publication_digest
+ WHERE c.user_id=$1 AND c.document_key='terms' AND c.version IN ('v2026-01','v2026-02')`, memberID).Scan(&accepted)
+		if err != nil {
+			return err
+		}
+		if accepted != 2 {
+			return errors.New("missing old or new terms acceptance with matching digest")
+		}
 	case "wiki.spec.mjs":
 		var audited bool
 		err = p.QueryRow(ctx, `SELECT count(*)=4 AND count(DISTINCT action)=4
@@ -545,14 +628,15 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
 	case "storage-encryption.spec.mjs":
 		var ok bool
 		var objKey string
-		err = p.QueryRow(ctx, `SELECT
- EXISTS(SELECT FROM core.media_blobs b
-   JOIN core.storage_envelopes e ON e.blob_id=b.id
-   JOIN core.storage_replicas r ON r.blob_id=b.id AND r.pool_kind='primary' AND r.state='healthy'
-   WHERE b.protection_class='restricted' AND b.state='ready' AND b.size_bytes = 1310720
-   AND b.stored_size_bytes = 48 + b.size_bytes + ((b.size_bytes - 1) / 1048576 + 1) * 16)
- AND EXISTS(SELECT FROM platform.audit_logs WHERE action='storage.keys.rewrap' AND reason='E2E scheduled KEK rotation'),
- coalesce((SELECT object_key FROM core.media_blobs WHERE protection_class='restricted' AND state='ready' ORDER BY created_at DESC LIMIT 1), '')`).Scan(&ok, &objKey)
+		err = p.QueryRow(ctx, `SELECT EXISTS(
+ SELECT FROM platform.audit_logs log WHERE log.action='storage.keys.rewrap' AND log.reason='E2E scheduled KEK rotation'
+ AND log.after_value->>'active_key_id'=e.key_id AND (log.after_value->>'rewrapped')::int=1
+ AND (log.after_value->>'remaining')::int=0),b.object_key
+ FROM core.resource_files f JOIN core.media_assets a ON a.id=f.media_asset_id
+ JOIN core.media_blobs b ON b.id=a.blob_id JOIN core.storage_envelopes e ON e.blob_id=b.id
+ JOIN core.storage_replicas r ON r.blob_id=b.id AND r.pool_kind='primary' AND r.state='healthy'
+ WHERE f.id=$1 AND e.key_id<>$2 AND b.protection_class='restricted' AND b.state='ready' AND b.size_bytes=1310720
+ AND b.stored_size_bytes=48+b.size_bytes+((b.size_bytes-1)/1048576+1)*16`, rotationFile, previousKey).Scan(&ok, &objKey)
 		if err != nil {
 			return err
 		}

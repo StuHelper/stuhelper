@@ -9,7 +9,7 @@ export function deliveries(v: View) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let generation = 0
   let polls = 0
-  let pages = 0
+  const pending = (row: Delivery) => row.status === 'pending' || row.status === 'retrying'
   let rows: Delivery[] = []
   let next: string | undefined
   let path: { id: string; webhook_id: string } | undefined
@@ -23,7 +23,6 @@ export function deliveries(v: View) {
     stop()
     path = next = undefined
     rows = []
-    pages = 0
   }
   signal.addEventListener('abort', close)
 
@@ -41,36 +40,22 @@ export function deliveries(v: View) {
     const token = generation
     if (!more && !poll) polls = 0
     const requested = path
-    let pageCount = more ? pages : 0
-    let cursor = more ? next : undefined
-    const fresh = more ? rows.slice() : []
-    // Refresh the loaded window, without discarding older records while scrolling.
-    do {
-      const { data } = await privateApi().GET(
-        '/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/deliveries',
-        {
-          signal,
-          params: { path: requested, query: { cursor, limit: 20 } },
-        },
-      )
-      if (token !== generation || signal.aborted) return
-      pageCount++
-      fresh.push(
-        ...data!.items.filter(
-          (r) => r.app_id === requested.id && r.webhook_id === requested.webhook_id,
-        ),
-      )
-      if (!data!.next_cursor || cursor === data!.next_cursor) {
-        cursor = undefined
-        break
-      }
-      cursor = data!.next_cursor
-    } while (poll && pageCount < pages)
-    pages = pageCount
-    rows = fresh
-    next = cursor
+    const cursor = more ? next : undefined
+    const active = new Set(rows.filter(pending).map((r) => r.id))
+    const fresh = new Map((more || poll ? rows : []).map((r) => [r.id, r]))
+    const { data } = await privateApi().GET(
+      '/api/v1/me/developer-apps/{id}/webhooks/{webhook_id}/deliveries',
+      { signal, params: { path: requested, query: { cursor, limit: 20 } } },
+    )
+    if (token !== generation || signal.aborted) return
+    const received = data!.items.filter(
+      (row) => row.app_id === requested.id && row.webhook_id === requested.webhook_id,
+    )
+    for (const row of received) if (!poll || active.has(row.id)) fresh.set(row.id, row)
+    if (!poll) next = data!.next_cursor !== cursor ? data!.next_cursor : undefined
+    rows = [...fresh.values()]
     project()
-    if (polls < 10 && rows.some((r) => r.status === 'pending' || r.status === 'retrying')) {
+    if (polls < 10 && rows.some(pending)) {
       timer = setTimeout(() => {
         polls++
         const expected = generation + 1

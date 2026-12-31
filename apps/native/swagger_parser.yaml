@@ -13,6 +13,5 @@ swagger_parser:
         - /api/v1/community/posts/*/images/*
         - /api/v1/admin/community/*/*/images/*/preview
         - /api/v1/admin/resources/**/versions/*/files/*/preview
-        - /api/v1/resources/*/files/*/preview
         - /api/v1/resources/*/files/*/download
         - /api/v1/schools/*/resources/packages/*/download

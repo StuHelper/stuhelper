@@ -16,6 +16,8 @@ import (
 	"github.com/riverqueue/river"
 )
 
+var errStorageWrite = errors.New("temporary object write failed")
+
 func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f *os.File, uid, purpose string) error {
 	// A crashed uploader must not keep a subsequent request open until hourly recovery.
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
@@ -141,7 +143,7 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				if err = os.MkdirAll(e.Storage.Staging(), 0700); err != nil {
 					return err
 				}
-				encFile, encErr := os.CreateTemp(e.Storage.Staging(), "enc-"+id+"-*")
+				encFile, encErr := objectstore.CreateStagingTemp(e.Storage.Staging(), "enc-"+id+"-*")
 				if encErr != nil {
 					return encErr
 				}
@@ -156,11 +158,11 @@ func (e *Extension) complete(ctx context.Context, p *pgxpool.Pool, u *Upload, f 
 				_ = encFile.Close()
 				_ = os.Remove(encPath)
 				if putErr != nil {
-					return putErr
+					return errors.Join(errStorageWrite, putErr)
 				}
 				ownedEnv = &env
 			} else if err = e.Storage.Put(ctx, key, f); err != nil {
-				return err
+				return errors.Join(errStorageWrite, err)
 			}
 		} else {
 			if wait == nil {
@@ -236,27 +238,31 @@ func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueCo
 	return jobs, map[string]river.QueueConfig{"media": {MaxWorkers: 2}}
 }
 func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
-	if err := e.Storage.CleanTemps(ctx); err != nil {
-		return err
-	}
-	if err := app.PurgeBatches(ctx, sqlc.New(p).ExpireMediaUploads); err != nil {
-		return err
-	}
+	// Expire asset references independently of the filesystem. A stuck
+	// staging key must not prevent unrelated blobs from becoming collectible.
+	errs := []error{attachment.ExpireStaging(ctx, p), e.Storage.CleanTemps(ctx), app.PurgeBatches(ctx, sqlc.New(p).ExpireMediaUploads)}
+	failed := map[string]bool{}
 	for {
 		keys, err := sqlc.New(p).ClaimStaleUploads(ctx)
 		if err != nil {
-			return err
+			return errors.Join(append(errs, err)...)
 		}
+		progress := false
 		for _, key := range keys {
+			if failed[key] {
+				continue
+			}
+			progress = true
 			if err = e.clean(ctx, p, key); err != nil {
-				return err
+				failed[key] = true
+				errs = append(errs, err)
 			}
 		}
-		if len(keys) < 200 {
+		if len(keys) < 200 || !progress {
 			break
 		}
 	}
-	return attachment.ExpireStaging(ctx, p)
+	return errors.Join(errs...)
 }
 func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 	for {

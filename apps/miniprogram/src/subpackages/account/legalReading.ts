@@ -20,6 +20,9 @@ Page(
     let doc: Document | undefined
     let locale = ui.loadedLocale
     let confirmed = false
+    const performance = wx.getPerformance?.()
+    const clock: () => number = performance && 'now' in performance && typeof performance.now === 'function'
+      ? performance.now.bind(performance) : () => Date.now()
     let deadline = Infinity
     let scrolled = false
     let timer: ReturnType<typeof setInterval> | undefined
@@ -43,7 +46,7 @@ Page(
     }
     function update() {
       if (signal.aborted || !canRead() || !Number.isFinite(deadline)) return stop()
-      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      const seconds = Math.max(0, Math.ceil((deadline - clock()) / 1000))
       if (!seconds) stop()
       v.fill({
         label: seconds ? t('legal.readingGate.waitSeconds', { seconds }) : t('legal.readingGate.confirm'),
@@ -92,7 +95,7 @@ Page(
 
     async function sync(current: Document, statusOnly = false, retry = false): Promise<void> {
       if (!canRead() || !current.requires_reading) return
-      const { data } = statusOnly
+      const { data, response } = statusOnly
         ? await api().GET('/api/v1/legal/reading/{slug}', {
             params: { path: { slug }, query: { locale } }, signal,
           })
@@ -113,7 +116,9 @@ Page(
       }
       const available = Date.parse(data.available_at ?? '')
       if (!Number.isFinite(available)) throw new HttpError(422, 'invalid')
-      deadline = retry ? Math.max(Date.now() + 1000, available) : available
+      const serverTime = Date.parse(response.headers.get('Date') ?? '')
+      const remaining = available - (Number.isFinite(serverTime) ? serverTime : Date.now())
+      deadline = clock() + Math.max(retry ? 1000 : 0, Math.min(remaining, (data.min_read_seconds + 1) * 1000 || remaining))
       timer = setInterval(update, 1000)
       update()
     }
@@ -187,7 +192,7 @@ Page(
       },
       async confirmReading() {
         const current = doc
-        if (!current?.requires_reading || !canRead() || confirmed || !scrolled || Date.now() < deadline) return
+        if (!current?.requires_reading || !canRead() || confirmed || !scrolled || clock() < deadline) return
         try {
           const { data } = await api().PUT('/api/v1/legal/reading/{slug}/confirm', {
             params: { path: { slug } },

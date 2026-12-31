@@ -206,7 +206,7 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
       if (reveal) {
         await expect(detail.locator('a[target=_blank]')).toHaveCount(0)
         const request = response(page, 'GET', preview)
-        await button(detail, asset).click()
+        await button(detail, '图片 1').click()
         expect((await request).status()).toBe(200)
         const modal = page.getByRole('dialog')
         await expect(modal.locator('img')).toHaveAttribute('src', /^blob:/)
@@ -362,8 +362,12 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     expect((await (await operator.request.get(admin + session)).json()).permissions).toEqual([
       'community.moderate',
     ])
-    const campus = operator.getByPlaceholder('校区', { exact: true })
-    await campus.fill('main')
+    const campus = operator
+      .locator('.ant-select')
+      .filter({ has: operator.getByRole('combobox', { name: '校区' }) })
+    await expect(campus).not.toHaveClass(/ant-select-disabled/)
+    await campus.click()
+    await operator.locator('.ant-select-dropdown:visible .ant-select-item-option').nth(1).click()
     const scoped = operator.waitForResponse((r) => {
       const url = new URL(r.url())
       return url.pathname.endsWith('/admin/community/posts') && url.searchParams.get('school') === 'west'
@@ -372,11 +376,11 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
     const west = await scoped
     expect(west.status()).toBe(200)
     expect(new URL(west.url()).searchParams.get('campus')).toBe('north')
-    await expect(campus).toBeDisabled()
-    await expect(campus).toHaveValue('north')
+    await expect(campus).toHaveClass(/ant-select-disabled/)
+    await expect(campus).toContainText(/north|北校区/)
     await switchSchool(operator, 'east')
-    await expect(campus).toBeEnabled()
-    await expect(campus).toHaveValue('')
+    await expect(campus).not.toHaveClass(/ant-select-disabled/)
+    await expect(campus).toContainText('全部校区')
     const row = operator.locator('tr[data-row-key="' + post.id + '"]')
     const drawer = operator.locator('.ant-drawer-content')
     async function manage(label) {

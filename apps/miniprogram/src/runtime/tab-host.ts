@@ -1,7 +1,7 @@
 import { isTab, type RootTab } from './core-routes'
 
-type Sheet = 'school' | 'compose'
-type Panel = Sheet | 'sidebar' | 'options' | 'challenge' | 'none'
+type Sheet = 'school' | 'compose' | 'sidebar'
+type Panel = Sheet | 'options' | 'challenge' | 'none'
 export interface PanelClose {
   detail: { panel: Sheet; id: number }
 }
@@ -87,7 +87,7 @@ function transition(binding: Binding, panel: Panel, onDismiss?: () => void) {
   if (binding.panel === panel) return
   if (binding.panel === 'options') dismissOptions(binding)
   binding.onDismiss = onDismiss
-  if (binding.panel === 'school' || binding.panel === 'compose')
+  if (binding.panel === 'school' || binding.panel === 'compose' || binding.panel === 'sidebar')
     binding.closing.set(binding.id, binding.panel)
   // Reopening a component can interrupt its previous leave animation.
   for (const [id, leaving] of binding.closing) if (leaving === panel) binding.closing.delete(id)
@@ -97,17 +97,17 @@ function transition(binding: Binding, panel: Panel, onDismiss?: () => void) {
   // opening ID until the component's own leave transition has completed.
   publish()
   binding.owner.setData({
-    panel,
+    panel: panel === 'none' && binding.closing.size ? 'leaving' : panel,
     panelId: binding.id,
     compose: panel === 'compose',
     selecting: panel === 'school',
   })
 }
-export function showSheet(owner: Owner, panel: Sheet | 'sidebar' | 'options', onDismiss?: () => void) {
+export function showSheet(owner: Owner, panel: Sheet | 'options', onDismiss?: () => void) {
   if (active?.owner !== owner || active.panel === 'challenge') return onDismiss?.()
   transition(active, panel, onDismiss)
 }
-export function hideSheet(owner: Owner, panel?: Sheet | 'sidebar' | 'options', id?: number) {
+export function hideSheet(owner: Owner, panel?: Sheet | 'options', id?: number) {
   if (
     active?.owner !== owner ||
     active.panel === 'none' ||
@@ -122,7 +122,10 @@ export function hideSheet(owner: Owner, panel?: Sheet | 'sidebar' | 'options', i
 export function finishSheet(owner: Owner, { detail: { panel, id } }: PanelClose) {
   if (active?.owner !== owner || active.closing.get(id) !== panel) return
   active.closing.delete(id)
-  if (!active.closing.size && active.panel === 'none') publish()
+  if (!active.closing.size && active.panel === 'none') {
+    owner.setData({ panel: 'none' })
+    publish()
+  }
 }
 export function beginChallenge() {
   const binding = active

@@ -810,3 +810,7 @@ WHERE r.school_slug = sqlc.arg(school)::text
   AND (sqlc.arg(last_id)::text = '' OR r.id < sqlc.arg(last_id)::text::uuid)
 ORDER BY r.id DESC
 LIMIT sqlc.arg(page_size)::int;
+
+-- name: FailInterruptedWebhookDeliveries :exec
+UPDATE platform.oauth_webhook_deliveries SET status='failed',error_code='delivery_result_unknown'
+WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND status IN ('pending','retrying');

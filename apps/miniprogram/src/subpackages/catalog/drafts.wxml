@@ -20,7 +20,7 @@
         <t-button wx:if="{{item.folded}}" size="small" variant="outline" data-action="toggleReview" data-id="{{item.id}}" bind:tap="act">{{model.expanded[item.id]?msg['academic.review.collapse']:msg['academic.review.expand']}}</t-button>
         <view class="row" wx:if="{{item.payload}}">
           <t-button wx:if="{{!closing && item.available}}" data-school="{{item.school}}" data-kind="{{item.target_kind}}" data-id="{{item.target_id}}" data-route="editor" bind:tap="link" size="small" variant="outline" data-draft="{{item.id}}">{{msg['me.continueEditing']}}</t-button>
-          <t-button data-action="remove" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
+          <t-button data-action="remove" data-revision="{{item.revision}}" bind:tap="act" size="small" data-id="{{item.id}}" data-confirm="me.deleteDraftConfirm">{{msg['me.deleteDraft']}}</t-button>
         </view>
         <t-button data-route="review" bind:tap="link" size="small" variant="outline" wx:else data-id="{{item.id}}" data-mine="1" data-school="{{item.school}}">{{msg['browse.viewDetails']}}</t-button>
       </view>

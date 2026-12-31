@@ -93,7 +93,10 @@ class _StudyState extends State<_Study> {
       children: [
         for (final name in tabs.keys)
           if (seen.contains(name))
-            _page(c, name, tabs, name == active)
+            TickerMode(
+              enabled: name == active,
+              child: _page(c, name, tabs, name == active),
+            )
           else
             const SizedBox.shrink(),
       ],
@@ -108,6 +111,13 @@ class _StudyState extends State<_Study> {
   ) {
     final q = queries[name] ?? '';
     void search(String value) {
+      if ((!c.session.member || c.school.isEmpty) &&
+          value.isNotEmpty &&
+          !shortCodePattern.hasMatch(value)) {
+        setState(() => queries[name] = value);
+        c.visit(c.enabled('search') ? 'search' : name, {'q': value});
+        return;
+      }
       if (shortCodePattern.hasMatch(value)) {
         openTarget(
           c,

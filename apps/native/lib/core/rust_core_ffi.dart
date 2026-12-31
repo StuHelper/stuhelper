@@ -106,15 +106,24 @@ const Map<String, int> wikiNodeKinds = {
   'line_break': 21,
 };
 
-Uint8List encodeWikiStructureBytes(List<WikiStructureNodeMeta> nodes) {
+const _wikiMaxBytes = 4 * 1024 * 1024;
+
+Uint8List encodeWikiStructureBytes(List<WikiStructureNodeMeta> nodes) =>
+    _prepareWikiStructure(nodes).encoded;
+
+({Uint8List encoded, int indexBytes}) _prepareWikiStructure(
+  List<WikiStructureNodeMeta> nodes,
+) {
   final encodedAnchors = <Uint8List>[];
   var totalBytes = 12;
+  // SHWI v1 has a 16-byte header. A top-level heading can emit both records.
+  var indexBytes = 16;
   for (final n in nodes) {
     final anchorBytes = n.anchor.isEmpty
         ? Uint8List(0)
         : Uint8List.fromList(utf8.encode(n.anchor));
     if (anchorBytes.length > 0xffff ||
-        totalBytes + 12 + anchorBytes.length > 4 * 1024 * 1024) {
+        totalBytes + 12 + anchorBytes.length > _wikiMaxBytes) {
       throw const RustCoreFfiException(
         shErrLimitExceeded,
         'SHWK input too large',
@@ -129,6 +138,10 @@ Uint8List encodeWikiStructureBytes(List<WikiStructureNodeMeta> nodes) {
     }
     encodedAnchors.add(anchorBytes);
     totalBytes += 12 + anchorBytes.length;
+    if (n.parentIndex == 0) indexBytes += 12;
+    if (n.type == 'heading' && anchorBytes.isNotEmpty) {
+      indexBytes += 12 + anchorBytes.length;
+    }
   }
   final out = Uint8List(totalBytes);
   final view = ByteData.sublistView(out);
@@ -155,7 +168,7 @@ Uint8List encodeWikiStructureBytes(List<WikiStructureNodeMeta> nodes) {
       off += anchorBytes.length;
     }
   }
-  return out;
+  return (encoded: out, indexBytes: indexBytes);
 }
 
 WikiStructureIndex decodeWikiIndexBytes(Uint8List bytes) {
@@ -216,7 +229,9 @@ WikiStructureIndex decodeWikiIndexBytes(Uint8List bytes) {
 /// Validate the ABI before resolving any computing operation.
 class RustCoreFfi {
   final CoreBindings _bindings;
-  RustCoreFfi._(ffi.DynamicLibrary lib) : _bindings = CoreBindings(lib) {
+  RustCoreFfi._(ffi.DynamicLibrary lib) : this.fromBindings(CoreBindings(lib));
+
+  RustCoreFfi.fromBindings(this._bindings) {
     final ver = _bindings.sh_core_abi_version();
     if (ver != shCoreExpectedAbiVersion) {
       throw RustCoreFfiException(
@@ -351,11 +366,11 @@ class RustCoreFfi {
     List<WikiStructureNodeMeta> nodes, {
     ffi.Pointer<ShCancelToken>? cancelToken,
   }) {
-    final encoded = encodeWikiStructureBytes(nodes);
+    final (:encoded, :indexBytes) = _prepareWikiStructure(nodes);
     ffi.Pointer<ffi.Uint8> inPtr = ffi.nullptr;
     ffi.Pointer<ffi.Uint8> outLenBytes = ffi.nullptr;
     ffi.Pointer<ffi.Uint8> outPtr = ffi.nullptr;
-    var outCap = (nodes.length * 16).clamp(256, 4 * 1024 * 1024);
+    var outCap = indexBytes.clamp(16, _wikiMaxBytes);
     try {
       inPtr = _bindings.sh_core_alloc(encoded.length);
       if (inPtr == ffi.nullptr) {
@@ -380,7 +395,7 @@ class RustCoreFfi {
       );
       if (rc == shErrBufferTooSmall) {
         final needed = outLenPtr.value;
-        if (needed <= outCap || needed > 4 * 1024 * 1024) {
+        if (needed <= outCap || needed > _wikiMaxBytes) {
           throw const RustCoreFfiException(
             shErrInternal,
             'Invalid SHWI capacity',

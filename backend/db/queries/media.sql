@@ -82,7 +82,7 @@ DELETE FROM core.media_uploads WHERE ctid=ANY(ARRAY(
 -- name: ClaimStaleUploads :many
 WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
  (state IN ('expired','aborted','ready') OR (state='open' AND expires_at<=now()) OR (state='completing'
-    AND updated_at<now()-interval '2 hours')) LIMIT 200 FOR UPDATE SKIP LOCKED)
+    AND updated_at<now()-interval '2 hours')) ORDER BY updated_at,id LIMIT 200 FOR UPDATE SKIP LOCKED)
  UPDATE core.media_uploads SET state=CASE WHEN state IN ('open','completing') THEN 'expired' ELSE state END,updated_at=now()
     WHERE id IN (SELECT id FROM candidates) RETURNING staging_key;
 
@@ -91,6 +91,8 @@ UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
  SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=sqlc.arg(driver)::text AND b.ref_count=0 AND
  (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
     AND b.updated_at<now()-interval '2 hours'))
+ AND NOT EXISTS (SELECT FROM core.storage_replicas r WHERE r.blob_id=b.id AND r.state='syncing'
+                 AND r.updated_at>=statement_timestamp()-interval '30 minutes')
  AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id::text,object_key,
  coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END::text, '')::text AS notified;

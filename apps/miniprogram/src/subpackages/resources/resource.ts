@@ -1,6 +1,5 @@
 import { fileBadge, formatBytes } from '../../runtime/shared-display'
-import { HttpError, isPreviewableMime } from '@stuhelper/client-core'
-import { memoryPreview, previewSizeLimit } from '../../runtime/image-canvas'
+import { HttpError } from '@stuhelper/client-core'
 import { screen, favorite, violations } from '../../runtime/page'
 import { api, http } from '../../runtime/http'
 import { allowed } from '../../runtime/routes'
@@ -16,18 +15,12 @@ import {
   resourceState,
 } from './owner'
 
-const canPreview = (file: Schema['ResourceFile']) =>
-  file.size_bytes > 0 &&
-  isPreviewableMime(file.mime_type) &&
-  file.size_bytes <= (file.mime_type === 'application/pdf' ? 50 * 1024 ** 2 : previewSizeLimit)
-
 Page(
   screen(
     'resource',
     (v) => {
       const short_code = v.query.code
       let resource: Schema['Resource']
-      const { close, prev, next, jump, open } = memoryPreview(v, 'resource-preview')
       const selected = () => resource.version.files.filter((file) => v.flags[file.id])
       function selection() {
         const files = selected()
@@ -44,14 +37,20 @@ Page(
             })
           : undefined
         v.set({
-          resource: { ...resource, history: undefined },
+          resource: { ...resource, history: undefined, version: { ...resource.version, files: [] } },
           ...info,
           ownerView: v.query.mine === '1',
           canWithdraw: v.query.mine === '1' && info.canWithdraw,
           unlock: unlock && allowed(unlock.route, resource.school) ? unlock : null,
           batch: overBatch(resource.version.files),
           categories: violations(),
-          files: resource.version.files.map((file) => ({ ...file, ...fileBadge(file.display_name), size: formatBytes(file.size_bytes), previewable: canPreview(file) })),
+          files: resource.version.files.map((file) => ({
+            id: file.id,
+            display_name: file.display_name,
+            mime_type: file.mime_type,
+            ...fileBadge(file.display_name),
+            size: formatBytes(file.size_bytes),
+          })),
           origin: [
             t('resources.' + resource.version.origin_kind),
             resource.version.origin_source,
@@ -63,7 +62,6 @@ Page(
         })
       }
       async function load() {
-        close()
         v.set({
           resource: null,
           files: [],
@@ -104,14 +102,6 @@ Page(
         if (info.locked) throw new HttpError(403, 'entitlement_required')
         return file
       }
-      function preview(id: string) {
-        const file = target(id)
-        if (!canPreview(file)) return v.done('resources.downloadOnly')
-        return open({
-          id, path: '/api/v1/resources/' + short_code + '/files/' + id + '/preview',
-          school: resource.school, mime: file.mime_type, size: file.size_bytes, maxBytes: previewSizeLimit,
-        })
-      }
       return {
         load,
         project,
@@ -128,12 +118,8 @@ Page(
           if (v.query.mine === '1' && (await changeResource(v, resource, true))) v.back()
         },
         request: ({ kind }) => request(v, resource, kind, v.form.reason?.trim(), v.form.category),
-        close,
-        prev, next, jump,
-        preview: ({ id }) => preview(id),
         async download({ id }) {
           const file = target(id)
-          close()
           const signal = AbortSignal.any([v.signal, http.binarySignal])
           const { data } = await api().POST(
             '/api/v1/resources/{short_code}/files/{file_id}/download-ticket',
@@ -158,7 +144,6 @@ Page(
         async zip() {
           const info = resourceState(resource)
           if (!info.canDownload || info.locked) return
-          close()
           await packageFiles(v, resource.school, selected())
         },
       }

@@ -8,6 +8,7 @@ class ScopedRouteContent<T> extends StatefulWidget {
     this.child, {
     super.key,
     this.initialChild,
+    this.keepFormWhenCovered = false,
     this.sliver = true,
     this.schoolScoped = false,
     this.resetOnCacheChange = true,
@@ -30,11 +31,13 @@ class ScopedRouteContent<T> extends StatefulWidget {
   }) : route = null,
        child = null,
        initialChild = null,
+       keepFormWhenCovered = false,
        allowClosing = true,
        sliver = true;
 
   final String? route, pausedMessage;
   final Widget? child, initialChild;
+  final bool keepFormWhenCovered;
   final bool sliver, schoolScoped, resetOnCacheChange, allowClosing;
   final bool retainOnLocaleChange, retainWhenCovered;
   final Future<T> Function(PreviewCancellation)? load;
@@ -75,6 +78,7 @@ class _ScopedRouteContentState<T> extends State<ScopedRouteContent<T>> {
 
   void clear() => setState(() {
     if (!session.foreground.value) {
+      if (session.inSystemPicker) return;
       initial = false;
       paused = widget.pausedMessage != null;
       denial = null;
@@ -186,13 +190,15 @@ class _ScopedRouteContentState<T> extends State<ScopedRouteContent<T>> {
   @override
   Widget build(BuildContext context) {
     Widget wrap(Widget body) => widget.sliver ? box(body) : body;
-    if (!TickerMode.valuesOf(context).enabled && !coveredReader) {
+    if (!TickerMode.valuesOf(context).enabled &&
+        !coveredReader &&
+        !widget.keepFormWhenCovered) {
       pending?.cancel();
       readerReady = false;
       initial = false;
       return wrap(const SizedBox.shrink());
     }
-    if (!session.foreground.value && !paused) {
+    if (!session.foreground.value && !paused && !session.inSystemPicker) {
       return wrap(const SizedBox.shrink());
     }
     if (owner != (session.sessionEpoch, session.http.principal) ||
@@ -226,12 +232,14 @@ class _ScopedRouteContentState<T> extends State<ScopedRouteContent<T>> {
       return wrap(paused ? fallback : scopedDenial(context, fallback));
     }
     final key = ValueKey((generation, reloadKey, session.closing));
-    if (widget.load != null) {
-      return Load.sliver(load, widget.display!, key: key);
-    }
-    return KeyedSubtree(
-      key: key,
-      child: initial ? widget.initialChild ?? widget.child! : widget.child!,
-    );
+    final content = widget.load != null
+        ? Load.sliver(load, widget.display!, key: key)
+        : KeyedSubtree(
+            key: key,
+            child: initial ? widget.initialChild ?? widget.child! : widget.child!,
+          );
+    return widget.sliver
+        ? SliverOffstage(offstage: !session.foreground.value, sliver: content)
+        : Offstage(offstage: !session.foreground.value, child: content);
   }
 }

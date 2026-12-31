@@ -1,14 +1,14 @@
 {
   "compare.title": "Сравнение",
-  "compare.description": "Сравните до 4 курсов или преподавателей по 5 критериям.",
-  "compare.mobileDescription": "Выберите до 4 курсов, чтобы сравнить оценки и число отзывов по пяти критериям.",
+  "compare.description": "Сравните пять оценок и число отзывов для четырёх курсов или преподавателей.",
+  "compare.mobileDescription": "Сравните оценки и число отзывов для четырёх курсов.",
   "compare.add": "Сравнить",
   "compare.added": "В сравнении",
   "compare.open": "Перейти к сравнению",
   "compare.clear": "Очистить",
   "compare.empty": "Вы ещё ничего не выбрали для сравнения",
-  "compare.radarTitle": "Радар по 5 критериям",
-  "compare.tableTitle": "Сравнительная таблица",
+  "compare.radarTitle": "Сравнение пяти оценок",
+  "compare.tableTitle": "Средние оценки по критериям",
   "compare.dimension": "Критерий",
   "compare.sampleCount": "Число отзывов",
   "compare.recentCourses": "Недавно просмотренные курсы",
@@ -19,5 +19,6 @@
   "compare.emptyHint": "Добавьте нужные варианты через поиск выше или нажмите «Сравнить» на странице курса или преподавателя.",
   "compare.mobileEmpty": "Найдите курсы и добавьте их к сравнению. Это можно сделать и на странице курса.",
   "compare.browseCourses": "Каталог курсов",
-  "compare.browseTeachers": "Список преподавателей"
+  "compare.browseTeachers": "Список преподавателей",
+  "compare.full": "Выбрано 4 элемента. Сначала удалите один из них."
 }

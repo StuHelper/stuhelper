@@ -179,7 +179,7 @@ class AcademicFixture extends MobileFixture {
         'profile': {
           'name': 'Prof',
           'degree': 'PhD',
-          'supervisors': ['masters'],
+          'supervisors': ['masters', '博士生导师'],
           'extra_fields': [
             {'label': 'Specialty', 'value': 'Computing'},
           ],
@@ -210,7 +210,15 @@ class AcademicFixture extends MobileFixture {
         'items': [summary],
       });
     }
-    if (p.endsWith('/summary')) return ok(summary);
+    if (p.endsWith('/summary')) {
+      return ok({
+        ...summary,
+        if (o.uri.queryParameters['term_id'] == 'term') ...{
+          'review_count': 4,
+          'rated_count': 4,
+        },
+      });
+    }
     if (p.endsWith('/composer')) {
       return ok({
         'target_id': 'teacher',
@@ -484,11 +492,11 @@ void main() {
         pending: true,
       );
       expect(picker.requestedImage, isTrue);
-      final s = f.session, generation = s.sensitive.value;
+      final s = f.session;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
       await t.pump();
       expect(s.foreground.value, isFalse);
-      expect(s.sensitive.value, greaterThan(generation));
+      expect(s.inSystemPicker, isTrue);
       s.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
@@ -584,6 +592,7 @@ void main() {
     await tap(t, find.text(tr(t, 'common.all')).first);
     await tap(t, find.text('Sciences').last);
     await tap(t, find.text(tr(t, 'common.applyFilters')));
+    expect(find.widgetWithText(InputChip, 'Sciences'), findsOneWidget);
     expect(
       f.requests('/east/courses').last.uri.queryParameters['department_id'],
       'd',
@@ -591,6 +600,7 @@ void main() {
     await tap(t, find.byType(ShFilterButton));
     await tap(t, find.text(tr(t, 'common.clearFilters')));
     await tap(t, find.text(tr(t, 'common.applyFilters')));
+    expect(find.byType(InputChip), findsNothing);
     expect(
       f
           .requests('/east/courses')
@@ -637,6 +647,13 @@ void main() {
       await f.open(t, '/subject?school=east&kind=teacher&code=2234567890');
       expect(find.textContaining('Computing'), findsOneWidget);
       expect(find.textContaining('PhD'), findsOneWidget);
+      expect(
+        find.textContaining(
+          "${tr(t, 'teacherHomepage.supervisors.masters')} · 博士生导师",
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('teacherHomepage.supervisors.'), findsNothing);
       await t.drag(find.byType(CustomScrollView), const Offset(0, -430));
       await t.pumpAndSettle();
       expect(find.text(tr(t, 'browse.trendByTerm')), findsOneWidget);

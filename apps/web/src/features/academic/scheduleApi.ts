@@ -61,6 +61,29 @@ export function flattenLessons(items: readonly ScheduleItem[]): ScheduleLesson[]
   return out
 }
 
+// Periods are inclusive. Reuse a lane only after its last lesson ends,
+// then give every lesson in the connected overlap group the same width.
+export function layoutLessons(lessons: ScheduleLesson[], week: number) {
+  const rows = lessons.filter((lesson) => lesson.weeks.includes(week))
+    .sort((a, b) => a.weekday - b.weekday || a.start - b.start || a.end - b.end)
+  let lanes: number[] = []
+  let day = 0
+  let end = 0
+  const placed = rows.map((lesson) => {
+    if (day !== lesson.weekday || lesson.start > end) {
+      lanes = []
+      day = lesson.weekday
+      end = 0
+    }
+    let lane = lanes.findIndex((until) => until < lesson.start)
+    if (lane < 0) lane = lanes.length
+    lanes[lane] = lesson.end
+    end = Math.max(end, lesson.end)
+    return { lesson, lane, lanes }
+  })
+  return placed.map(({ lesson, lane, lanes }) => ({ ...lesson, lane, columns: lanes.length }))
+}
+
 export function maxScheduleWeek(lessons: readonly ScheduleLesson[]): number {
   let maxWeek = 16
   for (const lesson of lessons) {
@@ -86,12 +109,17 @@ export function computeWeekDates(weekOneStart: string | undefined, week: number)
 export function currentTermWeek(
   weekOneStart: string | undefined,
   maxWeek: number,
+  timezone = 'Asia/Shanghai',
+  now = Date.now(),
 ): { week: number; today?: number } {
   if (!weekOneStart || !/^\d{4}-\d{2}-\d{2}$/.test(weekOneStart)) return { week: 1 }
   const start = Date.parse(`${weekOneStart}T00:00:00Z`)
   if (Number.isNaN(start)) return { week: 1 }
-  const now = new Date()
-  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: timezone, year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(now)
+  const part = (name: string) => Number(parts.find((p) => p.type === name)?.value)
+  const todayUtc = Date.UTC(part('year'), part('month') - 1, part('day'))
   const diffDays = Math.floor((todayUtc - start) / 86_400_000)
   if (diffDays < 0) return { week: 1 }
   const week = Math.floor(diffDays / 7) + 1

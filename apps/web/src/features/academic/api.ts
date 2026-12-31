@@ -174,7 +174,7 @@ export type Recommendation = Schema['ReviewSummary']['recommendation']
 export type Review = Schema['Review']
 export type Grade = Schema['Grade']
 export type Draft = Schema['ReviewDraft']
-export type Band = { level: number; samples: number; courses?: number; ratio?: number }
+export type Band = { level: number; samples: number; courses?: number; average?: number }
 export type ReviewKind = Review['kind']
 export type AssessmentMethod = NonNullable<Review['assessment_method']>
 export function levels(ratings?: Schema['DraftRatings']) {
@@ -191,21 +191,24 @@ export function useReviewSummary(school: () => string, kind: Kind, id: () => str
     () => [school(), kind, id()],
   )
 }
-export function useComposer(school: () => string, kind: Kind, id: () => string) {
+export function useComposer(school: () => string, kind: Kind, id: () => string, teacherReply = () => false) {
   return useScopedQuery(
     'review-composer',
     async (api) => {
-      const params = { path: { school: school() }, query: { target_kind: kind, target_id: id() } }
+      const params = {
+        path: { school: school() },
+        query: { target_kind: kind, target_id: id(), teacher_reply: teacherReply() || undefined },
+      }
       return (await api().GET('/api/v1/schools/{school}/reviews/composer', { params })).data!
     },
-    () => [school(), kind, id()],
+    () => [school(), kind, id(), teacherReply()],
   )
 }
 export function useReview(code: () => string | undefined) {
   return useScopedQuery(
     'review-detail',
-    async (api) => {
-      const short_code = code()
+    async (api, ctx) => {
+      const short_code = typeof ctx.queryKey[3] === 'string' ? ctx.queryKey[3] : ''
       if (!short_code) return null
       return (await api().GET('/api/v1/reviews/{short_code}', { params: { path: { short_code } } }))
         .data!
@@ -369,11 +372,11 @@ export function useReviewAPI() {
     async removeDraft(id: string) {
       await http.api().DELETE('/api/v1/me/review-drafts/{id}', { params: { path: { id } } })
     },
-    async publishDraft(id: string, expected_revision: number, key: string) {
+    async publishDraft(id: string, body: Schema['ExpectedRevision'], key: string) {
       return (
         await http.api().POST('/api/v1/me/review-drafts/{id}/publish', {
           params: { path: { id }, header: header(key) },
-          body: { expected_revision },
+          body,
         })
       ).data!
     },

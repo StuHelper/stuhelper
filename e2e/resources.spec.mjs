@@ -16,7 +16,7 @@ import {
   writeFixture,
 } from './helpers.mjs'
 
-test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and revocation', async ({
+test('M3a • resource taxonomy, uploads, queue, admin previews, search, ZIP, RTL and revocation', async ({
   page,
   browser,
 }) => {
@@ -93,7 +93,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     expect(courses.length).toBeLessThanOrEqual(1)
     expect(folders).toEqual([])
     await member.locator('.page-back').click()
-    await expect(member.getByRole('dialog')).toContainText('尚未保存')
+    await expect(member.getByRole('dialog')).toContainText('未保存的修改')
     await button(member.getByRole('dialog'), '取消').click()
     await field(member, 'resource-course').click()
     const matches = member.waitForResponse(
@@ -131,7 +131,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     const saved = await created
     expect(saved.status()).toBe(200)
     const resource = await saved.json()
-    await expect(member).toHaveURL(web + '/me/resources')
+    await expect(member).toHaveURL(web + '/me/resources?school=east')
     await expect(member.locator('article').filter({ hasText: title })).toContainText('待审核')
     const mine = await member.request.get(
       web + '/api/v1/me/resources?short_code=' + resource.short_code,
@@ -198,7 +198,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await button(member, '下一页').click()
     await field(member, 'upload-license').check()
     await button(member, '提交').click()
-    await expect(member).toHaveURL(web + '/me/resources')
+    await expect(member).toHaveURL(web + '/me/resources?school=east')
     const update = await task('资料更新')
     await update.locator('h3').first().click()
     const published = page.waitForResponse(
@@ -263,17 +263,33 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await reader.goto(web + '/courses')
     await login(reader, 'admin')
     await acceptTermsIfRequired(reader)
+    reader.on('request', (request) => {
+      if (/^\/api\/v1\/resources\/[^/]+\/files\/[^/]+\/preview$/.test(new URL(request.url()).pathname))
+        errors.push(request.url())
+    })
     await reader.goto(web + '/search?q=calclus&kind=resource')
     await reader.getByText(title, { exact: true }).first().click()
-    await expect(reader.locator('pre')).toContainText(text)
-    const download = await reader.locator('.resources a[download]').getAttribute('href')
+    await expect(button(reader, 'notes.txt')).toBeVisible()
+    const ticketRes = reader.waitForResponse(
+      (r) => r.request().method() === 'POST' && r.url().endsWith('/download-ticket'),
+    )
+    const textDownload = reader.waitForEvent('download')
+    await button(reader.locator('.resources'), '下载').click()
+    const ticket = await ticketRes
+    expect(ticket.status()).toBe(200)
+    expect((await textDownload).suggestedFilename()).toBe('notes.txt')
+    const { download_path: download } = await ticket.json()
     const part = await reader.request.get(web + download, { headers: { Range: 'bytes=1-4' } })
     expect(part.status()).toBe(206)
     expect(await part.text()).toBe(text.slice(1, 5))
     expect(await pdfScripts(reader)).toEqual([])
     await button(reader, 'notes.pdf').click()
-    await expect(reader.locator('.resources canvas')).toBeVisible()
-    expect(await pdfScripts(reader)).toEqual([web, web])
+    await expect(reader.locator('.resources .chosen')).toHaveText('notes.pdf')
+    const pdfDownload = reader.waitForEvent('download')
+    await button(reader.locator('.resources'), '下载').click()
+    expect((await pdfDownload).suggestedFilename()).toBe('notes.pdf')
+    await expect(reader.locator('.resources canvas, .resources pre')).toHaveCount(0)
+    expect(await pdfScripts(reader)).toEqual([])
     const opened = []
     reader.on('request', (r) => {
       const url = new URL(r.url())
@@ -310,7 +326,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     expect(opened.map((p) => p.get('id'))).toEqual([stored.course_id])
     const card = reader.locator('article').filter({ hasText: title })
     await card.getByText(title).click()
-    await expect(reader.locator('pre')).toContainText(text)
+    await expect(button(reader, 'notes.txt')).toBeVisible()
     await reader.locator('.page-back').click()
     await expect(reader).toHaveURL(shared)
     await expect(card.getByRole('checkbox')).toHaveCount(0)
@@ -328,7 +344,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await expect(reader.locator('html')).toHaveAttribute('dir', 'rtl')
     await noOverflow(reader)
     await card.getByText(title).click()
-    await expect(reader.locator('pre')).toContainText(text)
+    await expect(button(reader, 'notes.txt')).toBeVisible()
     await noOverflow(reader)
     await changeLanguage(reader, 'zh-CN')
     await button(reader, '举报').click()
@@ -369,7 +385,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     expect((await reader.request.get(zip.url())).status()).toBe(404)
     await reader.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(reader.locator('.resources [role=alert]')).toBeVisible()
-    await expect(reader.locator('.preview')).toHaveCount(0)
+    await expect(button(reader, '下载')).toHaveCount(0)
 
     await member.goto(web + '/resources/new?school=east&course_id=' + stored.course_id)
     const disposable = 'Temporary worksheet'
@@ -386,7 +402,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     const creating = response(member, 'POST', 'schools/east/resources')
     await button(member, '提交').click()
     const draft = await (await creating).json()
-    await expect(member).toHaveURL(web + '/me/resources')
+    await expect(member).toHaveURL(web + '/me/resources?school=east')
     const personal = member.locator('article').filter({ hasText: disposable })
     const confirmation = member.getByRole('dialog')
     for (const [name, method, path] of [
@@ -434,7 +450,7 @@ test('M3a • resource taxonomy, uploads, queue, previews, search, ZIP, RTL and 
     await field(member, 'reason').fill('Inspect confirmation')
     await expect(member.locator('main form button[type=submit]')).toBeEnabled()
     await remove.click()
-    await expect(member.locator('.ant-popconfirm')).toContainText('确定删除此目录')
+    await expect(member.locator('.ant-popconfirm')).toContainText('删除此目录吗？')
     await button(member.locator('.ant-popconfirm'), '取消').click()
     await writeFixture(page, admin, 'delete', 'admin/bindings/' + managed.id, {}, 204)
     expect(errors).toEqual([])

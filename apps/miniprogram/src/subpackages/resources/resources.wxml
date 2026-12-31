@@ -27,21 +27,22 @@
             <view class="sheet-grip"/>
             <view class="between"><text class="title">{{msg['common.filters']}}</text><text class="link" data-action="toggleFilters" bindtap="act">{{msg['common.cancel']}}</text></view>
             <text class="strong">{{msg['browse.sort']}}</text>
-            <t-radio-group value="{{form.sort}}" options="{{model.sorts}}" data-field="sort" data-action="filter" bind:change="change"/>
+            <t-radio-group value="{{form.sort}}" options="{{model.sorts}}" data-field="sort" data-action="filter" disabled="{{busy}}" bind:change="change"/>
             <text class="strong">{{msg['resources.category']}}</text>
-            <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change" data-action="category"/>
+            <t-radio-group value="{{form.category}}" options="{{model.categories}}" data-field="category" disabled="{{busy}}" bind:change="change" data-action="category"/>
             <block wx:if="{{model.fields.length>1}}">
               <text class="strong">{{msg['common.filters']}}</text>
-              <t-radio-group value="{{form.field}}" options="{{model.fields}}" data-field="field" data-action="field" bind:change="change"/>
-              <t-radio-group wx:if="{{model.choices.length}}" value="{{form.value}}" options="{{model.choices}}" data-field="value" data-action="filter" bind:change="change"/>
-              <t-input layout="vertical" wx:elif="{{model.activeField}}" label="{{model.activeField}}" maxlength="200" value="{{form.value}}" data-field="value" bind:change="change"/>
+              <t-radio-group value="{{form.field}}" options="{{model.fields}}" data-field="field" data-action="field" disabled="{{busy}}" bind:change="change"/>
+              <t-radio-group wx:if="{{model.choices.length}}" value="{{form.value}}" options="{{model.choices}}" data-field="value" data-action="filter" disabled="{{busy}}" bind:change="change"/>
+              <t-input layout="vertical" wx:elif="{{model.activeField}}" label="{{model.activeField}}" maxlength="200" value="{{form.value}}" data-field="value" disabled="{{busy}}" bind:change="change"/>
             </block>
-            <t-input layout="vertical" label="{{msg['academic.course']}}" value="{{form.courseQuery}}" data-field="courseQuery" bind:change="change"/>
+            <t-input layout="vertical" label="{{msg['academic.course']}}" value="{{form.courseQuery}}" maxlength="128" data-field="courseQuery" disabled="{{busy}}" bind:change="change"/>
             <t-button size="small" data-action="search" bind:tap="act">{{msg['browse.searchCourses']}}</t-button>
-            <t-radio-group options="{{model.courses}}" value="{{form.course}}" data-field="course" data-action="course" bind:change="change"/>
+          <t-button wx:if="{{model.moreCourses}}" size="small" data-action="moreCourses" bind:tap="act">{{msg['common.loadMore']}}</t-button>
+            <t-radio-group options="{{model.courses}}" value="{{form.course}}" data-field="course" data-action="course" disabled="{{busy}}" bind:change="change"/>
             <block wx:if="{{form.course}}">
               <text class="strong">{{msg['resources.directory']}}</text>
-              <t-radio-group options="{{model.directories}}" value="{{form.directory}}" data-field="directory" data-action="filter" bind:change="change"/>
+              <t-radio-group options="{{model.directories}}" value="{{form.directory}}" data-field="directory" data-action="filter" disabled="{{busy}}" bind:change="change"/>
             </block>
             <view class="between">
               <text class="link" data-action="clear" bindtap="act">{{msg['common.clearFilters']}}</text>
@@ -76,7 +77,7 @@
         <text wx:if="{{model.mine && item.version.decision_reason}}">{{item.version.decision_reason}}</text>
         <view class="line" wx:for="{{item.version.files}}" wx:for-item="file" wx:key="id">
           <text class="grow">{{file.display_name}} · <text class="numbers">{{file.size}}</text></text>
-          <t-switch wx:if="{{model.selecting && item.canDownload && !item.locked}}" aria-label="{{file.display_name}}" data-field="{{file.id}}" data-action="selection" value="{{flags[file.id]}}" bind:change="change"/>
+          <t-switch wx:if="{{model.selecting && item.canDownload && !item.locked}}" aria-label="{{file.display_name}}" data-field="{{file.id}}" data-action="selection" value="{{flags[file.id]}}" disabled="{{busy}}" bind:change="change"/>
         </view>
         <view class="row">
           <t-button data-route="resource" bind:tap="link" size="small" variant="outline" data-code="{{item.short_code}}" data-school="{{item.school}}" data-mine="{{model.mine?'1':'0'}}">{{msg['browse.viewDetails']}}</t-button>
@@ -90,7 +91,7 @@
           </block>
         </view>
         <block wx:if="{{model.mine && form.appeal===item.id}}">
-          <t-textarea maxlength="500" placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change"/>
+          <t-textarea maxlength="500" placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" disabled="{{busy}}" bind:change="change"/>
           <view class="row">
             <t-button size="small" data-action="reason" bind:tap="act">{{msg['common.cancel']}}</t-button>
             <t-button size="small" data-action="appeal" data-id="{{item.id}}" disabled="{{busy || !form.reason}}" bind:tap="act">{{msg['common.submit']}}</t-button>

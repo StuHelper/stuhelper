@@ -14,6 +14,30 @@ const download = '/api/v1/resources/code/files/one/download';
 const header = 'x-stuhelper-delivery-purpose';
 
 void main() {
+  test('E09-008 Android save consumer opens after unlink and receives all bytes once', () async {
+    final data = Uint8List(140000)..last = 9;
+    final action = UserExport(authorizeSave: () async => true);
+    late TemporaryFiles files;
+    files = TemporaryFiles(
+      saveStream: (name, mime, stream) async {
+        expect(action.inSystemPicker, isTrue);
+        expect(files.pending, 0);
+        await files.clear();
+        final bytes = await stream.expand((chunk) => chunk).toList();
+        expect(bytes, data);
+        expect(name, 'document.pdf');
+      },
+    );
+    await files.open(
+      Stream.value(data),
+      'application/pdf',
+      purpose: DeliveryPurpose.explicitExport,
+      userAction: action,
+    );
+    expect(action.available, isFalse);
+    expect(files.pending, 0);
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
     'ambiguous and memory-only deliveries never create an export file',

@@ -1,5 +1,6 @@
 {
   "usingComponents": {
+    "t-input": "tdesign-miniprogram/input/input",
     "t-button": "tdesign-miniprogram/button/button",
     "t-dialog": "tdesign-miniprogram/dialog/dialog",
     "t-form": "tdesign-miniprogram/form/form",

@@ -24,10 +24,10 @@
           <t-button wx:if="{{model.searching}}" size="small" data-action="resetSearch" bind:tap="act">{{msg['wiki.directory']}}</t-button>
         </view>
         <text class="muted">{{msg['wiki.section']}}</text>
-        <t-radio-group class="choices" value="{{form.section}}" options="{{model.sections}}" data-field="section" bind:change="change" data-action="browse"/>
+        <t-radio-group class="choices" value="{{form.section}}" options="{{model.sections}}" data-field="section" disabled="{{busy}}" bind:change="change" data-action="browse"/>
         <block wx:if="{{model.campuses.length > 1}}">
           <text class="muted">{{msg['catalog.campus']}}</text>
-          <t-radio-group class="choices" value="{{form.campus}}" options="{{model.campuses}}" data-field="campus" bind:change="change" data-action="browse"/>
+          <t-radio-group class="choices" value="{{form.campus}}" options="{{model.campuses}}" data-field="campus" disabled="{{busy}}" bind:change="change" data-action="browse"/>
         </block>
       </view>
       <view class="card" wx:if="{{!model.searching && model.rows.length}}">

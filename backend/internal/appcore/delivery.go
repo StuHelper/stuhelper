@@ -69,3 +69,13 @@ func SetDeliveryPurpose(ctx huma.Context, limits ...DeliveryPurpose) DeliveryPur
 	ctx.SetHeader(DeliveryHeader, string(purpose))
 	return purpose
 }
+
+// MediaOperation exposes the contract helper through the public DeliveryPurpose alias.
+func (p DeliveryPurpose) MediaOperation(op huma.Operation) huma.Operation {
+	return MediaOperation(op, p)
+}
+
+// SetDeliveryPurpose caps the runtime response at this purpose and the route declaration.
+func (p DeliveryPurpose) SetDeliveryPurpose(ctx huma.Context) DeliveryPurpose {
+	return SetDeliveryPurpose(ctx, p)
+}

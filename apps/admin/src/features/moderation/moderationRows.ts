@@ -18,6 +18,7 @@ export function useModerationRows(mode: 'queue' | 'content') {
   const adapter = useDirectModeration()
   const selection = useFilter(queue ? undefined : adapter.module)
   const scope = computed(() => ({
+    allSchools: queue && selection.value.school === '*',
     school: selection.value.school === '*' ? '' : selection.value.school,
     campus: selection.value.campus === '*' ? undefined : selection.value.campus,
     group_id: queue && selection.value.module === 'wiki' && selection.value.group_id.startsWith('wiki.')

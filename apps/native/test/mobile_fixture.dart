@@ -150,6 +150,8 @@ class MobileFixture {
     },
   };
 
+  FutureOr<ResponseBody> dispatch(RequestOptions o) => handle(o);
+
   ResponseBody handle(RequestOptions o) {
     calls.add(o);
     final p = o.uri.path;
@@ -572,7 +574,7 @@ class MobileFixture {
             vault: vault,
             picker: picker,
             schoolStore: store,
-            adapter: Transport(handle),
+            adapter: Transport(dispatch),
             browser: browser,
             receiver: browser,
           ),

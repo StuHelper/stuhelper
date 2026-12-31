@@ -1,5 +1,4 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<import src="./inline.wxml"/>
 <view style="direction: {{dir}};" class="sh-page {{theme}} {{dir}}">
   <sh-navbar heading="{{model.code ? heading : msg['wiki.new']}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
@@ -17,6 +16,10 @@
       <text>{{msg['wiki.' + model.mode]}} · {{msg['wiki.' + model.protection]}}</text>
     </view>
     <include src="./proposal.wxml"/>
+    <view wx:if="{{model.draft && model.editable && !model.reviewAllowed}}" class="card">
+      <text>{{msg['academic.editor.draftSaved']}} · {{msg['wiki.review']}} · {{msg['notFound.disabled']}}</text>
+      <t-button size="small" variant="outline" data-route="wikiWorkspace" bind:tap="link">{{msg['wiki.mine']}}</t-button>
+    </view>
     <text wx:if="{{!model.editable && !busy && !error}}" class="muted">{{msg['wiki.read_only']}}</text>
     <block wx:if="{{model.editable}}">
       <view wx:if="{{!model.code}}" class="card">
@@ -29,7 +32,7 @@
           <t-button size="small" variant="outline" data-action="chooseParent" bind:tap="act">{{model.parentName || msg['common.notSpecified']}}</t-button>
         </view>
         <block wx:if="{{model.choosingParent}}">
-          <t-search left-icon="" value="{{form.parentQuery}}" placeholder="{{msg['wiki.search']}}" data-field="parentQuery" data-action="filterParent" bind:change="change"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
+          <t-search left-icon="" value="{{form.parentQuery}}" placeholder="{{msg['wiki.search']}}" data-field="parentQuery" data-action="filterParent" disabled="{{busy}}" bind:change="change"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
           <view class="row">
             <t-button size="small" data-action="setParent" data-id="" bind:tap="act">{{msg['common.notSpecified']}}</t-button>
             <t-button size="small" data-action="closeParent" bind:tap="act">{{msg['common.cancel']}}</t-button>

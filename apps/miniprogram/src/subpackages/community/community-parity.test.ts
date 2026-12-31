@@ -274,6 +274,39 @@ it('discards an invite returned after the page leaves and clears prior codes on 
   expect(JSON.stringify(model())).not.toContain('late')
 })
 
+it('shows the persisted bookmark on load and fills it immediately after saving', async () => {
+  let saved = false
+  const { page, model, requests } = await mount('post', ({ path }) => {
+    if (path.endsWith('/favorites/targets/set')) saved = true
+    if (path.endsWith('/favorites/items'))
+      return [200, { items: saved ? [{ target_kind: 'post', target_id: post.id }] : [] }]
+    return [200, path.endsWith(code) ? post : path.endsWith('/meta') ? meta : { items: [] }]
+  })
+  expect(model().favorited).toBe(false)
+  await page.perform('favorite')
+  expect(model().favorited).toBe(true)
+  await page.perform('load')
+  expect(model().favorited).toBe(true)
+  await page.perform('favorite')
+  expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(1)
+  expect(wx.navigateTo).toHaveBeenCalledWith(expect.objectContaining({ url: expect.stringContaining('target_id=p') }))
+  page.onUnload()
+})
+
+it('counts post title characters live using the same limit as submission', async () => {
+  const { page, model, fill, requests } = await mount('publish', ({ method }) =>
+    [200, method === 'GET' ? meta : receipt], { school: 'west' })
+  const target = { id: '', dataset: { field: 'title' }, offsetTop: 0, offsetLeft: 0 }
+  fill({ body: 'Text' })
+  for (const size of [121, 120]) {
+    page.change({ type: 'change', timeStamp: 0, target, currentTarget: target, detail: { value: '𠮷'.repeat(size) } })
+    expect(model().titleLength).toBe(size)
+    await page.perform('submit')
+    expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(size === 120 ? 1 : 0)
+  }
+  page.onUnload()
+})
+
 it('paginates only the viewer’s moderated comments, allows appeals, and refuses nested replies', async () => {
   const { page, model, fill, requests } = await mount('post', ({ path, method, query }) => {
     if (method !== 'GET') return [200, receipt]
@@ -789,6 +822,153 @@ it('bounds an owner-only lookup even if every page gives a new cursor', async ()
   let count = 0
   const { page, requests } = await mount('post', () => [200, { items: [], next_cursor: String(++count) }],
     { school: 'west', code, mine: '1' })
-  expect(requests.filter((r) => r.path === '/me/posts')).toHaveLength(10)
+  expect(requests.filter((r) => r.path === '/me/posts')).toHaveLength(1)
+  page.onUnload()
+})
+
+it('E07-012 I02-006 keeps a post report bound to its endpoint after a like', async () => {
+  const { page, requests, fill } = await mount('post', ({ path }) => {
+    if (path.endsWith('/meta')) return [200, meta]
+    if (path.endsWith('comments')) return [200, { items: [] }]
+    return [200, { ...post, mine: false, liked: false, like_count: 0 }]
+  })
+  await page.perform('flag')
+  fill({ reason: 'Example', category: 'other' })
+  await page.perform('like')
+  await page.perform('report')
+  expect(requests.at(-1)?.path).toBe('/community/posts/' + code + '/requests')
+  page.onUnload()
+})
+it('H-07 H-24 allows archived group owner to leave and forces invite_only on members_only groups', async () => {
+  const { page: archived, model: archivedModel, requests: leaveReqs } = await mount('group', ({ method, path }) => {
+    if (method === 'POST' && path.endsWith('/leave')) return [200, { state: 'archived' }]
+    if (path.endsWith(code)) return [200, { ...group, state: 'archived', member_count: 5 }]
+    return [200, { items: [] }]
+  })
+  expect(archivedModel().transferFirst).toBe(false)
+  await archived.perform('leave')
+  expect(leaveReqs.some((r) => r.path.endsWith('/leave'))).toBe(true)
+  archived.onUnload()
+  vi.resetModules()
+
+  const { page, fill, requests } = await mount('group', ({ method, path }) => {
+    if (method === 'PATCH') return [200, {}]
+    if (path.endsWith(code)) return [200, { ...group, visibility: 'school', join_mode: 'approval' }]
+    return [200, { items: [] }]
+  })
+  await page.perform('edit')
+  fill({ visibility: 'members_only' })
+  await page.perform('visibility')
+  expect(page.context?.form.mode).toBe('invite_only')
+  await page.perform('update')
+  expect(requests.find((r) => r.method === 'PATCH')?.body).toMatchObject({
+    visibility: 'members_only',
+    join_mode: 'invite_only',
+  })
+  page.onUnload()
+})
+it('E07-014 E07-018 hides retry on failed group creation and keeps creation fields', async () => {
+  const { page, model, fill, state } = await mount('groups', ({ method }) =>
+    method === 'GET' ? [200, { items: [group], next_cursor: 'next' }] : [500, { code: 'internal' }])
+  expect(model().more).toBe(true)
+  await page.perform('create')
+  fill({ name: 'Demo group', description: 'Local' })
+  await page.perform('submit')
+  expect(state.error).toBeTruthy()
+  expect(state.canRetry).toBe(false)
+  expect(model()).toMatchObject({ more: false, create: true })
+  expect(page.context?.form.description).toBe('Local')
+  page.onUnload()
+})
+it('E07-020 restores composer input on foreground but purges it on denial', async () => {
+  const { page, fill, clearViews } = await mount('publish', () => [200, meta], { school: 'west' })
+  const { session } = await import('../../runtime/session')
+  fill({ title: 'Draft', body: 'Original text' })
+  page.onHide()
+  clearViews('background')
+  expect(page.context).toBeUndefined()
+  session.foreground = true
+  page.onShow()
+  await vi.waitFor(() => expect(page.context?.form.body).toBe('Original text'))
+  clearViews('forbidden')
+  expect(page.draft).toBeUndefined()
+  expect(page.context).toBeUndefined()
+  page.onUnload()
+})
+it('E06-001 I02-007 switches to groups after a metadata failure', async () => {
+  const { page, state } = await mount('feed', ({ path }) =>
+    path.endsWith('/meta') ? [500, { code: 'internal' }] : [200, { items: [group] }])
+  expect(state.loadState).toBe('error')
+  await page.perform('filter', { section: 'groups' })
+  expect(state).toMatchObject({ ready: true, error: '', model: { items: [{ id: 'g' }] } })
+  page.onUnload()
+})
+it('E07-015 can open an owner post on a valid page beyond ten', async () => {
+  let count = 0
+  const { page, model } = await mount('post', ({ path }) => {
+    if (path === '/me/posts') return [200, ++count === 11 ? { items: [post] }
+      : { items: [{ ...post, short_code: '2222222222' }], next_cursor: String(count) }]
+    return [200, path.endsWith('/meta') ? meta : { items: [] }]
+  }, { school: 'west', mine: '1', code })
+  expect(model().post).toMatchObject({ short_code: code })
+  page.onUnload()
+})
+it('E06-018 sends only changed rows and leaves the rest of the feed in the view', async () => {
+  const items = Array.from({ length: 20 }, (_, i) => ({ ...post, id: String(i), like_count: 2, liked: false }))
+  const { page } = await mount('feed', ({ path }) => [200, path.endsWith('/meta') ? meta : path.endsWith('/posts') ? { items } : { items: [] }])
+  const render = vi.spyOn(page, 'setData')
+  await page.perform('like', { id: '10' })
+  const patches = render.mock.calls.map(([patch]) => patch)
+  expect(patches.some((patch) => Object.hasOwn(patch, 'model.items[10]'))).toBe(true)
+  expect(patches.some((patch) => 'model' in patch || 'model.items' in patch)).toBe(false)
+  page.onUnload()
+})
+it('E12-016 filters own posts independently of linked targets and never shows another author', async () => {
+  const { page, model, fill, requests } = await mount('feed', ({ path }) => {
+    if (path.endsWith('/meta')) return [200, meta]
+    return [200, { items: path === '/me/posts' ? [post, { ...post, id: 'other', mine: false }] : [] }]
+  }, { school: 'west', mine: '1' })
+  await page.perform('filters')
+  await page.perform('zone', { value: 'square' })
+  await page.perform('mineChannel', { value: 'market' })
+  fill({ q: 'Book', targetQuery: 'separate' })
+  await page.perform('applyFilters')
+  const own = requests.filter((r) => r.path === '/me/posts')
+  expect(own).toHaveLength(2)
+  expect(Object.fromEntries(own[1].query)).toEqual({ q: 'Book', zone: 'square', channel: 'market' })
+  expect(model().items).toMatchObject([{ id: 'p' }])
+  page.onUnload()
+})
+
+it('E06-017 E06-025 releases an offscreen cover, reloads it on return and disconnects on hide', async () => {
+  const item = { ...post, images: [{ media_asset_id: 'aa', mime_type: 'image/png', size_bytes: png().byteLength }] }
+  const { page, canvas, drawImage } = await mount('feed', ({ path }) => {
+    if (path.endsWith('/meta')) return [200, meta]
+    if (path.endsWith('/images/aa')) return [200, png()]
+    return [200, { items: path.endsWith('/posts') ? [item] : [] }]
+  })
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalled())
+  let visibility: (entry: { dataset: { photoId: string }; intersectionRatio: number }) => void
+  const observer = {
+    relativeToViewport: () => observer,
+    observe(_selector: string, callback: typeof visibility) { visibility = callback },
+    disconnect: vi.fn(),
+  }
+  page.createIntersectionObserver = () => observer as unknown as WechatMiniprogram.IntersectionObserver
+  await page.perform('load')
+  await vi.waitFor(() => expect(visibility).toBeTypeOf('function'))
+  drawImage.mockClear()
+  const show = (intersectionRatio: number) => visibility({ dataset: { photoId: item.id }, intersectionRatio })
+  show(1)
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalledTimes(1))
+  show(0)
+  expect(canvas.width).toBe(0)
+  show(1)
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalledTimes(2))
+  await page.perform('retryCover', { id: item.id })
+  await vi.waitFor(() => expect(drawImage).toHaveBeenCalledTimes(3))
+  page.onHide()
+  expect(observer.disconnect).toHaveBeenCalled()
+  expect(canvas.width).toBe(0)
   page.onUnload()
 })

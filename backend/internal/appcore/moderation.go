@@ -37,7 +37,10 @@ type ModerationHandler interface {
 }
 
 // Each registration has a stable identity, even for non-comparable handler values.
-type registeredHandler struct{ ModerationHandler }
+type registeredHandler struct {
+	ModerationHandler
+	order int
+}
 
 func (a *API) RegisterModeration(h ModerationHandler) error {
 	if strings.TrimSpace(h.Module()) == "" || len(h.ContentKinds()) == 0 {
@@ -47,7 +50,13 @@ func (a *API) RegisterModeration(h ModerationHandler) error {
 	if len(specs) != len(h.ContentKinds()) {
 		return fmt.Errorf("missing moderation specs")
 	}
-	handler := &registeredHandler{h}
+	// When assembled by Builder, registration traverses the very same list as
+	// closure and catalog hooks. Standalone handlers have no cleanup hooks.
+	order := 0
+	if len(a.extensions) > 0 {
+		order = len(a.handlers) + 1
+	}
+	handler := &registeredHandler{ModerationHandler: h, order: order}
 	for _, spec := range specs {
 		kind := spec.Kind
 		if spec.Module != h.Module() || !slices.Contains(h.ContentKinds(), kind) || len(spec.Actions) == 0 {
@@ -60,6 +69,9 @@ func (a *API) RegisterModeration(h ModerationHandler) error {
 		}
 		if strings.TrimSpace(kind) == "" || a.handlers[kind] != nil {
 			return fmt.Errorf("duplicate or empty moderation content kind %q", kind)
+		}
+		if spec.BatchActions == nil {
+			spec.BatchActions = []string{}
 		}
 		a.handlers[kind] = handler
 		a.specs[kind] = spec
@@ -327,6 +339,7 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 	// Re-resolve every resource even on replay. The idempotency table grants no access.
 	opts.Authorize = func(tx pgx.Tx) error {
 		ids := make([]string, len(refs))
+		changed := make(map[[3]string]bool)
 		for i, ref := range refs {
 			t, e := a.authorizedTask(ctx, tx, ref.ID, filter, s)
 			if e != nil {
@@ -337,6 +350,15 @@ func (a *API) decide(ctx context.Context, key string, filter Scope, refs []taskR
 			if batch {
 				if i > 0 && (t.Module == "wiki") != (tasks[0].Module == "wiki") {
 					return Invalid()
+				}
+				// Rejecting a report leaves its target unchanged. Other report
+				// decisions can supersede the remaining reports for this target.
+				if strings.HasSuffix(t.ContentKind, "_report") && d.Action != "reject" {
+					target := [3]string{t.Module, t.ContentKind, t.TargetID}
+					if changed[target] {
+						return Invalid()
+					}
+					changed[target] = true
 				}
 				actions = spec.BatchActions
 			}
@@ -414,11 +436,14 @@ func moderationLockRank(module string) int {
 }
 
 func (a *API) LockTargets(ctx context.Context, tx pgx.Tx, tasks []moderation.Task) error {
-	// Lock identity.users ("profiles") and catalog rows ("teacher_homepage") before
-	// content modules to match LockUserInTx, FinalizeExpiredClosures, and catalog
-	// move/merge lock order, then order remaining modules by ContentKind.
+	// Use the composition order for every content hook. Only standalone
+	// registrations need the fallback ordering below.
 	ordered := slices.Clone(tasks)
 	slices.SortFunc(ordered, func(x, y moderation.Task) int {
+		hx, hy := a.handlers[x.ContentKind], a.handlers[y.ContentKind]
+		if hx != nil && hy != nil && hx.order != hy.order {
+			return cmp.Compare(hx.order, hy.order)
+		}
 		xm, ym := x.Module, y.Module
 		if h := a.handlers[x.ContentKind]; h != nil {
 			xm = h.Module()
@@ -461,7 +486,7 @@ func CheckDirectModeration(ctx context.Context, tx pgx.Tx, module, target string
 		return err
 	}
 	if conflict {
-		return Forbidden()
+		return RecusalRequired()
 	}
 	return nil
 }
@@ -477,10 +502,10 @@ func (a *API) CompleteDecision(ctx context.Context, tx pgx.Tx, t moderation.Task
 		}
 	}
 	if t.AppealDecisionID != "" && (t.OriginalActor == "" || t.OriginalActor == s.ID) {
-		return DecisionReceipt{}, Forbidden()
+		return DecisionReceipt{}, RecusalRequired()
 	}
 	if t.Module == "profiles" && s.ID == t.TargetID && moderation.Favorable(t.ContentKind, d.Action) {
-		return DecisionReceipt{}, Forbidden()
+		return DecisionReceipt{}, RecusalRequired()
 	}
 	if t.Module == "teacher_homepage" && (t.ContentKind == "teacher_homepage_complaint" || moderation.Favorable(t.ContentKind, d.Action)) {
 		teacher, err := a.VerifiedTeacher(ctx, tx, s.ID, t.SchoolID)
@@ -488,7 +513,7 @@ func (a *API) CompleteDecision(ctx context.Context, tx pgx.Tx, t moderation.Task
 			return DecisionReceipt{}, err
 		}
 		if teacher.Verified && slices.ContainsFunc(teacher.TeacherIDs, func(id string) bool { return strings.EqualFold(id, t.TargetID) }) {
-			return DecisionReceipt{}, Forbidden()
+			return DecisionReceipt{}, RecusalRequired()
 		}
 	}
 	targetRev, targetState, err := a.handlers[t.ContentKind].ApplyDecision(ctx, tx, t, d)

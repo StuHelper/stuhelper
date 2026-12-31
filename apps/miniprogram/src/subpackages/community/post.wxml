@@ -44,18 +44,19 @@
       </view>
       <view class="row" wx:if="{{!closing}}">
         <view wx:if="{{model.active}}" class="inline-meta"><t-button data-action="like" bind:tap="act" size="small" theme="{{model.post.liked?'primary':'default'}}">{{msg['community.like']}}</t-button><text class="numbers">{{model.post.like_count}}</text></view>
-        <t-button wx:if="{{model.active && caps.favorites}}" data-action="favorite" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="bookmark" size="{{16}}"/>{{msg['favorites.add']}}</view></t-button>
+        <t-button wx:if="{{model.active && caps.favorites}}" data-action="favorite" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="bookmark" filled="{{model.favorited}}" size="{{16}}"/>{{model.favorited ? msg['mp.favorited'] : msg['favorites.add']}}</view></t-button>
         <t-button wx:if="{{model.requestKind}}" data-action="flag" bind:tap="act" size="small">{{msg['resources.'+model.requestKind]}}</t-button>
       </view>
     </view>
     <block wx:if="{{ready && model.active}}">
       <text id="comments" class="title">{{msg['community.comments']}} · {{model.post.comment_count}}</text>
+      <text class="muted" wx:if="{{!busy && !error && !model.items.length && !model.more}}">{{msg['common.empty']}}</text>
       <view class="card" wx:if="{{model.canReply}}" id="reply">
         <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
           <text wx:if="{{model.pending}}" class="muted">{{msg['community.pendingHint']}}</text>
           <t-button data-action="target" bind:tap="act" size="small" wx:if="{{form.parent}}">{{msg['academic.replies.cancelTarget']}}</t-button>
-          <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" bind:change="change" maxlength="4000" autosize/>
-          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allowAnonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+          <t-textarea placeholder="{{model.replyPlaceholder}}" value="{{form.body}}" data-field="body" disabled="{{busy}}" bind:change="change" maxlength="4000" autosize/>
+          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allowAnonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" disabled="{{busy}}" bind:change="change"/></t-cell>
           <t-button data-action="reply" bind:tap="act" size="small" theme="primary" disabled="{{busy || !form.body}}">{{msg['academic.review.reply']}}</t-button>
         </t-form>
       </view>
@@ -89,8 +90,8 @@
     </block>
     <view class="card" id="request" wx:if="{{ready && model.flag}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-        <t-radio-group wx:if="{{!model.appealing}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-        <t-textarea placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" maxlength="500" autosize/>
+        <t-radio-group wx:if="{{!model.appealing}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" disabled="{{busy}}" bind:change="change"/>
+        <t-textarea placeholder="{{msg['resources.reason']}}" value="{{form.reason}}" data-field="reason" disabled="{{busy}}" bind:change="change" maxlength="500" autosize/>
         <view class="row">
           <t-button data-action="report" bind:tap="act" size="small" theme="danger">{{msg[model.appealing?'resources.appeal':'resources.report']}}</t-button>
           <t-button data-action="cancel" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>

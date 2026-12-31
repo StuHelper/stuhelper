@@ -20,7 +20,7 @@
         </view>
       </view>
       <view class="card">
-        <t-input maxlength="128" value="{{form.q}}" placeholder="{{msg['browse.searchCourseHint']}}" data-field="q" bind:change="change"/>
+        <t-input maxlength="128" value="{{form.q}}" placeholder="{{msg['browse.searchCourseHint']}}" data-field="q" disabled="{{busy}}" bind:change="change"/>
         <t-button size="small" data-action="search" theme="primary" bind:tap="act" disabled="{{busy}}">{{msg['browse.searchCourses']}}</t-button>
         <scroll-view wx:if="{{model.departments.length}}" class="strip" scroll-x aria-label="{{msg['academic.directory.college']}}">
           <view class="strip-row">

@@ -128,4 +128,8 @@ function scrollToHeading(hash: string) {
 .toc { padding-block-end: 1rem; border-block-end: 1px solid var(--separator); }
 .toc a { color: var(--label-2); }
 .toc .active { color: var(--accent); font-weight: 600; }
+@media (min-width: 1200px) {
+  article:has(.toc) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(12rem, 22%); align-items: start; }
+  .toc { grid-column: 2; grid-row: 1; position: sticky; inset-block-start: calc(var(--nav-height) + 1rem); max-block-size: calc(100dvh - var(--nav-height) - 2rem); overflow-y: auto; }
+}
 </style>

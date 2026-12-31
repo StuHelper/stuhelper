@@ -79,7 +79,7 @@ class _ComposerState extends State<_Composer> {
   final write = CommunityWrite();
   late final session = context.session;
   late final generation = session.sensitive.value;
-  late final p = widget.post;
+  late CommunityPostObject? p = widget.post;
   late String title = p?.title ?? '',
       body = p?.body ?? '',
       tags = p?.tags.join(', ') ?? '',
@@ -101,6 +101,7 @@ class _ComposerState extends State<_Composer> {
       image.mediaAssetId: image.mimeType,
   };
   bool dirty = false, sending = false, conflict = false;
+  String? invalidFields;
   PreviewCancellation? upload;
   double progress = 0;
   bool get current =>
@@ -117,6 +118,7 @@ class _ComposerState extends State<_Composer> {
 
   void changed(VoidCallback edit) => setState(() {
     dirty = true;
+    invalidFields = null;
     edit();
   });
 
@@ -128,7 +130,10 @@ class _ComposerState extends State<_Composer> {
       progress = 0;
     });
     try {
-      final file = await session.picker.pick(image: true);
+      final file = await session.runSystemPicker(
+        () => session.picker.pick(image: true),
+        cancel: token.cancelToken,
+      );
       if (!mounted || !current || file == null || !token.active) return;
       if (file.size <= 0 || file.size > 10 * 1024 * 1024) {
         context.toast('error.payload_too_large');
@@ -167,29 +172,53 @@ class _ComposerState extends State<_Composer> {
       return;
     }
     final aid = zone == 'mutual_aid';
-    if (title.trim().isEmpty ||
-        title.runes.length > 120 ||
-        body.trim().isEmpty ||
-        body.runes.length > 8000 ||
-        anonymous && !widget.meta.allowAnonymous ||
-        link.id.isEmpty != link.kind.isEmpty ||
-        link.kind.isNotEmpty &&
-            !_kinds(context, widget.meta, zone).contains(link.kind) ||
-        !_channels(context, widget.meta, zone).containsKey(channel) ||
-        (aid && [location, time, contact].any((v) => v.runes.length > 200))) {
-      throw const FormatException();
+    List<String>? parsedTags;
+    try {
+      parsedTags = parseTags(tags, max: 4, length: 64);
+    } on FormatException {
+      // Include the tag limit in the same field-level validation summary.
+    }
+    final invalid = [
+      if (title.trim().isEmpty || title.runes.length > 120)
+        context.tr('academic.editor.title'),
+      if (body.trim().isEmpty || body.runes.length > 8000)
+        context.tr('community.body'),
+      if (anonymous && !widget.meta.allowAnonymous)
+        context.tr('community.anonymous'),
+      if (link.id.isEmpty != link.kind.isEmpty ||
+          link.kind.isNotEmpty &&
+              !_kinds(context, widget.meta, zone).contains(link.kind))
+        context.tr('community.link'),
+      if (!_channels(context, widget.meta, zone).containsKey(channel))
+        context.tr('community.channel'),
+      if (aid && location.runes.length > 200) context.tr('community.location'),
+      if (aid && time.runes.length > 200) context.tr('community.time'),
+      if (aid && contact.runes.length > 200) context.tr('community.contact'),
+      if (parsedTags == null) context.tr('tags.hint', {'max': 4}),
+    ];
+    if (invalid.isNotEmpty) {
+      setState(
+        () => invalidFields = context.tr('academic.editor.missing', {
+          'items': invalid.join(' · '),
+        }),
+      );
+      return;
     }
     final fields = EditPost(
       expectedRevision: p?.revision ?? 0,
       title: title,
       body: body,
       anonymous: anonymous,
-      tags: parseTags(tags, max: 4, length: 64),
+      tags: parsedTags!,
       linkedKind: link.kind,
       linkedId: link.id.isEmpty ? null : link.id,
       mediaAssetIds: files.keys.toList(),
       mutualAid: aid
-          ? MutualAid(location: location, timeHint: time, contactHint: contact)
+          ? MutualAidInput(
+              location: location,
+              timeHint: time,
+              contactHint: contact,
+            )
           : null,
     );
     final api = session.api;
@@ -375,21 +404,30 @@ class _ComposerState extends State<_Composer> {
             ),
           ],
           Run(
-            '${c.tr('community.image')} · ${files.length} / 9',
+            '${c.tr('community.image')} · \u2066${files.length} / 9\u2069',
             upload == null && files.length < 9 ? add : null,
           ),
-          if (conflict)
+          if (conflict) ...[
+            Text(
+              c.tr('error.conflict'),
+              style: TextStyle(color: c.tokens.danger),
+            ),
             Run(c.tr('common.refresh'), () async {
               if (await confirm(c, 'common.leaveUnsaved') && mounted) {
                 widget.reload();
               }
-            })
-          else
+            }),
+          ] else ...[
+            if (invalidFields == null)
+              ShDraftStatus(dirty: dirty, busy: sending || upload != null),
+            if (invalidFields != null)
+              Text(invalidFields!, style: TextStyle(color: c.tokens.danger)),
             Run(
               c.tr('common.submit'),
-              upload == null ? submit : null,
+              upload == null && !sending ? submit : null,
               filled: true,
             ),
+          ],
           TextButton(onPressed: close, child: Text(c.tr('common.cancel'))),
         ]),
       ),

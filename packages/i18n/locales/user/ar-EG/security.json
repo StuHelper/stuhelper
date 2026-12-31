@@ -10,15 +10,17 @@
   "security.closure.title": "إغلاق الحساب",
   "security.closure.typeToConfirm": "اكتب «{phrase}» للمتابعة",
   "security.title": "الحساب والأمان",
-  "devices.title": "الأجهزة والجلسات النشطة",
+  "devices.title": "الأجهزة المسجّل دخولك عليها",
   "devices.current": "هذا الجهاز",
-  "devices.revoke": "تسجيل الخروج",
+  "devices.revoke": "إنهاء هذه الجلسة",
   "devices.others": "تسجيل الخروج من جميع الأجهزة الأخرى",
-  "devices.confirmOne": "هل تريد تسجيل الخروج من هذا الجهاز؟",
-  "devices.confirmOthers": "هل تريد تسجيل الخروج من جميع الأجهزة الأخرى؟",
+  "devices.confirmOne": "هل تريد إنهاء هذه الجلسة على الجهاز؟",
+  "devices.confirmOthers": "هل تريد إنهاء كل الجلسات عدا الجلسة الحالية؟",
   "devices.bind": "إنشاء رمز ربط WeChat",
-  "devices.hint": "أدخل الرمز في برنامج WeChat المصغّر الخاص بك خلال 60 ثانية. لا تشاركه مع أحد.",
+  "devices.hint": "أدخل الرمز في برنامج WeChat المصغّر الخاص بك خلال ٦٠ ثانية. لا تشاركه.",
   "devices.web": "المتصفح",
   "devices.native": "تطبيق الهاتف",
-  "devices.miniprogram": "برنامج WeChat المصغّر"
+  "devices.miniprogram": "برنامج WeChat المصغّر",
+  "security.closure.typeHint": "أدخل «{phrase}» من دون علامات الاقتباس.",
+  "security.closure.coolingDays": "فترة التراجع هي {days} يومًا، ويمكنك إلغاء الطلب في أي وقت من «الحساب والأمان» قبل سريانه."
 }

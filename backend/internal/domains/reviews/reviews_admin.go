@@ -191,7 +191,7 @@ func (h *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t appcore.Mode
 		return 0, "", contentError(err)
 	}
 	if subject.Uid == appcore.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
-		return 0, "", appcore.Forbidden()
+		return 0, "", appcore.RecusalRequired()
 	}
 	n, s, err := h.Handler.ApplyDecision(ctx, tx, t, d)
 	if err != nil {

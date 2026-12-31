@@ -6,7 +6,7 @@ import { oidcLoginUrl, useCapabilities } from '@stuhelper/vue-core'
 import CampusDirectory from './CampusDirectory.vue'
 import HomeShortcuts from './HomeShortcuts.vue'
 const { t } = useI18n()
-const { principal, oidc, returnTo, localAuth, signInOpen } = useAccess()
+const { principal, oidc, returnTo, localAuth, signInOptions, signInOpen } = useAccess()
 const { has } = useCapabilities()
 const introductions = [
   {
@@ -46,7 +46,7 @@ const introductions = [
       <h2 class="panel-title">{{ t('account.signInRequired') }}</h2>
       <p class="muted panel-text">{{ t('account.signInHint') }}</p>
       <a v-if="oidc" class="btn btn-primary" :href="oidcLoginUrl(returnTo)">{{ t('account.signIn') }}</a>
-      <button v-else-if="localAuth" class="btn btn-primary" @click="signInOpen = true">
+      <button v-else-if="localAuth || signInOptions.length" class="btn btn-primary" @click="signInOpen = true">
         {{ t('account.signIn') }}
       </button>
     </section>

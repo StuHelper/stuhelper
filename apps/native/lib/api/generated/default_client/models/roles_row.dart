@@ -11,6 +11,7 @@ class RolesRow {
     required this.id,
     required this.isSystem,
     required this.permissions,
+    required this.revision,
   });
 
   factory RolesRow.fromJson(Map<String, Object?> json) => _$RolesRowFromJson(json);
@@ -27,5 +28,27 @@ class RolesRow {
   @JsonKey(required: true)
   final List<String>? permissions;
 
+  @JsonKey(
+    required: true,
+    disallowNullValue: true,
+    fromJson: RolesRow._read_revision,
+    toJson: RolesRow._write_revision,
+  )
+  final int revision;
+
+  static int _read_revision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_revision(int value) => value;
+
   Map<String, Object?> toJson() => _$RolesRowToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

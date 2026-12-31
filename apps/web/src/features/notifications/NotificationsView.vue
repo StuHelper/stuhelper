@@ -60,7 +60,7 @@ const {
   isFetching,
   dataUpdatedAt,
   hasNextPage,
-  isFetchingNextPage,
+  isFetchNextPageError, isFetchingNextPage,
   fetchNextPage,
 } = useNotifications(() => ({ box: activeBox.value, unread_only: unreadOnly.value }))
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
@@ -217,6 +217,7 @@ function roleDetails({ params }: Notification) {
       :count="rows.length"
       :next="data?.pages.at(-1)?.next_cursor ?? ''"
       :appending="isFetchingNextPage"
+      :append-error="isFetchNextPageError"
       @more="fetchNextPage()"
       @retry="refetch()"
     >

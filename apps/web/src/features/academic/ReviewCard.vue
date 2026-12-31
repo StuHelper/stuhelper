@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AppSelect from '../../shared/ui/AppSelect.vue'
+import GradeInput from './GradeInput.vue'
+import RatingInput from './RatingInput.vue'
 import ReadingGateModal from '../legal/ReadingGateModal.vue'
 import QuickModeration from '../moderation/QuickModeration.vue'
 import FavoriteButton from '../favorites/FavoriteButton.vue'
@@ -20,6 +23,7 @@ import RatingBands from './RatingBands.vue'
 import ReviewVotes from './ReviewVotes.vue'
 import EnrollmentBadge from './EnrollmentBadge.vue'
 import { useReviewActions } from './reviewActions'
+import type { TeacherDisclosureField } from './reviewDraft'
 // The thread renders cards for its replies, so it is loaded on use to avoid an import cycle.
 const ReviewThread = defineAsyncComponent(() => import('./ReviewThread.vue'))
 
@@ -63,7 +67,7 @@ const {
   reasonCounter,
   reasonCounterId,
   category,
-  proposed,
+  proposed, title, grade, assessment, gradeIncomplete, ratings, signed,
   appendBody,
   success,
   locked,
@@ -111,6 +115,20 @@ const overflowing = useOverflow(bodyElement, {
 // Votes show as one number: agreements minus disagreements, which can be negative.
 const score = computed(() => props.review.upvotes - props.review.downvotes)
 const disputed = computed(() => props.review.folded)
+const disclosureKeys: Record<TeacherDisclosureField, string> = {
+  real_name: 'academic.editor.disclosureFields.real_name',
+  department: 'academic.editor.disclosureFields.department',
+  gender: 'academic.editor.disclosureFields.gender',
+  teacher: 'academic.editor.disclosureFields.teacher',
+  organization: 'academic.editor.disclosureFields.organization',
+}
+const teacherDisclosureHint = computed(() => {
+  if (!props.review.disclosures?.length) return ''
+  const fields = format.value.list(
+    props.review.disclosures.map((field) => t(disclosureKeys[field])),
+  )
+  return t('academic.editor.signedTeacherHint', { fields })
+})
 // In a list, replies are written in the card, opened only by its "reply" button.
 const composing = ref(false)
 </script>
@@ -296,7 +314,7 @@ const composing = ref(false)
           {{ t('academic.review.reply') }}
           <span v-if="review.reply_count">{{ format.number(review.reply_count) }}</span>
         </button>
-        <template v-if="review.mine && review.state === 'withdrawn'">
+        <template v-if="review.mine && review.state === 'withdrawn' && review.can_republish">
           <button class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('edit')">
             {{ t('academic.review.edit') }}
           </button>
@@ -319,7 +337,7 @@ const composing = ref(false)
           </button>
         </template>
         <button
-          v-else-if="review.mine && ['removed', 'hidden', 'flagged'].includes(review.state)"
+          v-else-if="review.mine && review.can_appeal"
           class="btn btn-sm"
           type="button"
           @click="openPanel('appeal')"
@@ -353,7 +371,7 @@ const composing = ref(false)
       <ReviewVotes v-if="published" :review="review" :score="score" :locked="locked" @vote="vote" />
     </footer>
 
-    <form v-if="panel" class="review-panel stack" @submit.prevent="submitTask">
+    <form v-if="panel" class="review-panel stack" @submit.prevent="submitTask()">
       <p class="small muted">
         {{
           panel === 'edit'
@@ -387,6 +405,29 @@ const composing = ref(false)
           {{ reasonCounter }}
         </bdi>
       </div>
+      <template v-if="panel === 'edit'">
+        <label v-if="review.kind !== 'reply'" class="field">
+          {{ t('academic.editor.title') }}
+          <input v-model="title" class="input" maxlength="200" required :disabled="locked" />
+        </label>
+        <template v-if="review.kind === 'course'">
+          <RatingInput v-model="ratings" :school-id="review.school_id" :disabled="locked" />
+          <GradeInput v-model="grade" v-model:incomplete="gradeIncomplete" :disabled="locked" />
+          <label class="field">
+            {{ t('academic.assessment.title') }}
+            <AppSelect v-model="assessment" class="select" :disabled="locked">
+              <option value="">{{ t('common.notSpecified') }}</option>
+              <option v-for="item in assessmentMethods" :key="item" :value="item">{{ t('academic.assessment.methods.' + item) }}</option>
+            </AppSelect>
+          </label>
+        </template>
+        <label v-if="!review.teacher_reply" class="check">
+          <input v-model="signed" type="checkbox" :disabled="locked" />{{ t('academic.editor.signed') }}
+        </label>
+        <p v-if="!review.teacher_reply && signed && teacherDisclosureHint" class="field-hint">
+          {{ teacherDisclosureHint }}
+        </p>
+      </template>
       <label v-if="panel === 'edit_request' || panel === 'edit'" class="field">
         <span class="field-label">{{ t('academic.review.proposedBody') }}</span>
         <textarea
@@ -405,13 +446,17 @@ const composing = ref(false)
           :disabled="
             locked ||
             (panel === 'edit'
-              ? !proposed.trim()
+              ? !proposed.trim() || gradeIncomplete
               : !reasonText || reasonTooLong || (panel === 'report' && !category))
           "
         >
           {{ t(panel === 'edit' && review.state === 'withdrawn' ? 'common.save' : 'common.submit') }}
         </button>
-        <button class="btn btn-sm" type="button" :disabled="locked" @click="panel = ''">
+        <button v-if="panel === 'edit' && review.can_republish" class="btn btn-sm" type="button"
+          :disabled="locked || gradeIncomplete || !proposed.trim()" @click="submitTask(true)">
+          {{ t('academic.review.republish') }}
+        </button>
+        <button class="btn btn-sm" type="button" :disabled="locked" @click="openPanel('')">
           {{ t('common.cancel') }}
         </button>
       </div>
@@ -445,7 +490,7 @@ const composing = ref(false)
       :open="true"
       :slug="readingGateSlug"
       @close="readingGateSlug = ''"
-      @confirmed="readingGateSlug = ''; act({ action: 'republish' })"
+      @confirmed="readingGateSlug = ''; panel === 'edit' ? submitTask(true) : act({ action: 'republish' })"
     />
     <ConfirmDialog
       :open="confirming"
@@ -484,6 +529,7 @@ const composing = ref(false)
 .review-title a:hover { color: var(--accent); text-decoration: none; }
 .review-context { color: var(--label-2); }
 /* Long text reads at about 40 Chinese characters a line; the card and its action row stay full width. */
+.review-body { max-inline-size: var(--reading); }
 /* Follow-ups sit under the review body as a quiet indented block, like a postscript. */
 .review-followup { display: grid; gap: .375rem; padding-inline-start: .875rem; border-inline-start: 2px solid var(--separator); }
 .review-followup-label { color: var(--label-2); font-size: .75rem; font-weight: 600; letter-spacing: .02em; }

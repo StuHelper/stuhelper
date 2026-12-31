@@ -15,7 +15,6 @@ enum BinaryEndpoint {
   uploadPATCH('PATCH', '/api/v1/media/uploads/{id}/content', null),
   uploadPUT('PUT', '/api/v1/media/uploads/{id}/content', null),
   downloadResourceFile('GET', '/api/v1/resources/{short_code}/files/{file_id}/download', DeliveryPurpose.explicitExport),
-  previewResourceFile('GET', '/api/v1/resources/{short_code}/files/{file_id}/preview', DeliveryPurpose.memoryOnly),
   downloadResourcePackage('GET', '/api/v1/schools/{school}/resources/packages/{id}/download', DeliveryPurpose.explicitExport),
   getTeacherHomepageBodyImage('GET', '/api/v1/schools/{school}/teachers/{short_code}/homepage/images/{asset_id}', DeliveryPurpose.memoryOnly),
   getTeacherHomepagePhoto('GET', '/api/v1/schools/{school}/teachers/{short_code}/homepage/photo', DeliveryPurpose.memoryOnly),

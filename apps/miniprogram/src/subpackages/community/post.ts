@@ -1,5 +1,5 @@
-import { formatInstant, HttpError } from '@stuhelper/client-core'
-import { screen, favorite, violations, options } from '../../runtime/page'
+import { formatInstant, HttpError, isTerminalDenial } from '@stuhelper/client-core'
+import { screen, favorite, isFavorite, violations, options } from '../../runtime/page'
 import { postPhotos } from '../../runtime/image-canvas'
 import { communityCard } from '../../runtime/extensions'
 import { api } from '../../runtime/http'
@@ -23,6 +23,7 @@ const initial = () => ({
     moderated: [],
     moderatedMore: false,
     active: false,
+    favorited: false,
     flag: false,
     manageable: false,
     replyPlaceholder: '',
@@ -69,7 +70,7 @@ Page(
       let comments: Comment[] = [],
         moderated: Comment[] = []
       let next: string | undefined, historyNext: string | undefined
-      let flagged: Comment | Post | undefined
+      let flagged: { kind: 'post' | 'comment'; item: Comment | Post } | undefined
       const active = () => !!post && post.state === 'published' && !post.unavailable_reason
       const writable = () => !!session.principal && !session.principal.closure_effective_at
       const canReply = () => active() && writable() && !post?.locked && !!meta?.posts_enabled
@@ -107,7 +108,8 @@ Page(
           moderated: thread(moderated),
           moderatedMore: !!historyNext,
         })
-        target({ id: v.form.parent })
+        if (!v.form.parent || comments.some((row) => row.id === v.form.parent))
+          target({ id: v.form.parent })
       }
       async function list(more = false) {
         if (!active() || (more && !next)) return
@@ -118,7 +120,9 @@ Page(
         signal.throwIfAborted()
         comments = [...(more ? comments : []), ...data!.items]
         next = data!.next_cursor
-        project()
+        v.set({ items: thread(comments), more: !!next })
+        if (v.form.parent && comments.some((row) => row.id === v.form.parent))
+          target({ id: v.form.parent })
       }
       async function history(more = false) {
         if (!active() || (more && !historyNext)) return
@@ -141,7 +145,7 @@ Page(
             throw e
           v.set({ historyError: true })
         }
-        project()
+        v.set({ moderated: thread(moderated), moderatedMore: !!historyNext })
       }
       async function policy() {
         if (!post?.school || (!active() && !editable(post))) return
@@ -173,7 +177,7 @@ Page(
         moderated = []
         next = historyNext = undefined
         photos.clear()
-        target()
+        if (!v.form.body) target()
         v.set({ ...initial().model, more: false })
         const p =
           v.query.mine === '1'
@@ -190,8 +194,15 @@ Page(
         project()
         await policy()
         if (!active()) return
-        await list()
-        await history()
+        await Promise.all([list(), history(), loadFavorite(p.id)])
+      }
+      async function loadFavorite(id: string) {
+        if (!has('favorites')) return
+        try {
+          v.set({ favorited: await isFavorite(v, 'post', id) })
+        } catch (error) {
+          if (signal.aborted || isTerminalDenial(error)) throw error
+        }
       }
       function rendered() {
         loadImages()
@@ -207,7 +218,8 @@ Page(
         rendered()
       }
       async function refreshComments() {
-        target()
+        if (post) v.set({ 'post.comment_count': post.comment_count })
+        if (!v.form.body) target()
         await list()
         await history()
       }
@@ -295,7 +307,7 @@ Page(
         },
         async favorite() {
           if (!post || !active() || !writable() || !has('favorites')) return
-          await favorite(v, 'post', post.id)
+          if (await favorite(v, 'post', post.id)) v.set({ favorited: true })
         },
         async reply() {
           if (!post || !canReply()) return
@@ -326,7 +338,7 @@ Page(
         flag({ id }) {
           const item = id ? [...comments, ...moderated].find((c) => c.id === id) : post
           if (!item || !requestKind(item) || !writable()) return
-          flagged = item
+          flagged = { kind: id ? 'comment' : 'post', item }
           v.fill({ reason: '', category: '' })
           v.set({ flag: true, appealing: requestKind(item) === 'appeal' }, () =>
             v.scroll.revealAnchor('request', -72),
@@ -339,7 +351,7 @@ Page(
         },
         async report() {
           if (!flagged || !writable()) return
-          const kind = requestKind(flagged),
+          const kind = requestKind(flagged.item),
             reason = v.form.reason.trim()
           const category =
             kind === 'report'
@@ -348,8 +360,8 @@ Page(
           if (!kind || !reason || [...reason].length > 500 || (kind === 'report' && !category))
             return v.done('error.invalid')
           const body: Schema['CommunityRequest'] = { kind, category, reason }
-          if (flagged !== post) {
-            const id = flagged.id
+          if (flagged.kind === 'comment') {
+            const id = flagged.item.id
             await write(['request', id, body], (headers) =>
               api().POST('/api/v1/community/comments/{id}/requests', {
                 signal,
@@ -372,6 +384,6 @@ Page(
         },
       }
     },
-    { initial },
+    { initial, incremental: true, diffItems: true },
   ),
 )

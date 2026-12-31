@@ -94,7 +94,10 @@ WITH school AS (
       AND ($10::text='' OR c.nature_id=nullif($10,'')::uuid)
       AND ($11::text='' OR EXISTS (
           SELECT FROM core.course_teachers ct JOIN core.teachers t ON ct.teacher_id=t.id
-          WHERE ct.course_id=c.id AND t.school_id=c.school_id AND t.short_code = $11
+          WHERE ct.course_id=c.id AND t.school_id=c.school_id AND EXISTS (
+            SELECT FROM core.teachers original WHERE original.school_id=t.school_id
+              AND original.short_code = $11 AND coalesce(original.canonical_id,original.id)=t.id
+          )
             AND ($1::bool OR t.status='active')
       ))
       AND (cardinality($12::text[])=0 OR (
@@ -267,28 +270,25 @@ SELECT jsonb_build_object(
                          AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=ctrl.override_photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                          AND (
                              coalesce(ctrl.independent, false)
-                             OR EXISTS (
-                                 SELECT 1 FROM core.teacher_homepage_profiles hp
-                                 LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
-                                 WHERE hp.school_id = t.school_id AND hp.present
-                                   AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
-                             )
+                             OR effective.id IS NOT NULL
                          )
                      )
                      OR (
                          (coalesce(al.fields_customized, false) = false OR coalesce(al.allowed_fields, '[]'::jsonb) @> '[{"field":"photo"}]'::jsonb)
-                         AND EXISTS (
-                             SELECT 1 FROM core.teacher_homepage_profiles hp
-                             LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id = hp.school_id AND hmd.profile_id = hp.id
-                             WHERE hp.school_id = t.school_id AND hp.present AND hp.photo_asset_id IS NOT NULL
-                               AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=hp.photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
-                               AND ((hmd.action = 'bind' AND hmd.teacher_id = t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id = t.id))
-                         )
+                         AND effective.photo_asset_id IS NOT NULL
+                         AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.id=effective.photo_asset_id AND a.sha256=ANY(al.excluded_photo_sha256s))
                      )
                  )
                 THEN '/api/v1/schools/' || $1::text || '/teachers/' || t.short_code || '/homepage/photo'
                 ELSE '' END)
         FROM page p JOIN core.teachers t ON t.id=p.id
+        LEFT JOIN LATERAL (
+            SELECT hp.id,hp.photo_asset_id FROM core.teacher_homepage_profiles hp
+            LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id=hp.school_id AND hmd.profile_id=hp.id
+            WHERE hp.school_id=t.school_id AND hp.present
+              AND ((hmd.action='bind' AND hmd.teacher_id=t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id=t.id))
+            ORDER BY CASE WHEN hmd.action='bind' THEN 0 ELSE 1 END,hp.updated_at DESC,hp.id DESC LIMIT 1
+        ) effective ON true
         LEFT JOIN core.teacher_homepage_controls ctrl ON ctrl.school_id=t.school_id AND ctrl.teacher_id=t.id
         LEFT JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
         ORDER BY p.metric DESC, CASE WHEN $2::text='recent' THEN p.updated_at END DESC,
@@ -395,9 +395,9 @@ FROM core.courses original
 JOIN core.courses c ON c.id=coalesce(original.canonical_id,original.id)
 JOIN core.schools s ON s.id=c.school_id
 LEFT JOIN core.campuses p ON p.id=c.campus_id AND p.school_id=s.id AND p.status='active'
-LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
-LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
-LEFT JOIN core.course_natures n ON n.id=c.nature_id AND n.school_id=s.id
+LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
+LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
+LEFT JOIN core.course_natures n ON n.id=c.nature_id AND n.school_id=s.id AND n.status='active'
 WHERE original.short_code = $1 AND ($2::text='' OR s.slug = $2)
   AND s.status='active' AND c.status='active'
 `
@@ -507,7 +507,7 @@ SELECT c.id::text AS id, c.short_code, c.course_code AS code, c.name, coalesce(d
        pr.score, pr.samples, pr.refreshed_at
 FROM core.popular_rankings pr
 JOIN core.visible_courses c ON c.id = pr.target_id AND c.school_id = pr.school_id
-LEFT JOIN core.departments d ON d.id = c.department_id
+LEFT JOIN core.departments d ON d.id = c.department_id AND d.status='active'
 WHERE c.school_slug = $1::text AND pr.target_kind = 'course'
 ORDER BY pr.score DESC, pr.target_id ASC
 LIMIT $2::int
@@ -619,7 +619,7 @@ SELECT t.id::text AS id, t.short_code, ''::text AS code, t.name, coalesce(nullif
        pr.score, pr.samples, pr.refreshed_at
 FROM core.popular_rankings pr
 JOIN core.visible_teachers t ON t.id = pr.target_id AND t.school_id = pr.school_id
-LEFT JOIN core.departments d ON d.id = t.department_id
+LEFT JOIN core.departments d ON d.id = t.department_id AND d.status='active'
 WHERE t.school_slug = $1::text AND pr.target_kind = 'teacher'
 ORDER BY pr.score DESC, pr.target_id ASC
 LIMIT $2::int
@@ -683,17 +683,17 @@ SELECT
     rc.visited_at
 FROM core.recent_courses rc
 JOIN core.visible_courses c ON c.id = rc.course_id
-LEFT JOIN core.departments d ON d.id = c.department_id
+LEFT JOIN core.departments d ON d.id = c.department_id AND d.status='active'
 WHERE rc.user_id = $1::text::uuid
-  AND ($2::text = '' OR c.school_slug = $2::text)
+  AND c.school_slug = ANY($2::text[])
 ORDER BY rc.visited_at DESC, rc.course_id ASC
 LIMIT $3::int
 `
 
 type ListRecentCoursesParams struct {
-	Uid      string `json:"uid"`
-	School   string `json:"school"`
-	PageSize int32  `json:"page_size"`
+	Uid      string   `json:"uid"`
+	Schools  []string `json:"schools"`
+	PageSize int32    `json:"page_size"`
 }
 
 type ListRecentCoursesRow struct {
@@ -709,7 +709,7 @@ type ListRecentCoursesRow struct {
 }
 
 func (q *Queries) ListRecentCourses(ctx context.Context, arg ListRecentCoursesParams) ([]ListRecentCoursesRow, error) {
-	rows, err := q.db.Query(ctx, listRecentCourses, arg.Uid, arg.School, arg.PageSize)
+	rows, err := q.db.Query(ctx, listRecentCourses, arg.Uid, arg.Schools, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -731,6 +731,34 @@ func (q *Queries) ListRecentCourses(ctx context.Context, arg ListRecentCoursesPa
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserRecentCourseSchools = `-- name: ListUserRecentCourseSchools :many
+SELECT DISTINCT c.school_slug AS school
+FROM core.recent_courses rc
+JOIN core.visible_courses c ON c.id = rc.course_id
+WHERE rc.user_id = $1::text::uuid
+ORDER BY c.school_slug ASC
+`
+
+func (q *Queries) ListUserRecentCourseSchools(ctx context.Context, uid string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUserRecentCourseSchools, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var school string
+		if err := rows.Scan(&school); err != nil {
+			return nil, err
+		}
+		items = append(items, school)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -771,7 +799,17 @@ func (q *Queries) LockHeatSettings(ctx context.Context) (LockHeatSettingsRow, er
 }
 
 const moveRecentCoursesOnMerge = `-- name: MoveRecentCoursesOnMerge :exec
-WITH moved AS (
+WITH activity AS (
+    DELETE FROM core.target_daily_activity
+    WHERE target_kind='course' AND target_id=$3::text::uuid AND school_id=$1::text::uuid
+    RETURNING school_id,day,views,favorites,reviews,interactions
+), combined AS (
+    INSERT INTO core.target_daily_activity AS d(school_id,target_kind,target_id,day,views,favorites,reviews,interactions)
+    SELECT school_id,'course',$2::text::uuid,day,views,favorites,reviews,interactions FROM activity
+    ORDER BY day ON CONFLICT (target_kind,target_id,day) DO UPDATE
+    SET views=d.views+excluded.views, favorites=d.favorites+excluded.favorites,
+        reviews=d.reviews+excluded.reviews, interactions=d.interactions+excluded.interactions
+), moved AS (
     SELECT user_id, max(visited_at) AS visited_at
     FROM core.recent_courses
     WHERE course_id IN ($3::text::uuid, $2::text::uuid)
@@ -848,7 +886,7 @@ func (q *Queries) NextClassEnrollmentIDs(ctx context.Context, arg NextClassEnrol
 const pruneOldDailyActivity = `-- name: PruneOldDailyActivity :execrows
 DELETE FROM core.target_daily_activity WHERE ctid = ANY(ARRAY(
     SELECT ctid FROM core.target_daily_activity
-    WHERE day < current_date - 366
+    WHERE day < (now() AT TIME ZONE 'Asia/Shanghai')::date - 366
     ORDER BY day ASC LIMIT 1000 FOR UPDATE SKIP LOCKED
 ))
 `
@@ -892,7 +930,7 @@ WITH target AS (
     RETURNING course_id
 ), activity AS (
     INSERT INTO core.target_daily_activity(school_id, target_kind, target_id, day, views)
-    SELECT t.school_id, 'course', t.course_id, current_date, 1 FROM target t
+    SELECT t.school_id, 'course', t.course_id, (now() AT TIME ZONE 'Asia/Shanghai')::date, 1 FROM target t
     ON CONFLICT (target_kind, target_id, day) DO UPDATE SET views = core.target_daily_activity.views + 1
     RETURNING target_id
 )
@@ -914,7 +952,9 @@ func (q *Queries) RecordCourseVisit(ctx context.Context, arg RecordCourseVisitPa
 
 const refreshPopularRankings = `-- name: RefreshPopularRankings :exec
 WITH cfg AS MATERIALIZED (
-    SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples
+    SELECT view_weight, favorite_weight, review_weight, interaction_weight, window_days, min_samples,
+           ((now() AT TIME ZONE 'Asia/Shanghai')::date - (window_days - 1)) AS start_day,
+           ((((now() AT TIME ZONE 'Asia/Shanghai')::date - (window_days - 1))::timestamp) AT TIME ZONE 'Asia/Shanghai') AS start_at
     FROM core.search_heat_settings WHERE singleton = true
     FOR UPDATE
 ), existing AS MATERIALIZED (
@@ -927,7 +967,7 @@ WITH cfg AS MATERIALIZED (
            sum(a.views)::bigint AS views, sum(a.favorites)::bigint AS favorites,
            sum(a.reviews)::bigint AS reviews, sum(a.interactions)::bigint AS interactions
     FROM core.target_daily_activity a, cfg
-    WHERE a.day >= current_date - cfg.window_days
+    WHERE a.day >= cfg.start_day
     GROUP BY a.school_id, a.target_kind, a.target_id
     UNION ALL
     SELECT vt.school_id, fi.target_kind, fi.target_id, 0::bigint, count(*)::bigint, 0::bigint, 0::bigint
@@ -935,19 +975,19 @@ WITH cfg AS MATERIALIZED (
     JOIN core.visible_targets vt ON vt.target_kind = fi.target_kind AND vt.target_id = fi.target_id
     CROSS JOIN cfg
     WHERE fi.target_kind IN ('course','teacher','resource')
-      AND fi.created_at >= now() - make_interval(days => cfg.window_days)
+      AND fi.created_at >= cfg.start_at
     GROUP BY vt.school_id, fi.target_kind, fi.target_id
     UNION ALL
     SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, count(*)::bigint, 0::bigint
     FROM core.visible_reviews r, cfg
-    WHERE r.kind <> 'reply' AND r.created_at >= now() - make_interval(days => cfg.window_days)
+    WHERE r.kind <> 'reply' AND r.created_at >= cfg.start_at
     GROUP BY r.school_id, r.target_kind, r.target_id
     UNION ALL
     SELECT r.school_id, r.target_kind, r.target_id, 0::bigint, 0::bigint, 0::bigint, count(*)::bigint
     FROM core.review_votes rv
     JOIN core.visible_reviews r ON r.id = rv.review_id
     CROSS JOIN cfg
-    WHERE rv.created_at >= now() - make_interval(days => cfg.window_days)
+    WHERE rv.created_at >= cfg.start_at
     GROUP BY r.school_id, r.target_kind, r.target_id
 ), agg AS (
     SELECT s.school_id, s.target_kind, s.target_id,
@@ -1035,8 +1075,8 @@ WITH hits AS (
     FROM core.courses c
     JOIN core.schools s ON s.id=c.school_id
     LEFT JOIN core.campuses p ON p.id=c.campus_id
-    LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id
-    LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id
+    LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
+    LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
     WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND (s.slug || ':course') = ANY($10::text[])
       AND c.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
@@ -1056,7 +1096,7 @@ WITH hits AS (
     FROM core.teachers t
     JOIN core.schools s ON s.id=t.school_id
     LEFT JOIN core.campuses p ON p.id=t.campus_id
-    LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
+    LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'
     WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
       AND (s.slug || ':teacher') = ANY($10::text[])
       AND t.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
@@ -1263,7 +1303,7 @@ WITH hits AS (
  - (500*extensions.word_similarity($7,core.join_text(ARRAY[r.short_code,r.title,r.description] || r.tags)))::int END::int AS relevance
  FROM core.visible_resources r JOIN core.courses c ON c.id=r.course_id
  JOIN core.resource_categories k ON k.id=r.category_id
- LEFT JOIN core.departments d ON d.id=c.department_id LEFT JOIN core.campuses p ON p.id=r.campus_id
+ LEFT JOIN core.departments d ON d.id=c.department_id AND d.status='active' LEFT JOIN core.campuses p ON p.id=r.campus_id
  WHERE $8::text IN ('all','resource')
  AND (r.school_slug || ':resource') = ANY($9::text[])
  AND ($10::text='' OR r.school_slug = $10) AND ($11::text='' OR (p.slug = $11 AND p.status='active'))
@@ -1399,7 +1439,7 @@ FROM core.teachers original
 JOIN core.teachers t ON t.id=coalesce(original.canonical_id,original.id)
 JOIN core.schools s ON s.id=t.school_id
 LEFT JOIN core.campuses p ON p.id=t.campus_id AND p.school_id=s.id AND p.status='active'
-LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id
+LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'
 WHERE original.short_code = $1 AND ($2::text='' OR s.slug = $2)
   AND s.status='active' AND t.status='active'
 `

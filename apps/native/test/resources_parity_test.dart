@@ -60,6 +60,7 @@ class _Picker implements FilePickerPort {
 }
 
 class _Fixture extends MobileFixture {
+  bool draftOnly = false;
   bool locked = false, enabled = true, failed = false, pending = false;
   final writes = <Map<String, Object?>>[];
   final submissions = <String>[];
@@ -143,6 +144,14 @@ class _Fixture extends MobileFixture {
         'state': 'pending',
       });
     }
+    if (path.endsWith('/resources/r') && o.method == 'DELETE') {
+      return ok({
+        'id': 'r',
+        'short_code': '1000000001',
+        'revision': 8,
+        'state': 'removed',
+      });
+    }
     if (path.endsWith('/resources/r') && o.method == 'PUT') {
       writes.add(o.data as Map<String, Object?>);
       return ok({
@@ -152,17 +161,14 @@ class _Fixture extends MobileFixture {
         'state': 'published',
       });
     }
-    if (path.endsWith('/files/f/preview')) {
-      calls.add(o);
-      return ResponseBody.fromString(
-        'x' * 16384 + 'last',
-        200,
-        headers: {
-          'content-type': ['text/plain'],
-          'cache-control': ['no-store'],
-          'x-stuhelper-delivery-purpose': ['memory_only'],
-        },
-      );
+    if (path.endsWith('/files/f/download-ticket')) {
+      return ok({
+        'download_path':
+            '/api/v1/resources/1000000001/files/f/download?ticket=t',
+      });
+    }
+    if (path.endsWith('/files/f/download')) {
+      return ok({'code': 'forbidden'}, status: 403);
     }
     if (path.endsWith('/resources/1000000001')) {
       return ok({
@@ -176,6 +182,7 @@ class _Fixture extends MobileFixture {
         'items': [
           {
             ...resource,
+            if (draftOnly) 'state': 'draft',
             if (pending)
               'version': {
                 ...resource['version']! as Map<String, Object>,
@@ -203,6 +210,54 @@ Future<void> press(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'E10-023 direct resource draft deletion returns to owner list once',
+    (t) async {
+      final f = _Fixture()..draftOnly = true;
+      await f.mount(t);
+      f.router(t).go('/resource?mine=1&school=east&code=1000000001');
+      await t.pumpAndSettle();
+      await press(t, find.text(text('resources.delete')));
+      await press(t, find.text(text('common.confirm')));
+      expect(f.calls.where((o) => o.method == 'DELETE'), hasLength(1));
+      expect(f.router(t).state.uri.path, '/resources');
+      expect(f.router(t).state.uri.queryParameters['mine'], '1');
+    },
+  );
+
+  testWidgets(
+    'E10-001 E10-021 resource picker survives a pause and toolbar protects edits',
+    (t) async {
+      t.view.physicalSize = const Size(600, 2100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final picker = PendingPicker();
+      final f = _Fixture()..picker = picker;
+      await f.open(t, '/upload?school=east&code=1000000001');
+      await t.enterText(find.byType(TextFormField).first, 'New resource title');
+      final button = find.text(text('resources.files'));
+      await Scrollable.ensureVisible(t.element(button), alignment: .5);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pump();
+      expect(picker.requestedImage, isFalse);
+      f.session.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pump();
+      picker.select();
+      f.session.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('New resource title'), findsOneWidget);
+      expect(
+        f.calls.where((o) => o.path.endsWith('/media/uploads')),
+        hasLength(1),
+      );
+      await t.tap(find.byTooltip('Back'));
+      await t.pumpAndSettle();
+      expect(find.text(text('common.leaveUnsaved')), findsOneWidget);
+    },
+  );
+
   for (final outcome in [
     'resume',
     'school',
@@ -237,11 +292,11 @@ void main() {
       await t.tap(find.text(text('resources.files')).last);
       await t.pump();
       expect(picker.requestedImage, isFalse);
-      final s = f.session, generation = s.sensitive.value;
+      final s = f.session;
       s.didChangeAppLifecycleState(AppLifecycleState.paused);
       await t.pump();
       expect(s.foreground.value, isFalse);
-      expect(s.sensitive.value, greaterThan(generation));
+      expect(s.inSystemPicker, isTrue);
       if (outcome == 'school') s.http.changeSchool('west');
       if (outcome == 'logout') {
         final logout = s.logout();
@@ -401,23 +456,27 @@ void main() {
       expect(find.text(text('resources.edit')), findsNothing);
     },
   );
-  testWidgets('pages text in memory and discards visible bytes on revocation', (
+  testWidgets('resource files require an explicit ticketed download', (
     t,
   ) async {
     final f = _Fixture();
     await f.open(t, '/resource?school=east&code=1000000001');
-    await press(t, find.byType(ExpansionTile));
-    await press(t, find.text(text('common.next')));
-    expect(find.text('last'), findsOneWidget);
-    f.session.http.invalidateAuthorization();
-    await t.pumpAndSettle();
-    expect(find.text('last'), findsNothing);
-    expect(f.calls.where((o) => o.path.endsWith('/preview')), hasLength(1));
+    expect(find.byType(ExpansionTile), findsNothing);
+    final transfers = f.calls.where((o) => o.path.contains('/files/'));
+    expect(transfers, isEmpty);
+    await press(t, find.text(text('resources.download')));
+    expect(transfers.map((o) => o.uri.pathSegments.last), [
+      'download-ticket',
+      'download',
+    ]);
+    expect(transfers.first.uri.queryParameters['school'], 'east');
+    expect(transfers.last.uri.queryParameters['ticket'], 't');
   });
-  testWidgets('locked files cannot begin a memory preview', (t) async {
+  testWidgets('locked files cannot begin a download', (t) async {
     final f = _Fixture()..locked = true;
     await f.open(t, '/resource?school=east&code=1000000001');
-    expect(find.byType(ExpansionTile), findsNothing);
+    expect(find.text(text('resources.download')), findsNothing);
+    expect(find.text(text('resources.zip')), findsNothing);
     expect(find.text(text('error.entitlement_required')), findsOneWidget);
   });
   testWidgets(
@@ -465,6 +524,8 @@ void main() {
       );
       addTearDown(container.dispose);
       final s = container.read(sessionProvider.notifier);
+      s.http.access = 'test';
+      await t.runAsync(s.recheck);
       await journeys.mount(
         t,
         s,

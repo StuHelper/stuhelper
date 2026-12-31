@@ -23,7 +23,7 @@ import './openplatform.css'
 
 const { t } = useI18n()
 const toast = useToast()
-const { sessionEpoch } = useRuntime()
+const { sessionEpoch, denialEpoch } = useRuntime()
 
 const appsQuery = useMyDeveloperApps()
 const apps = computed(() => appsQuery.data.value?.pages.flatMap((p) => p.items) ?? [])
@@ -50,7 +50,7 @@ const hooksTarget = ref<OAuthApp | null>(null)
 const revealedSecret = ref<{ label: string; value: string } | null>(null)
 const replayNotice = ref(false)
 
-watch(sessionEpoch, () => {
+watch([sessionEpoch, denialEpoch], () => {
   formOpen.value = false
   editTarget.value = null
   hooksTarget.value = null
@@ -90,6 +90,8 @@ function onActionSuccess(res: AppActionResult) {
     showAppSecret(res.app)
     return
   }
+  revealedSecret.value = null
+  replayNotice.value = false
   if (hooksTarget.value?.id === res.id) hooksTarget.value = null
   toast(t('openPlatform.developers.revoked'))
 }
@@ -126,6 +128,7 @@ function retryAppAction() {
       </div>
 
       <OneTimeSecretBox
+        :title="t('openPlatform.developers.oneTimeSecretTitle')"
         :secret="revealedSecret"
         :replay-notice="replayNotice"
         :replay-hint="t('openPlatform.developers.secretReplayHint')"
@@ -147,6 +150,7 @@ function retryAppAction() {
         :count="apps.length"
         :next="appsNext"
         :appending="appsQuery.isFetchingNextPage.value"
+        :append-error="appsQuery.isFetchNextPageError.value"
         :empty-text="t('openPlatform.developers.empty')"
         @retry="appsQuery.refetch()"
         @more="appsQuery.fetchNextPage()"
@@ -165,7 +169,12 @@ function retryAppAction() {
                 </div>
               </div>
               <div class="op-actions">
-                <button class="btn btn-sm" type="button" @click="noticesTarget = item">
+                <button
+                  v-if="item.client_type === 'public'"
+                  class="btn btn-sm"
+                  type="button"
+                  @click="noticesTarget = item"
+                >
                   {{ t('openPlatform.notices.title') }}
                 </button>
                 <button
@@ -213,6 +222,10 @@ function retryAppAction() {
               </div>
             </div>
 
+            <p v-if="item.client_type === 'confidential'" class="m-0 muted">
+              {{ t('openPlatform.notices.serverHint') }}
+              <code dir="ltr">GET /api/v1/open/notices</code>
+            </p>
             <p v-if="item.description" class="m-0">{{ item.description }}</p>
             <p v-if="item.decision_reason" class="m-0 muted">
               {{ t('openPlatform.developers.decisionReason', { reason: item.decision_reason }) }}

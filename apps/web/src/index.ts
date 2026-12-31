@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-vue-next'
 import App from './App.vue'
+import { createPageScroll } from './app/transition'
 import HomeView from './features/home/HomeView.vue'
 import NotFoundView from './features/home/NotFoundView.vue'
 import { meLinks } from './features/account/links'
@@ -29,6 +30,8 @@ declare module '@stuhelper/client-core' {
   }
   interface ClientExtension {
     meOverviewSections?: ProfileSectionSlot[]
+    /** Paths of accessible meNavItems to promote below the profile. */
+    'me.shortcuts'?: string[]
   }
 }
 
@@ -242,6 +245,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: () => import('./features/community/CommunityView.vue'),
         meta: {
           title: 'community.title',
+          hasLocalComposeAction: true,
           tab: 'community.title',
           shortcut: 'community.title',
           homeShortcut: 'mobile',
@@ -271,6 +275,8 @@ export function createWebApp(options: AppOptions = {}) {
         meta: {
           title: 'groups.title',
           tab: 'groups.title',
+          shortcut: 'groups.title',
+          homeShortcut: 'mobile',
           section: 'groups',
           product: 'home',
           member: true,
@@ -400,6 +406,6 @@ export function createWebApp(options: AppOptions = {}) {
       },
     ],
     messages,
-    options,
+    { scrollBehavior: createPageScroll(), ...options },
   )
 }

@@ -47,7 +47,8 @@ function keydown(event: KeyboardEvent) {
     commandPaletteOpen.value = !commandPaletteOpen.value
     return
   }
-  if (!commandPaletteOpen.value) return
+  if (!commandPaletteOpen.value || event.isComposing || event.keyCode === 229 ||
+      !(event.target instanceof HTMLInputElement) || !event.target.closest('[data-testid="command-palette-modal"]')) return
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     if (entries.value.length > 0) {
@@ -69,7 +70,6 @@ function keydown(event: KeyboardEvent) {
       })
     }
   } else if (event.key === 'Enter') {
-    if (event.isComposing || event.keyCode === 229) return
     const selected = entries.value[activeIndex.value]
     if (selected) {
       event.preventDefault()
@@ -129,7 +129,7 @@ function navigate(entry: { key: string }) {
                 : 'bg-transparent text-foreground hover:bg-muted'
             "
             @click="navigate(entry)"
-            @mouseenter="activeIndex = index"
+            @focus="activeIndex = index" @mouseenter="activeIndex = index"
           >
             <span class="flex min-w-0 items-center gap-2">
               <ArrowRight

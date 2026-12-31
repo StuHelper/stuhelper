@@ -18,7 +18,7 @@ Future<void> tap(WidgetTester t, Finder finder) async {
 
 class _Services extends MobileFixture {
   _Services({super.moderator, super.closing});
-  bool conflict = false;
+  bool conflict = false, openTicket = false;
   bool preferenceFailure = false;
   int revision = 5;
   Iterable<RequestOptions> requests(String suffix) =>
@@ -73,6 +73,9 @@ class _Services extends MobileFixture {
         'like_enabled': true,
       });
     }
+    if (path.endsWith('/feedback/tickets/$sampleId/messages')) {
+      return reply({'code': 'conflict'}, status: 409);
+    }
     if (path.endsWith('/feedback/tickets') ||
         path.endsWith('/feedback/tickets/$sampleId')) {
       if (path.contains('/me/') && !path.endsWith(sampleId)) {
@@ -85,7 +88,7 @@ class _Services extends MobileFixture {
         'received_at': sampleTime,
         'updated_at': sampleTime,
         'id': sampleId,
-        'state': 'resolved',
+        'state': openTicket ? 'processing' : 'resolved',
         'messages': <Object>[],
         'ticket_no': 'T-1',
         'revision': 1,
@@ -100,6 +103,60 @@ const _wiki =
     '/feedback?category=suggestion&wikiSchool=west&wikiCode=1023456789&wikiVersion=42';
 
 void main() {
+  for (final reply in [true, false]) {
+    testWidgets(
+      'H03-004 E10-003 E10-001 feedback preserves input on picker, back, barrier and 409 reply=$reply',
+      (t) async {
+        final picker = PendingPicker();
+        final f = _Services()
+          ..openTicket = true
+          ..picker = picker;
+        await f.mount(t);
+        f.router(t).go(reply ? '/feedbackDetail?id=$sampleId' : '/feedback');
+        await t.pumpAndSettle();
+        await tap(
+          t,
+          find.text(label(reply ? 'feedback.sendReply' : 'feedback.newTicket')),
+        );
+        await t.enterText(find.byType(TextFormField).last, 'Unsent text');
+        await t.pump();
+        if (reply) {
+          await t.tapAt(const Offset(2, 2));
+        } else {
+          await t.binding.handlePopRoute();
+        }
+        await t.pumpAndSettle();
+        expect(find.text(label('common.leaveUnsaved')), findsOneWidget);
+        await tap(t, find.text(label('common.cancel')));
+        expect(find.text('Unsent text'), findsOneWidget);
+        if (reply) {
+          await tap(t, find.text(label('common.submit')));
+          expect(find.text(label('error.conflict')), findsOneWidget);
+          expect(find.text('Unsent text'), findsOneWidget);
+          expect(
+            t
+                .widget<Run>(find.widgetWithText(Run, label('common.submit')))
+                .action,
+            isNull,
+          );
+        } else {
+          final button = find.textContaining(label('feedback.addAttachment'));
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+          await t.tap(button);
+          await t.pump();
+          expect(picker.requestedImage, isFalse);
+          f.session.didChangeAppLifecycleState(AppLifecycleState.paused);
+          await t.pump();
+          picker.result.complete(null);
+          f.session.didChangeAppLifecycleState(AppLifecycleState.resumed);
+          await t.pumpAndSettle();
+          expect(find.text('Unsent text'), findsOneWidget);
+        }
+      },
+    );
+  }
+
   testWidgets(
     'inbox refreshes cached totals on open and follows later summary changes',
     (t) async {

@@ -51,6 +51,23 @@ it('accepts up to 16 MP, rejects larger sources before decode, and rejects an un
   expect(other.drawImage).not.toHaveBeenCalled()
 })
 
+it.each(['', '1,2', '0', '10001', '1.2'])('rejects an invalid page count for a moderation PDF (%s)', async (count) => {
+  const path = '/api/v1/admin/resources/versions/a/files/b/preview'
+  const reply = previewResponse()
+  vi.stubGlobal('wx', {
+    request(o: WechatRequestOptions) {
+      queueMicrotask(() => o.success({ ...reply, header: { ...reply.header, 'X-StuHelper-PDF-Pages': count } }))
+      return { abort: vi.fn() }
+    },
+  })
+  const { withMemoryPreview } = await import('./image-canvas')
+  const consume = vi.fn()
+  await expect(withMemoryPreview(
+    { path, mime: 'application/pdf', page: 1 }, new AbortController().signal, consume,
+  )).rejects.toMatchObject({ status: 415 })
+  expect(consume).not.toHaveBeenCalled()
+})
+
 it.each(['ok', 'throw', 'abort', 'purpose', 'cache', 'limit'])('previews a scoped pending avatar and wipes its buffer on %s', async (mode) => {
   const path = '/api/v1/admin/profiles/a1-b2/pending-avatar'
   const reply = previewResponse()

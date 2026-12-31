@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { errorCode, useFormat } from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import MutationNotice from '../../shared/ui/MutationNotice.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import StatusTag from '../../shared/ui/StatusTag.vue'
@@ -16,7 +17,7 @@ const props = defineProps<{
   school: string
   shortCode: string
 }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const format = useFormat()
 
 // Revealed contacts live strictly in local component state and reset on teacher switch.
@@ -26,14 +27,22 @@ watch(
   () => {
     revealContacts.value = false
   },
+  { flush: 'sync' },
 )
 
 const homepageQuery = useTeacherHomepage(
   () => props.school,
   () => props.shortCode,
-  () => revealContacts.value,
+  () => false,
 )
-const data = computed(() => homepageQuery.data.value)
+// Keep the masked response mounted. Hiding detaches the no-store contact query immediately.
+const contacts = useTeacherHomepage(
+  () => revealContacts.value ? props.school : undefined,
+  () => props.shortCode,
+  () => true,
+)
+const data = computed(() => revealContacts.value && contacts.data.value
+  ? contacts.data.value : homepageQuery.data.value)
 const profile = computed(() => data.value?.profile)
 
 const richSections = computed(() => {
@@ -95,6 +104,7 @@ async function submitComplaint() {
 </script>
 
 <template>
+  <ErrorNotice v-if="homepageQuery.error.value" :code="errorCode(homepageQuery.error.value)" @retry="homepageQuery.refetch()" />
   <section
     v-if="data && (profile || data.page_visibility !== 'visible' || data.can_manage)"
     class="card stack homepage-panel"
@@ -192,7 +202,7 @@ async function submitComplaint() {
               <dt>{{ t('teacherHomepage.fields.supervisors') }}</dt>
               <dd class="supervisor-tags">
                 <StatusTag v-for="sup in profile.supervisors" :key="sup" tone="info">
-                  {{ t(`teacherHomepage.supervisors.${sup}`) }}
+                  {{ te(`teacherHomepage.supervisors.${sup}`) ? t(`teacherHomepage.supervisors.${sup}`) : sup }}
                 </StatusTag>
               </dd>
             </div>
@@ -219,11 +229,13 @@ async function submitComplaint() {
                 <dd dir="auto">{{ profile.office_location }}</dd>
               </div>
             </dl>
+            <ErrorNotice v-if="contacts.error.value" :code="errorCode(contacts.error.value)" @retry="contacts.refetch()" />
             <div v-if="data.contacts_available" class="contacts-bar">
               <button
                 type="button"
                 class="btn btn-sm"
-                :disabled="homepageQuery.isFetching.value"
+                :disabled="contacts.isFetching.value"
+                :aria-busy="contacts.isFetching.value || undefined"
                 @click="revealContacts = !revealContacts"
               >
                 <EyeOff v-if="revealContacts" aria-hidden="true" />

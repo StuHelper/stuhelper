@@ -11,11 +11,11 @@ import Editor from './Editor.vue'
 vi.mock('../../shared/ui/AppSelect.vue', () => ({ default: () => null }))
 vi.mock('./api', () => ({
   useResourceOptions: () => ({
-    school: ref('east'),
+    school: ref('east'), search: ref(''), error: ref(undefined),
     courses: ref([]),
     directories: ref([]),
     meta: ref({
-      categories: [], upload_enabled: true, max_files: 5, max_bytes: 10000,
+      categories: [{ id: 'category', names: {} }], upload_enabled: true, max_files: 5, max_bytes: 10000,
       upload_license: { slug: 'upload-license', version: 'v1', digest: 'a'.repeat(64) },
     }),
   }),
@@ -56,10 +56,10 @@ async function editor(create = false, failure: number | 'network' = 503) {
           {
             id: 'id-' + code,
             short_code: code,
-            revision,
+            revision, state: 'draft',
             course_id: 'course',
             version: {
-              title: 'title-' + code,
+              state: 'draft', title: 'title-' + code,
               origin_kind: 'original',
               access: 'restricted',
               category_id: 'category',
@@ -248,3 +248,37 @@ it.each(['cancel', 'unmount', 'logout'])(
     expect(deletes).toEqual(action === 'logout' ? [] : ['/api/v1/media/uploads/incomplete'])
   },
 )
+
+it('F05-002 F05-004 F05-007 clears the input, allows a re-pick and focuses each new step or error', async () => {
+  const before = HTMLElement.prototype.scrollIntoView
+  const scroll = vi.fn()
+  HTMLElement.prototype.scrollIntoView = scroll
+  try {
+    const { host, next, submit } = await editor(true)
+    await next()
+    expect(scroll).toHaveBeenCalled()
+    const input = host.querySelector<HTMLInputElement>('input[type=file]')!
+    const set = vi.fn()
+    Object.defineProperty(input, 'value', { configurable: true, set })
+    Object.defineProperty(input, 'files', { value: [new File(['abc'], 'repeat.txt')] })
+    const pick = () => input.dispatchEvent(new Event('change'))
+    pick()
+    expect(set).toHaveBeenCalledWith('')
+    await vi.waitFor(() => expect(host.querySelector('.file')?.textContent).toContain('repeat.txt'))
+    await vi.waitFor(() => expect(submit().disabled).toBe(false))
+    pick()
+    await vi.waitFor(() => expect(host.querySelector('[role=alert]')).toBeTruthy())
+    expect(host.querySelectorAll('.file')).toHaveLength(1)
+    host.querySelector<HTMLButtonElement>('.file button')!.click()
+    await nextTick()
+    expect(host.querySelectorAll('.file')).toHaveLength(0)
+    pick()
+    await vi.waitFor(() => expect(host.querySelectorAll('.file')).toHaveLength(1))
+    expect(set).toHaveBeenCalledTimes(3)
+    await vi.waitFor(() => expect(submit().disabled).toBe(false))
+    scroll.mockClear()
+    submit().click()
+    await vi.waitFor(() => expect(host.querySelector('[role=alert]')?.getAttribute('tabindex')).toBe('-1'))
+    expect(scroll).toHaveBeenCalled()
+  } finally { HTMLElement.prototype.scrollIntoView = before }
+})

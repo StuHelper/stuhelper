@@ -24,8 +24,8 @@ ORDER BY t.module ASC;
 
 -- name: CoreOverviewGlobalCounts :one
 SELECT
-    (SELECT count(*)::bigint FROM identity.users WHERE status = 'closing' AND closure_effective_at > now()) AS closing_accounts,
-    (SELECT min(closure_requested_at)::timestamptz FROM identity.users WHERE status = 'closing' AND closure_effective_at > now()) AS oldest_closing_at,
+    (SELECT count(*)::bigint FROM identity.users WHERE status = 'closing' AND (closure_effective_at > now() OR closure_blocked_reason <> '')) AS closing_accounts,
+    (SELECT min(closure_requested_at)::timestamptz FROM identity.users WHERE status = 'closing' AND (closure_effective_at > now() OR closure_blocked_reason <> '')) AS oldest_closing_at,
     (SELECT count(*)::bigint FROM platform.feedback_tickets WHERE state IN ('new','processing')) AS open_feedback_tickets,
     (SELECT min(received_at)::timestamptz FROM platform.feedback_tickets WHERE state IN ('new','processing')) AS oldest_feedback_at,
     (SELECT count(*)::bigint FROM platform.oauth_apps WHERE state = 'pending') AS pending_oauth_apps,

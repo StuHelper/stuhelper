@@ -4,6 +4,7 @@ import { Copy } from 'lucide-vue-next'
 import { useToast } from '../../shared/ui/toast'
 
 defineProps<{
+  title: string
   secret: { label: string; value: string } | null
   replayNotice: boolean
   replayHint: string
@@ -27,7 +28,7 @@ async function copyText(text: string) {
 <template>
   <section v-if="secret" class="op-secret-box" aria-live="polite">
     <div class="op-card-head">
-      <strong>{{ t('openPlatform.developers.oneTimeSecretTitle') }}</strong>
+      <strong>{{ title }}</strong>
       <button class="btn btn-sm" type="button" @click="emit('dismissSecret')">
         {{ t('common.close') }}
       </button>

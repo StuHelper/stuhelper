@@ -100,6 +100,9 @@ func TestBuildScheduleICSRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuildScheduleICS failed: %v", err)
 	}
+	// Replacing an identical timetable allocates fresh meeting IDs.
+	items[0].Meetings[0].ID = "replacement-1"
+	items[0].Meetings[1].ID = "replacement-2"
 	raw2, err := BuildScheduleICS("user-1", items, tb, now)
 	if err != nil {
 		t.Fatalf("second BuildScheduleICS failed: %v", err)

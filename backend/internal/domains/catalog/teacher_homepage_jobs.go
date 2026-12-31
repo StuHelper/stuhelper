@@ -41,6 +41,10 @@ type runTeacherHomepageRefreshWorker struct {
 	pool *pgxpool.Pool
 }
 
+func (*runTeacherHomepageRefreshWorker) Timeout(*river.Job[RunTeacherHomepageRefreshArgs]) time.Duration {
+	return homepageRefreshTimeout + time.Minute
+}
+
 func (w *runTeacherHomepageRefreshWorker) Work(ctx context.Context, job *river.Job[RunTeacherHomepageRefreshArgs]) error {
 	return w.ext.executeHomepageRefreshRun(ctx, w.pool, job.Args.RunID)
 }
@@ -73,21 +77,21 @@ func (e *Extension) RegisterWorkers(w *river.Workers, pool *pgxpool.Pool) error 
 
 func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueConfig) {
 	return []*river.PeriodicJob{
-			river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute), func() (river.JobArgs, *river.InsertOpts) {
-				return tickTeacherHomepageRefreshArgs{}, &river.InsertOpts{
-					Queue:      "catalog",
-					UniqueOpts: river.UniqueOpts{ByPeriod: 5 * time.Minute},
-				}
-			}, nil),
-			river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) {
-				return pruneTeacherHomepageRefreshRunsArgs{}, &river.InsertOpts{
-					Queue:      "catalog",
-					UniqueOpts: river.UniqueOpts{ByPeriod: 24 * time.Hour},
-				}
-			}, nil),
-		}, map[string]river.QueueConfig{
-			"catalog": {MaxWorkers: 1},
-		}
+		river.NewPeriodicJob(river.PeriodicInterval(5*time.Minute), func() (river.JobArgs, *river.InsertOpts) {
+			return tickTeacherHomepageRefreshArgs{}, &river.InsertOpts{
+				Queue:      "catalog",
+				UniqueOpts: river.UniqueOpts{ByPeriod: 5 * time.Minute},
+			}
+		}, nil),
+		river.NewPeriodicJob(river.PeriodicInterval(24*time.Hour), func() (river.JobArgs, *river.InsertOpts) {
+			return pruneTeacherHomepageRefreshRunsArgs{}, &river.InsertOpts{
+				Queue:      "catalog",
+				UniqueOpts: river.UniqueOpts{ByPeriod: 24 * time.Hour},
+			}
+		}, nil),
+	}, map[string]river.QueueConfig{
+		"catalog": {MaxWorkers: 1},
+	}
 }
 
 func (e *Extension) executeHomepageRefreshRun(ctx context.Context, pool *pgxpool.Pool, runID string) error {
@@ -105,7 +109,12 @@ func (e *Extension) executeHomepageRefreshRun(ctx context.Context, pool *pgxpool
 			diag = map[string]any{}
 		}
 		diagBytes, _ := json.Marshal(diag)
-		return q.FinishTeacherHomepageRefreshRun(ctx, sqlc.FinishTeacherHomepageRefreshRunParams{
+		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if status != "succeeded" && run.DeadlineAt.Valid && !time.Now().Before(run.DeadlineAt.Time) {
+			status, failureReason = "timed_out", "timeout"
+		}
+		return q.FinishTeacherHomepageRefreshRun(finishCtx, sqlc.FinishTeacherHomepageRefreshRunParams{
 			ID:             run.ID,
 			Status:         status,
 			DurationMs:     time.Since(started).Milliseconds(),

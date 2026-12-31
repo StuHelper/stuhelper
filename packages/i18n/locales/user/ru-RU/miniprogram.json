@@ -3,8 +3,14 @@
   "mp.previous": "Назад",
   "mp.skip": "Пропустить",
   "mp.exportFile": "Экспортировать файл",
-  "mp.receipt": "Номер обращения",
+  "mp.receipt": "Номер проверки",
   "mp.upvote": "Согласен",
   "mp.downvote": "Не согласен",
-  "mp.compare": "Сравнение курсов"
+  "mp.compare": "Сравнить",
+  "mp.postTitle": "Заголовок (до 120 символов)",
+  "mp.favorited": "Сохранено",
+  "mp.badge.student": "Студент",
+  "mp.badge.teacher": "Преподаватель",
+  "mp.badge.alumni": "Выпускник",
+  "mp.badge.newcomer": "Первокурсник"
 }

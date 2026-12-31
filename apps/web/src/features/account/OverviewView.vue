@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ChevronRight } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useMeLinks, meGroups } from './links'
@@ -10,10 +11,19 @@ import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { errorCode, useCapabilities, useFormat, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 
 const { t } = useI18n()
+const route = useRoute()
 const { data: profile, error, refetch } = useProfile()
 const { has } = useCapabilities()
 const { extensions } = useRuntime()
 const allMeLinks = useMeLinks()
+const shortcutPaths = [
+  '/me/schedule',
+  ...extensions.flatMap((ext) => ext['me.shortcuts'] ?? []),
+  '/me/favorites', '/me/notifications', '/me/reviews', '/me/profile',
+]
+const shortcuts = computed(() => [...new Set(shortcutPaths)]
+  .flatMap((path) => allMeLinks.value.filter((link) => link.to === path))
+  .slice(0, 3))
 const menu = computed(() =>
   meGroups
     .map((group) => ({
@@ -87,6 +97,17 @@ const visibleStats = computed(() =>
           <RouterLink class="btn btn-sm" to="/me/profile">{{ t('me.profile.edit') }}</RouterLink>
         </div>
       </section>
+      <nav v-if="shortcuts.length" class="me-shortcuts" :aria-label="t('browse.shortcuts')">
+        <RouterLink
+          v-for="link in shortcuts"
+          :key="link.to"
+          :to="{ path: link.to, query: { school: route.query.school } }"
+          :style="{ '--tile': link.tile }"
+        >
+          <span class="icon-tile"><component :is="link.icon" aria-hidden="true" /></span>
+          {{ t(link.label) }}
+        </RouterLink>
+      </nav>
       <div v-if="showStats && (visibleStats.length || sections.length)" class="overview-stats">
         <RouterLink
           v-for="stat in visibleStats"
@@ -115,7 +136,7 @@ const visibleStats = computed(() =>
         </h2>
         <ul class="group">
           <li v-for="link in group.links" :key="link.to">
-            <RouterLink class="group-row has-icon" :to="link.to">
+            <RouterLink class="group-row has-icon" :to="route.query.school && ['/me/schedule', '/me/resources'].includes(link.to) ? { path: link.to, query: { school: route.query.school } } : link.to">
               <span class="icon-tile" :style="{ '--tile': link.tile }">
                 <component :is="link.icon" aria-hidden="true" />
               </span>
@@ -134,6 +155,10 @@ const visibleStats = computed(() =>
   </MeLayout>
 </template>
 <style scoped>
+.me-shortcuts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .625rem; }
+.me-shortcuts a { display: grid; align-content: start; justify-items: center; text-align: center; gap: .5rem; padding: .875rem .375rem; color: var(--label); font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; border-radius: var(--radius); background: color-mix(in srgb, var(--tile) 10%, var(--surface)); }
+.me-shortcuts a:hover { background: color-mix(in srgb, var(--tile) 17%, var(--surface)); text-decoration: none; }
+.me-shortcuts .icon-tile { background: var(--tile); }
 .overview-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem; }
 .overview-stat { display: grid; gap: .375rem; color: var(--label); }
 .overview-stat strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
@@ -144,11 +169,13 @@ const visibleStats = computed(() =>
 .profile-head { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .profile-avatar { --avatar: 64px; }
 .profile-copy { display: grid; flex: 1 1 12rem; justify-items: start; gap: .25rem; min-width: 0; }
-.profile-copy h2 { max-width: 100%; }
+.profile-copy h2, .profile-copy .badge { min-inline-size: 0; max-inline-size: 100%; }
+.profile-copy bdi { overflow-wrap: anywhere; }
 .badge { gap: .25rem; margin: 0; }
 .badge svg { width: 1rem; height: 1rem; color: var(--accent); }
 @media (max-width: 600px) {
   .profile-avatar { --avatar: 48px; }
   .profile-head { gap: .75rem; }
+  .profile-copy { flex-basis: 6rem; }
 }
 </style>

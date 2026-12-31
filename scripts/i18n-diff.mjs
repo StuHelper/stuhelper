@@ -6,20 +6,26 @@ export const tiers = {
 }
 export const root = 'packages/i18n/locales'
 export const read = (file) => JSON.parse(readFileSync(file, 'utf8'))
+function git(args) {
+  const result = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 16 << 20 })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error('Cannot read translation baseline: ' + result.stderr.trim())
+  return result.stdout
+}
+
 export function diff(compare = false) {
   const changes = []
   for (const [tier, locales] of Object.entries(tiers)) {
     const base = root + '/' + tier + '/zh-CN'
-    for (const file of readdirSync(base)) {
-      const source = read(base + '/' + file)
-      const prior = compare
-        ? spawnSync('git', ['show', 'HEAD:' + base + '/' + file], { encoding: 'utf8' })
-        : null
-      const previous = prior?.status === 0 ? JSON.parse(prior.stdout) : {}
+    const prior = new Set(compare ? git(['ls-tree', '-z', '--name-only', 'HEAD:' + base]).split('\0').filter(Boolean) : [])
+    const files = new Set([...prior, ...locales.flatMap(locale => readdirSync(root + '/' + tier + '/' + locale))])
+    for (const file of [...files].filter(name => name.endsWith('.json')).sort()) {
+      const source = existsSync(base + '/' + file) ? read(base + '/' + file) : {}
+      const previous = prior.has(file) ? JSON.parse(git(['show', 'HEAD:' + base + '/' + file])) : {}
       for (const locale of locales.slice(1)) {
         const target = root + '/' + tier + '/' + locale + '/' + file
         const translated = existsSync(target) ? read(target) : {}
-        for (const key of new Set([...Object.keys(source), ...Object.keys(translated)])) {
+        for (const key of new Set([...Object.keys(source), ...Object.keys(translated), ...Object.keys(previous)])) {
           const zh = source[key],
             value = translated[key]
           const tokens = (s) =>
@@ -28,7 +34,7 @@ export function diff(compare = false) {
               ?.sort()
               .join() ?? ''
           const changed = key in previous && previous[key] !== zh
-          if (changed || !zh || !value || tokens(zh) !== tokens(value))
+          if (changed || !zh?.trim() || !value?.trim() || tokens(zh) !== tokens(value))
             changes.push({
               tier,
               locale,

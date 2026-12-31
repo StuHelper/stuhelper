@@ -24,7 +24,7 @@ const (
 	MaxSourceBytes = 50 << 20
 	MaxPages       = 10000
 	maxEdge        = 1600
-	maxPNGBytes    = 8 << 20
+	MaxPNGBytes    = 8 << 20
 	memoryPages    = (128 << 20) / (64 << 10)
 	renderTimeout  = 8 * time.Second
 )
@@ -42,7 +42,8 @@ type Page struct {
 
 func sandbox() webassembly.Config {
 	return webassembly.Config{
-		MaxTotal: 1,
+		// go-commons-pool treats negative values as unlimited. Each render owns a fresh worker.
+		MaxTotal: -1,
 		// A nil FSConfig would mount the host root in go-pdfium.
 		FSConfig: wazero.NewFSConfig(),
 		Stdout:   io.Discard,
@@ -89,7 +90,7 @@ func Warm() bool {
 	}
 }
 
-// Wait lets callers finish startup before reserving or reading a document.
+// Wait lets callers finish startup before reading a document.
 func Wait(ctx context.Context) error {
 	_, err := load().readyPool(ctx)
 	return err
@@ -110,6 +111,12 @@ func (e *engine) readyPool(ctx context.Context) (pdfium.Pool, error) {
 func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(...func()), error) {
 	instance, err := pool.GetInstanceWithContext(ctx)
 	if err != nil {
+		return nil, nil, err
+	}
+	// MakeObject runs on the pool context, so a request may cancel before
+	// instantiation finishes. Close synchronously rather than racing Kill.
+	if err := ctx.Err(); err != nil {
+		_ = instance.Close()
 		return nil, nil, err
 	}
 	// GetInstanceWithContext only cancels the wait. Kill cancels the actual
@@ -138,8 +145,7 @@ func worker(ctx context.Context, pool pdfium.Pool) (pdfium.Pdfium, func(...func(
 	return instance, release, nil
 }
 
-// Render uses one-based page numbers. The caller admits the request before
-// opening the source, so concurrent transfers cannot queue large PDF buffers.
+// Render uses one-based page numbers.
 func Render(ctx context.Context, src io.ReadSeeker, size int64, number int) (Page, error) {
 	if err := ctx.Err(); err != nil {
 		return Page{}, err
@@ -242,22 +248,6 @@ func renderError(err error) error {
 	return ErrUnsupported
 }
 
-// CheckPNG reapplies the output limits after a page transform without
-// re-encoding the PNG or dropping its ancillary chunks.
-func CheckPNG(data []byte) error {
-	if len(data) > maxPNGBytes {
-		return ErrTooLarge
-	}
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return ErrUnsupported
-	}
-	if cfg.Width > maxEdge || cfg.Height > maxEdge {
-		return ErrTooLarge
-	}
-	return nil
-}
-
 type pngBuffer struct {
 	ctx  context.Context
 	data bytes.Buffer
@@ -267,7 +257,7 @@ func (b *pngBuffer) Write(p []byte) (int, error) {
 	if err := b.ctx.Err(); err != nil {
 		return 0, err
 	}
-	if len(p) > maxPNGBytes-b.data.Len() {
+	if len(p) > MaxPNGBytes-b.data.Len() {
 		return 0, ErrTooLarge
 	}
 	return b.data.Write(p)

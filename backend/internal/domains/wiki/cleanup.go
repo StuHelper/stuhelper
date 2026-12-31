@@ -92,10 +92,20 @@ func (w *expiryWorker) Work(ctx context.Context, _ *river.Job[expireWiki]) error
 			}
 			return w.enqueueCleanup(ctx, tx, pages)
 		})
-		if err != nil || !more {
+		if err != nil {
 			return err
 		}
+		if !more {
+			break
+		}
 	}
+	// Reconcile one independent batch even when no new proposal expired.
+	// A permanently failed orphan job otherwise leaves no future trigger.
+	pages, err := sqlc.New(w.pool).WikiOrphanPages(ctx)
+	if err != nil || len(pages) == 0 {
+		return err
+	}
+	return (&orphanWorker{pool: w.pool}).Work(ctx, &river.Job[orphanImages]{Args: orphanImages{Pages: pages}})
 }
 
 var _ app.ClosureCleaner = (*Extension)(nil)

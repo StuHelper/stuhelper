@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import {
   useScopedQuery,
+  useDebouncedValue,
   useScopedMutation,
   useSchoolScope,
   useRuntime,
@@ -35,17 +36,13 @@ const { t, locale } = useI18n(),
 const directory = computed(() => route.path.endsWith('directories'))
 const categories = '/api/v1/admin/schools/{school}/resource-categories'
 const directories = '/api/v1/admin/schools/{school}/resource-directories'
-const { principal } = useRuntime()
+const { principal, client } = useRuntime()
 const course = ref(String(route.query.course_id ?? ''))
-const keyword = ref(''),
-  search = ref('')
-watch(keyword, (value, _, cleanup) => {
-  const timer = setTimeout(() => {
-    search.value = value.trim()
-  }, 250)
-  cleanup(() => clearTimeout(timer))
+const keyword = ref('')
+const search = useDebouncedValue(() => keyword.value.trim().slice(0, 128), {
+  resetOn: () => [school.value, directory.value, course.value],
 })
-const { data, error, refetch } = useScopedQuery(
+const { data, error, refetch, queryKey } = useScopedQuery(
   'resource-taxonomy',
   async (api) => {
     if (!school.value || (directory.value && !course.value)) return []
@@ -92,9 +89,33 @@ const blank = (): Item => ({
   course_id: directory.value ? course.value : undefined,
 })
 const form = ref<Item>(blank())
+type Field = Schema['AttributeField']
+const grouping = ref<Field>()
+const groupChanged = ref(false)
+const groupKey = computed({
+  get: () => grouping.value?.key,
+  set: (value: string | undefined) => {
+    grouping.value = form.value.fields_schema?.find(f => f.groupable && f.key === value)
+    groupChanged.value = false
+  },
+})
+watch(() => grouping.value && (!grouping.value.groupable || !form.value.fields_schema?.includes(grouping.value)), removed => {
+  if (removed) {
+    grouping.value = undefined
+    groupChanged.value = true
+  }
+}, { flush: 'sync' })
+const invalid = computed(() => {
+  if (directory.value) return false
+  const fields = form.value.fields_schema ?? []
+  return fields.length > 30 || new Set(fields.map(f => f.key)).size !== fields.length ||
+    fields.some(f => !/^[a-z][a-z0-9_]{0,39}$/.test(f.key) || !f.names['zh-CN']?.trim() ||
+      (f.type === 'choice' && (!f.choices?.length || f.choices.some(v => !v.trim()) ||
+        new Set(f.choices.map(v => v.trim())).size !== f.choices.length)))
+})
 const disabled = computed(
   () =>
-    mutation.isPending.value || (!principal.value?.is_super_admin && !form.value.reason?.trim()),
+    invalid.value || mutation.isPending.value || (!principal.value?.is_super_admin && !form.value.reason?.trim()),
 )
 const label = (v: Item) => v.names[locale.value] || v.names['zh-CN']
 const tree = computed(() => {
@@ -117,15 +138,16 @@ const tree = computed(() => {
 function select(item: Item) {
   form.value = JSON.parse(JSON.stringify(item))
   form.value.fields_schema ??= []
+  groupKey.value = item.group_by_field
+  groupChanged.value = !!item.group_by_field && !grouping.value
+  mutation.reset()
 }
 watch([school, directory], () => {
   course.value = ''
-  search.value = ''
   keyword.value = ''
   select(blank())
 })
 watch(course, () => {
-  search.value = ''
   keyword.value = ''
   select(blank())
 })
@@ -135,11 +157,11 @@ watch(
     course.value = String(id ?? '')
   },
 )
-const mutation = useScopedMutation<{ item: Item; remove: boolean }>(
-  async (http, { item, remove }, key) => {
+const mutation = useScopedMutation<{ school: string; directory: boolean; item: Item; remove: boolean }>(
+  async (http, { item, remove, school, directory }, key) => {
     const api = http.api(),
       header = { 'Idempotency-Key': key },
-      path = { school: school.value, id: item.id! }
+      path = { school, id: item.id! }
     const params = { path, header }
     if (remove)
       await api.DELETE('/api/v1/admin/schools/{school}/resource-directories/{id}', {
@@ -148,25 +170,38 @@ const mutation = useScopedMutation<{ item: Item; remove: boolean }>(
       })
     else if (item.id)
       await api.PUT(
-        directory.value
+        directory
           ? '/api/v1/admin/schools/{school}/resource-directories/{id}'
           : '/api/v1/admin/schools/{school}/resource-categories/{id}',
         { params, body: item },
       )
     else
-      await api.POST(directory.value ? directories : categories, {
-        params: { path: { school: school.value }, header },
+      await api.POST(directory ? directories : categories, {
+        params: { path: { school }, header },
         body: item,
       })
-    select(blank())
-    await refetch()
+
   },
 )
-function save(remove = false) {
+async function save(remove = false) {
   if (disabled.value) return
   const item = JSON.parse(JSON.stringify(form.value)) as Item
   if (!item.parent_id) delete item.parent_id
-  mutation.mutate({ item, remove })
+  item.group_by_field = groupKey.value || undefined
+  for (const field of item.fields_schema ?? []) {
+    if (field.type !== 'choice') delete field.choices
+  }
+  const target = form.value
+  const snapshot = JSON.stringify([target, groupKey.value])
+  const key = queryKey.value
+  try {
+    await mutation.mutateAsync({ school: school.value, directory: directory.value, item, remove })
+  } catch {
+    // The observer exposes the error only while the original form is open.
+    return
+  }
+  void client.invalidateQueries({ queryKey: key })
+  if (target === form.value && snapshot === JSON.stringify([form.value, groupKey.value])) select(blank())
 }
 const errorText = useErrorText()
 </script>
@@ -278,7 +313,7 @@ const errorText = useErrorText()
               t('resources.field')
             }}</Button>
             <Select
-              v-model:value="form.group_by_field"
+              v-model:value="groupKey"
               allow-clear
               :placeholder="t('resources.group')"
               :options="
@@ -288,7 +323,9 @@ const errorText = useErrorText()
               "
             />
           </template>
-          <ReasonInput v-model="form.reason" />
+          <Alert v-if="groupChanged" type="warning" :message="t('resources.group') + ' · ' + t('catalog.unassigned')" />
+          <Alert v-if="invalid" type="warning" :message="t('resources.field') + ' · ' + t('error.invalid')" />
+          <ReasonInput v-model="form.reason"  />
           <Alert
             v-if="mutation.error.value"
             type="error"

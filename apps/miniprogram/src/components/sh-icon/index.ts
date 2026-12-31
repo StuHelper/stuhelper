@@ -16,6 +16,14 @@ function svgMask(svg: string) {
   return "url('data:image/svg+xml;base64," + encoded + "')"
 }
 
+const masks = new Map<string, string>()
+function mask(name: string, filled: boolean) {
+  if (!Object.hasOwn(shIcons, name)) return 'none'
+  const key = name + (filled ? ':filled' : '')
+  if (!masks.has(key)) masks.set(key, svgMask(shIconSvg(name as ShIconName, filled)))
+  return masks.get(key)!
+}
+
 Component({
   properties: {
     name: { type: String, value: '' },
@@ -28,7 +36,7 @@ Component({
   observers: {
     'name, filled'(name: string, filled: boolean) {
       this.setData({
-        mask: Object.hasOwn(shIcons, name) ? svgMask(shIconSvg(name as ShIconName, filled)) : 'none',
+        mask: mask(name, filled),
         directional: name === 'logOut' || name === 'chevronLeft' || name === 'chevronRight',
       })
     },

@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRuntime, useScopedMutation, useScopedPages, errorCode } from '@stuhelper/vue-core'
+import { useRoute } from 'vue-router'
+import { canEditResource } from './author'
 import type { Schema } from '../../shared/school'
 import PageHeader from '../../shared/ui/PageHeader.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
@@ -12,7 +14,10 @@ import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import './resources.css'
 
 const { t } = useI18n()
-const { data, error, refetch, isPending, isFetchingNextPage, fetchNextPage } = useScopedPages<
+const route = useRoute()
+const { activeSchool } = useRuntime()
+const school = computed(() => String(route.query.school || activeSchool.value || ''))
+const { data, error, refetch, isPending, isFetchNextPageError, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['ResourcesPage']
 >({
   name: 'my-resources',
@@ -113,7 +118,7 @@ function confirm() {
   <div class="resources">
     <PageHeader :title="t('resources.mine')" back="/resources" :back-label="t('resources.title')">
       <template #actions
-        ><RouterLink class="btn btn-primary" to="/resources/new">{{
+        ><RouterLink class="btn btn-primary" :to="{ path: '/resources/new', query: { school: school || undefined } }">{{
           t('resources.new')
         }}</RouterLink></template
       >
@@ -125,6 +130,7 @@ function confirm() {
       :count="rows.length"
       :next="data?.pages.at(-1)?.next_cursor ?? ''"
       :appending="isFetchingNextPage"
+      :append-error="isFetchNextPageError"
       @retry="refetch()"
       @more="fetchNextPage()"
     >
@@ -134,13 +140,13 @@ function confirm() {
           {{ r.course_name }}
           <StatusTag
             :tone="
-              r.state === 'published' ? 'success' : r.state === 'pending' ? 'warning' : 'neutral'
+              r.version.state === 'published' ? 'success' : r.version.state === 'pending' ? 'warning' : 'neutral'
             "
           >
             {{
               t(
                 'resources.' +
-                  (r.version.state === 'rejected' && r.state === 'draft' ? 'rejected' : r.state),
+                  r.version.state,
               )
             }}
           </StatusTag>
@@ -151,11 +157,11 @@ function confirm() {
           <RouterLink
             v-if="r.state === 'published'"
             class="btn"
-            :to="'/resources/' + r.short_code"
+            :to="{ path: '/resources/' + r.short_code, query: { school: r.school } }"
             >{{ t('resources.title') }}</RouterLink
           >
           <RouterLink
-            v-if="['draft', 'published'].includes(r.state) && r.version.state !== 'pending'"
+            v-if="canEditResource(r)"
             class="btn"
             :to="{ path: '/resources/' + r.short_code + '/edit', query: { school: r.school } }"
             >{{ t('resources.edit') }}</RouterLink

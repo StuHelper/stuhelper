@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import '../../core/ui.dart';
+import '../../api/binary.gen.dart';
 import '../../platform/file_bridge.dart';
-import '../../platform/memory_preview.dart';
 import '../favorites/favorites.dart';
 import '../moderation/report.dart';
 import '../moderation/triage.dart';
@@ -20,6 +19,7 @@ class AssetPicker extends StatefulWidget {
     this.image = false,
     this.purpose,
     this.maxFiles,
+    this.onBusyChanged,
     this.label,
     this.school,
   });
@@ -27,6 +27,7 @@ class AssetPicker extends StatefulWidget {
   final bool image;
   final CreateUploadBodyPurpose? purpose;
   final int? maxFiles;
+  final ValueChanged<bool>? onBusyChanged;
   final String? label, school;
 
   @override
@@ -65,18 +66,29 @@ class _AssetPickerState extends State<AssetPicker> {
             ? CreateUploadBodyPurpose.communityImage
             : CreateUploadBodyPurpose.resourceFile);
     final scoped = !isAccountUpload(purpose);
-    final owner = session.pickerOwner(schoolScoped: scoped);
-    if (owner == null || !session.foreground.value) return;
+    if (!session.member || session.closing || !session.foreground.value) return;
+    final owner = (
+      session.sessionEpoch,
+      session.http.principal,
+      scoped ? session.schoolEpoch : null,
+      session.denialEpoch,
+    );
     final school = scoped ? widget.school ?? context.school : '';
     final token = _upload = PreviewCancellation();
-    int? uploadEpoch;
+    widget.onBusyChanged?.call(true);
     bool active() =>
         mounted &&
         token.active &&
         _upload == token &&
-        owner == session.pickerOwner(schoolScoped: scoped) &&
-        (uploadEpoch == null ||
-            session.foreground.value && uploadEpoch == session.denialEpoch);
+        session.member &&
+        !session.closing &&
+        owner ==
+            (
+              session.sessionEpoch,
+              session.http.principal,
+              scoped ? session.schoolEpoch : null,
+              session.denialEpoch,
+            );
     void invalidate() {
       if (!active()) token.cancel();
     }
@@ -84,27 +96,11 @@ class _AssetPickerState extends State<AssetPicker> {
     final changes = Listenable.merge([session.sensitive, session.navigation]);
     changes.addListener(invalidate);
     try {
-      final file = await session.picker.pick(image: widget.image);
-      if (file == null || !active()) return;
-      // Platform results can arrive before resumed or during its session read.
-      // Disposal, loss of ownership or a failed recheck must release the wait.
-      if (!session.foreground.value && session.loginError.value == null) {
-        final ready = Completer<void>();
-        void wake() {
-          if (!ready.isCompleted) ready.complete();
-        }
-
-        session.foreground.addListener(wake);
-        session.loginError.addListener(wake);
-        try {
-          await Future.any([ready.future, token.cancelToken.whenCancel]);
-        } finally {
-          session.foreground.removeListener(wake);
-          session.loginError.removeListener(wake);
-        }
-      }
-      if (!active() || !session.foreground.value) return;
-      uploadEpoch = session.denialEpoch;
+      final file = await session.runSystemPicker(
+        () => session.picker.pick(image: widget.image),
+        cancel: token.cancelToken,
+      );
+      if (file == null || !active() || !session.foreground.value) return;
       if (file.size <= 0) throw const FormatException();
       setState(() => _progress = 0);
       final id = await session.http.upload(
@@ -123,6 +119,7 @@ class _AssetPickerState extends State<AssetPicker> {
       changes.removeListener(invalidate);
       if (_upload == token) {
         _upload = null;
+        if (mounted) widget.onBusyChanged?.call(false);
         if (mounted) setState(() => _progress = null);
       }
     }

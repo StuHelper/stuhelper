@@ -9,7 +9,8 @@ enum ListAdminFeedbackTicketsState {
   new2("new"),
   processing("processing"),
   resolved("resolved"),
-  spam("spam");
+  spam("spam"),
+  open("open");
 
   const ListAdminFeedbackTicketsState(this.value);
 

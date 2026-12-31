@@ -35,20 +35,54 @@ function sidebar() {
   }
 }
 
+type Drawer = {
+  data: { visible: boolean; openedId: number }
+  timer?: ReturnType<typeof setTimeout>
+  closed(): void
+  setData(data: object): void
+  triggerEvent(name: string, detail?: object): void
+}
+
+// Matches .xhs-sidebar's 220ms exit transition plus a buffer when transitionend does not fire.
+const leaveFallbackMs = 260
+
 Component({
   properties: {
     visible: { type: Boolean, value: false },
+    panelId: { type: Number, value: 0 },
     dir: { type: String, value: 'ltr' },
     school: { type: String, value: '' },
   },
+  data: { openedId: 0 },
+  lifetimes: {
+    detached(this: Drawer) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+    },
+  },
   observers: {
-    visible(open: boolean) {
-      if (open) this.setData(sidebar())
+    'visible, panelId'(this: Drawer, open: boolean, id: number) {
+      if (open) {
+        clearTimeout(this.timer)
+        this.timer = undefined
+        if (id && id === this.data.openedId) return
+        this.setData({ ...sidebar(), openedId: id })
+      } else if (this.data.openedId && !this.timer) {
+        this.timer = setTimeout(() => this.closed(), leaveFallbackMs)
+      }
     },
   },
   methods: {
     stopScroll() { return false },
     close() { this.triggerEvent('close') },
+    closed(this: Drawer) {
+      clearTimeout(this.timer)
+      this.timer = undefined
+      const { visible, openedId } = this.data
+      if (visible || !openedId) return
+      this.setData({ openedId: 0 })
+      this.triggerEvent('closed', { panel: 'sidebar', id: openedId })
+    },
     choose() { this.triggerEvent('choose') },
     open(e: WechatMiniprogram.TouchEvent) {
       if (!this.data.visible) return

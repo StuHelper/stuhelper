@@ -73,7 +73,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 		return 0, "", app.Conflict()
 	}
 	if g.OwnerID == app.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
-		return 0, "", app.Forbidden()
+		return 0, "", app.RecusalRequired()
 	}
 	activeOwner, err := hasActiveOwner(ctx, q, g.ID, g.OwnerID)
 	if err != nil {
@@ -89,10 +89,13 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 	switch d.Action {
 	case "approve":
 		if t.ContentKind != "group_report" {
-			if g.State == "archived" || !activeOwner {
+			nextState = "published"
+			if t.ContentKind == "group_appeal" && g.PreModerationState == "archived" {
+				nextState = "archived"
+			}
+			if g.State == "archived" || (nextState == "published" && !activeOwner) {
 				return 0, "", app.Conflict()
 			}
-			nextState = "published"
 			reason = ""
 		}
 	case "reject":
@@ -266,7 +269,7 @@ func (e *Extension) registerAdmin(a *app.API) {
 				return GroupReceipt{}, err
 			}
 			if g.OwnerID == uid && moderation.Favorable("group", in.Body.Action) {
-				return GroupReceipt{}, app.Forbidden()
+				return GroupReceipt{}, app.RecusalRequired()
 			}
 			if err := app.CheckDirectModeration(ctx, tx, e.Module(), g.ID); err != nil {
 				return GroupReceipt{}, err
@@ -287,10 +290,16 @@ func (e *Extension) registerAdmin(a *app.API) {
 					}
 					nextState, storedReason = "published", ""
 				case "restore":
-					if (g.State != "hidden" && g.State != "removed") || !activeOwner {
+					if g.State != "hidden" && g.State != "removed" {
 						return GroupReceipt{}, app.Conflict()
 					}
 					nextState, storedReason = "published", ""
+					if g.PreModerationState == "archived" {
+						nextState = "archived"
+					}
+					if nextState == "published" && !activeOwner {
+						return GroupReceipt{}, app.Conflict()
+					}
 				case "hide":
 					if g.State == "removed" || g.State == "hidden" {
 						return GroupReceipt{}, app.Conflict()

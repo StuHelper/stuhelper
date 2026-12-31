@@ -26,6 +26,13 @@ const slug = computed(() => school.value?.slug)
 const hot = useRecentCourses(slug)
 const structure = useStructure(slug)
 const departments = computed(() => structure.data.value?.departments.slice(0, 6) ?? [])
+const blocked = computed(() => [hot, structure].find((item) =>
+  errorCode(item.error.value) === 'eligibility_required' || errorCode(item.error.value) === 'forbidden',
+))
+function retryDirectory() {
+  void hot.refetch()
+  void structure.refetch()
+}
 const query = ref('')
 const greeting = computed(() => {
   const name = principal.value?.display_name || t('browse.studentFallback')
@@ -86,7 +93,12 @@ function search() {
     />
     <NextClassDay v-if="principal && slug && has('catalog')" :school="slug" />
 
-    <div v-if="school || (!schools.isError.value && !profile.isError.value)" class="d-grid">
+    <ErrorNotice
+      v-if="blocked || hot.cancellation.value || structure.cancellation.value"
+      :code="blocked ? errorCode(blocked.error.value) : 'forbidden'"
+      @retry="retryDirectory"
+    />
+    <div v-else-if="school || (!schools.isError.value && !profile.isError.value)" class="d-grid">
       <section class="d-span-7 stack" style="order: 1" aria-labelledby="h-hot">
         <div class="row-between">
           <h2 id="h-hot" class="d-title row">
@@ -118,7 +130,7 @@ function search() {
           @retry="hot.refetch()"
         />
         <div
-          v-else-if="hot.isPending.value || schools.isPending.value || profile.isPending.value"
+          v-else-if="hot.data.value === undefined || schools.isPending.value || profile.isPending.value"
           class="skeleton block-skeleton"
           aria-busy="true"
         >
@@ -147,7 +159,7 @@ function search() {
           :code="errorCode(structure.error.value)"
           @retry="structure.refetch()"
         />
-        <div v-else-if="structure.isPending.value" class="skeleton"><span aria-hidden="true" /></div>
+        <div v-else-if="structure.data.value === undefined" class="skeleton"><span aria-hidden="true" /></div>
         <ul v-else-if="departments.length" class="group appear">
           <li v-for="dept in departments" :key="dept.id">
             <RouterLink

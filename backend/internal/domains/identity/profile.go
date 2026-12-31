@@ -204,6 +204,7 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 
 type closureStatus struct {
 	Status      string     `json:"status"`
+	CoolingDays int        `json:"cooling_days"`
 	RequestedAt *time.Time `json:"closure_requested_at,omitempty"`
 	EffectiveAt *time.Time `json:"closure_effective_at,omitempty"`
 }
@@ -315,15 +316,22 @@ func (a *routes) serveUserAvatar(ctx context.Context, in *usernameInput) (*attac
 	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, row.SizeBytes+1))
+	if err != nil || int64(len(data)) != row.SizeBytes {
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		return nil, appcore.TransientError(ctx, "readAvatar", err)
+	}
 	return &huma.StreamResponse{Body: func(hctx huma.Context) {
-		defer func() { _ = f.Close() }()
 		appcore.SetDeliveryPurpose(hctx)
 		_, w := humachi.Unwrap(hctx)
 		w.Header().Set("Content-Type", row.MimeType)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": row.Filename}))
-		_, _ = io.CopyN(w, f, row.SizeBytes)
+		_, _ = w.Write(data)
 	}}, nil
 }
 
@@ -338,11 +346,15 @@ func (a *routes) profileRoutes() {
 	appcore.Register(a.API, op("PATCH", "/api/v1/profile/me", "updateProfile"), profileWrite, a.updateProfile)
 	a.appealRoutes()
 	appcore.Register(a.API, op("GET", "/api/v1/profile/closure", "getClosure"), exitPolicy, func(ctx context.Context, _ *struct{}) (*output[closureStatus], error) {
+		days, err := appcore.GlobalPolicy(ctx, a.Store(), appcore.ClosureDays)
+		if err != nil {
+			return nil, err
+		}
 		r, err := a.Queries().ClosureStatus(ctx, appcore.Current(ctx).ID)
 		if err != nil {
 			return nil, appcore.ResourceError(err)
 		}
-		st := closureStatus{Status: r.Status}
+		st := closureStatus{Status: r.Status, CoolingDays: days}
 		if r.ClosureRequestedAt.Valid {
 			st.RequestedAt = &r.ClosureRequestedAt.Time
 		}

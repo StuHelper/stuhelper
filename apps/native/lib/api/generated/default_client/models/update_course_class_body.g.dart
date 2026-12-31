@@ -23,8 +23,6 @@ UpdateCourseClassBody _$UpdateCourseClassBodyFromJson(
     ],
     requiredKeys: const ['expected_revision'],
     disallowNullValues: const [
-      'campus_id',
-      'capacity',
       'class_code',
       'expected_revision',
       'external_ref',

@@ -2,7 +2,8 @@
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useErrorText, useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import { errorCode, useErrorText, useRuntime, useScopedMutation, useScopedPages } from '@stuhelper/vue-core'
 import { VIOLATION_CATEGORIES } from '@stuhelper/client-core'
 import type { Schema } from '../../shared/school'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
@@ -61,6 +62,7 @@ watch([sessionEpoch, denialEpoch], close, { flush: 'sync' })
   <button type="button" class="btn btn-sm" @click="open = true">
     {{ t(page ? 'wiki.report' : 'wiki.reports') }}
   </button>
+  <ErrorNotice v-if="!open && list.error.value" :code="errorCode(list.error.value)" @retry="open = true; list.refetch()" />
   <SheetDialog
     :open="open"
     :title="t(page ? 'wiki.report' : 'wiki.reports')"

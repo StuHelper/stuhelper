@@ -2,13 +2,12 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Card, Button, Alert, Space, Drawer } from 'ant-design-vue'
-import { PREVIEW_MAX_BYTES, isPreviewableMime } from '@stuhelper/client-core'
+import { PREVIEW_MAX_BYTES, isPreviewableMime, type ResourceModeration } from '@stuhelper/client-core'
 import { useScopedQuery, useScopedMutation, useRuntime, useFormat, useErrorText, errorCode } from '@stuhelper/vue-core'
 import { useInvalidateModeration } from '../../shared/moderationCache'
 import AttachmentPreviewModal from '../../shared/ui/AttachmentPreviewModal.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
-import type { Schema } from '../moderation/api'
 
 const props = defineProps<{ id: string; title: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -16,6 +15,7 @@ const { t } = useI18n()
 const { principal } = useRuntime()
 const invalidate = useInvalidateModeration()
 const format = useFormat()
+const open = ref(true)
 const reason = ref('')
 const attachment = ref<{ url: string; name: string }>()
 const { data: detail, error, refetch, isFetching } = useScopedQuery(
@@ -29,18 +29,18 @@ const { data: detail, error, refetch, isFetching } = useScopedQuery(
     recoverAfterDenial: () => !moderate.isPending.value && errorCode(moderate.error.value) !== 'forbidden',
   },
 )
-const moderate = useScopedMutation<{ id: string; body: Schema['DecideInputBody'] }>(
+const moderate = useScopedMutation<{ id: string; body: ResourceModeration }>(
   async (http, { id, body }, key) => {
     await http.api().POST('/api/v1/admin/resources/{id}/moderate', {
       params: { path: { id }, header: { 'Idempotency-Key': key } },
       body,
     })
-    emit('close')
+    open.value = false
     await invalidate()
   },
 )
 const status = computed(() =>
-  isFetching.value ? 'loading' : error.value ? 'error' : detail.value ? 'ready' : 'idle',
+  open.value && isFetching.value ? 'loading' : error.value ? 'error' : detail.value ? 'ready' : 'idle',
 )
 function reload() {
   moderate.reset()
@@ -57,7 +57,11 @@ const errorText = useErrorText()
 </script>
 
 <template>
-  <Drawer open :title="detail?.version.title ?? title" @close="emit('close')">
+  <Drawer
+    v-model:open="open"
+    :title="detail?.version.title ?? title"
+    @after-open-change="(visible) => !visible && emit('close')"
+  >
     <LoadState :status="status" :error="errorCode(error)" @retry="reload">
       <template v-if="detail">
         <Card v-for="v in detail.history" :key="v.id" class="mb-3" size="small">

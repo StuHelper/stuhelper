@@ -29,6 +29,7 @@ function page(direction: 1 | -1) {
 // Only a mostly vertical wheel is turned sideways, and only while the row can still move
 // that way; at either end the page scrolls normally.
 function wheel(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey || event.defaultPrevented) return
   const el = track.value
   if (!el || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || el.scrollWidth <= el.clientWidth) return
   const rtl = getComputedStyle(el).direction === 'rtl'

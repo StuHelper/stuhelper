@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { validateWasmBinaryStrictMvp } from './build-core-wasm.mjs'
+import { validateWasmBinaryStrictMvp, wasmArtifact, wasmBuildSettings } from './build-core-wasm.mjs'
 
 // Tiny valid V8 modules with the same bounded memory, but different proposals.
 const header = '0061736d01000000'
@@ -21,8 +21,13 @@ test('stream allocation returns zero at the WASM memory limit and recovers after
   const { sh_core_sha256_stream_init: init, sh_core_sha256_stream_free: free } = instance.exports
   const first = init()
   assert.notEqual(first, 0)
-  while (init() !== 0) {
-    // Fill this isolated instance's bounded heap with live handles.
+  const handles = new Set([first])
+  // Each SHA-256 context needs at least its 64-byte block buffer.
+  for (let n = 0; n <= (128 * 65536) / 64; n++) {
+    const handle = init()
+    if (!handle) break
+    assert(!handles.has(handle), 'allocator returned an already-live handle')
+    handles.add(handle)
   }
   assert.equal(init(), 0)
   free(first)
@@ -42,3 +47,13 @@ for (const [name, hex] of [
     assert.throws(() => validate(hex))
   })
 }
+
+test('WASM cache follows Cargo build settings and the exact compiler output', () => {
+  for (const key of ['CARGO_PROFILE_RELEASE_OPT_LEVEL', 'CARGO_TARGET_DIR', 'CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS', 'RUSTUP_TOOLCHAIN']) {
+    assert.notDeepEqual(wasmBuildSettings({}), wasmBuildSettings({ [key]: 'changed' }))
+  }
+  const file = '/alternate/wasm32-unknown-unknown/release/stuhelper_core_wasm.wasm'
+  const artifact = JSON.stringify({ reason: 'compiler-artifact', target: { name: 'stuhelper_core_wasm' }, filenames: [file] })
+  assert.equal(wasmArtifact(artifact), file)
+  assert.throws(() => wasmArtifact('{}'))
+})

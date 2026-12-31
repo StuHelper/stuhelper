@@ -1,9 +1,9 @@
 {
   "capability.feedback": "Tickets de comentarios",
-  "feedback.title": "Comentarios y soporte",
-  "feedback.description": "Envía reportes de errores o sugerencias y sigue las respuestas del equipo.",
+  "feedback.title": "Comentarios y reclamaciones",
+  "feedback.description": "Informa de un problema, envía una sugerencia o reclama una decisión. Consulta aquí las respuestas.",
   "feedback.newTicket": "Nuevo ticket",
-  "feedback.empty": "Aún no has enviado ningún ticket.",
+  "feedback.empty": "Aún no hay mensajes. Cuéntanos si necesitas ayuda.",
   "feedback.detailTitle": "Detalles del ticket",
   "feedback.category": "Categoría",
   "feedback.subject": "Asunto",
@@ -24,7 +24,7 @@
   "feedback.states.new": "Nuevo",
   "feedback.states.processing": "En proceso",
   "feedback.states.resolved": "Resuelto",
-  "feedback.states.spam": "Contenido no deseado",
-  "feedback.attachmentRejected": "El archivo adjunto no ha superado la comprobación.",
+  "feedback.states.spam": "Archivado como correo no deseado",
+  "feedback.attachmentRejected": "El archivo no pasó la revisión y no se puede abrir.",
   "feedback.attachmentUnavailable": "Este archivo adjunto no se puede descargar por el momento."
 }

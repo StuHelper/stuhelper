@@ -1,35 +1,5 @@
 part of 'schedule.dart';
 
-bool _structured(ClassSchedule m) {
-  final day = m.weekday ?? 0,
-      start = m.startPeriod ?? 0,
-      end = m.endPeriod ?? 0;
-  return day >= 1 &&
-      day <= 7 &&
-      start >= 1 &&
-      start <= end &&
-      end <= 30 &&
-      m.weeks.isNotEmpty &&
-      m.weeks.length <= 60 &&
-      m.weeks.every((w) => w >= 1 && w <= 60);
-}
-
-String _meetingTime(BuildContext c, ClassSchedule m) {
-  if (m.timeText.isNotEmpty || !_structured(m)) return m.timeText;
-  final locale = Localizations.localeOf(c).toString();
-  final number = NumberFormat.decimalPattern(locale);
-  return [
-    DateFormat.E(locale).format(DateTime.utc(2024, 1, m.weekday!)),
-    c.tr('schedule.periodsRange', {
-      'start': number.format(m.startPeriod),
-      'end': number.format(m.endPeriod),
-    }),
-    c.tr('schedule.weeksLabel', {
-      'weeks': m.weeks.map(number.format).join(', '),
-    }),
-  ].join(' · ');
-}
-
 // Civil dates have no time or UTC offset. Calendar arithmetic at UTC midnight
 // keeps a daylight-saving transition from moving an ISO weekday or week.
 DateTime? _calendarDate(String? raw) {
@@ -41,7 +11,7 @@ DateTime? _calendarDate(String? raw) {
 typedef _Lesson = ({ScheduleItem item, ClassSchedule meeting});
 
 class _WeekData {
-  _WeekData(ScheduleResponse schedule, NextClassDay? next) {
+  _WeekData(ScheduleResponse schedule, NextClassDay? next, DateTime instant) {
     final timetable = schedule.timetable;
     for (final p in timetable?.periods ?? const <TimetablePeriod>[]) {
       if (p.number < 1 || p.number > 30) continue;
@@ -51,7 +21,7 @@ class _WeekData {
     for (final item in schedule.items) {
       if (item.meetings.isEmpty) pending.add(item);
       for (final m in item.meetings) {
-        if (!_structured(m)) {
+        if (!hasMeetingTime(m)) {
           pending.add(item);
           continue;
         }
@@ -75,7 +45,7 @@ class _WeekData {
       date = _calendarDate(next?.todayDate);
     }
     if (date == null) {
-      final now = classLocalTime(DateTime.now(), timetable.timezone);
+      final now = classLocalTime(instant, timetable.timezone);
       date = DateTime.utc(now.year, now.month, now.day);
     }
     final elapsed = date.difference(start).inDays;
@@ -113,6 +83,8 @@ class _WeekGrid extends StatelessWidget {
         : [filter];
     final shown = <(int, int), List<_Lesson>>{};
     final continued = <(int, int)>{};
+    final occupied = <(int, int), _Lesson>{};
+    final overlaps = <_Lesson>{};
     final ids =
         data.slots.map((s) => s.item.enrollment.courseId).toSet().toList()
           ..sort();
@@ -133,6 +105,15 @@ class _WeekGrid extends StatelessWidget {
       final m = lesson.meeting;
       if (!days.contains(m.weekday) || !m.weeks.contains(week)) continue;
       (shown[(m.weekday!, m.startPeriod!)] ??= []).add(lesson);
+      for (var p = m.startPeriod!; p <= m.endPeriod!; p++) {
+        final slot = (m.weekday!, p);
+        final other = occupied[slot];
+        if (other != null &&
+            other.item.enrollment.id != lesson.item.enrollment.id) {
+          overlaps.addAll([other, lesson]);
+        }
+        occupied[slot] = lesson;
+      }
       for (var p = m.startPeriod! + 1; p <= m.endPeriod!; p++) {
         continued.add((m.weekday!, p));
       }
@@ -202,8 +183,19 @@ class _WeekGrid extends StatelessWidget {
                   item.courseName,
                   style: const TextStyle(fontWeight: FontWeight.w500),
                 ),
+                if (overlaps.contains(lesson))
+                  ShIcon(
+                    ShIconName.circleAlert,
+                    color: c.tokens.danger,
+                    size: 18,
+                  ),
                 Text(location),
-                Text(c.tr('schedule.periodsRange', range)),
+                Text(
+                  [
+                    dayLabel(meeting.weekday!),
+                    c.tr('schedule.periodsRange', range),
+                  ].join(' · '),
+                ),
                 if (from != null && until != null)
                   Text('$from–$until', textDirection: TextDirection.ltr),
               ],
@@ -213,93 +205,80 @@ class _WeekGrid extends StatelessWidget {
       );
     }
 
+    final scale = MediaQuery.textScalerOf(c).scale(12) / 12;
     if (data.slots.isEmpty) return Text(c.tr('schedule.noLessonsThisWeek'));
     return StackList([
+      if (overlaps.isNotEmpty)
+        Row(
+          children: [
+            ShIcon(ShIconName.circleAlert, color: c.tokens.danger),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                overlaps.map((l) => l.item.courseName).toSet().join(' ↔ '),
+                style: TextStyle(color: c.tokens.danger),
+              ),
+            ),
+          ],
+        ),
       ShCard(
-        LayoutBuilder(
-          builder: (c, bounds) {
-            final scale = MediaQuery.textScalerOf(c).scale(12) / 12;
-            final axis = 52 * scale;
-            final minimum = axis + days.length * (118 * scale);
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: bounds.maxWidth > minimum ? bounds.maxWidth : minimum,
-                child: DefaultTextStyle.merge(
-                  style: const TextStyle(fontSize: ShSharedTokens.textSm),
-                  child: Table(
-                    columnWidths: {0: FixedColumnWidth(axis)},
-                    border: TableBorder(
-                      horizontalInside: BorderSide(
-                        color: Theme.of(c).dividerColor,
-                      ),
-                    ),
-                    children: [
-                      TableRow(
-                        children: [
-                          const SizedBox.shrink(),
-                          for (final day in days)
-                            label(
-                              dayLabel(day),
-                              data.first == null
-                                  ? null
-                                  : date.format(
-                                      data.first!.add(
-                                        Duration(
-                                          days: (week - 1) * 7 + day - 1,
-                                        ),
-                                      ),
-                                    ),
-                              current: today(day),
+        DefaultTextStyle.merge(
+          style: const TextStyle(fontSize: ShSharedTokens.textSm),
+          child: ShPinnedGrid(
+            axisWidth: 52 * scale,
+            cellWidth: 118 * scale,
+            rows: [
+              [
+                const SizedBox.shrink(),
+                for (final day in days)
+                  label(
+                    dayLabel(day),
+                    data.first == null
+                        ? null
+                        : date.format(
+                            data.first!.add(
+                              Duration(days: (week - 1) * 7 + day - 1),
                             ),
-                        ],
-                      ),
-                      for (var p = 1; p <= data.last; p++)
-                        TableRow(
+                          ),
+                    current: today(day),
+                  ),
+              ],
+              for (var p = 1; p <= data.last; p++)
+                [
+                  label(number.format(p), data.periods[p]?.start),
+                  for (final day in days)
+                    TableCell(
+                      verticalAlignment:
+                          TableCellVerticalAlignment.intrinsicHeight,
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minHeight: ShSharedTokens.controlMain,
+                        ),
+                        decoration: BoxDecoration(
+                          color: today(day) ? c.soft : null,
+                          border: continued.contains((day, p))
+                              ? BorderDirectional(
+                                  start: BorderSide(
+                                    color: c.accent.withValues(alpha: .35),
+                                    width: 3,
+                                  ),
+                                )
+                              : null,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            label(number.format(p), data.periods[p]?.start),
-                            for (final day in days)
-                              TableCell(
-                                verticalAlignment:
-                                    TableCellVerticalAlignment.intrinsicHeight,
-                                child: Container(
-                                  constraints: const BoxConstraints(
-                                    minHeight: ShSharedTokens.controlMain,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: today(day) ? c.soft : null,
-                                    border: continued.contains((day, p))
-                                        ? BorderDirectional(
-                                            start: BorderSide(
-                                              color: c.accent.withValues(
-                                                alpha: .35,
-                                              ),
-                                              width: 3,
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      for (final lesson
-                                          in shown[(day, p)] ??
-                                              const <_Lesson>[])
-                                        entry(lesson),
-                                    ],
-                                  ),
-                                ),
-                              ),
+                            for (final lesson
+                                in shown[(day, p)] ?? const <_Lesson>[])
+                              entry(lesson),
                           ],
                         ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+                      ),
+                    ),
+                ],
+            ],
+          ),
         ),
         inset: 4,
       ),

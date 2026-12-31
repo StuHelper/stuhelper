@@ -444,7 +444,7 @@ test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer 
     const savedPolicy = await saved
     expect(savedPolicy.status()).toBe(200)
     retention.record(await savedPolicy.json())
-    await expect(card.getByText('已保存', { exact: true })).toBeVisible()
+    await expect(card.getByText('策略已保存', { exact: true })).toBeVisible()
     // The old page still shows rows which expired while it was open.
     const expired = reader.waitForResponse(
       (r) => r.url().endsWith('/read') && r.request().method() === 'POST',

@@ -21,16 +21,18 @@ import (
 )
 
 const (
-	maxMarkdown   = 256 << 10
-	maxNodes      = 20000
-	maxDepth      = 64
-	maxImages     = 40
-	parserVersion = 1
+	maxMarkdown        = 256 << 10
+	maxNodes           = 20000
+	maxDepth           = 64
+	maxImages          = 40
+	maxFragmentRunes   = 240
+	maxEncodedFragment = maxFragmentRunes * utf8.UTFMax * 3
+	parserVersion      = 1
 )
 
 var (
 	markdown   = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough, extension.TaskList))
-	wikiLink   = regexp.MustCompile(`^wiki://([1-9][0-9]{9})(?:#([^\s#<>]{1,240}))?$`)
+	wikiLink   = regexp.MustCompile(`^wiki://([1-9][0-9]{9})(?:#([^\s#<>]+))?$`)
 	wikiAsset  = regexp.MustCompile(`^wiki-asset://([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$`)
 	tableBreak = regexp.MustCompile(`(?i)^<br ?/?>$`)
 	language   = regexp.MustCompile(`^[a-zA-Z0-9_+.-]{1,48}$`)
@@ -138,6 +140,11 @@ func label(n ast.Node, src []byte) string {
 
 type anchors map[string]int
 
+func validFragment(s string) bool {
+	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= maxFragmentRunes &&
+		strings.IndexFunc(s, unicode.IsControl) < 0 && !strings.ContainsAny(s, "<>")
+}
+
 func (a anchors) unique(title string) string {
 	var b strings.Builder
 	sep := false
@@ -160,13 +167,18 @@ func (a anchors) unique(title string) string {
 		}
 		base = strings.TrimRight(base[:end], "-")
 	}
+	if utf8.RuneCountInString(base) > maxFragmentRunes {
+		base = strings.TrimRight(string([]rune(base)[:maxFragmentRunes]), "-")
+	}
 	if base == "" {
 		base = "section"
 	}
 	key := base
 	for a[key] > 0 {
 		a[base]++
-		key = base + "-" + strconv.Itoa(a[base])
+		suffix := "-" + strconv.Itoa(a[base])
+		stem := []rune(base)
+		key = strings.TrimRight(string(stem[:min(len(stem), maxFragmentRunes-len(suffix))]), "-") + suffix
 	}
 	a[key] = 1
 	return key
@@ -280,8 +292,11 @@ func render(body string) (document, error) {
 			if m := wikiLink.FindStringSubmatch(dest); m != nil {
 				node.Type = "wiki_link"
 				node.ShortCode = m[1]
+				if len(m[2]) > maxEncodedFragment {
+					return errors.New("invalid wiki fragment")
+				}
 				fragment, err := url.PathUnescape(m[2])
-				if err != nil || !utf8.ValidString(fragment) || strings.IndexFunc(fragment, unicode.IsControl) >= 0 || strings.ContainsAny(fragment, "<>") {
+				if err != nil || !validFragment(fragment) {
 					return errors.New("invalid wiki fragment")
 				}
 				node.Fragment = fragment

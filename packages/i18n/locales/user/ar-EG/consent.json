@@ -10,5 +10,6 @@
   "consent.version": "الإصدار {version}",
   "consent.documents.privacy": "سياسة الخصوصية",
   "consent.accepted": "تمت الموافقة",
-  "consent.pending": "بانتظار الموافقة"
+  "consent.pending": "بانتظار الموافقة",
+  "consent.agreeDocuments": "لقد قرأت وأوافق على {documents}."
 }

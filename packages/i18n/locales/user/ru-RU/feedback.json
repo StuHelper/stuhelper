@@ -1,9 +1,9 @@
 {
   "capability.feedback": "Обратная связь",
-  "feedback.title": "Обратная связь и поддержка",
-  "feedback.description": "Отправьте сообщение об ошибке или предложение и отслеживайте ответы.",
+  "feedback.title": "Обратная связь и апелляции",
+  "feedback.description": "Сообщите о проблеме, предложите улучшение или обжалуйте решение. Здесь же появятся ответы.",
   "feedback.newTicket": "Новое обращение",
-  "feedback.empty": "Вы ещё не отправляли обращений.",
+  "feedback.empty": "Обращений пока нет. Если нужна помощь, напишите нам здесь.",
   "feedback.detailTitle": "Детали обращения",
   "feedback.category": "Категория",
   "feedback.subject": "Тема",
@@ -24,7 +24,7 @@
   "feedback.states.new": "Новое",
   "feedback.states.processing": "В работе",
   "feedback.states.resolved": "Решено",
-  "feedback.states.spam": "Спам",
-  "feedback.attachmentRejected": "Вложение не прошло проверку.",
+  "feedback.states.spam": "Перемещено в архив как спам",
+  "feedback.attachmentRejected": "Вложение не прошло проверку, открыть его нельзя.",
   "feedback.attachmentUnavailable": "Сейчас это вложение нельзя скачать."
 }

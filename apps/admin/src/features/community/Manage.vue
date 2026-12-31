@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CampusSelect from '../../shared/ui/CampusSelect.vue'
+import { retryPages } from '../../shared/editing'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -40,15 +42,6 @@ const zones = ['square', 'mutual_aid'] as const
 const channels = ['course', 'resource', 'campus', 'market', 'team', 'errand', 'agency'] as const
 const zone = ref<(typeof zones)[number]>(),
   channel = ref<(typeof channels)[number]>()
-const campusLocked = computed(() => selection.value.campus !== '*')
-const campus = ref('')
-watch(
-  [() => selection.value.school, () => selection.value.campus],
-  ([, c]) => {
-    campus.value = c === '*' ? '' : c
-  },
-  { immediate: true, flush: 'sync' },
-)
 const resetOn = () => [
   selection.value.school,
   selection.value.campus,
@@ -58,10 +51,9 @@ const resetOn = () => [
   channel.value,
 ]
 const searchQuery = useDebouncedValue(() => q.value, { resetOn })
-const searchCampus = useDebouncedValue(() => campus.value.trim(), { resetOn })
 const query = computed(() => ({
   school: selection.value.school === '*' ? undefined : selection.value.school,
-  campus: campusLocked.value ? selection.value.campus : searchCampus.value || undefined,
+  campus: selection.value.campus === '*' ? undefined : selection.value.campus,
   state: state.value || undefined,
   q: searchQuery.value || undefined,
   zone: zone.value,
@@ -163,13 +155,7 @@ const errorText = useErrorText()
         :maxlength="150"
         :placeholder="t('page.common.search')"
       />
-      <Input
-        v-model:value="campus"
-        class="sm:w-44!"
-        :disabled="campusLocked"
-        :allow-clear="!campusLocked"
-        :placeholder="t('scope.campus')"
-      />
+      <CampusSelect :campus="query.campus" module="community" />
       <Select
         v-model:value="state"
         class="min-w-36"
@@ -200,7 +186,7 @@ const errorText = useErrorText()
       :error="errorCode(pages.error.value)"
       :empty="!rows.length"
       retain-rows
-      @retry="pages.refetch()"
+      @retry="retryPages(pages)"
     >
       <Table
         :columns="columns"

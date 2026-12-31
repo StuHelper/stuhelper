@@ -10,15 +10,17 @@
   "security.closure.title": "Закрыть аккаунт",
   "security.closure.typeToConfirm": "Введите «{phrase}», чтобы продолжить",
   "security.title": "Аккаунт и безопасность",
-  "devices.title": "Устройства и активные сеансы",
+  "devices.title": "Устройства с активным входом",
   "devices.current": "Это устройство",
-  "devices.revoke": "Завершить сеанс",
+  "devices.revoke": "Завершить этот сеанс",
   "devices.others": "Выйти на всех других устройствах",
-  "devices.confirmOne": "Завершить сеанс на этом устройстве?",
-  "devices.confirmOthers": "Выйти на всех остальных устройствах?",
+  "devices.confirmOne": "Завершить этот сеанс на устройстве?",
+  "devices.confirmOthers": "Завершить все сеансы, кроме текущего?",
   "devices.bind": "Создать код привязки WeChat",
-  "devices.hint": "Введите код в своей мини-программе WeChat в течение 60 секунд. Никому его не сообщайте.",
+  "devices.hint": "Введите код в своей мини-программе WeChat в течение 60 секунд. Не передавайте код другим.",
   "devices.web": "Браузер",
   "devices.native": "Мобильное приложение",
-  "devices.miniprogram": "Мини-программа WeChat"
+  "devices.miniprogram": "Мини-программа WeChat",
+  "security.closure.typeHint": "Введите «{phrase}» без кавычек.",
+  "security.closure.coolingDays": "Период ожидания составляет {days} дн. До вступления в силу заявку можно отменить в разделе «Аккаунт и безопасность»."
 }

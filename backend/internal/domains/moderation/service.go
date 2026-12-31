@@ -80,6 +80,51 @@ type TaskDetail struct {
 }
 
 func Enqueue(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string, error) {
+	id, _, err := EnqueueWithTicket(ctx, tx, args)
+	return id, err
+}
+
+// EnqueueParams describes a moderation task enqueued inside a caller's transaction.
+type EnqueueParams struct {
+	Ticket           string
+	SchoolID         string
+	Campus           string
+	Module           string
+	GroupID          string
+	Kind             string
+	TargetID         string
+	Revision         int32
+	ReporterID       string
+	Category         string
+	Reason           string
+	Payload          []byte
+	SearchText       string
+	AppealDecisionID string
+}
+
+// EnqueueInput converts a public SDK input and delegates to EnqueueWithTicket.
+func EnqueueInput(ctx context.Context, tx pgx.Tx, in EnqueueParams) (string, string, error) {
+	return EnqueueWithTicket(ctx, tx, sqlc.QueueTaskParams{
+		Ticket:           in.Ticket,
+		Sid:              in.SchoolID,
+		Campus:           in.Campus,
+		Module:           in.Module,
+		GroupID:          in.GroupID,
+		Kind:             in.Kind,
+		Target:           in.TargetID,
+		Revision:         in.Revision,
+		Reporter:         in.ReporterID,
+		Category:         in.Category,
+		Reason:           in.Reason,
+		Payload:          in.Payload,
+		SearchText:       in.SearchText,
+		AppealDecisionID: in.AppealDecisionID,
+	})
+}
+
+// EnqueueWithTicket returns the final ticket even when a collision required
+// retrying the insert. The caller owns the transaction.
+func EnqueueWithTicket(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string, string, error) {
 	if args.GroupID == "" {
 		args.GroupID = "*"
 	}
@@ -88,20 +133,24 @@ func Enqueue(ctx context.Context, tx pgx.Tx, args sqlc.QueueTaskParams) (string,
 			Module: args.Module, Target: args.Target, Sid: args.Sid, Revision: args.Revision,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrConflict
+			return "", "", ErrConflict
 		}
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		args.AppealDecisionID = id
 	}
 	if args.Payload == nil {
 		args.Payload = []byte("{}")
 	}
-	return number.Insert(ctx, tx, "moderation_tasks_ticket_no_key", number.Ticket, func(sp pgx.Tx, ticket string) (string, error) {
+	id, err := number.Insert(ctx, tx, "moderation_tasks_ticket_no_key", number.Ticket, func(sp pgx.Tx, ticket string) (string, error) {
 		args.Ticket = ticket
 		return sqlc.New(sp).QueueTask(ctx, args)
 	})
+	if err != nil {
+		return "", "", err
+	}
+	return id, args.Ticket, nil
 }
 
 func Get(ctx context.Context, tx pgx.Tx, id string) (Task, error) {
@@ -131,12 +180,18 @@ func List(ctx context.Context, q *sqlc.Queries, args sqlc.ModerationTasksParams)
 
 // A dismissal never creates another appeal right. Only a decision that
 // actually sanctioned the target can be the subject of an appeal.
-func adverse(t Task, revision int32, state string) bool {
+func adverse(t Task, d Decision, revision int32, state string) bool {
+	// Append decisions affect only the append. The returned state belongs
+	// to its parent, which may have changed while the append was waiting.
+	if t.ContentKind == "review_append" || d.Action == "reject" &&
+		(strings.HasSuffix(t.ContentKind, "_report") || t.ContentKind == "wiki_submit") {
+		return false
+	}
 	return t.AppealDecisionID == "" && revision > t.TargetRevision && (state == "hidden" || state == "removed")
 }
 
 func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string, revision int32, state string) (string, error) {
-	id, err := sqlc.New(tx).CompleteTask(ctx, sqlc.CompleteTaskParams{ID: t.ID, Expected: t.Revision, Action: d.Action, Reason: d.Reason, Category: d.Category, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, revision, state)})
+	id, err := sqlc.New(tx).CompleteTask(ctx, sqlc.CompleteTaskParams{ID: t.ID, Expected: t.Revision, Action: d.Action, Reason: d.Reason, Category: d.Category, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, d, revision, state)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrConflict
 	}
@@ -146,7 +201,7 @@ func Complete(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string, 
 func RecordDirect(ctx context.Context, tx pgx.Tx, t Task, d Decision, actor string, revision int32, state string) (string, error) {
 	return sqlc.New(tx).DirectModerationDecision(ctx, sqlc.DirectModerationDecisionParams{
 		Sid: t.SchoolID, Module: t.Module, Kind: t.ContentKind, Target: t.TargetID, Revision: t.TargetRevision,
-		Action: d.Action, Category: d.Category, Reason: d.Reason, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, revision, state),
+		Action: d.Action, Category: d.Category, Reason: d.Reason, Actor: actor, AppliedRevision: revision, Adverse: adverse(t, d, revision, state),
 	})
 }
 

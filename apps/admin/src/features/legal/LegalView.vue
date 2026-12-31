@@ -17,6 +17,7 @@ import {
   TabPane,
   Tabs,
   Tag,
+  TypographyText,
 } from 'ant-design-vue'
 import type { components } from '@stuhelper/client-core'
 import {
@@ -30,13 +31,24 @@ import {
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { isConflict } from '../../shared/editing'
 import { stateColor } from '../../shared/ui/state-color'
 
 type Schema = components['schemas']
 type LocaleContent = Schema['LocaleContent']
 type LegalPreview = Schema['LegalPreviewResult']
+type Version = Schema['AdminLegalVersionDetail']
 
-const ALL_LOCALES = ['zh-CN', 'en-US', 'fr-FR', 'ru-RU', 'ja-JP', 'ko-KR', 'es-ES', 'ar-EG'] as const
+const ALL_LOCALES = [
+  'zh-CN',
+  'en-US',
+  'fr-FR',
+  'ru-RU',
+  'ja-JP',
+  'ko-KR',
+  'es-ES',
+  'ar-EG',
+] as const
 
 const { t, te } = useI18n()
 function documentTitle(slug: string) {
@@ -46,17 +58,24 @@ function documentTitle(slug: string) {
 function documentLabel(slug: string) {
   return [documentTitle(slug), slug].filter(Boolean).join(' · ')
 }
+const todayDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+function isInEffect(v: { status?: string; effective_date?: string }) {
+  return v.status === 'published' && (!v.effective_date || v.effective_date <= todayDate())
+}
+
 const format = useFormat()
 const errorText = useErrorText()
 const { client, sessionEpoch, principal } = useRuntime()
 
 const activeTab = ref('documents')
 
-const docsQuery = useScopedQuery('admin-legal-docs', async (api) =>
-  (await api().GET('/api/v1/admin/legal/documents')).data!,
+const docsQuery = useScopedQuery(
+  'admin-legal-docs',
+  async (api) => (await api().GET('/api/v1/admin/legal/documents')).data!,
 )
-const varsQuery = useScopedQuery('admin-legal-vars', async (api) =>
-  (await api().GET('/api/v1/admin/legal/variables')).data!,
+const varsQuery = useScopedQuery(
+  'admin-legal-vars',
+  async (api) => (await api().GET('/api/v1/admin/legal/variables')).data!,
 )
 
 // Create draft modal
@@ -66,6 +85,14 @@ const createVersion = ref('')
 const createEffectiveDate = ref('')
 const createRequireReread = ref(false)
 const createReason = ref('')
+const createDoc = computed(() => docsQuery.data.value?.find((d) => d.slug === createSlug.value))
+
+function openCreate() {
+  createDraft.reset()
+  createReason.value = createVersion.value = createEffectiveDate.value = ''
+  createRequireReread.value = false
+  createOpen.value = true
+}
 
 const createDraft = useScopedMutation<{
   slug: string
@@ -94,6 +121,9 @@ const createDraft = useScopedMutation<{
 
 // Version detail / editor drawer
 const selected = ref<{ slug: string; version: string }>()
+const selectedDoc = computed(() =>
+  docsQuery.data.value?.find((d) => d.slug === selected.value?.slug),
+)
 const detailQuery = useScopedQuery(
   'admin-legal-detail',
   async (api) => {
@@ -113,122 +143,269 @@ const editRequireReread = ref(false)
 const editReason = ref('')
 const editTranslations = reactive<Record<string, { title: string; markdown: string }>>({})
 const previewResult = ref<LegalPreview>()
+const conflictPending = ref(false)
+
+const detail = computed(() => detailQuery.data.value ?? undefined)
+const isDraft = computed(() => detail.value?.status === 'draft')
+const needsReason = computed(() => !principal.value?.is_super_admin && !editReason.value.trim())
+const draftDirty = computed(() => {
+  const cur = detail.value
+  if (!cur || cur.status !== 'draft') return false
+  if (editEffectiveDate.value.trim() !== (cur.effective_date ?? '')) return true
+  if (!selectedDoc.value?.requires_consent && editRequireReread.value !== cur.require_reread) {
+    return true
+  }
+  return ALL_LOCALES.some((loc) => {
+    const savedLoc = cur.translations?.[loc]
+    const editLoc = editTranslations[loc]
+    return (
+      (editLoc?.title ?? '').trim() !== (savedLoc?.title ?? '') ||
+      (editLoc?.markdown ?? '') !== (savedLoc?.markdown ?? '')
+    )
+  })
+})
+
+function loadVersion(val: Version) {
+  conflictPending.value = false
+  previewResult.value = undefined
+  editEffectiveDate.value = val.effective_date ?? ''
+  editRequireReread.value = val.require_reread
+  for (const loc of ALL_LOCALES) {
+    const entry = val.translations?.[loc]
+    editTranslations[loc] = { title: entry?.title ?? '', markdown: entry?.markdown ?? '' }
+  }
+}
+
+watch(draftDirty, (dirty) => {
+  if (dirty) previewResult.value = undefined
+})
 
 watch(
-  () => detailQuery.data.value,
-  (val) => {
+  selected,
+  () => {
+    conflictPending.value = false
     previewResult.value = undefined
-    if (!val) return
-    editEffectiveDate.value = val.effective_date ?? ''
-    editRequireReread.value = val.require_reread
-    for (const loc of ALL_LOCALES) {
-      const existing = val.translations?.[loc]
-      editTranslations[loc] = {
-        title: existing?.title ?? '',
-        markdown: existing?.markdown ?? '',
-      }
+    editLocale.value = 'zh-CN'
+    editReason.value = ''
+    write.reset()
+    previewDraft.reset()
+  },
+  { flush: 'sync' },
+)
+watch(
+  detail,
+  (val) => {
+    if (
+      !conflictPending.value &&
+      val &&
+      val.slug === selected.value?.slug &&
+      val.version === selected.value.version
+    ) {
+      loadVersion(val)
     }
   },
   { immediate: true },
 )
 
-const isDraft = computed(() => detailQuery.data.value?.status === 'draft')
-
-const saveDraft = useScopedMutation<void>(async (http) => {
-  const cur = detailQuery.data.value
-  if (!cur) return
-  const epoch = sessionEpoch.value
-  const translations: Record<string, LocaleContent> = {}
-  for (const loc of ALL_LOCALES) {
-    const entry = editTranslations[loc]
-    if (entry && (entry.title.trim() || entry.markdown.trim())) {
-      translations[loc] = { title: entry.title.trim(), markdown: entry.markdown }
-    }
+async function reloadLatest() {
+  conflictPending.value = false
+  write.reset()
+  previewDraft.reset()
+  previewResult.value = undefined
+  const [res] = await Promise.all([detailQuery.refetch(), docsQuery.refetch()])
+  const latest = res.data
+  if (latest && latest.slug === selected.value?.slug && latest.version === selected.value.version) {
+    loadVersion(latest)
   }
-  await http.api().PUT('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
-    params: { path: { slug: cur.slug, version: cur.version } },
-    body: {
-      expected_revision: cur.revision,
-      effective_date: editEffectiveDate.value.trim() || undefined,
-      require_reread: editRequireReread.value,
-      translations,
-      reason: editReason.value.trim() || undefined,
-    },
-  })
-  previewResult.value = undefined
-  await Promise.all([
-    client.invalidateQueries({ queryKey: ['admin-legal-detail', epoch] }),
-    client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] }),
-  ])
-})
+}
 
-const previewDraft = useScopedMutation<void, LegalPreview>(async (http) => {
-  const cur = detailQuery.data.value
-  if (!cur) throw new Error('missing version')
-  const { data } = await http
-    .api()
-    .POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/preview', {
-      params: { path: { slug: cur.slug, version: cur.version } },
-    })
-  previewResult.value = data!
-  return data!
-})
+function formatIssue(issue: LegalPreview['issues'][number]) {
+  const loc = issue.locale || '*'
+  switch (issue.code) {
+    case 'missing_effective_date':
+      return t('legal.issues.missingEffectiveDate')
+    case 'missing_locale_content':
+      return t('legal.issues.missingLocaleContent', { locale: loc })
+    case 'raw_html_forbidden':
+      return t('legal.issues.rawHtmlForbidden', { locale: loc })
+    case 'unsafe_url_scheme':
+      return t('legal.issues.unsafeUrlScheme', { locale: loc })
+    case 'unknown_variable': {
+      const name = /"([^"]+)"/.exec(issue.message)?.[1]
+      return name
+        ? t('legal.issues.unknownVariable', { locale: loc, name })
+        : t('legal.issues.unknownVariableGeneric', { locale: loc })
+    }
+    default:
+      return issue.locale ? `${issue.locale} · ${issue.message}` : issue.message
+  }
+}
 
-const publishDraft = useScopedMutation<void>(async (http) => {
-  const cur = detailQuery.data.value
-  const prev = previewResult.value
-  if (!cur || !prev) return
-  const epoch = sessionEpoch.value
-  await http.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/publish', {
-    params: { path: { slug: cur.slug, version: cur.version } },
-    body: {
-      expected_revision: cur.revision,
-      publication_digest: prev.publication_digest,
-      reason: editReason.value.trim() || undefined,
-    },
-  })
-  previewResult.value = undefined
-  await Promise.all([
-    client.invalidateQueries({ queryKey: ['admin-legal-detail', epoch] }),
-    client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] }),
-  ])
-})
-
-const archiveVersion = useScopedMutation<void>(async (http) => {
-  const cur = detailQuery.data.value
-  if (!cur) return
-  const epoch = sessionEpoch.value
-  await http.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/archive', {
-    params: { path: { slug: cur.slug, version: cur.version } },
-    body: {
-      expected_revision: cur.revision,
-      reason: editReason.value.trim() || undefined,
-    },
-  })
-  await Promise.all([
-    client.invalidateQueries({ queryKey: ['admin-legal-detail', epoch] }),
-    client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] }),
-  ])
-})
-
-const deleteDraft = useScopedMutation<{ slug: string; version: string; reason?: string }>(
-  async (http, input) => {
-    const epoch = sessionEpoch.value
-    await http.api().DELETE('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
-      params: { path: { slug: input.slug, version: input.version } },
-      body: { reason: input.reason },
-    })
-    selected.value = undefined
-    await client.invalidateQueries({ queryKey: ['admin-legal-docs', epoch] })
-  },
+const previewDraft = useScopedMutation<{ slug: string; version: string }, LegalPreview>(
+  async (http, { slug, version }) =>
+    (
+      await http.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/preview', {
+        params: { path: { slug, version } },
+      })
+    ).data!,
 )
+
+function preview() {
+  const cur = detail.value
+  if (
+    !cur ||
+    !isDraft.value ||
+    draftDirty.value ||
+    conflictPending.value ||
+    write.isPending.value ||
+    previewDraft.isPending.value
+  )
+    return
+  write.reset()
+  previewResult.value = undefined
+  previewDraft.mutate(
+    { slug: cur.slug, version: cur.version },
+    {
+      onSuccess(data) {
+        if (
+          !draftDirty.value &&
+          selected.value?.slug === data.slug &&
+          selected.value.version === data.version
+        ) {
+          previewResult.value = data
+        }
+      },
+      onError(error) {
+        if (isConflict(error)) {
+          conflictPending.value = true
+          void docsQuery.refetch()
+        }
+      },
+    },
+  )
+}
+
+type VersionAction = 'save' | 'archive' | 'delete' | 'publish'
+type Write = { slug: string; version: string; revision: number; reason?: string } & (
+  | {
+      action: 'save'
+      effective_date: string
+      require_reread: boolean
+      translations: Record<string, LocaleContent>
+    }
+  | { action: 'publish'; publication_digest: string }
+  | { action: 'archive' | 'delete' }
+)
+
+const write = useScopedMutation<Write, Version | undefined>(async (http, input) => {
+  const { slug, version, revision, reason } = input
+  const params = { path: { slug, version } }
+  const body = { expected_revision: revision, reason }
+  switch (input.action) {
+    case 'save':
+      return (
+        await http.api().PUT('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
+          params,
+          body: {
+            ...body,
+            effective_date: input.effective_date,
+            require_reread: input.require_reread,
+            translations: input.translations,
+          },
+        })
+      ).data
+    case 'publish':
+      return (
+        await http.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/publish', {
+          params,
+          body: { ...body, publication_digest: input.publication_digest },
+        })
+      ).data
+    case 'archive':
+      return (
+        await http.api().POST('/api/v1/admin/legal/documents/{slug}/versions/{version}/archive', {
+          params,
+          body,
+        })
+      ).data
+    case 'delete':
+      await http
+        .api()
+        .DELETE('/api/v1/admin/legal/documents/{slug}/versions/{version}', {
+          params,
+          body: { reason },
+        })
+  }
+})
+
+function submit(action: VersionAction) {
+  const cur = detail.value
+  if (
+    !cur ||
+    write.isPending.value ||
+    previewDraft.isPending.value ||
+    needsReason.value ||
+    (action === 'archive' ? cur.status !== 'published' : !isDraft.value)
+  )
+    return
+  const base = {
+    slug: cur.slug,
+    version: cur.version,
+    revision: cur.revision,
+    reason: editReason.value.trim() || undefined,
+  }
+  let request: Write
+  if (action === 'save') {
+    const translations: Record<string, LocaleContent> = {}
+    for (const loc of ALL_LOCALES) {
+      const entry = editTranslations[loc]!
+      if (entry.title || entry.markdown || cur.translations[loc]) {
+        translations[loc] = { title: entry.title.trim(), markdown: entry.markdown }
+      }
+    }
+    request = {
+      ...base,
+      action,
+      translations,
+      effective_date: editEffectiveDate.value.trim(),
+      require_reread: selectedDoc.value?.requires_consent ? false : editRequireReread.value,
+    }
+  } else if (action === 'publish') {
+    if (draftDirty.value || !previewResult.value?.ready_to_publish) return
+    request = { ...base, action, publication_digest: previewResult.value.publication_digest }
+  } else {
+    request = { ...base, action }
+  }
+  previewResult.value = undefined
+  previewDraft.reset()
+  write.mutate(request, {
+    onError(error) {
+      if (isConflict(error)) {
+        conflictPending.value = true
+        void docsQuery.refetch()
+      }
+    },
+    onSuccess(saved) {
+      conflictPending.value = false
+      void docsQuery.refetch()
+      if (selected.value?.slug !== cur.slug || selected.value.version !== cur.version) return
+      editReason.value = ''
+      if (action === 'delete') {
+        selected.value = undefined
+      } else if (saved) {
+        loadVersion(saved)
+        client.setQueryData(detailQuery.queryKey.value, saved)
+      }
+    },
+  })
+}
 
 function fillAllLocalesFromCurrent() {
   const src = editTranslations[editLocale.value]
-  if (!src) return
+  if (!src || (!src.title && !src.markdown)) return
   for (const loc of ALL_LOCALES) {
-    if (!editTranslations[loc]?.title) {
-      editTranslations[loc] = { title: src.title, markdown: src.markdown }
+    if (!editTranslations[loc]?.title && !editTranslations[loc]?.markdown) {
+      editTranslations[loc] = { ...src }
     }
   }
 }
@@ -242,33 +419,50 @@ const varVal = ref('')
 const varRev = ref(0)
 const varReason = ref('')
 
-const saveVar = useScopedMutation<void>(async (http) => {
+type VariableWrite = {
+  key: string
+  value: string
+  description: string
+  reason?: string
+  revision?: number
+}
+const saveVar = useScopedMutation<VariableWrite>(async (http, input) => {
   const epoch = sessionEpoch.value
-  if (varMode.value === 'create') {
-    await http.api().POST('/api/v1/admin/legal/variables', {
-      body: {
-        key: varKey.value.trim(),
-        description: varDesc.value.trim(),
-        value: varVal.value,
-        reason: varReason.value.trim() || undefined,
-      },
-    })
+  const { key, value, description, reason, revision } = input
+  if (revision == null) {
+    await http
+      .api()
+      .POST('/api/v1/admin/legal/variables', { body: { key, description, value, reason } })
   } else {
     await http.api().PUT('/api/v1/admin/legal/variables/{key}', {
-      params: { path: { key: varKey.value } },
-      body: {
-        expected_revision: varRev.value,
-        description: varDesc.value.trim(),
-        value: varVal.value,
-        reason: varReason.value.trim() || undefined,
-      },
+      params: { path: { key } },
+      body: { expected_revision: revision, description, value, reason },
     })
   }
-  varModalOpen.value = false
   await client.invalidateQueries({ queryKey: ['admin-legal-vars', epoch] })
 })
+function submitVariable() {
+  if (saveVar.isPending.value) return
+  saveVar.mutate(
+    {
+      key: varKey.value.trim(),
+      description: varDesc.value.trim(),
+      value: varVal.value,
+      reason: varReason.value.trim() || undefined,
+      revision: varMode.value === 'create' ? undefined : varRev.value,
+    },
+    {
+      onSuccess() {
+        varModalOpen.value = false
+      },
+      onError(error) {
+        if (isConflict(error)) void varsQuery.refetch()
+      },
+    },
+  )
+}
 
-const deleteVarTarget = ref('')
+const deleteVarTarget = ref<Schema['LegalVariable']>()
 const deleteVarReason = ref('')
 
 const deleteVar = useScopedMutation<{ key: string; reason?: string }>(async (http, input) => {
@@ -277,10 +471,31 @@ const deleteVar = useScopedMutation<{ key: string; reason?: string }>(async (htt
     params: { path: { key: input.key } },
     body: { reason: input.reason },
   })
-  deleteVarTarget.value = ''
+  deleteVarTarget.value = undefined
   deleteVarReason.value = ''
   await client.invalidateQueries({ queryKey: ['admin-legal-vars', epoch] })
 })
+
+function removeVariable() {
+  const item = deleteVarTarget.value
+  if (
+    !item ||
+    deleteVar.isPending.value ||
+    (!principal.value?.is_super_admin && !deleteVarReason.value.trim())
+  )
+    return
+  deleteVar.mutate(
+    {
+      key: item.key,
+      reason: deleteVarReason.value.trim() || undefined,
+    },
+    {
+      onError(error) {
+        if (isConflict(error)) void varsQuery.refetch()
+      },
+    },
+  )
+}
 
 const versionColumns = computed(() => [
   { dataIndex: 'version', title: t('legal.version') },
@@ -303,7 +518,7 @@ const varColumns = computed(() => [
     <Tabs v-model:activeKey="activeTab">
       <TabPane key="documents" :tab="t('legal.documentsTab')">
         <div class="mb-3 flex flex-wrap items-center gap-2">
-          <Button type="primary" data-testid="legal-new-draft-btn" @click="createOpen = true">
+          <Button type="primary" data-testid="legal-new-draft-btn" @click="openCreate">
             {{ t('legal.createDraft') }}
           </Button>
         </div>
@@ -327,8 +542,12 @@ const varColumns = computed(() => [
               </template>
               <template #extra>
                 <Space>
-                  <Tag v-if="doc.requires_consent" color="blue">{{ t('legal.requiresConsent') }}</Tag>
-                  <Tag v-if="doc.requires_reading" color="orange">{{ t('legal.requiresReading') }}</Tag>
+                  <Tag v-if="doc.requires_consent" color="blue">{{
+                    t('legal.requiresConsent')
+                  }}</Tag>
+                  <Tag v-if="doc.requires_reading" color="orange">{{
+                    t('legal.requiresReading')
+                  }}</Tag>
                 </Space>
               </template>
               <Table
@@ -340,20 +559,27 @@ const varColumns = computed(() => [
                 size="small"
               >
                 <template #bodyCell="{ column, record }">
-                  <Tag v-if="column.key === 'status'" :color="stateColor(record.status)">
-                    {{ t('legal.status.' + record.status) }}
-                  </Tag>
+                  <Space v-if="column.key === 'status'" :size="4" wrap>
+                    <Tag :color="stateColor(record.status)">
+                      {{ t('legal.status.' + record.status) }}
+                    </Tag>
+                    <Tag v-if="isInEffect(record)" color="green">
+                      {{ t('legal.status.inEffect') }}
+                    </Tag>
+                  </Space>
                   <template v-else-if="column.key === 'published'">
                     {{ record.published_at ? format.dateTime(record.published_at) : '—' }}
                   </template>
                   <Button
                     v-else-if="column.key === 'actions'"
-                    class="h-auto! max-w-28 whitespace-normal!"
+                    class="h-auto! whitespace-nowrap!"
                     type="link"
                     size="small"
                     @click="selected = { slug: doc.slug, version: record.version }"
                   >
-                    {{ record.status === 'draft' ? t('legal.editDraft') : t('legal.inspectVersion') }}
+                    {{
+                      record.status === 'draft' ? t('legal.editDraft') : t('legal.inspectVersion')
+                    }}
                   </Button>
                 </template>
               </Table>
@@ -374,6 +600,7 @@ const varColumns = computed(() => [
                 varVal = ''
                 varRev = 0
                 varReason = ''
+                saveVar.reset()
                 varModalOpen = true
               }
             "
@@ -407,6 +634,7 @@ const varColumns = computed(() => [
                       varVal = record.value
                       varRev = record.revision
                       varReason = ''
+                      saveVar.reset()
                       varModalOpen = true
                     }
                   "
@@ -420,7 +648,7 @@ const varColumns = computed(() => [
                   :data-testid="`legal-delete-var-btn-${record.key}`"
                   @click="
                     () => {
-                      deleteVarTarget = record.key
+                      deleteVarTarget = record as Schema['LegalVariable']
                       deleteVarReason = ''
                       deleteVar.reset()
                     }
@@ -444,11 +672,11 @@ const varColumns = computed(() => [
           slug: createSlug,
           version: createVersion.trim(),
           effective_date: createEffectiveDate.trim() || undefined,
-          require_reread: createRequireReread,
+          require_reread: createDoc?.requires_consent ? false : createRequireReread,
           reason: createReason.trim() || undefined,
         })
       "
-      @cancel="createOpen = false"
+      @cancel="!createDraft.isPending.value && (createOpen = false)"
     >
       <Form layout="vertical">
         <FormItem :label="t('legal.document')">
@@ -456,7 +684,10 @@ const varColumns = computed(() => [
             v-model:value="createSlug"
             data-testid="legal-draft-slug"
             :options="
-              (docsQuery.data.value ?? []).map((d) => ({ value: d.slug, label: documentLabel(d.slug) }))
+              (docsQuery.data.value ?? []).map((d) => ({
+                value: d.slug,
+                label: documentLabel(d.slug),
+              }))
             "
           />
         </FormItem>
@@ -470,8 +701,15 @@ const varColumns = computed(() => [
         <FormItem :label="t('legal.effectiveDate')">
           <Input v-model:value="createEffectiveDate" placeholder="2026-03-01" />
         </FormItem>
-        <FormItem :label="t('legal.requireReread')">
-          <Switch v-model:checked="createRequireReread" />
+        <Alert
+          v-if="createDoc?.requires_consent"
+          type="info"
+          class="mb-3"
+          data-testid="legal-consent-reaccept-hint"
+          :message="t('legal.consentAutoReaccept')"
+        />
+        <FormItem v-else :label="t('legal.requireReread')">
+          <Switch v-model:checked="createRequireReread" data-testid="legal-create-reread" />
         </FormItem>
         <ReasonInput v-model="createReason" />
         <Alert
@@ -486,20 +724,23 @@ const varColumns = computed(() => [
       :open="!!selected"
       :title="selected ? `${documentLabel(selected.slug)} · ${selected.version}` : ''"
       :width="760"
-      @close="selected = undefined"
+      @close="!write.isPending.value && (selected = undefined)"
     >
       <LoadState
         :status="detailQuery.error.value ? 'error' : detailQuery.data.value ? 'ready' : 'loading'"
         :error="detailQuery.error.value ? errorCode(detailQuery.error.value) : ''"
         @retry="detailQuery.refetch()"
       >
-        <div v-if="detailQuery.data.value" class="flex flex-col gap-4">
+        <div v-if="detail" class="flex min-w-0 flex-col gap-4">
           <Space wrap>
-            <Tag :color="stateColor(detailQuery.data.value.status)">
-              {{ t('legal.status.' + detailQuery.data.value.status) }}
+            <Tag :color="stateColor(detail.status)">
+              {{ t('legal.status.' + detail.status) }}
             </Tag>
-            <code v-if="detailQuery.data.value.publication_digest">
-              {{ detailQuery.data.value.publication_digest.slice(0, 16) }}
+            <Tag v-if="isInEffect(detail)" color="green">
+              {{ t('legal.status.inEffect') }}
+            </Tag>
+            <code v-if="detail.publication_digest">
+              {{ detail.publication_digest.slice(0, 16) }}
             </code>
           </Space>
 
@@ -508,29 +749,42 @@ const varColumns = computed(() => [
               <FormItem :label="t('legal.effectiveDate')">
                 <Input
                   v-model:value="editEffectiveDate"
-                  :disabled="!isDraft"
+                  :disabled="!isDraft || write.isPending.value"
                   placeholder="2026-03-01"
                 />
               </FormItem>
-              <FormItem :label="t('legal.requireReread')">
-                <Switch v-model:checked="editRequireReread" :disabled="!isDraft" />
+              <FormItem v-if="!selectedDoc?.requires_consent" :label="t('legal.requireReread')">
+                <Switch
+                  v-model:checked="editRequireReread"
+                  data-testid="legal-edit-reread"
+                  :disabled="!isDraft || write.isPending.value"
+                />
               </FormItem>
             </Space>
+            <Alert
+              v-if="selectedDoc?.requires_consent"
+              type="info"
+              class="mb-3"
+              data-testid="legal-drawer-consent-reaccept-hint"
+              :message="t('legal.consentAutoReaccept')"
+            />
 
             <Tabs v-model:activeKey="editLocale" size="small">
               <TabPane v-for="loc in ALL_LOCALES" :key="loc" :tab="loc">
                 <FormItem :label="t('legal.localeTitle')">
                   <Input
+                    :dir="loc === 'ar-EG' ? 'rtl' : 'ltr'"
                     v-model:value="editTranslations[loc]!.title"
-                    :disabled="!isDraft"
+                    :disabled="!isDraft || write.isPending.value"
                     :data-testid="`legal-title-${loc}`"
                   />
                 </FormItem>
                 <FormItem :label="t('legal.localeMarkdown')">
                   <Input.TextArea
+                    :dir="loc === 'ar-EG' ? 'rtl' : 'ltr'"
                     v-model:value="editTranslations[loc]!.markdown"
                     :rows="8"
-                    :disabled="!isDraft"
+                    :disabled="!isDraft || write.isPending.value"
                     :data-testid="`legal-md-${loc}`"
                   />
                 </FormItem>
@@ -541,29 +795,37 @@ const varColumns = computed(() => [
           </Form>
 
           <Alert
-            v-if="
-              saveDraft.error.value ||
-              previewDraft.error.value ||
-              publishDraft.error.value ||
-              archiveVersion.error.value ||
-              deleteDraft.error.value
-            "
+            v-if="conflictPending"
+            type="warning"
+            show-icon
+            data-testid="legal-conflict-banner"
+            :message="t('legal.conflictKept')"
+          >
+            <template #action>
+              <Button
+                size="small"
+                data-testid="legal-reload-latest"
+                :loading="detailQuery.isFetching.value"
+                @click="reloadLatest"
+              >
+                {{ t('legal.loadLatest') }}
+              </Button>
+            </template>
+          </Alert>
+          <Alert
+            v-else-if="write.error.value || previewDraft.error.value"
             type="error"
-            :message="
-              errorText(
-                saveDraft.error.value ??
-                  previewDraft.error.value ??
-                  publishDraft.error.value ??
-                  archiveVersion.error.value ??
-                  deleteDraft.error.value,
-              )
-            "
+            :message="errorText(write.error.value ?? previewDraft.error.value)"
           />
+          <p v-if="isDraft && draftDirty && !conflictPending" class="m-0 text-sm text-muted-foreground" data-testid="legal-save-before-preview">
+            {{ t('legal.saveBeforePreview') }}
+          </p>
 
           <Space v-if="isDraft" wrap>
             <Button
               type="default"
               data-testid="legal-fill-locales-btn"
+              :disabled="write.isPending.value"
               @click="fillAllLocalesFromCurrent"
             >
               {{ t('legal.fillMissingLocales') }}
@@ -571,54 +833,48 @@ const varColumns = computed(() => [
             <Button
               type="primary"
               data-testid="legal-save-draft-btn"
-              :loading="saveDraft.isPending.value"
-              :disabled="!principal?.is_super_admin && !editReason.trim()"
-              @click="saveDraft.mutate()"
+              :loading="write.isPending.value"
+              :disabled="write.isPending.value || previewDraft.isPending.value || needsReason"
+              @click="submit('save')"
             >
               {{ t('page.common.save') }}
             </Button>
             <Button
               data-testid="legal-preview-btn"
               :loading="previewDraft.isPending.value"
-              @click="previewDraft.mutate()"
+              :disabled="draftDirty || conflictPending || write.isPending.value || previewDraft.isPending.value"
+              @click="preview"
             >
               {{ t('legal.previewAndValidate') }}
             </Button>
             <Button
-              v-if="previewResult?.ready_to_publish"
+              v-if="previewResult?.ready_to_publish && !draftDirty"
               type="primary"
               danger
               data-testid="legal-publish-btn"
-              :loading="publishDraft.isPending.value"
-              :disabled="!principal?.is_super_admin && !editReason.trim()"
-              @click="publishDraft.mutate()"
+              :loading="write.isPending.value"
+              :disabled="write.isPending.value || needsReason"
+              @click="submit('publish')"
             >
               {{ t('legal.publishAtomic') }}
             </Button>
             <Button
               danger
               data-testid="legal-delete-draft-btn"
-              :loading="deleteDraft.isPending.value"
-              :disabled="!principal?.is_super_admin && !editReason.trim()"
-              @click="
-                detailQuery.data.value &&
-                deleteDraft.mutate({
-                  slug: detailQuery.data.value.slug,
-                  version: detailQuery.data.value.version,
-                  reason: editReason.trim() || undefined,
-                })
-              "
+              :loading="write.isPending.value"
+              :disabled="write.isPending.value || needsReason"
+              @click="submit('delete')"
             >
               {{ t('page.common.delete') }}
             </Button>
           </Space>
 
-          <Space v-else-if="detailQuery.data.value.status === 'published'">
+          <Space v-else-if="detail.status === 'published'">
             <Button
               danger
-              :loading="archiveVersion.isPending.value"
-              :disabled="!principal?.is_super_admin && !editReason.trim()"
-              @click="archiveVersion.mutate()"
+              :loading="write.isPending.value"
+              :disabled="write.isPending.value || needsReason"
+              @click="submit('archive')"
             >
               {{ t('legal.archiveAction') }}
             </Button>
@@ -628,20 +884,31 @@ const varColumns = computed(() => [
             <div class="flex flex-col gap-2">
               <div>
                 <strong>{{ t('legal.digest') }}:</strong>
-                <code class="ms-2">{{ previewResult.publication_digest }}</code>
+                <TypographyText
+                  class="block min-w-0 [overflow-wrap:anywhere]"
+                  dir="ltr"
+                  :copyable="{ text: previewResult.publication_digest }"
+                  >{{ previewResult.publication_digest }}</TypographyText
+                >
               </div>
               <Alert
                 v-if="!previewResult.ready_to_publish"
                 type="warning"
                 :message="t('legal.validationIssues')"
-                :description="
-                  previewResult.issues.map((i) => `[${i.locale || '*'}] ${i.message}`).join('\n')
-                "
-              />
+              >
+                <template #description>
+                  <ul class="m-0 list-disc ps-4">
+                    <li v-for="(issue, idx) in previewResult.issues" :key="idx">
+                      {{ formatIssue(issue) }}
+                    </li>
+                  </ul>
+                </template>
+              </Alert>
               <Alert v-else type="success" :message="t('legal.readyToPublish')" />
               <div
                 v-if="previewResult.translations[editLocale]?.html"
-                class="rounded border border-border p-3"
+                :dir="editLocale === 'ar-EG' ? 'rtl' : 'ltr'"
+                class="rounded border border-border p-3 [overflow-wrap:anywhere]"
                 v-html="previewResult.translations[editLocale]!.html"
               />
             </div>
@@ -654,12 +921,16 @@ const varColumns = computed(() => [
       :open="varModalOpen"
       :title="varMode === 'create' ? t('legal.addVariable') : t('legal.editVariable')"
       :confirm-loading="saveVar.isPending.value"
-      @ok="saveVar.mutate()"
-      @cancel="varModalOpen = false"
+      @ok="submitVariable"
+      @cancel="!saveVar.isPending.value && (varModalOpen = false)"
     >
       <Form layout="vertical">
         <FormItem :label="t('legal.varKey')">
-          <Input v-model:value="varKey" :disabled="varMode === 'edit'" placeholder="support_email" />
+          <Input
+            v-model:value="varKey"
+            :disabled="varMode === 'edit'"
+            placeholder="support_email"
+          />
         </FormItem>
         <FormItem :label="t('legal.varValue')">
           <Input v-model:value="varVal" />
@@ -676,20 +947,23 @@ const varColumns = computed(() => [
       :open="!!deleteVarTarget"
       :title="t('legal.deleteVariable')"
       :confirm-loading="deleteVar.isPending.value"
-      :ok-button-props="{ danger: true, disabled: !principal?.is_super_admin && !deleteVarReason.trim() }"
-      @ok="
-        deleteVarTarget &&
-        deleteVar.mutate({
-          key: deleteVarTarget,
-          reason: deleteVarReason.trim() || undefined,
-        })
-      "
-      @cancel="deleteVarTarget = ''"
+      :ok-button-props="{
+        danger: true,
+        disabled: !principal?.is_super_admin && !deleteVarReason.trim(),
+      }"
+      @ok="removeVariable"
+      @cancel="!deleteVar.isPending.value && (deleteVarTarget = undefined)"
     >
       <Form layout="vertical">
-        <p class="m-0 mb-3"><code>{{ deleteVarTarget }}</code></p>
+        <p class="m-0 mb-3">
+          <code>{{ deleteVarTarget?.key }}</code>
+        </p>
         <ReasonInput v-model="deleteVarReason" />
-        <Alert v-if="deleteVar.error.value" type="error" :message="errorText(deleteVar.error.value)" />
+        <Alert
+          v-if="deleteVar.error.value"
+          type="error"
+          :message="errorText(deleteVar.error.value)"
+        />
       </Form>
     </Modal>
   </AdminPage>

@@ -34,7 +34,7 @@ const {
   aliases: { course_id: 'course_id' },
 })
 const {
-  school, schoolFailure, schoolPending, meta, courses, selected, search, label, directories, error, retry,
+  school, schoolFailure, schoolPending, meta, courses, selected, search, label, choiceLabel, directories, error, retry,
 } = useResourceOptions(() => filters.value.course_id)
 const showFilters = ref(false)
 const selecting = ref(false)
@@ -71,7 +71,12 @@ const active = computed(() => {
   if (field.value)
     items.push({
       key: 'field',
-      label: [label(field.value.names), value].filter(Boolean).join(' · '),
+      label: [
+        label(field.value.names),
+        value ? (field.value.type === 'choice' ? choiceLabel(value) : value) : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       clear: () => replace({ field: '', value: '' }),
     })
   return items
@@ -131,13 +136,21 @@ const loadError = computed(() => {
 function retryLoad() {
   if (schoolFailure.value) void schoolFailure.value.refetch()
   if (error.value) retry()
-  if (school.value && list.error.value && !rows.value.length) void list.refetch()
+  if (school.value && (list.error.value || list.cancellation.value) && !rows.value.length) void list.refetch()
 }
 const grouped = computed(() => {
   const key = current.value?.group_by_field
+  const groupField = current.value?.fields_schema?.find((f) => f.key === key)
   const groups = new Map<string, Schema['Resource'][]>()
   for (const r of rows.value) {
-    const name = key ? String(r.version.attributes?.[key] ?? t('common.notProvided')) : ''
+    const raw = key ? r.version.attributes?.[key] : undefined
+    const name = key
+      ? raw != null
+        ? groupField?.type === 'choice'
+          ? choiceLabel(String(raw))
+          : String(raw)
+        : t('common.notProvided')
+      : ''
     if (!groups.has(name)) groups.set(name, [])
     groups.get(name)!.push(r)
   }
@@ -162,9 +175,9 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
   <div class="resources appear">
     <PageHeader :title="t('resources.title')" :description="t('browse.resourcesDescription')">
       <template #actions>
-        <RouterLink class="btn" to="/me/resources">{{ t('resources.mine') }}</RouterLink>
+        <RouterLink class="btn" :to="{ path: '/me/resources', query: { school } }">{{ t('resources.mine') }}</RouterLink>
         <RouterLink
-          v-if="meta?.upload_enabled"
+          v-if="meta?.upload_enabled && meta.categories.length"
           class="btn btn-primary"
           :to="{
             path: '/resources/new',
@@ -176,6 +189,7 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
           }"
           ><Plus />{{ t('resources.new') }}</RouterLink
         >
+        <span v-if="meta?.upload_enabled && !meta.categories.length" role="status">{{ t('resources.noCategories') }}</span>
       </template>
     </PageHeader>
     <div class="browse-toolbar">
@@ -275,7 +289,7 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
             @update:model-value="replace({ value: $event })"
           >
             <option value="">{{ t('common.all') }}</option>
-            <option v-for="v in field.choices" :key="v" :value="v">{{ v }}</option>
+            <option v-for="v in field.choices" :key="v" :value="v">{{ choiceLabel(v) }}</option>
           </AppSelect>
           <input
             v-else-if="field"
@@ -313,13 +327,14 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
         <ErrorNotice v-if="zip.error.value" :code="errorCode(zip.error.value)" :retryable="false" />
         <EmptyState v-if="!school && !schoolPending && !loadError" :text="t('browse.noSchool')" />
         <PagedState
-          v-else-if="rows.length || (!list.error.value && !schoolFailure && (school || schoolPending))"
+          v-else-if="rows.length || (!loadError && (school || schoolPending))"
           :status="list.error.value ? 'error' : list.isPending.value ? 'loading' : 'ready'"
           :error="errorCode(list.error.value)"
           :count="rows.length"
           :filtered="!!active.length"
           :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
           :appending="list.isFetchingNextPage.value"
+          :append-error="list.isFetchNextPageError.value"
           @more="list.fetchNextPage()"
           @retry="list.refetch()"
         >
@@ -332,10 +347,11 @@ const zip = useScopedMutation<string[]>(async (http, file_ids, key) => {
                 </RouterLink>
                 <FavoriteButton kind="resource" :id="r.id" />
               </div>
-              <small class="muted"
-                >{{ r.course_name }} · {{ r.uploader ?? t('common.unknown') }} ·
-                {{ r.version.tags?.join(' · ') }}</small
-              >
+              <small class="muted">{{
+                [r.course_name, r.uploader ?? t('common.unknown'), ...(r.version.tags ?? [])]
+                  .filter(Boolean)
+                  .join(' · ')
+              }}</small>
               <p v-if="r.version.description">{{ r.version.description.slice(0, 200) }}</p>
               <component
                 v-for="f in r.version.files"

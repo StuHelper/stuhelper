@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-vue-next'
 import { computed, onActivated, ref, watch, type Component } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { errorCode, useRuntime } from '@stuhelper/vue-core'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -29,6 +30,7 @@ import {
   type SearchKind,
 } from './api'
 import { useRecentCourses } from '../compare/state'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { useSchools } from '../../shared/school'
 import CourseCardLine from '../academic/CourseCardLine.vue'
 
@@ -56,8 +58,12 @@ const popularKinds: PopularKind[] = ['course', 'teacher', 'resource']
 const effectiveSchool = computed(
   () => school.value || activeSchool.value || schools.value?.[0]?.slug || '',
 )
-const popular = usePopularSearch(() => effectiveSchool.value, () => popularKind.value)
-const recentCourses = useRecentCourses(() => effectiveSchool.value)
+// A kept-alive search must not send the old filters in a new school's scope.
+const route = useRoute()
+const suggestionsSchool = () => route.path === '/search' && !q.value ? effectiveSchool.value : ''
+const popular = usePopularSearch(suggestionsSchool, () => popularKind.value)
+const recentCourses = useRecentCourses(suggestionsSchool)
+const suggestionFailure = computed(() => [popular, recentCourses].find((item) => item.error.value))
 function popularRoute(item: { kind: PopularKind; short_code: string }) {
   if (item.kind === 'resource') return '/resources/' + item.short_code
   return (item.kind === 'course' ? '/courses/' : '/teachers/') + item.short_code
@@ -74,7 +80,7 @@ const tabs = computed(() => [
 ])
 const searching = computed(() => Boolean(q.value || kind.value || school.value || campus.value))
 const list = useSearch(() => ({
-  q: q.value,
+  q: route.path === '/search' ? q.value : '',
   kind: kind.value,
   school: school.value || undefined,
   campus: campus.value || undefined,
@@ -82,6 +88,8 @@ const list = useSearch(() => ({
 const hits = computed(() => list.data.value?.pages.flatMap((p) => p.items) ?? [])
 // SearchView is kept alive while reading a result. Recheck Wiki visibility on return.
 onActivated(() => {
+  draft.value = q.value
+  filtersOpen.value = Boolean(school.value || campus.value)
   if (!list.isFetching.value && hits.value.some((hit) => hit.kind === 'wiki')) void list.refetch()
 })
 const items = computed(() =>
@@ -110,7 +118,7 @@ function clear() {
         <Search aria-hidden="true" />
         <input
           v-model="draft"
-          type="search"
+          type="search" maxlength="128"
           :placeholder="t('search.placeholder')"
           :aria-label="t('search.title')"
         />
@@ -194,7 +202,13 @@ function clear() {
               </button>
             </div>
           </div>
-          <ul v-if="popular.data.value?.items.length" class="group">
+          <ErrorNotice
+            v-if="suggestionFailure || popular.cancellation.value"
+            :code="suggestionFailure ? errorCode(suggestionFailure.error.value) : 'forbidden'"
+            @retry="popular.refetch(); recentCourses.refetch()"
+          />
+          <p v-else-if="popular.isPending.value" role="status">{{ t('common.loading') }}</p>
+          <ul v-else-if="popular.data.value?.items.length" class="group">
             <li v-for="(item, idx) in popular.data.value.items" :key="item.id">
               <RouterLink class="group-row has-icon" :to="popularRoute(item)">
                 <span class="icon-tile">{{ idx + 1 }}</span>
@@ -225,6 +239,7 @@ function clear() {
           </ul>
         </section>
       </div>
+      <ErrorNotice v-else-if="list.cancellation.value" code="forbidden" @retry="list.refetch()" />
       <PagedState
         v-else
         :status="list.error.value ? 'error' : list.isPending.value || list.isRefetching.value ? 'loading' : 'ready'"
@@ -232,6 +247,7 @@ function clear() {
         :count="items.length"
         :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
         :appending="list.isFetchingNextPage.value"
+        :append-error="list.isFetchNextPageError.value"
         :empty-text="t('search.noMatch')"
         filtered
         @retry="list.refetch()"

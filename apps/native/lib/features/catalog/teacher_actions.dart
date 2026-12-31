@@ -43,7 +43,7 @@ Widget teacherNotes(BuildContext c, String school, String code) {
           var assessment = mine?.assessment ?? '',
               references = mine?.referencesText ?? '',
               hours = mine?.officeHours ?? '';
-          await panel(
+          await editPanel(
             c,
             c.tr('academic.teacherNotes.edit'),
             Builder(
@@ -136,20 +136,35 @@ Widget homepageActions(
     if (hp.canManage) ...[
       if (!c.session.closing)
         Run(c.tr('teacherHomepage.manageSelf'), () async {
-          final s = c.session, owner = s.pickerOwner();
-          if (owner == null) return;
+          final s = c.session;
+          if (!s.member || s.closing) return;
+          final owner = (
+            s.sessionEpoch,
+            s.http.principal,
+            s.schoolEpoch,
+            s.denialEpoch,
+          );
           final page = ModalRoute.of(c);
           final navigator = Navigator.of(c);
-          // The page's Load can retire its card during the picker pause.
-          // The modal still belongs to the same route and verified account.
           bool ownsForm() =>
-              page?.isActive != false && owner == s.pickerOwner();
+              page?.isActive != false &&
+              s.member &&
+              !s.closing &&
+              owner ==
+                  (
+                    s.sessionEpoch,
+                    s.http.principal,
+                    s.schoolEpoch,
+                    s.denialEpoch,
+                  );
           var kind = SubmitTeacherHomepageRequestRequestKind.correction;
           var reason = '', note = '', text = '', label = '';
           var field = HomepageFieldSelectorField.position;
           var hidden = false;
           final rules = <HomepageFieldSelector, HomepageFieldRule>{};
           final photos = <String, String>{};
+          var uploading = false;
+          var ruleVersion = 0;
           TeacherHomepageSubmissionReceipt? submitted;
           final form = StatefulBuilder(
             builder: (sheet, set) {
@@ -160,11 +175,14 @@ Widget homepageActions(
                   field == HomepageFieldSelectorField.sections;
               return StackList([
                 Text(sheet.tr('teacherHomepage.manageIntro')),
-                Choice(sheet.tr('teacherHomepage.requestKind'), kind, {
-                  for (final k
-                      in SubmitTeacherHomepageRequestRequestKind.values)
-                    k: sheet.tr('teacherHomepage.kinds.${k.value}'),
-                }, (v) => set(() => kind = v)),
+                AbsorbPointer(
+                  absorbing: uploading,
+                  child: Choice(sheet.tr('teacherHomepage.requestKind'), kind, {
+                    for (final k
+                        in SubmitTeacherHomepageRequestRequestKind.values)
+                      k: sheet.tr('teacherHomepage.kinds.${k.value}'),
+                  }, (v) => set(() => kind = v)),
+                ),
                 if (!hidePage) ...[
                   for (final rule in rules.values)
                     ListTile(
@@ -206,7 +224,7 @@ Widget homepageActions(
                     Input(
                       sheet.tr('teacherHomepage.fieldTarget'),
                       (v) => label = v,
-                      key: ValueKey(('label', field, rules.length)),
+                      key: ValueKey(('label', field, ruleVersion)),
                     ),
                   SwitchListTile(
                     title: Text(sheet.tr('teacherHomepage.fieldHide')),
@@ -219,7 +237,7 @@ Widget homepageActions(
                       (v) => text = v,
                       multiline: true,
                       initial: text,
-                      key: ValueKey((field, rules.length)),
+                      key: ValueKey((field, ruleVersion)),
                     ),
                   Run(sheet.tr('teacherHomepage.addRule'), () async {
                     if ((!hidden && text.trim().isEmpty) ||
@@ -234,6 +252,7 @@ Widget homepageActions(
                       rules.removeWhere(
                         (k, _) => k.field == field && k.label == selector.label,
                       );
+                      ruleVersion++;
                       rules[selector] = HomepageFieldRule(
                         field: selector,
                         hidden: hidden,
@@ -253,6 +272,9 @@ Widget homepageActions(
                     maxFiles: 1,
                     purpose: CreateUploadBodyPurpose.teacherHomepageImage,
                     label: 'teacherHomepage.uploadPhoto',
+                    onBusyChanged: (busy) {
+                      if (sheet.mounted) set(() => uploading = busy);
+                    },
                   ),
                 ],
                 Input(
@@ -269,35 +291,46 @@ Widget homepageActions(
                   multiline: true,
                   key: const ValueKey('note'),
                 ),
-                Run(sheet.tr('teacherHomepage.submitRequest'), () async {
-                  if (!ownsForm() || !s.foreground.value) return;
-                  final denial = s.denialEpoch;
-                  if (reason.trim().isEmpty ||
-                      !hidePage && rules.isEmpty && photos.isEmpty) {
-                    throw const FormatException();
-                  }
-                  final receipt = await api.submitTeacherHomepageRequest(
-                    school: school,
-                    shortCode: code,
-                    idempotencyKey: nonce(),
-                    body: SubmitTeacherHomepageRequestRequest(
-                      kind: kind,
-                      reason: reason.trim(),
-                      note: note.trim(),
-                      rules: hidePage ? null : rules.values.toList(),
-                      photoAssetId: hidePage ? null : photos.keys.firstOrNull,
-                    ),
-                  );
-                  if (!sheet.mounted ||
-                      !ownsForm() ||
-                      !s.foreground.value ||
-                      denial != s.denialEpoch ||
-                      ModalRoute.isCurrentOf(sheet) != true) {
-                    return;
-                  }
-                  submitted = receipt;
-                  navigator.pop();
-                }, filled: true),
+                Run(
+                  sheet.tr('teacherHomepage.submitRequest'),
+                  uploading
+                      ? null
+                      : () async {
+                          if (!ownsForm() || !s.foreground.value) return;
+                          final denial = s.denialEpoch;
+                          if (reason.trim().isEmpty ||
+                              !hidePage && rules.isEmpty && photos.isEmpty) {
+                            throw const FormatException();
+                          }
+                          final receipt = await api
+                              .submitTeacherHomepageRequest(
+                                school: school,
+                                shortCode: code,
+                                idempotencyKey: nonce(),
+                                body: SubmitTeacherHomepageRequestRequest(
+                                  kind: kind,
+                                  reason: reason.trim(),
+                                  note: note.trim(),
+                                  rules: hidePage
+                                      ? null
+                                      : rules.values.toList(),
+                                  photoAssetId: hidePage
+                                      ? null
+                                      : photos.keys.firstOrNull,
+                                ),
+                              );
+                          if (!sheet.mounted ||
+                              !ownsForm() ||
+                              !s.foreground.value ||
+                              denial != s.denialEpoch ||
+                              ModalRoute.isCurrentOf(sheet) != true) {
+                            return;
+                          }
+                          submitted = receipt;
+                          navigator.pop();
+                        },
+                  filled: true,
+                ),
               ]);
             },
           );

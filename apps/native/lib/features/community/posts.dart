@@ -1,4 +1,5 @@
 import '../../core/ui.dart';
+import '../../api/binary.gen.dart';
 import '../../platform/memory_preview.dart';
 import '../favorites/favorites.dart';
 import '../moderation/report.dart';
@@ -332,7 +333,7 @@ class _FeedState extends State<_Feed> {
                           ].join(' · '),
                           style: Theme.of(c).textTheme.bodySmall?.copyWith(
                             fontSize: 11.5,
-                            color: c.tokens.label3,
+                            color: c.tokens.label2,
                           ),
                         ),
                       ],
@@ -507,8 +508,10 @@ class _PostImage extends StatelessWidget {
   final bool compact, cover;
   @override
   Widget build(BuildContext c) => ScopedPreview(
-    protectedContent: false,
-    path: '/api/v1/community/posts/$code/images/${image.mediaAssetId}',
+    protectedContent: true,
+    path: BinaryEndpoint.getCommunityImage.template
+        .replaceFirst('{short_code}', Uri.encodeComponent(code))
+        .replaceFirst('{asset_id}', Uri.encodeComponent(image.mediaAssetId)),
     mime: image.mimeType,
     school: school,
     revision: revision,
@@ -545,7 +548,7 @@ Future<CommunityPostObject?> _loadPost(BuildContext c) async {
   }
   final seen = <String>{};
   String? cursor;
-  for (var pageNumber = 0; pageNumber < 10; pageNumber++) {
+  while (c.mounted) {
     final page = await api.listMyPosts(cursor: cursor);
     for (final post in page.items.whereType<CommunityPostObject>()) {
       if (post.mine && post.shortCode == code) return post;
@@ -730,7 +733,7 @@ class _PostDetailState extends State<_PostDetail> {
           CommunityComment? parent,
         ) => Run(c.tr('academic.review.reply'), () async {
           var body = '', anonymous = false;
-          await panel(
+          await editPanel(
             c,
             c.tr('academic.review.reply'),
             StatefulBuilder(
@@ -779,7 +782,7 @@ class _PostDetailState extends State<_PostDetail> {
                   });
                 }, filled: true),
                 TextButton(
-                  onPressed: () => context.pop(),
+                  onPressed: () => Navigator.maybePop(context),
                   child: Text(c.tr('common.cancel')),
                 ),
               ]),
@@ -906,24 +909,32 @@ class _PostDetailState extends State<_PostDetail> {
                       ),
                   ],
                 ),
-              if (public) ...[
-                for (final image in p.images)
-                  if (isPreviewableMime(image.mimeType) &&
-                      image.sizeBytes <= previewLimit)
-                    _PostImage(
-                      code,
-                      image,
-                      school: p.school,
-                      revision: p.revision,
-                      key: ValueKey(image.mediaAssetId),
-                      compact: false,
-                    ),
-                _CommentHeading(p.commentCount, focus: focus),
-                if (reply) comment(null),
-              ],
+              if (reply) comment(null),
             ]),
           ),
           if (public) ...[
+            SliverList.builder(
+              itemCount: p.images.length,
+              itemBuilder: (context, index) {
+                final image = p.images[index];
+                if (!isPreviewableMime(image.mimeType) ||
+                    image.sizeBytes > previewLimit) {
+                  return const SizedBox.shrink();
+                }
+                return ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 180),
+                  child: _PostImage(
+                    code,
+                    image,
+                    school: p.school,
+                    revision: p.revision,
+                    key: ValueKey(image.mediaAssetId),
+                    compact: false,
+                  ),
+                );
+              },
+            ),
+            box(_CommentHeading(p.commentCount, focus: focus)),
             _Thread(code, row),
             _Thread(code, row, moderated: true),
           ],
@@ -1019,6 +1030,7 @@ class _ShXhsNoteCardState extends State<ShXhsNoteCard> {
         else
           DecoratedBox(
             decoration: BoxDecoration(gradient: ShGradients.cover(p.channel)),
+            child: const ColoredBox(color: Color(0x90000000)),
           ),
         Padding(
           padding: EdgeInsets.all(mini ? 6 : 8),
@@ -1083,7 +1095,7 @@ class _ShXhsNoteCardState extends State<ShXhsNoteCard> {
         ),
       ],
     );
-    final likeColor = p.liked ? c.tokens.badgeFill : c.tokens.label3;
+    final likeColor = p.liked ? c.tokens.badgeFill : c.tokens.label2;
     return ShCard(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1157,66 +1169,73 @@ class _ShXhsNoteCardState extends State<ShXhsNoteCard> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11,
-                            color: c.tokens.label3,
+                            color: c.tokens.label2,
                           ),
                         ),
                       ),
                     ),
-                    if (!mini && refresh != null)
-                      IconButton(
-                        tooltip: MaterialLocalizations.of(c).moreButtonTooltip,
-                        onPressed: () => setState(() => expanded = !expanded),
-                        style: IconButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size.square(22),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        icon: ShIcon(
-                          ShIconName.ellipsis,
-                          size: 14,
-                          color: c.tokens.label3,
-                        ),
-                      ),
-                    if (refresh != null && !c.session.closing)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(c).width * .19,
-                        ),
-                        child: Run(
-                          c.tr('community.like'),
-                          () => _like(c, p, refresh),
-                          icon: ShIconName.heart,
-                          solid: p.liked,
-                          color: likeColor,
-                          count: p.likeCount,
-                          compact: true,
-                        ),
-                      )
-                    else ...[
-                      ShIcon(
-                        ShIconName.heart,
-                        size: 12,
-                        filled: p.liked,
-                        color: likeColor,
-                      ),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(c).width * .16,
-                        ),
-                        child: Text(
-                          '${p.likeCount}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: likeColor,
-                            fontFeatures: tabular,
-                          ),
-                        ),
-                      ),
-                    ],
                   ],
                 ),
+                if (!mini || refresh != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      if (!mini && refresh != null)
+                        IconButton(
+                          tooltip: MaterialLocalizations.of(c)
+                              .moreButtonTooltip,
+                          onPressed: () => setState(() => expanded = !expanded),
+                          style: IconButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size.square(44),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          icon: ShIcon(
+                            ShIconName.ellipsis,
+                            size: 14,
+                            color: c.tokens.label2,
+                          ),
+                        ),
+                      if (refresh != null && !c.session.closing)
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(c).width * .19,
+                          ),
+                          child: Run(
+                            c.tr('community.like'),
+                            () => _like(c, p, refresh),
+                            icon: ShIconName.heart,
+                            solid: p.liked,
+                            color: likeColor,
+                            count: p.likeCount,
+                            compact: true,
+                          ),
+                        )
+                      else ...[
+                        ShIcon(
+                          ShIconName.heart,
+                          size: 12,
+                          filled: p.liked,
+                          color: likeColor,
+                        ),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.sizeOf(c).width * .16,
+                          ),
+                          child: Text(
+                            '${p.likeCount}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: likeColor,
+                              fontFeatures: tabular,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 if (expanded && !mini && refresh != null)
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,

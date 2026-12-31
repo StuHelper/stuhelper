@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "StuHelper は本人確認書類の撮影や出席用 QR コードの読み取りのためにカメラを使用します。";
+"NSPhotoLibraryUsageDescription" = "StuHelper はアイコン、添付画像、認証資料、出席確認用の画像をアップロードするために写真ライブラリへアクセスします。";
+"NSFaceIDUsageDescription" = "この端末の Face ID を使用してローカルのログイン資格情報のロックを解除し、重要な操作を確認します。";

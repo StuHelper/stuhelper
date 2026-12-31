@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CampusSelect from '../../shared/ui/CampusSelect.vue'
+import { retryPages } from '../../shared/editing'
 import ResourceDrawer from './ResourceDrawer.vue'
 import { computed, ref, watch } from 'vue'
 import {
@@ -40,7 +42,7 @@ const columns = computed(() => [
   { key: 'state', title: t('page.common.status') },
   { key: 'actions', title: t('page.common.operation') },
 ])
-const { data, error, refetch, fetchNextPage, isFetchingNextPage, hasNextPage } = useScopedPages<
+const pages = useScopedPages<
   Schema['ResourcesPage']
 >({
   name: 'admin-resources',
@@ -49,6 +51,7 @@ const { data, error, refetch, fetchNextPage, isFetchingNextPage, hasNextPage } =
     (await api().GET('/api/v1/admin/resources', { params: { query: { ...query.value, cursor } } }))
       .data!,
 })
+const { data, error, fetchNextPage, isFetchingNextPage, hasNextPage } = pages
 const rows = computed(() => data.value?.pages.flatMap((p) => p.items) ?? [])
 watch(
   () => JSON.stringify(query.value),
@@ -60,6 +63,7 @@ watch(
 <template>
   <AdminPage :title="t('resources.title')">
     <div class="mb-3 flex flex-wrap items-center gap-2">
+      <CampusSelect :campus="query.campus" module="resources" />
       <Input v-model:value="q" class="sm:w-56!" allow-clear :placeholder="t('resources.search')" />
       <Select
         v-model:value="state"
@@ -77,7 +81,7 @@ watch(
       :error="errorCode(error)"
       :empty="!rows.length"
       retain-rows
-      @retry="refetch()"
+      @retry="retryPages(pages)"
     >
       <Table
         :columns="columns"

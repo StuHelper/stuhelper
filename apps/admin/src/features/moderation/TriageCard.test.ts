@@ -142,8 +142,8 @@ it('only skips on intentional horizontal swipes and always confirms before a dec
 
 const swipeCases = {
   wiki_report: { quick_approve: '', actions: ['reject', 'hide'], expected: '' },
-  wiki_submit: { quick_approve: '', actions: ['approve', 'reject'], expected: 'approve' },
-  community_post_report: { quick_approve: 'reject', actions: ['approve', 'reject', 'hide'], expected: 'reject' },
+  wiki_submit: { quick_approve: '', actions: ['approve', 'reject'], expected: '通过' },
+  community_post_report: { quick_approve: 'reject', actions: ['approve', 'reject', 'hide'], expected: '驳回举报并保留原帖' },
 }
 it.each(Object.entries(swipeCases))('respects the right-swipe decision configured for %s', async (kind, spec) => {
   const { app, host, send } = mountCard(kind, spec.quick_approve, 'hide', spec.actions)
@@ -154,8 +154,7 @@ it.each(Object.entries(swipeCases))('respects the right-swipe decision configure
       card.dispatchEvent(Object.assign(new Event(name), { touches: [{ clientX, clientY: 0 }] }))
     await nextTick()
     if (spec.expected) {
-      expect(host.querySelector('aside .ant-select-selection-item')?.textContent)
-        .toBe(admin['zh-CN']['page.moderation.actions.' + spec.expected])
+      expect(host.querySelector('aside .ant-select-selection-item')?.textContent).toBe(spec.expected)
     } else expect(host.querySelector('aside')).toBeNull()
     expect(send).toHaveBeenCalledTimes(1)
   } finally {
@@ -165,16 +164,18 @@ it.each(Object.entries(swipeCases))('respects the right-swipe decision configure
 })
 
 it.each([
-  { action: 'reject', button: '.ant-btn-primary', required: false },
-  { action: 'hide', button: '.ant-btn-dangerous', required: true },
-])('checks the category requirement for $action on reports', async ({ action, button, required }) => {
-  const { app, host } = mountCard('sample_report', 'reject', 'hide')
+  { label: '驳回举报并保留教师主页', button: '.ant-btn-primary', required: false },
+  { label: '隐藏教师主页', button: '.ant-btn-dangerous', required: true },
+])('checks the category requirement for $label on reports', async ({ label, button, required }) => {
+  const { app, host } = mountCard('teacher_homepage_complaint', 'reject', 'hide')
   try {
     await vi.waitFor(() => expect(host.querySelector('article')).toBeTruthy())
-    host.querySelector<HTMLButtonElement>('footer ' + button)!.click()
+    const shortcut = host.querySelector<HTMLButtonElement>('footer ' + button)!
+    expect(shortcut.textContent).toBe(label)
+    shortcut.click()
     await nextTick()
     const form = host.querySelector('form')!
-    expect(form.textContent).toContain(admin['zh-CN']['page.moderation.actions.' + action])
+    expect(form.textContent).toContain(label)
     const input = form.querySelector<HTMLInputElement>('[name=reason]')!
     input.value = 'Reviewed'
     input.dispatchEvent(new Event('input'))

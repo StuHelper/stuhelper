@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WechatRequestOptions } from '@stuhelper/client-core/miniprogram'
 import type { screen, Binding } from '../../runtime/page'
@@ -199,7 +198,7 @@ it('keeps the course tree scoped and sends a typed, clearable category filter', 
   page.onUnload()
 })
 
-it('loads the owner list without public metadata, never serves an unpublished version and requires a member', async () => {
+it('checks the upload capability separately from the owner list, never serves an unpublished version and requires a member', async () => {
   const guest = await mount('browse', {}, undefined, false)
   expect(guest.requests).toHaveLength(0)
   guest.page.onUnload()
@@ -207,7 +206,10 @@ it('loads the owner list without public metadata, never serves an unpublished ve
   const owner = await mount('browse', { mine: '1' }, () => ({
     body: { items: [{ ...row, version: { ...row.version, state: 'pending' } }] },
   }))
-  expect(owner.requests.map((o) => new URL(o.url).pathname)).toEqual(['/api/v1/me/resources'])
+  expect(owner.requests.map((o) => new URL(o.url).pathname)).toEqual([
+    '/api/v1/schools/west/resources/meta', '/api/v1/me/resources',
+  ])
+  expect(owner.model().uploadEnabled).toBe(false)
   expect(owner.model().items).toMatchObject([
     { canEdit: false, withdrawLabel: 'resources.withdrawEdit' },
   ])
@@ -286,42 +288,51 @@ it('preserves associations and attachment order on draft save and blocks malform
   off.page.onUnload()
 })
 
-const binary = (purpose: string) => ({
+const binary = (purpose: string, mime = 'application/zip') => ({
   body: new TextEncoder().encode('hello').buffer,
   headers: {
-    'Content-Type': 'text/plain',
+    'Content-Type': mime,
     'Cache-Control': 'no-store',
     'X-StuHelper-Delivery-Purpose': purpose,
   },
 })
-it('renders text in memory, rejects downgraded exports and clears bytes on background', async () => {
-  const { page, model, bridge, writeFileSync, clearViews } = await mount(
+it.each(['explicit_export', 'memory_only'])('opens a PDF only after a ticketed export (%s)', async (purpose) => {
+  const pdf = { ...file, display_name: 'notes.pdf', mime_type: 'application/pdf' }
+  const path = '/api/v1/resources/1000000001/files/f1/download'
+  const { page, requests, bridge, writeFileSync, unlink, clearViews } = await mount(
     'detail',
     { code: row.short_code },
     (url) => {
-      if (url.pathname.endsWith('/download-ticket'))
-        return {
-          body: { download_path: '/api/v1/resources/1000000001/files/f1/download?ticket=t' },
-        }
-      if (/\/(preview|download)$/.test(url.pathname)) return binary('memory_only')
+      if (url.pathname === path + '-ticket') return { body: { download_path: path + '?ticket=t' } }
+      if (url.pathname === path) return binary(purpose, pdf.mime_type)
+      return { body: { ...row, version: { ...row.version, files: [pdf] } } }
     },
   )
-  await page.perform('preview', { id: 'f1' })
-  expect(model().preview).toMatchObject({ text: 'hello' })
-  await page.perform('download', { id: 'f1' })
-  expect(bridge.downloadFile).not.toHaveBeenCalled()
-  expect(bridge.openDocument).not.toHaveBeenCalled()
-  expect(writeFileSync).not.toHaveBeenCalled()
-  clearViews('background')
-  expect(page.model?.preview ?? null).toBeNull()
+  expect(page.handlers).not.toHaveProperty('preview')
+  expect(requests).toHaveLength(1)
+  await page.perform('download', { id: file.id })
+  expect(requests.slice(1).map((o) => [o.method, o.url])).toEqual([
+    ['POST', expect.stringMatching(path + '-ticket\\?school=west$')],
+    ['GET', expect.stringMatching(path + '\\?ticket=t$')],
+  ])
+  if (purpose === 'explicit_export') {
+    expect(writeFileSync).toHaveBeenCalledOnce()
+    const filePath = writeFileSync.mock.calls[0][0]
+    expect(bridge.openDocument).toHaveBeenCalledWith({ filePath, fileType: 'pdf', showMenu: true })
+    clearViews('background')
+    expect(unlink).toHaveBeenCalledWith({ filePath })
+  } else {
+    expect(bridge.openDocument).not.toHaveBeenCalled()
+    expect(writeFileSync).not.toHaveBeenCalled()
+  }
   page.onUnload()
 })
 
-it('blocks locked previews before opening bytes, and ignores a late picker result after leaving', async () => {
+it('blocks locked downloads before issuing a ticket, and ignores a late picker result after leaving', async () => {
   const detail = await mount('detail', { code: row.short_code }, () => ({
     body: { ...row, entitlement: { unlocked: false, covered_by_plan: false } },
   }))
-  await detail.page.perform('preview', { id: 'f1' })
+  await detail.page.perform('download', { id: file.id })
   expect(detail.requests).toHaveLength(1)
   expect(detail.model().locked).toBe(true)
   detail.page.onUnload()
@@ -331,146 +342,6 @@ it('blocks locked previews before opening bytes, and ignores a late picker resul
   page.onUnload()
   await pending
   expect(requests.some((o) => new URL(o.url).pathname.endsWith('/uploads'))).toBe(false)
-})
-
-function previewCanvas() {
-  const png = Uint8Array.from(
-    Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+rWkAAAAAASUVORK5CYII=',
-      'base64',
-    ),
-  )
-  const drawImage = vi.fn()
-  const canvas = {
-    width: 0,
-    height: 0,
-    getContext: () => ({ drawImage }),
-    createImage: vi.fn(() => ({
-      width: 1,
-      height: 1,
-      onload: () => {},
-      onerror: () => {},
-      set src(value: string) {
-        if (value) queueMicrotask(() => this.onload())
-      },
-    })),
-  }
-  const bridgeOverrides = {
-    arrayBufferToBase64: (data: ArrayBuffer) => Buffer.from(data).toString('base64'),
-    createSelectorQuery: () => ({
-      select() {
-        return this
-      },
-      fields() {
-        return this
-      },
-      exec(cb: (frames: unknown[]) => void) {
-        cb([{ node: canvas, width: 320 }])
-      },
-    }),
-  }
-  return { png, canvas, drawImage, bridgeOverrides }
-}
-
-it('requests only one PDF page at a time and clears the memory canvas on revocation', async () => {
-  const pages: string[] = []
-  const pdf = { ...file, mime_type: 'application/pdf', size_bytes: 48 * 1024 ** 2 }
-  const { page, writeFileSync, bridge, model, clearViews } = await mount(
-    'detail', { code: row.short_code, school: 'west' }, (url) => {
-      if (!url.pathname.endsWith('/preview'))
-        return { body: { ...row, version: { ...row.version, files: [pdf] } } }
-      expect(url.searchParams.get('school')).toBe('west')
-      pages.push(url.searchParams.get('pdf_page')!)
-      return {
-        body: png.buffer,
-        headers: {
-          'X-StuHelper-Delivery-Purpose': 'memory_only',
-          'Cache-Control': 'no-store',
-          'Content-Type': 'image/png',
-          'X-StuHelper-PDF-Pages': '12',
-        },
-      }
-    },
-  )
-  const { png, canvas, drawImage, bridgeOverrides } = previewCanvas()
-  Object.assign(wx, bridgeOverrides)
-  await page.perform('preview', { id: file.id })
-  expect(model().preview).toMatchObject({ page: 1, pages: 12, image: true })
-  await page.perform('next')
-  page.context!.fill({ pageNumber: '12' })
-  await page.perform('jump')
-  await page.perform('prev')
-  expect(model().preview).toMatchObject({ page: 11, pages: 12 })
-  page.context!.fill({ pageNumber: '13' })
-  await page.perform('jump')
-  expect(pages).toEqual(['1', '2', '12', '11'])
-  expect(drawImage).toHaveBeenCalledTimes(4)
-  expect(writeFileSync).not.toHaveBeenCalled()
-  expect(bridge.openDocument).not.toHaveBeenCalled()
-  expect(JSON.stringify(model())).not.toContain('base64')
-  clearViews('background')
-  expect(canvas.width).toBe(0)
-  expect(page.model?.preview ?? null).toBeNull()
-  page.onUnload()
-})
-
-it.each(['', '1,2', '0', '10001', '1.2'])(
-  'refuses an invalid PDF page count before decoding (%s)',
-  async count => {
-    const pdf = { ...file, mime_type: 'application/pdf' }
-    const { page, writeFileSync } = await mount('detail', { code: row.short_code }, (url) =>
-      url.pathname.endsWith('/preview')
-        ? {
-            body: png.buffer,
-            headers: {
-              'X-StuHelper-Delivery-Purpose': 'memory_only',
-              'Cache-Control': 'no-store',
-              'Content-Type': 'image/png',
-              'X-StuHelper-PDF-Pages': count,
-            },
-          }
-        : { body: { ...row, version: { ...row.version, files: [pdf] } } },
-    )
-    const { png, canvas, bridgeOverrides } = previewCanvas()
-    Object.assign(wx, bridgeOverrides)
-    await page.perform('preview', { id: file.id })
-    expect(canvas.createImage).not.toHaveBeenCalled()
-    expect(writeFileSync).not.toHaveBeenCalled()
-    page.onUnload()
-  },
-)
-
-it('preflights image dimensions and MIME before allocating a canvas, clears the frame on disposal', async () => {
-  const { png, canvas, drawImage, bridgeOverrides } = previewCanvas()
-  const imageFile = { ...file, mime_type: 'image/png', size_bytes: png.length }
-  const { page, writeFileSync, bridge, model } = await mount(
-    'detail',
-    { code: row.short_code },
-    (url) =>
-      url.pathname.endsWith('/preview')
-        ? {
-            body: png.buffer,
-            headers: {
-              'X-StuHelper-Delivery-Purpose': 'memory_only',
-              'Cache-Control': 'no-store',
-              'Content-Type': 'image/png',
-            },
-          }
-        : { body: { ...row, version: { ...row.version, files: [imageFile] } } },
-  )
-  // mount installs a fresh wx bridge.
-  Object.assign(wx, bridgeOverrides)
-  await page.perform('preview', { id: file.id })
-  expect(drawImage).toHaveBeenCalledOnce()
-  expect(JSON.stringify(model())).not.toContain('base64')
-  expect(writeFileSync).not.toHaveBeenCalled()
-  expect(bridge.downloadFile).not.toHaveBeenCalled()
-  await page.perform('close')
-  expect(canvas.width).toBe(0)
-  new DataView(png.buffer).setUint32(16, 65000)
-  await page.perform('preview', { id: file.id })
-  expect(canvas.createImage).toHaveBeenCalledOnce()
-  page.onUnload()
 })
 
 it('packages files selected across pages in the URI school and clears the export after sharing', async () => {
@@ -578,18 +449,24 @@ it('retains upload order and requires renewed consent after a changed upload lic
   page.onUnload()
 })
 
-it('refreshes the revision after an edit conflict, keeps local fields and retries with a fresh key', async () => {
+it('refreshes the resource and revision on a 409 conflict without repeating the stale write', async () => {
   let writes = 0
   const { page, requests } = await mount('edit', { code: row.short_code }, (url, o) => {
-    if (url.pathname.endsWith('/me/resources')) return { body: { items: [{ ...row, revision: writes ? 9 : 7 }] } }
+    if (url.pathname.endsWith('/me/resources')) return { body: { items: [{ ...row, revision: writes ? 9 : 7, version: writes ? {
+      ...row.version, description: 'Remote', files: [file, { ...file, display_name: 'other.pdf', media_asset_id: 'other' }],
+    } : row.version }] } }
     if (o.method === 'PUT') return ++writes === 1 ? { status: 409, body: { code: 'conflict' } } : { body: { id: row.id, revision: 10 } }
   })
   page.context!.fill({ title: 'Edited locally' })
   await page.perform('draft')
+  expect(writes).toBe(1)
+  expect(page.context?.form.description).toBe('Remote')
+  expect(page.model?.files).toEqual(['notes.txt', 'other.pdf'])
+  page.context!.fill({ title: 'Edited locally' })
   await page.perform('draft')
   const saves = requests.filter((o) => o.method === 'PUT')
   expect(saves.map((o) => JSON.parse(new TextDecoder().decode(o.data)))).toMatchObject([
-    { expected_revision: 7, title: 'Edited locally' }, { expected_revision: 9, title: 'Edited locally' },
+    { expected_revision: 7, title: 'Edited locally' }, { expected_revision: 9, title: 'Edited locally', description: 'Remote', media_asset_ids: ['asset', 'other'] },
   ])
   expect(saves[0].header['idempotency-key']).not.toBe(saves[1].header['idempotency-key'])
   page.onUnload()
@@ -666,5 +543,20 @@ it('treats picker cancellation as a no-op, falls back on WASM failure and cleans
   expect(context.signal.aborted).toBe(true)
   expect(page.context).toBeUndefined()
   expect(page.model).toBeUndefined()
+  page.onUnload()
+})
+
+it('E07-020 resumes local resource text across background without reusing acceptance and clears on denial', async () => {
+  const { page, clearViews } = await mount('edit', { id: 'math' })
+  page.context!.fill({ title: 'Local', category: 'cat' }, { accepted: true })
+  page.onHide()
+  clearViews('background')
+  const { session } = await import('../../runtime/session')
+  session.foreground = true
+  page.onShow()
+  await vi.waitFor(() => expect(page.context?.form.title).toBe('Local'))
+  expect(page.context?.flags.accepted).toBe(false)
+  clearViews('forbidden')
+  expect(page.draft).toBeUndefined()
   page.onUnload()
 })

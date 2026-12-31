@@ -68,7 +68,7 @@ func (a *routes) nextClassDay(ctx context.Context, in *nextClassDayInput) (*outp
 			if err != nil {
 				return err
 			}
-			if stats.Upserted != len(res.Items) {
+			if stats.Superseded || stats.Upserted != len(res.Items) {
 				return appcore.Conflict()
 			}
 			filter.Provider, filter.Revision = strings.TrimSpace(res.SourceID), res.SourceRevision

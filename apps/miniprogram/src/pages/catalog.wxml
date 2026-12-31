@@ -3,11 +3,11 @@
   <include src="../components/root-header.wxml"/>
   <view wx:if="{{active}}" class="stack stream-page">
     <include src="../components/status.wxml"/>
-    <block wx:if="{{ready && !error}}">
+    <block wx:if="{{ready || (error && recoverable)}}">
       <view class="pinned"><t-sticky offset-top="{{navbarHeight}}" z-index="{{12}}">
       <view class="chrome column">
         <view class="line">
-          <view class="grow"><t-search left-icon="" shape="round" value="{{form.q}}" placeholder="{{msg['study.search']}}" data-field="q" data-action="input" bind:change="change" bind:submit="retry"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search></view>
+          <view wx:if="{{form.kind!=='review' || searchable}}" class="grow"><t-search maxlength="{{form.kind==='resource'?150:128}}" left-icon="" shape="round" value="{{form.q}}" placeholder="{{msg['study.search']}}" data-field="q" data-action="input" bind:change="change" data-submit="browse" bind:submit="submitSearch"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search></view>
         </view>
         <view class="line sort-row">
           <scroll-view wx:if="{{form.kind!=='review' || !form.q}}" scroll-x class="strip grow" show-scrollbar="{{false}}">
@@ -59,7 +59,7 @@
           </view>
         </scroll-view>
       </view>
-      <view class="empty" wx:if="{{!busy && !guest && !missingSchool && !model.items.length}}">{{msg['search.noMatch']}}</view>
+      <view class="empty" wx:if="{{!busy && !error && !guest && !missingSchool && !model.items.length}}">{{msg['search.noMatch']}}</view>
       <view wx:elif="{{form.kind==='teacher' && model.items.length}}" class="teacher-grid">
         <view class="teacher-tile" wx:for="{{model.items}}" wx:key="id" data-code="{{item.short_code}}" data-kind="teacher" bindtap="link" hover-class="pressed">
           <view class="avatar portrait-{{item.avatar}}">{{item.initial}}</view>

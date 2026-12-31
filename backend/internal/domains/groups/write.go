@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -17,6 +18,19 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// The active-role check runs under the group lock before this state gate.
+func canRevokeInvite(state, role string, owner bool) bool {
+	if state == "published" {
+		return role == "admin" || role == "owner"
+	}
+	return state != "removed" && role == "owner" && owner
+}
+
+func validGroupName(name string) bool {
+	n := utf8.RuneCountInString(name)
+	return n >= 2 && n <= 80
+}
 
 type CreateGroupBody struct {
 	CampusID    string   `json:"campus_id,omitempty" format:"uuid"`
@@ -227,7 +241,7 @@ func (e *Extension) registerWrites(a *app.API) {
 			q := sqlc.New(tx)
 			name := strings.TrimSpace(in.Body.Name)
 			desc := strings.TrimSpace(in.Body.Description)
-			if name == "" {
+			if !validGroupName(name) {
 				return GroupReceipt{}, app.Invalid()
 			}
 			tags, err := sanitizeTags(in.Body.Tags)
@@ -353,7 +367,7 @@ func (e *Extension) registerWrites(a *app.API) {
 				name := g.Name
 				if in.Body.Name != "" {
 					name = strings.TrimSpace(in.Body.Name)
-					if name == "" {
+					if !validGroupName(name) {
 						return GroupReceipt{}, app.Invalid()
 					}
 				}
@@ -629,7 +643,7 @@ func (e *Extension) registerWrites(a *app.API) {
 					if err != nil {
 						return GroupReceipt{}, err
 					}
-					if owners <= 1 {
+					if owners <= 1 && g.State != "archived" {
 						if g.MemberCount > 1 {
 							return GroupReceipt{}, app.Conflict()
 						}
@@ -959,7 +973,7 @@ func (e *Extension) registerWrites(a *app.API) {
 			if err != nil {
 				return err
 			}
-			if g.State != "published" && (actor.Role != "owner" || g.OwnerID != uid) {
+			if !canRevokeInvite(g.State, actor.Role, g.OwnerID == uid) {
 				return app.NotFound()
 			}
 			affected, err := q.RevokeGroupInvite(ctx, sqlc.RevokeGroupInviteParams{ID: in.InviteID, GroupID: g.ID})

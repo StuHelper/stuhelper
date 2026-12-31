@@ -58,6 +58,7 @@ class _EditorState extends State<_Editor> {
   late final version = r?.version;
   late Meta meta = widget.meta;
   late String? baseId = r?.id;
+  late String? baseCode = r?.shortCode;
   late int? revision = r?.revision;
   late String? course =
       r?.courseId ?? (widget.course.isEmpty ? null : widget.course);
@@ -94,6 +95,7 @@ class _EditorState extends State<_Editor> {
       exiting = false;
   PreviewCancellation? transfer;
   double progress = 0;
+  String? transferring, transferError;
   ({Edit body, bool submit, String key})? saveAttempt;
   ({String id, int revision, String key})? submitAttempt;
   bool get retrying => saveAttempt != null || submitAttempt != null;
@@ -171,12 +173,16 @@ class _EditorState extends State<_Editor> {
     bool current() => active && token.active && transfer == token;
     setState(() {
       busy = true;
+      transferError = null;
       progress = 0;
     });
     try {
       if (pick) {
         if (files.length >= meta.maxFiles) throw const FormatException();
-        final file = await session.picker.pick();
+        final file = await session.runSystemPicker(
+          () => session.picker.pick(),
+          cancel: token.cancelToken,
+        );
         if (!current() || file == null) return;
         if (file.size <= 0 || file.name.trim().isEmpty) {
           throw const FormatException();
@@ -185,6 +191,7 @@ class _EditorState extends State<_Editor> {
           if (mounted) context.toast('error.payload_too_large');
           return;
         }
+        setState(() => transferring = file.name);
         String? digest;
         final id = await session.http.upload(
           file,
@@ -201,6 +208,7 @@ class _EditorState extends State<_Editor> {
           throw const FormatException();
         }
         setState(() {
+          transferring = null;
           files.add(_Attachment(id, file.name, digest!));
           dirty = true;
         });
@@ -229,11 +237,15 @@ class _EditorState extends State<_Editor> {
         });
       }
     } catch (e) {
-      if (current()) rethrow;
+      if (current()) {
+        transferError = problemKey(e);
+        rethrow;
+      }
     } finally {
       if (mounted) {
         setState(() {
           busy = false;
+          transferring = null;
           transfer = null;
         });
       }
@@ -338,6 +350,7 @@ class _EditorState extends State<_Editor> {
               );
         if (!active) return;
         baseId = receipt.id;
+        baseCode = receipt.shortCode;
         revision = receipt.revision;
         saveAttempt = null;
         dirty = false;
@@ -487,8 +500,31 @@ class _EditorState extends State<_Editor> {
     if (!meta.uploadEnabled) return Text(c.tr('notFound.disabled'));
     final agreement = meta.uploadLicense;
     final missing = files.any((file) => file.checked != course);
+    final missingFields = [
+      if (title.trim().isEmpty || title.runes.length > 200)
+        c.tr('resources.name'),
+      if (course == null) c.tr('academic.course'),
+      if (category == null) c.tr('resources.category'),
+      if (files.isEmpty || missing) c.tr('resources.files'),
+      if (origin == 'known' && source.trim().isEmpty) c.tr('resources.source'),
+      if (needLicense) c.tr('resources.uploadLicense'),
+      for (final f in fields)
+        if ((attrs[f.key] ?? '').isNotEmpty &&
+            ((f.type == AttributeFieldType.integer &&
+                    (int.tryParse(attrs[f.key]!)?.abs() ?? 1000000000001) >
+                        1000000000000) ||
+                (f.type == AttributeFieldType.choice &&
+                    f.choices?.contains(attrs[f.key]) != true) ||
+                utf8.encode(attrs[f.key]!).length > 500))
+          _name(c, f.names),
+    ];
     final blocked =
-        locked || needLicense || files.isEmpty || missing || session.closing;
+        missingFields.isNotEmpty ||
+        locked ||
+        needLicense ||
+        files.isEmpty ||
+        missing ||
+        session.closing;
     return PopScope(
       canPop: exiting || !(dirty || locked),
       onPopInvokedWithResult: (popped, _) async {
@@ -499,7 +535,7 @@ class _EditorState extends State<_Editor> {
             ) &&
             c.mounted) {
           exiting = true;
-          c.pop();
+          c.finishPage();
         }
       },
       child: StackList([
@@ -598,11 +634,25 @@ class _EditorState extends State<_Editor> {
             textInput('resources.author', author, (v) => author = v, 200),
             textInput('resources.license', license, (v) => license = v, 100),
             Text(
-              '${c.tr('resources.files')} · ${files.length}/${meta.maxFiles} · ${meta.maxBytes} B',
+              '${c.tr('resources.files')} · \u2066${files.length}/${meta.maxFiles}\u2069 · \u2066${formatBytes(meta.maxBytes)}\u2069',
             ),
             for (final file in files)
               ListTile(
                 title: Text(file.name),
+                leading: file.checked == course && course != null
+                    ? const ShIcon(ShIconName.check)
+                    : busy
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Tooltip(
+                        message: c.tr('common.retry'),
+                        child: ShIcon(
+                          ShIconName.circleAlert,
+                          color: c.tokens.danger,
+                        ),
+                      ),
                 subtitle: file.duplicate == null
                     ? null
                     : TextButton(
@@ -658,7 +708,11 @@ class _EditorState extends State<_Editor> {
           ]),
         ),
         if (busy) ...[
-          LinearProgressIndicator(value: progress),
+          if (transferring != null)
+            Text('$transferring · ${(progress * 100).round()}%'),
+          LinearProgressIndicator(
+            value: transferring == null ? null : progress,
+          ),
           TextButton(
             onPressed: () => transfer?.cancel(),
             child: Text(c.tr('common.cancel')),
@@ -666,7 +720,21 @@ class _EditorState extends State<_Editor> {
         ],
         if (!retrying || writing)
           Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              ShDraftStatus(
+                dirty: dirty,
+                busy: busy || writing,
+                saved: r?.state == 'draft',
+                error: transferError,
+              ),
+              if (missingFields.isNotEmpty)
+                Text(
+                  c.tr('academic.editor.missing', {
+                    'items': missingFields.join(' · '),
+                  }),
+                ),
               Run(
                 c.tr('resources.draft'),
                 blocked ? null : () => persist(submit: false),

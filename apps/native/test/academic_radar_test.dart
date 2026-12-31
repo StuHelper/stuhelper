@@ -10,6 +10,24 @@ import 'transport.dart';
 class _RadarFixture extends AcademicFixture {
   @override
   ResponseBody handle(RequestOptions o) {
+    if (o.uri.path.endsWith('/reviews/summary') &&
+        o.uri.queryParameters['target_kind'] == 'course') {
+      calls.add(o);
+      final id = o.uri.queryParameters['target_id'];
+      return response({
+        'target_id': id,
+        'target_kind': 'course',
+        'review_count': 3,
+        'rated_count': id == 'course-2' ? 1 : 3,
+        'recommendation': id == 'course-2' ? 'unrated' : 'recommended',
+        'averages': {...scores, 'quality': 2.125},
+        'assessment_methods': <String, int>{},
+        'terms': <Object>[],
+        'distribution': {
+          for (final key in scores.keys) key: [1, 1, 1, 0, 0],
+        },
+      });
+    }
     if (!o.uri.path.endsWith('/reviews/summaries') ||
         o.uri.queryParameters['target_kind'] != 'course') {
       return super.handle(o);
@@ -165,7 +183,13 @@ void main() {
       expect(_series(t).single.values['quality'], 2.125);
       expect(find.text('2.13'), findsOneWidget);
       expect(find.text('—'), findsNWidgets(10));
-      expect(f.calls, hasLength(reads));
+      expect(f.calls, hasLength(reads + 2));
+      expect(
+        f.calls
+            .skip(reads)
+            .every((r) => r.uri.queryParameters['term_id'] == 'term'),
+        isTrue,
+      );
       await tap(t, find.text(tr(t, 'compare.clear')));
       f.router(t).go('/compare?school=east');
       await t.pumpAndSettle();

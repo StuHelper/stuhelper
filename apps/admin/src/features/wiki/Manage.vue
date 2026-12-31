@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { useElementSize } from '@vueuse/core'
+import { computed, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Alert, Button, Card, Input, Space, Table, Tag, Tabs, TabPane } from 'ant-design-vue'
@@ -8,7 +9,8 @@ import { errorCode, useDebouncedValue, useFormat, useRuntime, useSchoolScope } f
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import { stateColor } from '../../shared/ui/state-color'
-import { useWikiBrowse, useWikiPage, useWikiRouteCode, type Action, type Revision } from './api'
+import { retryPages } from '../../shared/editing'
+import { useWikiBrowse, useWikiSections, useWikiPage, useWikiRouteCode, type Action, type Revision } from './api'
 import WikiPatrol from './WikiPatrol.vue'
 import WikiActionDialog from './WikiActionDialog.vue'
 
@@ -53,7 +55,8 @@ const results = computed(() => {
 const listError = computed(() => list.value.error.value ?? (results.value.needsTree ? tree.error.value : null))
 const listPending = computed(() => list.value.isPending.value || (results.value.needsTree && tree.isPending.value))
 function retryList() {
-  void list.value.refetch()
+  if (query.value) void retryPages(search)
+  else void tree.refetch()
   if (query.value && tree.error.value) void tree.refetch()
 }
 const detail = useWikiPage(() => school.value && code.value
@@ -70,6 +73,7 @@ const impact = computed(() => t('wiki.impact', {
   direct: page.value?.visible_direct_children, total: page.value?.visible_descendants,
 }))
 const tab = ref('pages')
+const patrolSections = useWikiSections(() => tab.value === 'patrol' ? school.value : '')
 const receipt = ref('')
 const conflict = ref(false)
 const dialog = shallowRef<{ action: Action; revision?: Revision }>()
@@ -103,15 +107,18 @@ function refresh(stale: boolean, message?: string) {
   for (const name of ['admin-wiki-tree', 'admin-wiki-search'])
     void client.invalidateQueries({ queryKey: [name] })
 }
+const historyPane = useTemplateRef('historyPane')
+const { width: historyWidth } = useElementSize(historyPane)
+const compactHistory = computed(() => !!historyWidth.value && historyWidth.value < 640)
 const columns = computed(() => [
-  { dataIndex: 'version_no', title: t('wiki.version') },
-  { dataIndex: 'title', title: t('wiki.article') },
+  ...(compactHistory.value ? [{ key: 'summary', title: t('wiki.version'), width: 180 }] :
+    [{ dataIndex: 'version_no', title: t('wiki.version') }, { dataIndex: 'title', title: t('wiki.article') }]),
   { key: 'origin', title: t('wiki.origin') },
   { key: 'published', title: t('page.moderation.publishedAt') },
   { key: 'suppressed', title: t('wiki.suppression') },
   { key: 'checked', title: t('wiki.checkedAt') },
   { key: 'inherited', title: t('wiki.checkedFrom') },
-  { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: 310 },
+  { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: compactHistory.value ? 110 : 144 },
 ])
 </script>
 
@@ -127,25 +134,29 @@ const columns = computed(() => [
         <Button type="primary" html-type="submit" :disabled="!valid">{{ t('wiki.lookup') }}</Button>
         <span class="text-muted-foreground">{{ t('wiki.lookupHint') }}</span>
       </form>
-      <div class="grid min-w-0 items-start gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div class="grid min-w-0 items-start gap-4 xl:grid-cols-[16rem_minmax(0,1fr)]">
         <Card size="small" :title="t('wiki.browse')">
           <Input v-model:value="q" name="q" allow-clear :maxlength="150" :placeholder="t('page.common.search')" />
           <LoadState
             :status="listError ? 'error' : listPending ? 'loading' : 'ready'"
-            :error="errorCode(listError)" :empty="!results.rows.length" :retain-rows="results.needsTree"
+            :error="errorCode(listError)" :empty="!results.rows.length && !(query && search.hasNextPage.value)" retain-rows
             @retry="retryList"
           >
-            <div class="mt-2 grid max-h-96 gap-1 overflow-auto">
+            <div class="mt-2 grid max-h-96 grid-cols-1 gap-1 overflow-auto">
               <Button
                 v-for="item in results.rows" :key="item.id" :type="code === item.short_code ? 'primary' : 'text'"
-                class="h-auto text-start" @click="select(item.short_code)"
-              ><span class="whitespace-normal break-words">{{ item.title }} · {{ item.short_code }}</span></Button>
-              <Button v-if="query && search.hasNextPage.value" :loading="search.isFetchingNextPage.value"
-                @click="search.fetchNextPage()">{{ t('page.common.loadMore') }}</Button>
+                class="grid! h-auto! min-w-0 grid-cols-1 gap-0.5 py-1.5! text-start! whitespace-normal!"
+                @click="select(item.short_code)"
+              >
+                <span class="[overflow-wrap:anywhere]">{{ item.title }}</span>
+                <code class="text-xs">{{ item.short_code }}</code>
+              </Button>
             </div>
           </LoadState>
+          <Button v-if="query && search.hasNextPage.value" :loading="search.isFetchingNextPage.value"
+            @click="search.fetchNextPage()">{{ t('page.common.loadMore') }}</Button>
         </Card>
-        <div v-if="code" class="grid min-w-0 gap-3">
+        <div v-if="code" ref="historyPane" class="grid min-w-0 gap-3">
           <Alert v-if="receipt" show-icon type="success" :message="receipt" />
           <Alert v-if="conflict" show-icon type="warning" role="alert" :message="t('wiki.conflict')" />
           <LoadState :status="detail.error.value ? 'error' : page ? 'ready' : 'loading'"
@@ -173,7 +184,10 @@ const columns = computed(() => [
                 <Table row-key="id" size="small" :scroll="{ x: 1050 }" :columns="columns"
                   :data-source="page.revisions" :pagination="false">
                   <template #bodyCell="{ column, record }">
-                    <template v-if="column.key === 'published'">{{ format.dateTime(record.published_at) }}</template>
+                    <template v-if="column.key === 'summary'">
+                      <b>v{{ record.version_no }}</b> · <span class="[overflow-wrap:anywhere]">{{ record.title }}</span>
+                    </template>
+                    <template v-else-if="column.key === 'published'">{{ format.dateTime(record.published_at) }}</template>
                     <template v-else-if="column.key === 'origin'">{{ t('wiki.origin.' + record.origin) }}</template>
                     <template v-else-if="column.key === 'checked'">{{ record.checked_at ? format.dateTime(record.checked_at) : '—' }}</template>
                     <template v-else-if="column.key === 'inherited'">
@@ -182,13 +196,13 @@ const columns = computed(() => [
                     <Tag v-else-if="column.key === 'suppressed'" :color="record.suppressed ? 'red' : undefined">
                       {{ record.suppressed ? t('wiki.suppressed') : t('wiki.notSuppressed') }}
                     </Tag>
-                    <Space v-else-if="column.key === 'actions'">
+                    <div v-else-if="column.key === 'actions'" class="grid min-w-0 gap-1 [&_button]:h-auto! [&_button]:whitespace-normal!">
                       <Button v-if="!record.suppressed && record.id !== page.active_revision_id && ['published', 'hidden'].includes(page.state)"
                         size="small" @click="dialog = { action: 'rollback', revision: record as Revision }">{{ t('wiki.rollback') }}</Button>
                       <Button v-if="!record.suppressed" danger size="small"
                         @click="dialog = { action: 'suppress', revision: record as Revision }">{{ t('wiki.suppress') }}</Button>
                       <Button size="small" @click="dialog = { action: 'history', revision: record as Revision }">{{ t('wiki.history') }}</Button>
-                    </Space>
+                    </div>
                   </template>
                 </Table>
               </div>
@@ -199,7 +213,10 @@ const columns = computed(() => [
     </div>
       </TabPane>
       <TabPane key="patrol" :tab="t('wiki.patrol')">
-        <WikiPatrol :key="school + sessionEpoch" :school="school" :sections="tree.data.value?.sections || []" />
+        <Alert v-if="patrolSections.error.value" type="error" :message="t('error.internal')">
+          <template #action><Button @click="patrolSections.refetch()">{{ t('page.common.retry') }}</Button></template>
+        </Alert>
+        <WikiPatrol :key="school + sessionEpoch" :school="school" :sections="patrolSections.data.value || []" />
       </TabPane>
     </Tabs>
     <WikiActionDialog v-if="dialog && page" :page="page" v-bind="dialog" :impact="impact"

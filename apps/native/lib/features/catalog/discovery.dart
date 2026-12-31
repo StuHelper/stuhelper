@@ -54,6 +54,14 @@ class DirectoryHeader extends StatelessWidget {
   final int? total;
   @override
   Widget build(BuildContext c) {
+    final narrow = MediaQuery.sizeOf(c).width < 390;
+    final compare = tabs != null && c.enabled('compare') && c.enabled('courses')
+        ? ShNavButton(
+            const ShIcon(ShIconName.arrowLeftRight, size: 17),
+            c.title('compare'),
+            () => c.visit('compare'),
+          )
+        : null;
     return Material(
       color: c.surface,
       child: Column(
@@ -63,46 +71,57 @@ class DirectoryHeader extends StatelessWidget {
               tabs!,
               hairline: false,
               leading: c.enabled('schedule')
-                  ? TextButton(
-                      key: const ValueKey('study-schedule-pill'),
-                      onPressed: () => c.visit('schedule'),
-                      style: TextButton.styleFrom(
-                        backgroundColor: c.soft,
-                        foregroundColor: c.accent,
-                        minimumSize: const Size(0, 24),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 3,
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 3,
-                        children: [
-                          const ShIcon(ShIconName.calendarDays, size: 12),
-                          Flexible(
-                            child: Text(
-                              c.tr('mobile.timetable'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w500,
-                              ),
+                  ? MediaQuery.sizeOf(c).width < 410 ||
+                            c.tr('mobile.timetable').runes.length > 4
+                        ? IconButton(
+                            key: const ValueKey('study-schedule-pill'),
+                            tooltip: c.tr('mobile.timetable'),
+                            style: IconButton.styleFrom(
+                              backgroundColor: c.soft,
+                              foregroundColor: c.accent,
+                              minimumSize: const Size.square(44),
                             ),
-                          ),
-                        ],
-                      ),
-                    )
+                            onPressed: () => c.visit('schedule'),
+                            icon: const ShIcon(
+                              ShIconName.calendarDays,
+                              size: 18,
+                            ),
+                          )
+                        : TextButton(
+                            key: const ValueKey('study-schedule-pill'),
+                            onPressed: () => c.visit('schedule'),
+                            style: TextButton.styleFrom(
+                              backgroundColor: c.soft,
+                              foregroundColor: c.accent,
+                              minimumSize: const Size.square(44),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 3,
+                              children: [
+                                const ShIcon(ShIconName.calendarDays, size: 12),
+                                Flexible(
+                                  child: Text(
+                                    c.tr('mobile.timetable'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
                   : null,
               actions: [
-                if (c.enabled('compare') && c.enabled('courses'))
-                  ShNavButton(
-                    const ShIcon(ShIconName.arrowLeftRight, size: 17),
-                    c.title('compare'),
-                    () => c.visit('compare'),
-                  ),
+                if (!narrow && compare != null) compare,
                 ShFilterButton(count, open, compact: true),
               ],
             ),
@@ -117,11 +136,12 @@ class DirectoryHeader extends StatelessWidget {
               spacing: 5,
               children: [
                 Expanded(child: field),
+                if (narrow && compare != null) compare,
                 if (tabs == null) ShFilterButton(count, open, compact: true),
               ],
             ),
           ),
-          if (sorts.isNotEmpty)
+          if (sorts.isNotEmpty && MediaQuery.viewInsetsOf(c).bottom == 0)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
@@ -147,7 +167,7 @@ class DirectoryHeader extends StatelessWidget {
                     Text(
                       '$total',
                       style: TextStyle(
-                        color: c.tokens.label3,
+                        color: c.tokens.label2,
                         fontSize: 11.5,
                         fontFeatures: tabular,
                       ),
@@ -184,20 +204,22 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
   late String query = context.param('q');
   int? total;
   Object? countScope;
+  Department? department;
   late String sort = widget.tabs == null ? 'name' : 'reviews',
       campus = '',
-      department = '',
       category = '',
       nature = '';
 
   @override
   Widget build(BuildContext c) {
-    final q = searchText(widget.query ?? query);
+    final q = String.fromCharCodes(
+      (widget.query ?? query).trim().runes.take(128),
+    );
     final school = c.school;
     final teacher = widget.teachers;
     final filtered = [
       campus,
-      department,
+      department?.id ?? '',
       category,
       nature,
     ].where((v) => v.isNotEmpty).length;
@@ -219,7 +241,8 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
       final applied = await ShFilterSheet.open(
         c,
         reset: () {
-          nextCampus = nextDepartment = nextCategory = nextNature = '';
+          nextCampus = nextCategory = nextNature = '';
+          nextDepartment = null;
         },
         builder: (sheet, set) => Column(
           children: [
@@ -239,12 +262,16 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
                   if (data.departments.isNotEmpty)
                     ShSelectRow(
                       c.tr('academic.directory.department'),
-                      nextDepartment,
+                      nextDepartment?.id ?? '',
                       {
                         '': c.tr('common.all'),
                         for (final item in data.departments) item.id: item.name,
                       },
-                      (v) => set(() => nextDepartment = v),
+                      (v) => set(
+                        () => nextDepartment = data.departments
+                            .where((d) => d.id == v)
+                            .firstOrNull,
+                      ),
                     ),
                   if (!teacher && data.categories.isNotEmpty)
                     ShSelectRow(
@@ -287,7 +314,7 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
       activeSort,
       widget.revision,
       campus,
-      department,
+      department?.id,
       category,
       nature,
       denialEpoch,
@@ -314,6 +341,34 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
           total: total,
         ),
       ),
+      if (filtered > 0)
+        box(
+          Wrap(
+            spacing: 6,
+            children: [
+              if (campus.isNotEmpty)
+                InputChip(
+                  label: Text(c.tr('catalog.campus')),
+                  onDeleted: () => setState(() => campus = ''),
+                ),
+              if (department case final selected?)
+                InputChip(
+                  label: Text(selected.name),
+                  onDeleted: () => setState(() => department = null),
+                ),
+              if (category.isNotEmpty)
+                InputChip(
+                  label: Text(c.tr('resources.category')),
+                  onDeleted: () => setState(() => category = ''),
+                ),
+              if (nature.isNotEmpty)
+                InputChip(
+                  label: Text(c.tr('academic.directory.nature')),
+                  onDeleted: () => setState(() => nature = ''),
+                ),
+            ],
+          ),
+        ),
       KeyedSubtree(
         key: ValueKey((
           school,
@@ -322,7 +377,7 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
           activeSort,
           widget.revision,
           campus,
-          department,
+          department?.id,
           category,
           nature,
         )),
@@ -340,7 +395,7 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
           query: q,
           sort: activeSort,
           campus: campus.isEmpty ? null : campus,
-          department: department.isEmpty ? null : department,
+          department: department?.id,
           category: category.isEmpty ? null : category,
           nature: nature.isEmpty ? null : nature,
         ),

@@ -1,5 +1,6 @@
-<scroll-view scroll-y class="decision-scroll" wx:if="{{model.task || model.actions.length || model.reveal || model.author}}">
+<scroll-view scroll-y class="decision-scroll" scroll-into-view="{{model.diffAnchor}}" wx:if="{{model.task || model.actions.length || model.reveal || model.author}}">
   <view class="stack decision-body" style="direction: {{dir}};">
+    <text wx:if="{{model.targetSummary}}" class="body">{{model.targetSummary}}</text>
     <scroll-view scroll-x class="strip" wx:if="{{model.tickets.length > 1}}">
       <view class="strip-row">
         <t-button wx:for="{{model.tickets}}" wx:key="id" size="small" theme="{{model.task.id===item.id?'primary':'default'}}" data-id="{{item.id}}" data-action="pick" bind:tap="act">{{msg['quick.task']}} · {{item.ticket_no}}</t-button>
@@ -35,14 +36,16 @@
         <t-button size="small" data-action="diffPage" data-index="{{model.diffPage + 1}}" disabled="{{model.diffPage + 1 >= model.diffCount}}" bind:tap="act">{{msg['common.next']}}</t-button>
       </view>
       <text wx:for="{{model.details.fields}}" wx:key="key" class="body">{{item.label}} · {{item.value}}</text>
-      <t-button wx:for="{{model.task.preview.attachments}}" wx:key="filename" disabled="{{!item.preview_url}}" data-index="{{index}}" data-action="preview" bind:tap="act" variant="outline">{{item.filename}}</t-button>
+      <t-button wx:for="{{model.task.preview.attachments}}" wx:key="filename" disabled="{{!item.preview_url}}" data-index="{{index}}" data-action="preview" bind:tap="act" variant="{{model.preview && model.preview.id==index?'base':'outline'}}" >{{item.filename}}</t-button>
       <block wx:if="{{model.preview}}">
-        <canvas wx:if="{{model.preview.image}}" type="2d" id="task-image-0" style="width: 100%; height: {{model.preview.height}}px;"/>
+        <canvas wx:if="{{model.preview.image}}" type="2d" id="task-image-0" style="width: {{model.preview.width}}%; height: {{model.preview.height}}px;"/>
         <text wx:else class="body">{{model.preview.text}}</text>
         <view class="row">
           <block wx:if="{{model.preview.pages>1}}">
             <t-button size="small" disabled="{{model.preview.page<=1}}" data-action="previousPage" bind:tap="act">{{msg['resources.previousPage']}}</t-button>
-            <text>{{model.preview.page}} / {{model.preview.pages}}</text>
+            <t-input layout="vertical" class="grow" type="number" value="{{form.pageNumber}}" data-field="pageNumber" disabled="{{busy}}" bind:change="change" label="{{msg['resources.pageNumber']}}" maxlength="5"/>
+            <text>/ {{model.preview.pages}}</text>
+            <t-button size="small" data-action="jumpPage" bind:tap="act">{{msg['common.confirm']}}</t-button>
             <t-button size="small" disabled="{{model.preview.page>=model.preview.pages}}" data-action="nextPage" bind:tap="act">{{msg['common.next']}}</t-button>
           </block>
           <t-button size="small" data-action="closePreview" bind:tap="act">{{msg['common.cancel']}}</t-button>
@@ -52,17 +55,17 @@
     <view class="card" wx:if="{{model.actions.length || model.reveal || model.author}}">
       <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
         <text wx:if="{{model.actions.length}}" class="title">{{msg['quick.action']}}</text>
-        <t-radio-group wx:if="{{model.actions.length}}" value="{{form.decision}}" options="{{model.actions}}" data-field="decision" bind:change="change" data-action="select"/>
+        <t-radio-group wx:if="{{model.actions.length}}" value="{{form.decision}}" options="{{model.actions}}" data-field="decision" disabled="{{busy}}" bind:change="change" data-action="select"/>
         <view class="stack" wx:if="{{model.destructive}}">
           <text class="title">{{msg['quick.category']}}</text>
           <text class="hint" wx:if="{{!form.category}}">{{msg['violation.required']}}</text>
           <text class="hint" wx:if="{{form.category}}">{{msg['violation.categories.'+form.category+'.hint']}}</text>
-          <t-radio-group allow-uncheck value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
+          <t-radio-group allow-uncheck value="{{form.category}}" options="{{model.categories}}" data-field="category" disabled="{{busy}}" bind:change="change"/>
         </view>
-        <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" bind:change="change" adjust-position="{{true}}" cursor-spacing="{{24}}" autosize maxlength="{{500}}"/>
+        <t-textarea placeholder="{{msg['quick.reason']}}" value="{{form.reason}}" data-field="reason" disabled="{{busy}}" bind:change="change" adjust-position="{{true}}" cursor-spacing="{{24}}" autosize maxlength="{{500}}"/>
         <t-button data-action="reveal" bind:tap="act" size="small" wx:if="{{model.reveal}}" disabled="{{busy || (!model.superuser && !form.reason)}}" data-confirm="quick.audit">{{msg['quick.reveal']}}</t-button>
         <text class="error" wx:if="{{model.author}}">{{model.author.display_name}} · @{{model.author.username}}</text>
-        <t-button wx:if="{{model.actions.length}}" data-action="submit" bind:tap="act" size="small" theme="{{model.destructive?'danger':'primary'}}" disabled="{{busy || !form.decision || (!model.superuser && !form.reason) || (model.destructive && !form.category)}}" data-confirm="common.confirm">{{msg['common.submit']}}</t-button>
+        <t-button wx:if="{{model.actions.length}}" data-action="submit" bind:tap="act" size="small" theme="{{model.destructive?'danger':'primary'}}" disabled="{{busy || !form.decision || (!model.superuser && !form.reason) || (model.destructive && !form.category)}}" data-confirm-text="{{model.decisionConfirm}}">{{msg['common.submit']}}</t-button>
       </t-form>
     </view>
   </view>

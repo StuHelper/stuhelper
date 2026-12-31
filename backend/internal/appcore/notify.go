@@ -60,6 +60,9 @@ var (
 		"interaction.reply":                 {"interaction", "interaction"},
 		"interaction.like":                  {"interaction", "interaction"},
 		"content.approved":                  {"review", "business"},
+		"review.withdraw_approved":          {"review", "business"},
+		"review.withdraw_rejected":          {"review", "business"},
+		"review.delete_rejected":            {"review", "business"},
 		"content.rejected":                  {"review", "business"},
 		"content.hidden":                    {"review", "business"},
 		"content.removed":                   {"review", "business"},
@@ -76,6 +79,7 @@ var (
 		"system.role_revoked":               {"system", "security"},
 		"account.closure_requested":         {"system", "account"},
 		"account.closure_cancelled":         {"system", "account"},
+		"groups.archived":                   {"system", "business"},
 		"groups.join_request":               {"interaction", "business"},
 		"groups.join_approved":              {"system", "business"},
 		"groups.join_rejected":              {"system", "business"},
@@ -286,6 +290,17 @@ func (a *API) NotifyDecision(ctx context.Context, tx pgx.Tx, n DecisionNotice) e
 			return send(n.OwnerID, "appeal.approved")
 		}
 		return send(n.OwnerID, "appeal.rejected")
+	}
+	if t.ContentKind == "review_withdraw_request" {
+		if d.Action == "approve" {
+			return send(n.OwnerID, "review.withdraw_approved")
+		}
+		if d.Action == "reject" {
+			return send(n.OwnerID, "review.withdraw_rejected")
+		}
+	}
+	if t.ContentKind == "review_delete_request" && d.Action == "reject" {
+		return send(n.OwnerID, "review.delete_rejected")
 	}
 	if strings.HasSuffix(t.ContentKind, "_delete_request") && d.Action == "approve" {
 		return send(n.OwnerID, "content.removed")

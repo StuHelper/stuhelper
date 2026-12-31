@@ -19,7 +19,7 @@ export type Item = Schema['FavoriteItem']
 export type Kind = Item['target_kind']
 export type Folder = Schema['FavoriteFolder']
 type Target = Schema['FavoriteTarget']
-type Move = { target: Target; folder: string } | { ids: string[] }
+type Move = { target: Target; folder: string } | { ids: string[]; onMoved?: () => void }
 type Request = {
   ctx: QueryFunctionContext
   resolve: (folder: string | null) => void

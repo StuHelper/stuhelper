@@ -10,25 +10,31 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-type roleChange struct {
+type RoleChange struct {
 	Code        string   `json:"code" pattern:"^[a-z][a-z0-9_]{0,63}$"`
 	Permissions []string `json:"permissions" nullable:"false" minItems:"1" uniqueItems:"true"`
 	appcore.ReasonInput
 }
 
-type roleInput struct{ Body roleChange }
+type roleInput struct{ Body RoleChange }
 
 type replaceRoleInput struct {
 	ID   string `path:"id" format:"uuid"`
-	Body roleChange
+	Body struct {
+		RoleChange
+		appcore.ExpectedRevision
+	}
 }
 
-type deleteInput struct {
+type deleteRoleInput struct {
 	ID   string `path:"id" format:"uuid"`
-	Body *appcore.ReasonInput
+	Body struct {
+		appcore.ReasonInput
+		appcore.ExpectedRevision
+	}
 }
 
-func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*output[sqlc.RolesRow], error) {
+func (a *routes) saveRole(ctx context.Context, id string, expected int32, in RoleChange) (*output[sqlc.RolesRow], error) {
 	if appcore.ReservedRole(in.Code) {
 		return nil, appcore.Forbidden()
 	}
@@ -61,16 +67,21 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 			return event, appcore.Forbidden()
 		}
 		if id == "" {
-			role.ID, err = sqlc.New(tx).CreateRole(ctx, in.Code)
+			created, err := sqlc.New(tx).CreateRole(ctx, in.Code)
 			if err != nil {
 				return event, err
 			}
+			role.ID, role.Revision = created.ID, created.Revision
 		} else {
 			if old.IsSystem || appcore.ReservedRole(old.Code) || !actor.CanDelegate(old, appcore.GlobalScope) {
 				return event, appcore.Forbidden()
 			}
+			if old.Revision != expected {
+				return event, appcore.Conflict()
+			}
 			event.Action, event.Before = "role.update", old
-			if err = sqlc.New(tx).RenameRole(ctx, sqlc.RenameRoleParams{Code: in.Code, ID: id}); err != nil {
+			role.Revision, err = sqlc.New(tx).UpdateRole(ctx, sqlc.UpdateRoleParams{Code: in.Code, ID: id})
+			if err != nil {
 				return event, err
 			}
 			if err = sqlc.New(tx).DeleteRolePermissions(ctx, id); err != nil {
@@ -84,7 +95,7 @@ func (a *routes) saveRole(ctx context.Context, id string, in roleChange) (*outpu
 	return &output[sqlc.RolesRow]{role}, err
 }
 
-func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, error) {
+func (a *routes) deleteRole(ctx context.Context, in *deleteRoleInput) (*struct{}, error) {
 	err := a.Audited(ctx, in.Body.Value(), func(tx pgx.Tx) (appcore.AuditEvent, error) {
 		event := appcore.AuditEvent{Action: "role.delete", Kind: "role", Target: in.ID, Scope: appcore.GlobalScope}
 		old, err := appcore.LockRoleInTx(ctx, tx, in.ID)
@@ -97,6 +108,9 @@ func (a *routes) deleteRole(ctx context.Context, in *deleteInput) (*struct{}, er
 		}
 		if old.IsSystem || appcore.ReservedRole(old.Code) || !actor.CanDelegate(old, appcore.GlobalScope) {
 			return event, appcore.Forbidden()
+		}
+		if old.Revision != in.Body.Expected {
+			return event, appcore.Conflict()
 		}
 		event.Before = old
 		rows, err := sqlc.New(tx).DeleteRoleBindings(ctx, in.ID)
@@ -251,10 +265,10 @@ func (a *routes) accessRoutes() {
 	})
 	manage := appcore.AdminPolicy("platform.roles.manage", appcore.ScopeGlobal)
 	appcore.Register(a.API, op("POST", base+"roles", "createRole"), manage, func(ctx context.Context, in *roleInput) (*output[sqlc.RolesRow], error) {
-		return a.saveRole(ctx, "", in.Body)
+		return a.saveRole(ctx, "", 0, in.Body)
 	})
 	appcore.Register(a.API, op("PUT", base+"roles/{id}", "replaceRole"), manage, func(ctx context.Context, in *replaceRoleInput) (*output[sqlc.RolesRow], error) {
-		return a.saveRole(ctx, in.ID, in.Body)
+		return a.saveRole(ctx, in.ID, in.Body.Expected, in.Body.RoleChange)
 	})
 	appcore.Register(a.API, op("DELETE", base+"roles/{id}", "deleteRole"), manage, a.deleteRole)
 	appcore.Register(a.API, op("GET", base+"bindings", "bindings"), appcore.AdminPolicy("platform.bindings.read", appcore.ScopeScoped), func(ctx context.Context, in *appcore.ScopeFilter) (*output[[]BindingView], error) {

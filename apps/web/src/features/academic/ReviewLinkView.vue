@@ -20,7 +20,7 @@ watch(
   resolved.data,
   (entry) => {
     if (!entry || entry.short_code !== code.value || !entry.target_short_code) return
-    const query: Record<string, string> = { review: entry.root_short_code || entry.short_code }
+    const query: Record<string, string> = { school: entry.school, review: entry.root_short_code || entry.short_code }
     if (typeof route.query.lang === 'string') query.lang = route.query.lang
     if (entry.root_id) query.reply = entry.id
     else if (typeof route.query.focus_id === 'string') query.reply = route.query.focus_id

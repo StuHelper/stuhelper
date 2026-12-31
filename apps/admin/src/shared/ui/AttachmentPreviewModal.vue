@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { nextTick, ref, useTemplateRef } from 'vue'
 import { Button, Modal, Space } from 'ant-design-vue'
 import { useBinaryPreview } from '@stuhelper/vue-core'
 import { useI18n } from 'vue-i18n'
@@ -19,6 +19,15 @@ const { text, image, failure, canvas, page, pages, loading, load, clear } = useB
   () => props.url,
   close,
 )
+const previous = useTemplateRef<{ focus: () => void }>('previous')
+const next = useTemplateRef<{ focus: () => void }>('next')
+async function turnPage(step: number) {
+  page.value += step
+  await nextTick()
+  if (page.value === pages.value) previous.value?.focus()
+  else if (page.value === 1) next.value?.focus()
+}
+defineExpose({ close })
 </script>
 <template>
   <Modal :open="open" :title="name" :footer="null" width="min(90vw, 960px)" @cancel="close">
@@ -28,9 +37,13 @@ const { text, image, failure, canvas, page, pages, loading, load, clear } = useB
       @retry="load"
     >
       <Space v-if="pages > 1" class="mb-3">
-        <Button :disabled="page <= 1" @click="page--">{{ t('page.common.prevPage') }}</Button>
+        <Button ref="previous" :disabled="page <= 1" @click="turnPage(-1)">
+          {{ t('page.common.prevPage') }}
+        </Button>
         {{ page }} / {{ pages }}
-        <Button :disabled="page >= pages" @click="page++">{{ t('page.common.nextPage') }}</Button>
+        <Button ref="next" :disabled="page >= pages" @click="turnPage(1)">
+          {{ t('page.common.nextPage') }}
+        </Button>
       </Space>
       <div class="max-h-[70vh] overflow-auto">
         <canvas v-if="pages" ref="canvas" width="0" class="max-w-full" />

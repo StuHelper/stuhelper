@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 
 import '../../core/class_day.dart';
+import '../../core/pinned_grid.dart';
+import '../../api/binary.gen.dart';
 import '../../core/ui.dart';
 import '../campus/directory.dart';
 import '../catalog/catalog.dart';
@@ -23,7 +25,7 @@ String _dayCaption(BuildContext c, NextClassDay day) {
     DateFormat.MMMEd(locale).format(DateTime.parse(day.date!)),
     for (final lesson in day.items)
       [
-        '${time(lesson.startsAt)}–${time(lesson.endsAt)}',
+        '\u2066${time(lesson.startsAt)}\u200e–\u200e${time(lesson.endsAt)}\u2069',
         c.tr('schedule.periodsRange', {
           'start': lesson.startPeriod,
           'end': lesson.endPeriod,
@@ -88,9 +90,30 @@ class _ScheduleState extends State<_Schedule> {
         (data, refresh) {
           final (rows, result) = data;
           final terms = rows ?? const <Term>[];
+          final today =
+              result.day?.todayDate ??
+              DateFormat(
+                'yyyy-MM-dd',
+                'en',
+              ).format(classLocalTime(c.displayTime, result.day?.timeZone ?? ''));
           final requested = term ?? c.param('term_id');
           final selected =
               terms.where((t) => t.id == requested).firstOrNull ??
+              terms
+                  .where(
+                    (t) =>
+                        t.status == TermStatus.active &&
+                        t.startsOn.compareTo(today) <= 0 &&
+                        t.endsOn.compareTo(today) >= 0,
+                  )
+                  .firstOrNull ??
+              terms
+                  .where(
+                    (t) =>
+                        t.startsOn.compareTo(today) <= 0 &&
+                        t.endsOn.compareTo(today) >= 0,
+                  )
+                  .firstOrNull ??
               terms.firstOrNull;
           return StackList([
             if (result.day case final day?)
@@ -155,7 +178,7 @@ class _ScheduleState extends State<_Schedule> {
     final locale = Localizations.localeOf(c).toString();
     final weekday = DateFormat.E(locale);
     final number = NumberFormat.decimalPattern(locale);
-    final data = _WeekData(response, next);
+    final data = _WeekData(response, next, c.displayTime);
     final selectedWeek = (week ?? data.current).clamp(1, data.maxWeek);
     final visible = (grid ? data.pending : response.items)
         .where(
@@ -180,7 +203,7 @@ class _ScheduleState extends State<_Schedule> {
     return StackList([
       Semantics(
         label: c.tr('schedule.weekdayFilter'),
-        child: ShPillBar(
+        child: ShFilterChipBar(
           {
             '0': c.tr('schedule.allDays'),
             for (var day = 1; day <= 7; day++)
@@ -188,6 +211,7 @@ class _ScheduleState extends State<_Schedule> {
           },
           '$filter',
           (v) => setState(() => filter = int.parse(v)),
+          wrap: true,
         ),
       ),
       Wrap(
@@ -207,7 +231,10 @@ class _ScheduleState extends State<_Schedule> {
           if (response.timetable != null)
             Run.export(c.tr('schedule.exportIcs'), (intent) async {
               await s.http.download(
-                '/api/v1/me/schedule/terms/${Uri.encodeComponent(selectedTerm)}/calendar.ics',
+                BinaryEndpoint.exportMyScheduleIcs.template.replaceFirst(
+                  '{term_id}',
+                  Uri.encodeComponent(selectedTerm),
+                ),
                 'text/calendar',
                 s.files,
                 userAction: intent,
@@ -294,9 +321,10 @@ class _ScheduleState extends State<_Schedule> {
               ].where((s) => s.isNotEmpty).join(' · '),
               item.enrollment.teachers.map((t) => t.name).join(' · '),
               for (final m in item.meetings)
-                if (filter == 0 || m.weekday == filter)
+                if ((!grid || !hasMeetingTime(m)) &&
+                    (filter == 0 || m.weekday == filter))
                   [
-                    _meetingTime(c, m),
+                    meetingTime(c, m),
                     m.location,
                   ].where((s) => s.isNotEmpty).join(' · '),
             ].where((s) => s.isNotEmpty).join('\n'),

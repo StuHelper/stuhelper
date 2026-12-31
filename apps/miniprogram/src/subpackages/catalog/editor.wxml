@@ -5,6 +5,8 @@
     <include src="../../components/status.wxml"/>
     <block wx:if="{{ready}}">
       <text class="notice" wx:if="{{model.context}}">{{model.context}}</text>
+      <text wx:if="{{model.ineligible}}" class="notice">{{msg['error.eligibility_required']}}</text>
+      <text wx:if="{{model.drafts}}" class="link" data-route="drafts" data-section="drafts" bindtap="link">{{msg['me.reviewTabs.drafts']}} · {{model.drafts}}</text>
       <text class="caption" wx:if="{{model.expiry}}">{{model.expiry}}</text>
       <view wx:if="{{model.conflict}}" class="card">
         <text class="strong">{{msg['academic.editor.conflict']}}</text>
@@ -30,72 +32,74 @@
             <t-tab-panel value="course" label="{{msg['nav.courses']}}"/>
             <t-tab-panel value="teacher" label="{{msg['nav.teachers']}}"/>
           </t-tabs>
-          <t-search left-icon="" shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" bind:change="change" data-submit="pick" bind:submit="submitSearch"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
+          <t-search left-icon="" shape="round" placeholder="{{form.pickKind==='course'?msg['browse.searchCourseHint']:msg['browse.searchTeacherName']}}" data-field="q" value="{{form.q}}" disabled="{{busy}}" bind:change="change" data-submit="pick" bind:submit="submitSearch"><sh-icon slot="left-icon" class="search-icon" name="search" size="{{16}}"/></t-search>
         </view>
         <block wx:if="{{form.pickKind==='course' && !form.q}}">
           <t-button wx:if="{{!model.showRecent}}" variant="text" size="small" data-action="recent" bind:tap="act">{{msg['academic.launcher.recent']}}</t-button>
           <view class="group" wx:else>
             <text class="strong">{{msg['academic.launcher.recent']}}</text>
             <text wx:if="{{!model.recent.length}}" class="caption">{{msg['common.empty']}}</text>
-            <view class="list-row" aria-role="button" wx:for="{{model.recent}}" wx:key="id" data-route="editor" data-kind="course" data-id="{{item.id}}" bindtap="link">{{item.name}}</view>
+            <view class="list-row" aria-role="button" wx:for="{{model.recent}}" wx:key="id" data-route="editor" data-kind="course" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="link">{{item.name}}</view>
           </view>
         </block>
         <view class="group">
-          <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-route="editor" data-kind="{{form.pickKind}}" data-id="{{item.id}}" bindtap="link" hover-class="pressed">
+          <view class="list-row" wx:for="{{model.items}}" wx:key="id" data-route="editor" data-kind="{{form.pickKind}}" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="link" hover-class="pressed">
             <view class="column grow"><text class="strong">{{item.name}}</text><text class="caption">{{item.course_code || item.title}}</text></view>
             <sh-icon name="penLine" class="link" size="{{15}}"/>
           </view>
         </view>
-        <text wx:if="{{!busy && !model.items.length}}" class="empty">{{msg['search.noMatch']}}</text>
+        <text wx:if="{{!busy && !error && !model.items.length}}" class="empty">{{msg['search.noMatch']}}</text>
       </block>
       <block wx:else>
         <view class="card">
           <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <text class="title">{{msg['academic.kind.'+model.kind]}}</text>
-            <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input maxlength="200" value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-            <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" maxlength="20000" data-field="body" bind:change="change" autosize/>
+            <t-form-item wx:if="{{model.kind!=='reply'}}" name="title" label="{{msg['academic.editor.title']}}"><t-input maxlength="200" value="{{form.title}}" data-field="title" disabled="{{busy}}" bind:change="change"/></t-form-item>
+            <t-textarea placeholder="{{msg['academic.editor.body']}}" value="{{form.body}}" maxlength="20000" data-field="body" disabled="{{busy}}" bind:change="change" autosize/>
             <text wx:if="{{!model.edit && model.kind!=='reply'}}" class="caption">{{model.isCourse?msg['academic.editor.courseWritingTip']:msg['academic.editor.templateHint']}}</text>
+            <text wx:if="{{model.official}}" class="notice">{{msg['academic.editor.officialTeacherReply']}}</text>
             <text wx:if="{{flags.signed}}" class="caption">{{msg['academic.editor.signedHint']}}</text>
-            <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" disabled="{{model.official}}" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
+            <t-cell title="{{msg['academic.editor.signed']}}"><t-switch slot="note" disabled="{{busy || model.official}}" value="{{flags.signed}}" data-field="signed" bind:change="change"/></t-cell>
           </t-form>
         </view>
         <view class="card" wx:if="{{!model.edit && model.isCourse}}">
           <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
             <text wx:if="{{model.prefilled}}" class="caption">{{msg['academic.enrollment.autoPrefilled']}}</text>
-            <text class="title">{{msg['academic.editor.term']}}</text>
-            <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="term" bind:change="change"/>
+            <text id="term" class="title">{{msg['academic.editor.term']}}</text>
+            <t-radio-group value="{{form.term}}" options="{{model.terms}}" data-field="term" data-action="term" disabled="{{busy}}" bind:change="change"/>
             <text wx:if="{{model.teachers.length}}" class="title">{{msg['academic.editor.teacher']}}</text>
             <text class="caption">{{!model.terms.length?msg['academic.editor.noTerms']:!form.term?msg['academic.editor.teachersPending']:model.teachers.length?msg['academic.editor.teacherHint']:msg['academic.editor.noTeachers']}}</text>
-            <t-checkbox wx:for="{{model.teachers}}" wx:key="id" label="{{item.name}}" checked="{{!!flags[item.id]}}" data-field="{{item.id}}" bind:change="change"/>
+            <t-checkbox wx:for="{{model.teachers}}" wx:key="id" label="{{item.name}}" checked="{{!!flags[item.id]}}" data-field="{{item.id}}" disabled="{{busy}}" bind:change="change"/>
             <text class="title">{{msg['academic.enrollment.label']}}</text>
             <text wx:if="{{model.enrollmentLocked}}" class="muted">{{msg['academic.enrollment.status.' + (form.enrollment || 'unknown')]}} · {{msg['academic.enrollment.verifiedHint']}}</text>
-            <t-radio-group wx:else value="{{form.enrollment}}" options="{{model.enrollmentOptions}}" data-field="enrollment" bind:change="change"/>
+            <t-radio-group wx:else value="{{form.enrollment}}" options="{{model.enrollmentOptions}}" data-field="enrollment" disabled="{{busy}}" bind:change="change"/>
           </t-form>
         </view>
         <view class="card" wx:if="{{model.isCourse}}">
           <t-form data="{{form}}" label-align="top" content-align="{{dir==='rtl'?'right':'left'}}">
-            <view wx:for="{{model.dimensions}}" wx:key="*this">
+            <view id="rating-{{item}}" wx:for="{{model.dimensions}}" wx:key="*this">
               <text>{{msg['academic.ratings.'+item+'.label']}}</text>
-              <t-rate value="{{form[item]*1 || 0}}" data-field="{{item}}" bind:change="change"/>
+              <t-rate value="{{form[item]*1 || 0}}" data-field="{{item}}" disabled="{{busy}}" bind:change="change"/>
               <text class="muted">{{msg['academic.ratings.'+item+'.level'+(form[item] || 0)]}}</text>
             </view>
           </t-form>
         </view>
         <view class="card" wx:if="{{model.isCourse}}">
-          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
             <text class="title">{{msg['academic.assessment.title']}}</text>
-            <t-radio-group value="{{form.assessment}}" options="{{model.assessments}}" data-field="assessment" bind:change="change" allow-uncheck="{{!model.hasAssessment}}"/>
+            <t-radio-group value="{{form.assessment}}" options="{{model.assessments}}" data-field="assessment" disabled="{{busy}}" bind:change="change"/>
             <text class="title">{{msg['academic.grade.label']}}</text>
             <text class="muted">{{msg['academic.grade.hint']}}</text>
-            <t-radio-group value="{{form.scale}}" options="{{model.scales}}" data-field="scale" data-action="scale" bind:change="change"/>
-            <t-form-item wx:if="{{form.scale==='percent'}}" name="score" label="{{msg['academic.grade.percentLabel']}}"><t-input data-field="score" value="{{form.score}}" type="number" bind:change="change"/></t-form-item>
-            <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" bind:change="change"/>
+            <t-radio-group value="{{form.scale}}" options="{{model.scales}}" data-field="scale" data-action="scale" disabled="{{busy}}" bind:change="change"/>
+            <t-form-item wx:if="{{form.scale==='percent'}}" name="score" label="{{msg['academic.grade.percentLabel']}}"><t-input data-field="score" value="{{form.score}}" type="number" disabled="{{busy}}" bind:change="change"/></t-form-item>
+            <t-radio-group wx:if="{{form.scale==='two_level' || form.scale==='five_level'}}" data-field="score" value="{{form.score}}" options="{{form.scale==='two_level'?model.binary:model.levels}}" disabled="{{busy}}" bind:change="change"/>
           </t-form>
         </view>
+        <text wx:if="{{model.missing}}" class="error">{{model.missing}}</text>
         <view wx:if="{{!model.conflict}}" class="row">
           <t-button data-action="save" bind:tap="act" size="small" wx:if="{{!model.edit}}">{{msg['academic.editor.saveDraft']}}</t-button>
           <t-button wx:if="{{model.withdrawn}}" data-action="publish" data-mode="save" bind:tap="act" size="small">{{msg['academic.review.saveWithdrawn']}}</t-button>
-          <t-button disabled="{{model.ineligible}}" data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
+          <t-button disabled="{{busy || model.ineligible || (model.withdrawn && !model.canRepublish)}}" data-action="publish" bind:tap="act" size="small" theme="primary">{{model.withdrawn?msg['academic.review.republish']:msg['academic.editor.publish']}}</t-button>
         </view>
       </block>
     </block>

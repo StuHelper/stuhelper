@@ -378,8 +378,10 @@ void main() {
       await f.mount(t);
       expect(f.session.http.school, 'west');
       await tap(t, find.text('WEST U'));
-      await tap(t, find.byType(Checkbox));
-      await tap(t, find.text('EAST University'));
+      await tap(
+        t,
+        find.byTooltip("${label('home.makeDefault')} · EAST University"),
+      );
       expect(f.session.http.school, 'east');
       expect(f.calls.singleWhere((o) => o.method == 'PATCH').data, {
         'expected_revision': 4,
@@ -407,7 +409,7 @@ void main() {
           name == 'study' ? findsNothing : findsOneWidget,
         );
       }
-      await tap(t, shIcon(ShIconName.bell));
+      await tap(t, find.byType(ShBell));
       expect(find.byKey(const ValueKey('tab-me')), findsNothing);
       await tap(t, find.textContaining('Campus Notes'));
       expect(s.unreadCount.value, 0);
@@ -1274,6 +1276,8 @@ void main() {
       'signed': false,
       'revision': 1,
       'can_teacher_reply': false,
+      'can_republish': false,
+      'can_appeal': false,
       'created_at': stamp,
       'updated_at': stamp,
       'teacher_reply': false,

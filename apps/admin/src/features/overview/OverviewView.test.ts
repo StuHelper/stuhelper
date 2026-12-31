@@ -32,6 +32,10 @@ it('renders capability health rows as enabled objects and links moderation cards
       requests.push(new URL(request.url))
       return Response.json({
         cards: [
+          { key: 'feedback.open', count: 2, route_path: '/feedback?state=open' },
+          { key: 'open_platform.pending_apps', count: 1, route_path: '/open-platform?state=pending' },
+          { key: 'open_platform.overdue_notices', count: 1, route_path: '/open-platform?tab=notices&overdue=true' },
+          { key: 'moderation.wiki', count: 1, route_path: '/moderation/queue?module=wiki' },
           {
             key: 'moderation.profiles',
             count: 2,
@@ -73,6 +77,8 @@ it('renders capability health rows as enabled objects and links moderation cards
     root,
     [
       { path: '/', component: root, meta: { title: 'overview.title' } },
+      { path: '/feedback', component: root, meta: { title: 'feedback.title' } },
+      { path: '/open-platform', component: root, meta: { title: 'openPlatform.title' } },
       { path: '/teacher-homepage/matching', component: root, meta: { title: 'page.teacherHomepage.matchingTitle' } },
       { path: '/moderation/queue', component: defineComponent(() => () => h('div')), meta: { title: 'page.moderation.queueTitle' } },
     ],
@@ -90,11 +96,16 @@ it('renders capability health rows as enabled objects and links moderation cards
     const cardLink = host.querySelector<HTMLAnchorElement>('a[href*="/moderation/queue?module=profiles"]')
     expect(cardLink).toBeTruthy()
     expect(new URL(cardLink!.href).searchParams.has('school')).toBe(false)
+    const links = [...host.querySelectorAll<HTMLAnchorElement>('a')].map(a => a.getAttribute('href'))
+    expect(links).toEqual(expect.arrayContaining([
+      '/feedback?state=open', '/open-platform?state=pending', '/open-platform?tab=notices&overdue=true',
+      '/moderation/queue?module=wiki',
+    ]))
     await runtime.router.push('/?school=west')
     await vi.waitFor(() => expect(requests.at(-1)?.searchParams.get('school')).toBe('west'))
     const target = (path: string) => new URL(host.querySelector<HTMLAnchorElement>('a[href*="' + path + '"]')!.href)
     await vi.waitFor(() => {
-      expect(Object.fromEntries(target('/moderation/queue').searchParams)).toEqual({
+      expect(Object.fromEntries(target('/moderation/queue?module=profiles').searchParams)).toEqual({
         school: 'west', module: 'profiles',
       })
       const matching = target('/teacher-homepage/matching')

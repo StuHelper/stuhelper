@@ -14,6 +14,10 @@ const { t } = useI18n()
 const format = useFormat()
 const slug = computed(() => String(route.params.slug || ''))
 const { data, error, isPending, refetch } = usePublicLegalVersions(() => slug.value)
+const todayDate = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+const isInEffect = (v: { status: string; effective_date?: string }) =>
+  v.status === 'published' && (!v.effective_date || v.effective_date <= todayDate())
 </script>
 
 <template>
@@ -40,6 +44,9 @@ const { data, error, isPending, refetch } = usePublicLegalVersions(() => slug.va
                 <bdi dir="ltr">{{ item.version }}</bdi>
                 <StatusTag :tone="item.status === 'published' ? 'success' : 'warning'">
                   {{ t('legal.status.' + item.status) }}
+                </StatusTag>
+                <StatusTag v-if="isInEffect(item)" tone="info">
+                  {{ t('legal.status.inEffect') }}
                 </StatusTag>
               </span>
               <span class="group-detail">

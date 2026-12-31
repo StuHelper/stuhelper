@@ -130,7 +130,7 @@ class _HomeState extends State<_Home> {
   }
 
   void resume() {
-    if (!ready || !s.foreground.value) return;
+    if (!ready || !s.foreground.value || !visible) return;
     for (final section in sections) {
       if (section.error == null) unawaited(load(section));
     }
@@ -368,7 +368,7 @@ class _HomeState extends State<_Home> {
                           textAlign: TextAlign.end,
                           style: TextStyle(
                             fontSize: 11.5,
-                            color: c.tokens.label3,
+                            color: c.tokens.label2,
                             fontFeatures: tabular,
                           ),
                         ),
@@ -589,7 +589,7 @@ class _HomeState extends State<_Home> {
                     ),
                     child: TextButton.icon(
                       style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 32),
+                        minimumSize: const Size.square(44),
                         padding: EdgeInsets.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
@@ -705,7 +705,7 @@ class _Welcome extends StatelessWidget {
                 foregroundColor: c.tokens.surfaceHero,
                 backgroundColor: Colors.white,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                minimumSize: const Size(0, 33),
+                minimumSize: const Size.square(44),
                 padding: const EdgeInsets.symmetric(horizontal: 13),
                 textStyle: Theme.of(c).textTheme.bodyMedium
                     ?.copyWith(fontSize: 12.5, fontWeight: FontWeight.w500),
@@ -718,7 +718,7 @@ class _Welcome extends StatelessWidget {
                 style: TextButton.styleFrom(
                   backgroundColor: Colors.white12,
                   foregroundColor: Colors.white,
-                  minimumSize: const Size(0, 33),
+                  minimumSize: const Size.square(44),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   padding: const EdgeInsets.symmetric(horizontal: 11),
                 ),
@@ -776,7 +776,7 @@ class _Preview extends StatelessWidget {
           if (c.enabled(route))
             ShCompactRow(
               c.tr('mobile.$key'),
-              icon: icon,
+              icon: locked ? null : icon,
               tileTone: tone,
               caption: c.tr('mobile.${key}Hint'),
               onTap: () => c.visit(route),
@@ -787,7 +787,7 @@ class _Preview extends StatelessWidget {
                       ),
                       child: ShMicroTag(
                         c.tr('mobile.locked'),
-                        tone: ShTone.accent,
+                        tone: ShTone.neutral,
                       ),
                     )
                   : null,
@@ -815,7 +815,14 @@ class _DayCardState extends State<_DayCard> {
       if (mounted &&
           TickerMode.valuesOf(context).enabled &&
           context.session.foreground.value) {
-        setState(() {});
+        final day = widget.day;
+        final now = classLocalTime(context.displayTime, day.timeZone);
+        if (day.todayDate != null &&
+            DateFormat('yyyy-MM-dd', 'en').format(now) != day.todayDate) {
+          widget.reload();
+        } else {
+          setState(() {});
+        }
       }
     });
   }
@@ -874,7 +881,7 @@ class _DayCardState extends State<_DayCard> {
                             selected: selected == key,
                             child: TextButton(
                               style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 21),
+                                minimumSize: const Size.square(44),
                                 backgroundColor: selected == key
                                     ? c.surface
                                     : null,
@@ -883,7 +890,7 @@ class _DayCardState extends State<_DayCard> {
                                 ),
                                 foregroundColor: selected == key
                                     ? c.tokens.label
-                                    : c.tokens.label3,
+                                    : c.tokens.label2,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
                               onPressed: () => setState(() => selected = key),
@@ -909,7 +916,7 @@ class _DayCardState extends State<_DayCard> {
                 iconAlignment: IconAlignment.end,
                 style: TextButton.styleFrom(
                   foregroundColor: c.accent,
-                  minimumSize: const Size(0, 25),
+                  minimumSize: const Size.square(44),
                   padding: EdgeInsets.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
@@ -1064,7 +1071,7 @@ class _DayCardState extends State<_DayCard> {
                             style: Theme.of(c).textTheme.bodySmall!.copyWith(
                               fontSize: 11.5,
                               height: 1.2,
-                              color: c.tokens.label3,
+                              color: c.tokens.label2,
                             ),
                             child: Wrap(
                               children: [

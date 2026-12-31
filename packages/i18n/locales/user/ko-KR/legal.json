@@ -13,9 +13,10 @@
   "legal.status.published": "게시됨",
   "legal.status.archived": "보관됨",
   "legal.readingGate.title": "작성 전 필수 안내",
-  "legal.readingGate.description": "끝까지 스크롤하여 읽은 뒤 카운트다운이 끝나면 확인해 주세요.",
-  "legal.readingGate.scrollHint": "확인 버튼을 활성화하려면 끝까지 스크롤하세요.",
+  "legal.readingGate.description": "안내문 끝까지 스크롤하여 읽고 카운트다운이 끝날 때까지 기다린 후 확인해 주세요.",
+  "legal.readingGate.scrollHint": "끝까지 스크롤하고 카운트다운이 끝나야 확인 버튼이 활성화됩니다.",
   "legal.readingGate.waitSeconds": "계속 읽어 주세요 ({seconds}초 남음)",
   "legal.readingGate.confirm": "모두 읽고 확인했습니다",
-  "legal.readingGate.confirmed": "읽기 확인이 완료되었습니다"
+  "legal.readingGate.confirmed": "읽기 확인이 완료되었습니다",
+  "legal.status.inEffect": "현재 시행 중"
 }

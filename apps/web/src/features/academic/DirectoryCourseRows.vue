@@ -35,11 +35,12 @@ const sub = (row: DirectoryItem) => {
     .join(' · ')
 }
 const phoneLead = (row: DirectoryItem, compact: boolean) => {
-  const second = compact
-    ? row.credits === null
-      ? category(row)?.name
+  const second =
+    row.credits == null
+      ? compact
+        ? category(row)?.name
+        : ''
       : t('academic.subject.credits', { credits: format.value.number(row.credits) })
-    : department(row)
   return [row.course_code, second].filter(Boolean).join(' · ')
 }
 const level = (row: DirectoryItem) => recommendationLevel[row.recommendation]
@@ -60,22 +61,23 @@ const reviewText = (n: number) =>
   <ul>
     <li v-for="r in rows" :key="r.id" class="line" :class="{ compact, plain: !has('reviews') }">
       <span class="main">
-        <RouterLink class="name truncate" :to="coursePath(r)">{{ r.name }}</RouterLink>
+        <RouterLink class="name truncate" :to="{ path: coursePath(r), query: { school: info.slug } }">{{ r.name }}</RouterLink>
         <span class="subtle truncate">{{ sub(r) }}</span>
         <span class="subtle phone">
-          <span class="truncate">{{ phoneLead(r, compact) }}</span>
+          <span class="phone-lead">{{ phoneLead(r, compact) }}</span>
           <template v-if="has('reviews')">
             <span class="count">{{ reviewText(r.review_count) }}</span>
             <RatingLevel v-if="level(r)" :level="level(r)" />
           </template>
         </span>
+        <span v-if="!compact && department(r)" class="subtle phone-dept">{{ department(r) }}</span>
       </span>
       <template v-if="!compact">
         <span class="cell small truncate dept">{{ department(r) ?? '' }}</span>
         <span class="cell">
           <RouterLink
             v-if="category(r)"
-            :to="coursePath(r)"
+            :to="{ path: coursePath(r), query: { school: info.slug } }"
             :tabindex="-1"
             class="tag tag-hue"
             :style="{ '--hue': hue(r.category_id ?? '') }"
@@ -126,7 +128,7 @@ li.line:hover { background: var(--accent-soft); }
 .name::after { content: ""; position: absolute; inset: 0; }
 .name:hover { color: var(--accent); text-decoration: none; }
 .main .subtle { font-size: .75rem; }
-.phone { display: none; }
+.phone, .phone-dept { display: none; }
 /* Desktop rows keep two lines (name, then code · credits) at about 44–48px, beside the scan columns. */
 li.line { min-height: 48px; padding-block: .25rem; }
 .cell { min-width: 0; color: var(--label-2); font-variant-numeric: tabular-nums; }
@@ -153,11 +155,13 @@ li.line { min-height: 48px; padding-block: .25rem; }
 @media (max-width: 760px) {
   .line, .line.compact, .line.plain, .line.compact.plain { grid-template-columns: minmax(0, 1fr) auto; }
   .head, .cell, .line.compact .rec { display: none; }
-  .phone { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+  .phone { display: flex; flex-wrap: wrap; align-items: center; gap: .125rem .375rem; min-width: 0; }
+  .phone-lead { white-space: normal; }
+  .phone-dept { display: block; white-space: normal; overflow-wrap: anywhere; }
   .main > .subtle.truncate:not(.phone) { display: none; }
   .phone :deep(.d-level) { flex: none; font-size: .75rem; }
   .phone .count { flex: none; }
-  .phone .count::before { content: "·" / ""; margin-inline-end: .5rem; }
+  .phone .count::before { content: "·" / ""; margin-inline-end: .375rem; }
   .name { white-space: normal; }
   .line { padding: .5rem .875rem; }
   .ops .btn { opacity: 1; }

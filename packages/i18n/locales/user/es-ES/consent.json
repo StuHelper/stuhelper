@@ -10,5 +10,6 @@
   "consent.version": "Versión {version}",
   "consent.documents.privacy": "Política de privacidad",
   "consent.accepted": "Aceptado",
-  "consent.pending": "Pendiente"
+  "consent.pending": "Pendiente",
+  "consent.agreeDocuments": "He leído y acepto {documents}."
 }

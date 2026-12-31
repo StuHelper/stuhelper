@@ -116,6 +116,11 @@ func (t *FavoriteTarget) canonical(ctx context.Context, tx pgx.Tx) error {
 	default:
 		return nil
 	}
+	// A subsequent merge may redirect both this alias and its destination.
+	// Lock only the school first, then resolve the alias again under that lock.
+	if _, err := q.LockFavoriteSchool(ctx, sqlc.LockFavoriteSchoolParams{Kind: t.Kind, Target: t.Target}); err != nil {
+		return err
+	}
 	id, err := lock(ctx, t.Target)
 	if err != nil {
 		return err
@@ -286,13 +291,13 @@ func resolveFavoriteRoute(kind, school, code string) string {
 	}
 	switch kind {
 	case "course":
-		return "/schools/" + school + "/courses/" + code
+		return "/courses/" + code
 	case "teacher":
-		return "/schools/" + school + "/teachers/" + code
+		return "/teachers/" + code
 	case "resource":
-		return "/schools/" + school + "/resources/" + code
+		return "/resources/" + code
 	case "post":
-		return "/community/" + code
+		return "/community/posts/" + code
 	case "wiki":
 		return "/schools/" + school + "/wiki/p/" + code
 	case "review":

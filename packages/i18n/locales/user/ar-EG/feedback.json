@@ -1,9 +1,9 @@
 {
   "capability.feedback": "تذاكر الملاحظات",
-  "feedback.title": "الملاحظات والدعم",
-  "feedback.description": "أرسل تقارير الأخطاء أو الاقتراحات وتابع ردود فريق المنصة.",
+  "feedback.title": "الملاحظات والتظلّمات",
+  "feedback.description": "أبلغ عن مشكلة أو قدّم اقتراحًا أو تظلّمًا وتابع الردود هنا.",
   "feedback.newTicket": "تذكرة جديدة",
-  "feedback.empty": "لم ترسل أي تذاكر ملاحظات بعد.",
+  "feedback.empty": "لا توجد ملاحظات أو تظلّمات بعد. أخبرنا هنا إذا واجهت مشكلة.",
   "feedback.detailTitle": "تفاصيل التذكرة",
   "feedback.category": "الفئة",
   "feedback.subject": "الموضوع",
@@ -24,7 +24,7 @@
   "feedback.states.new": "جديدة",
   "feedback.states.processing": "قيد المعالجة",
   "feedback.states.resolved": "تم الحل",
-  "feedback.states.spam": "مزعج",
-  "feedback.attachmentRejected": "لم يجتز المرفق الفحص.",
+  "feedback.states.spam": "أُرشف كرسالة مزعجة",
+  "feedback.attachmentRejected": "لم يجتز المرفق الفحص ولا يمكن فتحه.",
   "feedback.attachmentUnavailable": "لا يمكن تنزيل هذا المرفق حاليًا."
 }

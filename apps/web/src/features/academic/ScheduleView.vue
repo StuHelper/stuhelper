@@ -11,8 +11,10 @@ import {
 } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { errorCode, useFormat, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
+import { useNow } from '../../shared/composables/clock'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import EmptyState from '../../shared/ui/EmptyState.vue'
@@ -40,32 +42,20 @@ import {
 const { t } = useI18n()
 const format = useFormat()
 const { http } = useRuntime()
-const { school, schools } = useActiveSchool()
-const selectedSchool = ref('')
-watch(
-  () => school.value?.slug,
-  (slug) => {
-    if (slug && !selectedSchool.value) selectedSchool.value = slug
-  },
-  { immediate: true },
-)
+const { school, schools, profile } = useActiveSchool()
+const route = useRoute()
+const router = useRouter()
+const selectedSchool = computed(() => school.value?.slug ?? '')
+const now = useNow()
 
 const termsQuery = useSchoolTerms(() => selectedSchool.value || undefined)
 const terms = computed(() => termsQuery.data.value ?? [])
-const selectedTermId = ref('')
-watch(
-  terms,
-  (list) => {
-    if (!list.length) {
-      selectedTermId.value = ''
-      return
-    }
-    if (!list.some((item) => item.id === selectedTermId.value)) {
-      selectedTermId.value = list[0]!.id
-    }
-  },
-  { immediate: true },
+const selectedTermId = computed(() =>
+  terms.value.find((term) => term.id === route.query.term)?.id ?? terms.value[0]?.id ?? '',
 )
+function setSchedule(changes: { school?: string; term?: string; week?: number; view?: string }) {
+  void router.replace({ query: { ...route.query, ...changes }, hash: route.hash })
+}
 
 const scheduleQuery = useMySchedule(
   () => selectedSchool.value || undefined,
@@ -76,21 +66,24 @@ const timetable = computed(() => scheduleQuery.data.value?.timetable)
 const lessons = computed(() => flattenLessons(items.value))
 const maxWeek = computed(() => maxScheduleWeek(lessons.value))
 const currentWeekInfo = computed(() =>
-  currentTermWeek(timetable.value?.week_one_start, maxWeek.value),
+  currentTermWeek(timetable.value?.week_one_start, maxWeek.value, timetable.value?.timezone, now.value),
 )
-const week = ref(1)
-watch(
-  [selectedTermId, () => timetable.value?.week_one_start],
-  () => {
-    week.value = currentWeekInfo.value.week
-  },
-  { immediate: true },
-)
+const week = computed(() => {
+  const value = Number(route.query.week)
+  return Number.isInteger(value) && value > 0 && value <= maxWeek.value
+    ? value
+    : currentWeekInfo.value.week
+})
+const viewMode = computed(() => route.query.view === 'list' ? 'list' : 'grid')
+watch([selectedTermId, week, viewMode, scheduleQuery.data], ([term, week, view, schedule]) => {
+  if (!schedule || !term || route.path !== '/me/schedule') return
+  const q = route.query
+  if (q.term !== term || q.week !== String(week) || q.view !== view) setSchedule({ term, week, view })
+}, { immediate: true, flush: 'post' })
 const dates = computed(() => computeWeekDates(timetable.value?.week_one_start, week.value))
 const today = computed(() =>
   week.value === currentWeekInfo.value.week ? currentWeekInfo.value.today : undefined,
 )
-const viewMode = ref<'grid' | 'list'>('grid')
 
 const unscheduledItems = computed(() =>
   items.value.filter(
@@ -106,31 +99,35 @@ const actionError = ref('')
 const actionSuccess = ref('')
 
 async function onExportIcs() {
-  if (!selectedTermId.value || exporting.value) return
+  if (!selectedTermId.value || !timetable.value || exporting.value) return
+  const termId = selectedTermId.value
   exporting.value = true
   actionError.value = ''
   actionSuccess.value = ''
   try {
-    await downloadScheduleIcs(http, selectedTermId.value)
+    await downloadScheduleIcs(http, termId)
+    if (selectedTermId.value !== termId) return
     actionSuccess.value = t('schedule.exported')
   } catch (err) {
-    actionError.value = errorCode(err)
+    if (selectedTermId.value === termId) actionError.value = errorCode(err)
   } finally {
-    exporting.value = false
+    if (selectedTermId.value === termId) exporting.value = false
   }
 }
 
 async function onDrop(item: ScheduleItem) {
   if (item.enrollment.source !== 'manual') return
+  const termId = selectedTermId.value
   const ok = await askConfirm(t('schedule.dropConfirm', { name: item.course_name }))
-  if (!ok) return
+  if (!ok || selectedTermId.value !== termId) return
   actionError.value = ''
   actionSuccess.value = ''
   try {
     await remove.mutateAsync(item.enrollment.id)
+    if (selectedTermId.value !== termId) return
     actionSuccess.value = t('academic.offerings.removed')
   } catch (err) {
-    actionError.value = errorCode(err)
+    if (selectedTermId.value === termId) actionError.value = errorCode(err)
   }
 }
 
@@ -161,6 +158,25 @@ const pickedOfferings = useCourseOfferings(
 const availableClasses = computed(() =>
   (pickedOfferings.data.value ?? []).flatMap((off) => off.classes),
 )
+watch([selectedSchool, selectedTermId], () => {
+  exporting.value = false
+  addOpen.value = false
+  searchQ.value = actionSuccess.value = actionError.value = ''
+  pickedCourse.value = undefined
+  pickedClassId.value = ''
+}, { flush: 'sync' })
+watch(searchQ, () => {
+  pickedCourse.value = undefined
+  pickedClassId.value = ''
+  actionError.value = ''
+}, { flush: 'sync' })
+const canAdd = computed(
+  () =>
+    !!pickedCourse.value &&
+    !add.isPending.value &&
+    !pickedOfferings.isFetching.value &&
+    !pickedOfferings.error.value,
+)
 function openAddDialog() {
   pickedCourse.value = undefined
   pickedClassId.value = ''
@@ -169,33 +185,38 @@ function openAddDialog() {
   addOpen.value = true
 }
 async function confirmAdd() {
-  if (!pickedCourse.value || !selectedSchool.value || !selectedTermId.value) return
+  if (!canAdd.value || !pickedCourse.value || !selectedSchool.value || !selectedTermId.value) return
+  const school = selectedSchool.value
+  const termId = selectedTermId.value
   actionError.value = ''
   actionSuccess.value = ''
   const cls = availableClasses.value.find((c) => c.id === pickedClassId.value)
   try {
     await add.mutateAsync({
-      school: selectedSchool.value,
-      term_id: selectedTermId.value,
+      school,
+      term_id: termId,
       course_id: pickedCourse.value.id,
       class_id: cls?.id,
       teacher_ids: cls?.teachers.map((item) => item.id),
     })
+    if (selectedSchool.value !== school || selectedTermId.value !== termId) return
     addOpen.value = false
     actionSuccess.value = t('academic.offerings.added')
   } catch (err) {
-    actionError.value = errorCode(err)
+    if (selectedSchool.value === school && selectedTermId.value === termId)
+      actionError.value = errorCode(err)
   }
 }
 
+const failed = computed(() => [schools, profile, termsQuery, scheduleQuery].find((query) => query.error.value))
 const status = computed(() => {
-  if (termsQuery.error.value || scheduleQuery.error.value) return 'error'
-  if (termsQuery.isPending.value || (selectedTermId.value && scheduleQuery.isPending.value)) {
+  if (failed.value) return 'error'
+  if (schools.isPending.value || (!selectedSchool.value && profile.isPending.value) || termsQuery.isPending.value || (selectedTermId.value && scheduleQuery.isPending.value)) {
     return 'loading'
   }
   return 'ready'
 })
-const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery.error.value))
+const loadErr = computed(() => errorCode(failed.value?.error.value))
 </script>
 
 <template>
@@ -213,7 +234,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
       <button
         type="button"
         class="btn"
-        :disabled="!selectedTermId || exporting"
+        :disabled="!selectedTermId || !timetable || exporting"
         @click="onExportIcs"
       >
         <Download aria-hidden="true" />
@@ -224,35 +245,35 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
     <NextClassDay v-if="selectedSchool" :school="selectedSchool" />
     <div class="schedule-controls card">
       <div class="controls-row">
-        <AppSelect
+        <AppSelect class="select"
           v-if="(schools.data.value?.length ?? 0) > 1"
           :model-value="selectedSchool"
           :aria-label="t('catalog.school')"
-          @update:model-value="selectedSchool = $event"
+          @update:model-value="setSchedule({ school: $event, term: undefined, week: undefined })"
         >
           <option v-for="s in schools.data.value ?? []" :key="s.slug" :value="s.slug">
             {{ s.name }}
           </option>
         </AppSelect>
 
-        <AppSelect
+        <AppSelect class="select"
           v-if="terms.length"
           :model-value="selectedTermId"
           :aria-label="t('schedule.term')"
-          @update:model-value="selectedTermId = $event"
+          @update:model-value="setSchedule({ term: $event, week: undefined })"
         >
           <option v-for="term in terms" :key="term.id" :value="term.id">
             {{ term.name }}
           </option>
         </AppSelect>
 
-        <div class="week-stepper">
+        <div v-if="status === 'ready' && selectedTermId && viewMode === 'grid'" class="week-stepper">
           <button
             type="button"
             class="btn btn-sm btn-icon"
             :aria-label="t('schedule.prevWeek')"
             :disabled="week <= 1"
-            @click="week = Math.max(1, week - 1)"
+            @click="setSchedule({ week: week - 1 })"
           >
             <ChevronLeft aria-hidden="true" />
           </button>
@@ -262,7 +283,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
             class="btn btn-sm btn-icon"
             :aria-label="t('schedule.nextWeek')"
             :disabled="week >= maxWeek"
-            @click="week = Math.min(maxWeek, week + 1)"
+            @click="setSchedule({ week: week + 1 })"
           >
             <ChevronRight aria-hidden="true" />
           </button>
@@ -270,7 +291,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
             v-if="week !== currentWeekInfo.week"
             type="button"
             class="btn btn-sm btn-ghost"
-            @click="week = currentWeekInfo.week"
+            @click="setSchedule({ week: currentWeekInfo.week })"
           >
             {{ t('schedule.currentWeek') }}
           </button>
@@ -282,7 +303,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
             class="btn btn-sm"
             :class="{ 'btn-primary': viewMode === 'grid' }"
             :aria-pressed="viewMode === 'grid'"
-            @click="viewMode = 'grid'"
+            @click="setSchedule({ view: 'grid' })"
           >
             <CalendarDays aria-hidden="true" />
             {{ t('schedule.viewGrid') }}
@@ -292,7 +313,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
             class="btn btn-sm"
             :class="{ 'btn-primary': viewMode === 'list' }"
             :aria-pressed="viewMode === 'list'"
-            @click="viewMode = 'list'"
+            @click="setSchedule({ view: 'list' })"
           >
             <List aria-hidden="true" />
             {{ t('schedule.viewList') }}
@@ -315,16 +336,19 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
     <AsyncState
       :status="status"
       :error="loadErr"
-      @retry="scheduleQuery.refetch()"
+      @retry="failed?.refetch()"
     >
+      <EmptyState v-if="!selectedSchool" :text="t('browse.noSchool')" />
+      <EmptyState v-else-if="!terms.length" :text="t('academic.editor.noTerms')" />
       <EmptyState
-        v-if="!items.length"
+        v-else-if="!items.length"
         :text="t('schedule.title')"
         :hint="t('schedule.empty')"
       />
 
       <template v-else-if="viewMode === 'grid'">
         <ScheduleWeekView
+          :school="selectedSchool"
           :lessons="lessons"
           :timetable="timetable"
           :week="week"
@@ -337,7 +361,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
           <ul class="enrollment-list">
             <li v-for="item in unscheduledItems" :key="item.enrollment.id" class="enrollment-row">
               <div class="enrollment-info">
-                <RouterLink class="enrollment-title" :to="coursePath(item.course_short_code)">
+                <RouterLink class="enrollment-title" :to="{ path: coursePath(item.course_short_code), query: { school: selectedSchool } }">
                   {{ item.course_name }}
                 </RouterLink>
                 <span v-if="item.class_name" class="subtle">{{ item.class_name }}</span>
@@ -369,11 +393,12 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
       </template>
 
       <section v-else class="card stack-sm">
+        <h3>{{ t('schedule.allTerm') }}</h3>
         <ul class="enrollment-list">
           <li v-for="item in items" :key="item.enrollment.id" class="enrollment-row">
             <div class="enrollment-info">
               <div class="enrollment-head">
-                <RouterLink class="enrollment-title" :to="coursePath(item.course_short_code)">
+                <RouterLink class="enrollment-title" :to="{ path: coursePath(item.course_short_code), query: { school: selectedSchool } }">
                   {{ item.course_name }}
                 </RouterLink>
                 <span v-if="item.course_code" class="subtle mono">{{ item.course_code }}</span>
@@ -419,17 +444,20 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
       <div class="stack">
         <input
           v-model="searchQ"
-          type="search"
+          type="search" maxlength="128" :disabled="add.isPending.value"
           class="input"
           :placeholder="t('schedule.searchCourse')"
           :aria-label="t('schedule.searchCourse')"
         />
 
-        <ul class="pick-list">
+        <ErrorNotice v-if="courseSearch.error.value" :code="errorCode(courseSearch.error.value)" @retry="courseSearch.refetch()" />
+        <p v-else-if="courseSearch.isFetching.value" role="status">{{ t('common.loading') }}</p>
+        <p v-else-if="!courseSearch.data.value?.length" role="status">{{ t('search.noMatch') }}</p>
+        <ul v-else class="pick-list">
           <li v-for="c in courseSearch.data.value ?? []" :key="c.id">
             <button
               type="button"
-              class="pick-item"
+              class="pick-item" :disabled="add.isPending.value"
               :aria-pressed="pickedCourse?.id === c.id"
               @click="
                 pickedCourse = { id: c.id, short_code: c.short_code, name: c.name };
@@ -443,8 +471,9 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
         </ul>
 
         <div v-if="pickedCourse" class="stack-sm">
+          <ErrorNotice v-if="pickedOfferings.error.value" :code="errorCode(pickedOfferings.error.value)" @retry="pickedOfferings.refetch()" />
           <span class="field-label">{{ t('schedule.pickClass') }}</span>
-          <AppSelect
+          <AppSelect class="select"
             :model-value="pickedClassId"
             :aria-label="t('schedule.pickClass')"
             @update:model-value="pickedClassId = $event"
@@ -465,7 +494,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
           <button
             type="button"
             class="btn btn-primary"
-            :disabled="!pickedCourse || add.isPending.value"
+            :disabled="!canAdd"
             @click="confirmAdd"
           >
             {{ t('schedule.enroll') }}
@@ -477,6 +506,7 @@ const loadErr = computed(() => errorCode(termsQuery.error.value ?? scheduleQuery
 </template>
 
 <style scoped>
+.schedule-controls :deep(.select) { width: auto; max-width: 100%; }
 .schedule-controls { padding: .75rem 1rem; }
 .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
 .week-stepper { display: inline-flex; align-items: center; gap: .375rem; }

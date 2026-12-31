@@ -8,7 +8,7 @@ import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { useFavorites, useFolders, useFavoriteChange } from './state'
 const { t } = useI18n()
 const { move } = useFavorites()
-const { folders, data, error, refetch, isPending, isFetchingNextPage, fetchNextPage } = useFolders()
+const { folders, data, error, refetch, isPending, isFetchNextPageError, isFetchingNextPage, fetchNextPage } = useFolders()
 const change = useFavoriteChange()
 function apply(folder?: string) {
   const item = move.value
@@ -19,7 +19,9 @@ function apply(folder?: string) {
       : { action: 'batch', ids: item.ids, folder },
     {
       onSuccess: () => {
-        if (move.value === item) move.value = undefined
+        if (move.value !== item) return
+        if ('ids' in item) item.onMoved?.()
+        move.value = undefined
       },
     },
   )
@@ -38,6 +40,7 @@ function apply(folder?: string) {
         :error="errorCode(error)"
         :next="data?.pages.at(-1)?.next_cursor ?? ''"
         :appending="isFetchingNextPage"
+        :append-error="isFetchNextPageError"
         @more="fetchNextPage()"
         @retry="refetch()"
       >

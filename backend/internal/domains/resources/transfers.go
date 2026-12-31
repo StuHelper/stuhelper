@@ -26,11 +26,6 @@ type FileInput struct {
 	ID    string `path:"file_id" format:"uuid"`
 	Range string `header:"Range"`
 }
-type memberFile struct {
-	FileInput
-	Detail
-	PDFPageInput
-}
 
 type PDFPageInput struct {
 	PDFPage    int `query:"pdf_page" minimum:"1" maximum:"10000" doc:"Return one PDF page as PNG (1-based). Cannot be combined with Range. Omit to preview the file itself."`
@@ -155,8 +150,6 @@ func authorizeResourceTransfer(ctx context.Context, tx pgx.Tx, a *app.API, opID 
 	grant := app.EntitlementInput{Action: "resource.download", Principal: principal}
 	if pack {
 		grant.Action = "resource.package"
-	} else if opID == "previewResourceFile" {
-		grant.Action = "resource.preview"
 	}
 	levels := map[string]bool{}
 	var total int64
@@ -275,7 +268,34 @@ func (e *Extension) prepare(ctx context.Context, cancel context.CancelFunc, a *a
 	in.MimeType, in.Size = o.MimeType, o.SizeBytes
 	in.Principal, in.CancelTransfer = app.Current(ctx), cancel
 	res, _, err := a.TransformFile(ctx, in, func() (io.ReadCloser, error) { return e.Storage.OpenBlob(ctx, a.Pool(), o.BlobID) })
-	return res, err
+	return res, transferError(ctx, err)
+}
+
+// A hook may cancel only the transfer's child context. The outer HTTP
+// handler cannot infer cancellation from the still-live parent request.
+func transferError(ctx context.Context, err error) error {
+	var status huma.StatusError
+	if ctx.Err() != nil && !errors.As(err, &status) {
+		return app.TransientError(ctx, "resourceTransfer", ctx.Err())
+	}
+	return err
+}
+
+// CopyN discards errors accompanying the last byte, including write errors.
+func copyExact(dst io.Writer, src io.Reader, size int64) (int64, error) {
+	n, err := io.Copy(dst, io.LimitReader(src, size))
+	if err == nil && n != size {
+		err = io.ErrUnexpectedEOF
+	}
+	return n, err
+}
+
+func writeTransformed(ctx context.Context, w io.Writer, res *app.FileTransferResult) error {
+	var n int64
+	err := http.ErrAbortHandler
+	defer func() { finish(ctx, res, n, err) }()
+	n, err = copyExact(w, transferReader{ctx, res.Body}, res.Size)
+	return err
 }
 
 func finish(ctx context.Context, res *app.FileTransferResult, written int64, err error) {
@@ -294,6 +314,7 @@ func finish(ctx context.Context, res *app.FileTransferResult, written int64, err
 		switch {
 		case errors.As(err, &status):
 			out.Status = status.GetStatus()
+			out.Aborted = out.Status == 499
 		case ctx.Err() != nil:
 			out.Status, out.Aborted = 499, true
 		default:
@@ -320,15 +341,12 @@ func (r transferReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (e *Extension) prepareMember(ctx context.Context, cancel context.CancelFunc, a *app.API, o object, in app.FileTransferInput) (*app.FileTransferResult, error) {
-	res, err := e.prepare(ctx, cancel, a, o, in)
-	if err == nil {
-		err = ctx.Err()
-	}
+func (e *Extension) prepareMember(ctx context.Context, cancel context.CancelFunc, a *app.API, o object) (*app.FileTransferResult, error) {
+	res, err := e.prepare(ctx, cancel, a, o, app.FileTransferInput{})
 	if err == nil {
 		err = checkTransferFile(ctx, a.Queries(), o)
 	}
-	return res, err
+	return res, transferError(ctx, err)
 }
 
 func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup, span string, page PDFPageInput) (*huma.StreamResponse, error) {
@@ -336,7 +354,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 	if err != nil {
 		return nil, err
 	}
-	inline := opID != "downloadResourceFile"
+	inline := i.version != ""
 	if inline && !attachment.Safe(o.MimeType) {
 		return nil, app.NewError(415, "unsupported_media_type", "Preview unavailable")
 	}
@@ -344,19 +362,17 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 		return e.servePDFPage(ctx, a, opID, i, o, page)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	if i.version == "" {
-		res, err := e.prepareMember(ctx, cancel, a, o, app.FileTransferInput{Inline: inline})
+	if !inline {
+		res, err := e.prepareMember(ctx, cancel, a, o)
 		if err != nil {
 			finish(ctx, res, 0, err)
 			cancel()
 			return nil, err
 		}
 		if res != nil {
-			return attachment.StreamNoRange(o.DisplayName, o.MimeType, inline, res.Size, func(w io.Writer) error {
+			return attachment.StreamNoRange(o.DisplayName, o.MimeType, false, res.Size, func(w io.Writer) error {
 				defer cancel()
-				n, err := io.CopyN(w, transferReader{ctx, res.Body}, res.Size)
-				finish(ctx, res, n, err)
-				return err
+				return writeTransformed(ctx, w, res)
 			}, res.DeliveryPurpose), nil
 		}
 	}
@@ -404,7 +420,7 @@ func (e *Extension) serve(ctx context.Context, a *app.API, opID string, i lookup
 	return attachment.Stream(o.DisplayName, o.MimeType, inline, start, n, o.SizeBytes, span != "", func(w io.Writer) error {
 		defer cancel()
 		defer func() { _ = f.Close() }()
-		_, err := io.CopyN(w, transferReader{ctx, f}, n)
+		_, err := copyExact(w, transferReader{ctx, f}, n)
 		return err
 	}), nil
 }
@@ -427,7 +443,7 @@ func streamOp(path, id string) huma.Operation {
 	if id != "downloadResourcePackage" {
 		responses["206"] = &huma.Response{Description: "Partial content", Content: content}
 	}
-	if id == "previewResourceFile" || id == "previewAdminResourceFile" || id == "previewManagedResourceFile" {
+	if id == "previewAdminResourceFile" || id == "previewManagedResourceFile" {
 		responses["200"] = &huma.Response{
 			Description: "File preview or one rendered PNG page when pdf_page is supplied",
 			Content: map[string]*huma.MediaType{
@@ -543,9 +559,6 @@ func (e *Extension) transfers(a *app.API) {
 	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/download", "downloadResourceFile"), write, func(ctx context.Context, i *memberDownloadFile) (*huma.StreamResponse, error) {
 		return e.serve(ctx, a, "downloadResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, PDFPageInput{})
 	})
-	app.Register(a, streamOp(base+"/{short_code}/files/{file_id}/preview", "previewResourceFile"), write, func(ctx context.Context, i *memberFile) (*huma.StreamResponse, error) {
-		return e.serve(ctx, a, "previewResourceFile", lookup{id: i.ID, code: i.Code, school: i.School}, i.Range, i.PDFPageInput)
-	})
 	app.Register(a, op("POST", base+"/{short_code}/files/{file_id}/download-ticket", "createResourceFileDownloadTicket"), write, func(ctx context.Context, i *downloadTicketInput) (*out[downloadTicketResult], error) {
 		_, err := e.single(ctx, a, "createResourceFileDownloadTicket", lookup{id: i.ID, code: i.Code, school: i.School})
 		if err != nil {
@@ -621,12 +634,20 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 			finish(ctx, entry.result, entry.written, err)
 		}
 	}
+	// Any panic during a later reservation must also unwind earlier hooks.
+	reserved := false
+	prepareErr := http.ErrAbortHandler
+	defer func() {
+		if !reserved {
+			release(prepareErr)
+		}
+	}()
 	purpose := app.DeliveryExplicitExport
 	var total int64
 	for j, o := range objects {
 		if err = checkTransferFile(ctx, a.Queries(), o); err != nil {
-			release(err)
-			return nil, err
+			prepareErr = transferError(ctx, err)
+			return nil, prepareErr
 		}
 		res, err := e.prepare(ctx, cancel, a, o, app.FileTransferInput{InPackage: true})
 		entry := packageEntry{object: o, result: res, size: o.SizeBytes}
@@ -635,28 +656,29 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 			purpose = purpose.Tighten(res.DeliveryPurpose)
 		}
 		entries[j] = entry
-		if err == nil {
-			err = ctx.Err()
-		}
 		if err == nil && entry.size > maxPackageBytes-total {
 			err = packageTooLarge()
 		}
 		if err != nil {
-			release(err)
-			return nil, err
+			prepareErr = transferError(ctx, err)
+			return nil, prepareErr
 		}
 		total += entry.size
 	}
-	return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) (streamErr error) {
+	reserved = true
+	return attachment.Stream("StuHelper.zip", "application/zip", false, 0, -1, 0, false, func(w io.Writer) error {
+		streamErr := http.ErrAbortHandler
 		defer func() { release(streamErr) }()
 		output := &packageOutput{Writer: w}
 		z := zip.NewWriter(output)
 		for j := range entries {
 			if err := e.writeEntry(ctx, a, z, output, j+1, &entries[j]); err != nil {
+				streamErr = err
 				return err
 			}
 		}
-		return z.Close()
+		streamErr = z.Close()
+		return streamErr
 	}, purpose), nil
 }
 
@@ -667,7 +689,10 @@ func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, o
 	}
 	var src io.Reader
 	if entry.result != nil {
-		src = entry.result.Body
+		body := entry.result.Body
+		src = body
+		entry.result.Body = nil
+		defer func() { _ = body.Close() }()
 	} else {
 		f, err := e.Storage.OpenBlob(ctx, a.Pool(), entry.BlobID)
 		if err != nil {
@@ -685,7 +710,7 @@ func (e *Extension) writeEntry(ctx context.Context, a *app.API, z *zip.Writer, o
 		return err
 	}
 	output.written = 0
-	_, err = io.CopyN(dst, transferReader{ctx, src}, entry.size)
+	_, err = copyExact(dst, transferReader{ctx, src}, entry.size)
 	if err == nil {
 		err = z.Flush()
 	}

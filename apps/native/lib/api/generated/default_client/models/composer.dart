@@ -20,6 +20,7 @@ class Composer {
     required this.enrollmentVerified,
     required this.entryIds,
     required this.targetId,
+    this.teacherReplySignature,
     required this.teachers,
     required this.termTeacherIds,
     required this.terms,
@@ -59,6 +60,9 @@ class Composer {
 
   @JsonKey(name: "target_id", required: true, disallowNullValue: true)
   final String targetId;
+
+  @JsonKey(name: "teacher_reply_signature", disallowNullValue: true, includeIfNull: false)
+  final String? teacherReplySignature;
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<ReviewTeacher> teachers;

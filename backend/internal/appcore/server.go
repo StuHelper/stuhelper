@@ -23,6 +23,8 @@ import (
 )
 
 type Builder struct {
+	buildMu  sync.Mutex
+	live     *API
 	compose  func(Config) []Extension
 	policies sync.Once
 	Registry *Registry
@@ -55,7 +57,13 @@ func (a *API) EnabledCapabilities() []string {
 }
 
 func (b *Builder) Build(c Config, p *pgxpool.Pool) (*API, error) {
-	return b.build(c, p, b.compose(c))
+	b.buildMu.Lock()
+	defer b.buildMu.Unlock()
+	a, err := b.build(c, p, b.compose(c))
+	if err == nil && p != nil {
+		b.live = a
+	}
+	return a, err
 }
 
 func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API, error) {
@@ -185,31 +193,42 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 	for _, e := range a.extensions {
 		e.Register(a)
 	}
-	return a, a.VerifyRoutes()
-}
-
-func (b *Builder) ExportOpenAPI(w io.Writer) error {
-	api, err := b.Build(Config{}, nil)
-	if err != nil {
-		return err
-	}
 	// Keep optional empty categories valid at the route boundary.
 	schema := &huma.Schema{Type: "string"}
 	for _, category := range moderation.ViolationCategories {
 		schema.Enum = append(schema.Enum, category)
 	}
-	doc := api.huma.OpenAPI()
+	doc := a.huma.OpenAPI()
 	doc.Components.Schemas.Map()["ViolationCategory"] = schema
 	// Huma prunes schemas that have no reference from outside components.
 	if doc.Extensions == nil {
 		doc.Extensions = map[string]any{}
 	}
 	doc.Extensions["x-violation-category"] = &huma.Schema{Ref: "#/components/schemas/ViolationCategory"}
-	return json.NewEncoder(w).Encode(doc)
+	return a, a.VerifyRoutes()
+}
+
+// Exporting a live builder must never re-register caller-supplied extensions
+// against an offline API. The registered contract is immutable after Build.
+func (b *Builder) exportAPI() (*API, error) {
+	b.buildMu.Lock()
+	defer b.buildMu.Unlock()
+	if b.live != nil {
+		return b.live, nil
+	}
+	return b.build(Config{}, nil, b.compose(Config{}))
+}
+
+func (b *Builder) ExportOpenAPI(w io.Writer) error {
+	api, err := b.exportAPI()
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(w).Encode(api.huma.OpenAPI())
 }
 
 func (b *Builder) ExportI18nKeys(w io.Writer) error {
-	a, err := b.Build(Config{}, nil)
+	a, err := b.exportAPI()
 	if err != nil {
 		return err
 	}

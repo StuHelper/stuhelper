@@ -302,7 +302,7 @@ it('reserves one generated dock height plus the inset on roots and only the inse
   expect(tokens).toContain('--compose-radius: 8px')
   expect(tokens).toContain('--compose-size: 40px')
   expect(tokens).toContain('--safe-bottom: env(safe-area-inset-bottom, 0px)')
-  expect(styles).toContain('--dock-space: calc(var(--dock-height) + max(4px, var(--safe-bottom) - 16px))')
+  expect(styles).toContain('--dock-space: calc(var(--dock-height) + max(4px, var(--safe-bottom)))')
   expect(styles).toMatch(
     /\.sh-page\.root > \.stack\s*{\s*padding-bottom: calc\(var\(--dock-space\) \+ var\(--space-section\)\)/,
   )
@@ -421,8 +421,7 @@ it('builds the sidebar on open from permitted slots, with no remote summary fetc
     ],
   }])
   const drawer = await component(() => import('../components/sh-sidebar/index'))
-  drawer.state.visible = true
-  drawer.observers.visible.call(drawer.instance, true)
+  drawer.visible(true, 1)
   expect(drawer.state.top).toBe(66)
   expect(drawer.state.groups[0].rows.map((r: { value: string }) => r.value)).toEqual(['tool'])
   expect(drawer.state.actions.map((r: { value: string }) => r.value)).toEqual(['schedule', 'feedback', 'settings'])
@@ -430,4 +429,29 @@ it('builds the sidebar on open from permitted slots, with no remote summary fetc
   drawer.instance.open({ currentTarget: { dataset: { route: 'settings', params: { section: 'locale' } } } })
   expect(drawer.instance.triggerEvent).toHaveBeenCalledWith('close')
   expect(wx.navigateTo).toHaveBeenCalledWith({ url: expect.stringContaining('settings?section=locale') })
+  drawer.visible(false, 2)
+  drawer.instance.closed()
+  expect(drawer.instance.triggerEvent).toHaveBeenLastCalledWith('closed', { panel: 'sidebar', id: 1 })
+  vi.useFakeTimers()
+  try {
+    drawer.instance.triggerEvent.mockClear()
+    drawer.visible(true, 2)
+    drawer.visible(false, 2)
+    drawer.visible(true, 3)
+    vi.advanceTimersByTime(300)
+    expect(drawer.instance.triggerEvent).not.toHaveBeenCalled()
+    drawer.visible(false, 3)
+    vi.advanceTimersByTime(300)
+    expect(drawer.instance.triggerEvent).toHaveBeenCalledTimes(1)
+    expect(drawer.instance.triggerEvent).toHaveBeenCalledWith('closed', { panel: 'sidebar', id: 3 })
+    drawer.instance.closed()
+    expect(drawer.instance.triggerEvent).toHaveBeenCalledTimes(1)
+    drawer.visible(true, 4)
+    drawer.visible(false, 4)
+    drawer.detach()
+    vi.advanceTimersByTime(300)
+    expect(drawer.instance.triggerEvent).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -21,6 +21,7 @@ import AppSelect from '../../shared/ui/AppSelect.vue'
 import TagInput from '../../shared/ui/TagInput.vue'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
+import { canEditResource, useAuthorResource } from './author'
 import { useResourceOptions } from './api'
 import type { Schema } from '../../shared/school'
 const { t } = useI18n()
@@ -29,17 +30,12 @@ const route = useRoute(),
   router = useRouter()
 const code = computed(() => String(route.params.code || ''))
 const format = useFormat()
-const initial = useScopedQuery(
-  'resource-edit',
-  async (api) =>
-    code.value
-      ? ((
-          await api().GET('/api/v1/me/resources', { params: { query: { short_code: code.value } } })
-        ).data!.items[0] ?? null)
-      : null,
-  () => code.value,
-)
+const initial = useAuthorResource(() => code.value)
 const existing = initial.data
+const blocked = computed(() => !!existing.value && !canEditResource(existing.value))
+const context = computed(() => JSON.stringify([code.value, route.query.school, route.query.course_id, route.query.directory_id]))
+const editor = ref<HTMLElement>()
+const heading = ref<HTMLElement>()
 const step = ref(1),
   tags = ref<string[]>([])
 const emptyForm = (): Schema['Edit'] => ({
@@ -54,8 +50,9 @@ const emptyForm = (): Schema['Edit'] => ({
   media_asset_ids: [],
 })
 const form = reactive(emptyForm())
-const attachments = ref<{ name: string; id: string; duplicate?: string }[]>([])
-const { school, meta, courses, selected, search, directories, label, error, retry } =
+type Attachment = { name: string; id: string; sha256?: string; duplicate?: string; unchecked?: boolean }
+const attachments = ref<Attachment[]>([])
+const { school, meta, courses, selected, search, directories, label, choiceLabel, error, retry } =
   useResourceOptions(() => form.course_id)
 const uploadLicense = computed(() =>
   form.origin_kind === 'original' ? meta.value?.upload_license : undefined,
@@ -94,9 +91,11 @@ const initialized = ref(false)
 const baseId = ref('')
 const baseRevision = ref(0)
 watch(
-  [code, sessionEpoch],
+  [context, sessionEpoch],
   () => {
     cancel()
+    busy.value = false
+    search.value = ''
     save.reset()
     submitMutation.reset()
     pendingSubmit.value = undefined
@@ -116,9 +115,9 @@ watch(
   { flush: 'sync' },
 )
 watch(
-  existing,
-  (r) => {
-    if (!r || r.short_code !== code.value || initialized.value) return
+  [existing, context],
+  ([r]) => {
+    if (!r || !canEditResource(r) || r.short_code !== code.value || initialized.value) return
     initialized.value = true
     baseId.value = r.id
     baseRevision.value = r.revision
@@ -139,7 +138,7 @@ watch(
       term_id: r.term_id,
     })
     tags.value = v.tags?.slice() ?? []
-    attachments.value = v.files.map((f) => ({ id: f.media_asset_id!, name: f.display_name }))
+    attachments.value = v.files.map((f) => ({ id: f.media_asset_id!, name: f.display_name, sha256: f.sha256 }))
     saved = snapshot()
   },
   { immediate: true },
@@ -148,7 +147,31 @@ const progress = ref(0),
   busy = ref(false),
   failure = ref('')
 const { start, cancel, upload } = useUploadSession()
-async function add(files: FileList | null | undefined) {
+function pick(event: Event) {
+  const input = event.target as HTMLInputElement
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  void add(files)
+}
+async function checkDuplicates(item: Attachment, signal: AbortSignal) {
+  const duplicates = await http.api().GET('/api/v1/schools/{school}/resources/duplicates', {
+    params: { path: { school: school.value }, query: { course_id: form.course_id, sha256: item.sha256! } },
+    signal,
+  })
+  signal.throwIfAborted()
+  item.duplicate = duplicates.data?.[0]?.short_code
+  item.unchecked = false
+}
+async function retryCheck(item: Attachment) {
+  if (locked.value || !item.unchecked) return
+  const signal = start()
+  busy.value = true
+  failure.value = ''
+  try { await checkDuplicates(item, signal) }
+  catch (err) { if (!signal.aborted) failure.value = errorKey(err) }
+  finally { busy.value = false }
+}
+async function add(files: File[]) {
   if (!files?.length || locked.value || !meta.value) return
   if (attachments.value.length + files.length > meta.value.max_files) {
     failure.value = 'error.invalid'
@@ -162,6 +185,10 @@ async function add(files: FileList | null | undefined) {
     let bytes = 0
     progress.value = 0
     for (const file of Array.from(files)) {
+      if (!file.size) {
+        failure.value = 'resources.emptyFile'
+        break
+      }
       if (file.size > meta.value.max_bytes) {
         failure.value = 'error.payload_too_large'
         break
@@ -187,19 +214,12 @@ async function add(files: FileList | null | undefined) {
         (n) => (progress.value = (bytes + n) / total),
       )
       signal.throwIfAborted()
-      const duplicates = await http.api().GET('/api/v1/schools/{school}/resources/duplicates', {
-        params: {
-          path: { school: school.value },
-          query: { course_id: form.course_id, sha256: asset.sha256! },
-        },
-        signal,
-      })
-      signal.throwIfAborted()
-      attachments.value.push({
-        id: asset.asset_id!,
-        name: file.name,
-        duplicate: duplicates.data?.[0]?.short_code,
-      })
+      if (attachments.value.some((row) => row.id === asset.asset_id || (asset.sha256 && row.sha256 === asset.sha256))) {
+        failure.value = 'resources.duplicateFile'
+        continue
+      }
+      attachments.value.push({ id: asset.asset_id!, name: file.name, sha256: asset.sha256, unchecked: true })
+      await checkDuplicates(attachments.value.at(-1)!, signal)
       bytes += file.size
       progress.value = bytes / total
     }
@@ -238,14 +258,16 @@ const submitMutation = useScopedMutation<Submission>(async (http, { id, revision
   })
 })
 const completing = ref(false)
-const locked = computed(
+const inFlight = computed(
   () =>
     busy.value ||
+    (!!save.error.value && isUncertainMutation(save.error.value)) ||
     completing.value ||
     save.isPending.value ||
     submitMutation.isPending.value ||
     !!pendingSubmit.value,
 )
+const locked = computed(() => blocked.value || inFlight.value)
 function refreshLicenseOnConflict(err: unknown) {
   if (uploadLicense.value && errorCode(err) === 'conflict') {
     accepted.value = false
@@ -254,7 +276,7 @@ function refreshLicenseOnConflict(err: unknown) {
 }
 async function complete(submission?: Submission) {
   const epoch = sessionEpoch.value
-  const editing = code.value
+  const editing = context.value
   completing.value = true
   try {
     if (submission) {
@@ -262,13 +284,13 @@ async function complete(submission?: Submission) {
       try {
         await submitMutation.mutateAsync(submission)
       } catch (err) {
-        if (editing === code.value && epoch === sessionEpoch.value && !isUncertainMutation(err)) {
+        if (editing === context.value && epoch === sessionEpoch.value && !isUncertainMutation(err)) {
           pendingSubmit.value = undefined
           refreshLicenseOnConflict(err)
         }
         return
       }
-      if (editing !== code.value || epoch !== sessionEpoch.value) return
+      if (editing !== context.value || epoch !== sessionEpoch.value) return
       pendingSubmit.value = undefined
     }
     await Promise.all(
@@ -276,15 +298,16 @@ async function complete(submission?: Submission) {
         client.invalidateQueries({ queryKey: [name] }),
       ),
     )
-    if (editing !== code.value || epoch !== sessionEpoch.value) return
+    if (editing !== context.value || epoch !== sessionEpoch.value) return
+    saved = snapshot()
     leaving = true
     try {
-      await router.push('/me/resources')
+      await router.push({ path: '/me/resources', query: { school: school.value } })
     } finally {
       leaving = false
     }
   } finally {
-    if (editing === code.value && epoch === sessionEpoch.value) completing.value = false
+    if (editing === context.value && epoch === sessionEpoch.value) completing.value = false
   }
 }
 function retrySubmit() {
@@ -293,18 +316,20 @@ function retrySubmit() {
 let leaving = false
 useLeaveGuard(
   () =>
-    !leaving && (locked.value || saved !== snapshot())
+    !leaving && !blocked.value && (inFlight.value || saved !== snapshot())
       ? t('common.leaveUnsaved')
       : '',
   { query: ['school', 'course_id', 'directory_id'] },
 )
-async function finish(submit: boolean) {
-  if (locked.value || needsLicense.value) return
+const lastSubmit = ref(false)
+async function finish(submit: boolean, replay = false) {
+  if ((!replay && locked.value) || save.isPending.value || blocked.value || needsLicense.value || attachments.value.some((row) => row.unchecked)) return
+  lastSubmit.value = submit
   const license = uploadLicense.value
   const epoch = sessionEpoch.value
-  const editing = code.value
+  const editing = context.value
   submitMutation.reset()
-  const result = await save.mutateAsync({
+  const result = await save.mutateAsync(replay && save.variables.value ? save.variables.value : {
     id: baseId.value,
     revision: baseRevision.value,
     school: school.value,
@@ -324,10 +349,10 @@ async function finish(submit: boolean) {
       media_asset_ids: attachments.value.map((f) => f.id),
     },
   }).catch((err) => {
-    if (editing === code.value && epoch === sessionEpoch.value) refreshLicenseOnConflict(err)
+    if (editing === context.value && epoch === sessionEpoch.value) refreshLicenseOnConflict(err)
     return undefined
   })
-  if (!result || editing !== code.value || epoch !== sessionEpoch.value) return
+  if (!result || editing !== context.value || epoch !== sessionEpoch.value) return
   baseId.value = result.id
   baseRevision.value = result.revision
   // A saved draft is visible in the owner's list even if submission fails.
@@ -336,23 +361,34 @@ async function finish(submit: boolean) {
   await complete(submit ? result : undefined)
 }
 const errorText = useErrorText()
+const loadingFailure = computed(() => {
+  if (errorCode(terms.error.value) === 'eligibility_required') return terms.error.value
+  return error.value || terms.error.value
+})
+function focusStep(el?: HTMLElement | null) {
+  if (!el) return
+  el.focus({ preventScroll: true })
+  el.scrollIntoView?.({ block: 'start' })
+}
+watch(step, () => focusStep(heading.value ?? editor.value?.querySelector('input')), { flush: 'post' })
+watch([save.error, submitMutation.error, failure], () => {
+  const alert = editor.value?.querySelector<HTMLElement>('[role="alert"]')
+  if (alert) { alert.tabIndex = -1; focusStep(alert) }
+}, { flush: 'post' })
 </script>
 <template>
-  <div class="resources appear">
+  <div ref="editor" class="resources appear">
     <PageHeader
       :title="t(code ? 'resources.edit' : 'resources.new')"
-      back="/resources"
+      :back="router.resolve({ path: '/resources', query: { school: school || undefined } }).fullPath"
       :back-label="t('resources.title')"
     >
       <template #actions>{{ step }} / 2</template>
     </PageHeader>
-    <ErrorNotice v-if="error" :code="errorCode(error)" @retry="retry" />
-    <ErrorNotice
-      v-if="terms.error.value"
-      :code="errorCode(terms.error.value)"
-      @retry="terms.refetch()"
-    />
-    <ErrorNotice v-if="save.error.value" :code="errorCode(save.error.value)" :retryable="false" />
+    <ErrorNotice v-if="loadingFailure" :code="errorCode(loadingFailure)"
+      @retry="loadingFailure === terms.error.value ? terms.refetch() : retry()" />
+    <ErrorNotice v-if="save.error.value" :code="errorCode(save.error.value)"
+      :retryable="isUncertainMutation(save.error.value)" @retry="finish(lastSubmit, true)" />
     <ErrorNotice
       v-if="submitMutation.error.value"
       :code="errorCode(submitMutation.error.value)"
@@ -365,7 +401,12 @@ const errorText = useErrorText()
       :empty="!!code && !existing"
       @retry="initial.refetch()"
     >
-      <form v-if="step === 1 && (!code || existing)" class="card stack" @submit.prevent="step = 2">
+      <div v-if="blocked" class="notice notice-warning" role="status">
+        {{ existing?.version.state === 'pending' ? t('resources.pendingEditHint') : t('error.conflict') }}
+        <RouterLink :to="{ path: '/me/resources', query: { school: existing?.school } }" class="btn">{{ t('resources.mine') }}</RouterLink>
+      </div>
+      <p v-else-if="meta && !meta.categories.length" class="notice notice-warning" role="status">{{ t('resources.noCategories') }}</p>
+      <form v-else-if="step === 1 && (!code || existing)" class="card stack" @submit.prevent="step = 2">
         <label class="field"
           >{{ t('resources.name')
           }}<input
@@ -460,7 +501,7 @@ const errorText = useErrorText()
             @update:model-value="form.attributes![f.key] = $event"
           >
             <option value="">{{ t('common.choose') }}</option>
-            <option v-for="v in f.choices" :key="v" :value="v">{{ v }}</option>
+            <option v-for="v in f.choices" :key="v" :value="v">{{ choiceLabel(v) }}</option>
           </AppSelect>
           <input
             class="input"
@@ -508,22 +549,23 @@ const errorText = useErrorText()
           {{ t('common.next') }}
         </button>
       </form>
-      <section v-if="step === 2" class="card stack">
-        <h2>{{ t('resources.files') }} · {{ attachments.length }} / {{ meta?.max_files }}</h2>
-        <label class="drop stack" @dragover.prevent @drop.prevent="add($event.dataTransfer?.files)"
+      <section v-else-if="step === 2" class="card stack">
+        <h2 ref="heading" tabindex="-1">{{ t('resources.files') }} · {{ attachments.length }} / {{ meta?.max_files }}</h2>
+        <label class="drop stack" @dragover.prevent @drop.prevent="add(Array.from($event.dataTransfer?.files ?? []))"
           >{{ t('resources.drop') }} · {{ format.bytes(meta?.max_bytes ?? 0) }}
           <input
             type="file"
             multiple
             :disabled="locked"
-            @change="add(($event.target as HTMLInputElement).files)"
+            @change="pick"
         /></label>
         <progress v-if="busy" :value="progress" /><button v-if="busy" class="btn" @click="cancel">
           {{ t('common.cancel') }}
         </button>
-        <p v-if="failure" role="alert">{{ errorText(failure) }}</p>
+        <p v-if="failure" role="alert">{{ failure.startsWith('resources.') ? t(failure) : errorText(failure) }}</p>
         <div v-for="(f, i) in attachments" :key="f.id" class="line split file">
           {{ f.name }}
+          <button v-if="f.unchecked" class="btn" :disabled="locked" @click="retryCheck(f)">{{ t('common.retry') }}</button>
           <RouterLink v-if="f.duplicate" :to="'/resources/' + f.duplicate" target="_blank">{{
             t('resources.duplicate')
           }}</RouterLink><button class="btn" :disabled="locked" @click="attachments.splice(i, 1)">
@@ -552,7 +594,7 @@ const errorText = useErrorText()
             :key="String(submit)"
             class="btn"
             :class="{ 'btn-primary': submit }"
-            :disabled="locked || !attachments.length || needsLicense"
+            :disabled="locked || !attachments.length || needsLicense || attachments.some(row => row.unchecked)"
             @click="finish(submit)"
           >
             {{ t(submit ? 'common.submit' : 'resources.draft') }}

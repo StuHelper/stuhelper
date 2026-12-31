@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"html"
 	"image"
 	"image/color"
 	imgpng "image/png"
@@ -262,7 +263,7 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	}
 
 	// 7. Unresolved schedule returns 409 schedule_incomplete on .ics export.
-	root.do("PUT", "admin/schools/east/classes/"+cls.ID+"/schedules", `{"schedules":[{"time_text":"待定时间","location":"待定"}]}`, 200)
+	root.do("PUT", "admin/schools/east/classes/"+cls.ID+"/schedules", fmt.Sprintf(`{"expected_revision":%d,"schedules":[{"time_text":"待定时间","location":"待定"}]}`, cls.Revision), 200)
 	incomp := memberA.do("GET", "me/schedule/terms/"+term.ID+"/calendar.ics", "", 409)
 	if decode[Problem](t, incomp).Code != "schedule_incomplete" {
 		t.Fatalf("expected schedule_incomplete, got %s", incomp.Body.String())
@@ -590,6 +591,9 @@ func TestR1bCatalogMergeMigratesScheduleAndHomepageTables(t *testing.T) {
 	root.do("POST", "admin/schools/east/courses/"+srcCourse.ID+"/merge", mergeBody(dstCourse.ID, int64(srcCourse.Revision), int64(dstCourse.Revision)), 200)
 	root.do("POST", "admin/schools/east/teachers/"+srcTeacher.ID+"/merge", mergeBody(dstTeacher.ID, int64(srcTeacher.Revision), int64(dstTeacher.Revision)), 200)
 
+	// A pre-merge assignment editor must not undo the teacher change.
+	root.do("PUT", "admin/schools/east/classes/"+cls.ID+"/assignments", fmt.Sprintf(`{"expected_revision":%d,"assignments":[]}`, cls.Revision), 409)
+
 	// Verify offering, enrollment, class assignment, and homepage controls migrated cleanly.
 	var dstOfferings, dstEnrollments, dstAssignments int
 	if err := owner.QueryRow(t.Context(), `SELECT count(*) FROM core.term_courses WHERE course_id=$1`, dstCourse.ID).Scan(&dstOfferings); err != nil || dstOfferings != 1 {
@@ -635,6 +639,12 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 	site := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"fix-site","name":"Fix Site","base_url":"https://faculty.example.edu/people"}`, 200))
 
 	// --- H3: Sections contact masking, reveal, and contact-alias hiding via HTTP ---
+	media := []TeacherHomepageScrapedMedia{
+		{Kind: "attachment", Field: "biography", Title: "咨询电话 010-82310002", LinkURL: "https://faculty.example.edu/20260301/a.pdf"},
+		{Kind: "attachment", Field: "research", Title: "邮箱 desk@faculty.example", LinkURL: "https://faculty.example.edu/contact?email=desk%40faculty.example"},
+		{Kind: "attachment", Field: "sections", SectionTitle: "招生信息", Title: "13812345678@faculty.example", LinkURL: "https://faculty.example.edu/13812345678%40faculty.example"},
+		{Kind: "attachment", Field: "sections", SectionTitle: "招生信息", Title: "Guide", LinkURL: "https://faculty.example.edu/guide"},
+	}
 	if _, err := UpsertTeacherHomepageSnapshot(t.Context(), api, TeacherHomepageSnapshotInput{
 		SchoolID: schoolID,
 		SiteID:   site.ID,
@@ -642,9 +652,17 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 			Complete: true,
 			Profiles: []TeacherHomepageScrapedProfile{{
 				SourceKey:     "sec-contact-prof",
-				SourceURL:     "https://faculty.example.edu/people/sec-contact",
+				SourceURL:     "https://faculty.example.edu/teachers/20230101",
 				Name:          teacherA.Name,
 				AutoTeacherID: teacherA.ID,
+				BiographyHTML: "<p>电话/邮箱：<b>010-82310002</b>/<em>desk&#64;faculty.example</em></p>",
+				ResearchHTML:  "<p>Lab 010&nbsp;8231&nbsp;0002</p>",
+				BodyMedia:     media,
+				ExtraFields: []TeacherHomepageField{
+					{Label: "Department", Value: "Science field@faculty.example.edu / 010-82312222 / 13812345678@faculty.example"},
+					{Label: "Contact details", Value: "desk@faculty.example.edu / 010-82313333"},
+					{Label: "联系方式", Value: "010-82310002/desk@faculty.example"},
+				},
 				Sections: []TeacherHomepageSection{
 					{Title: "联系方式", HTML: "<p>联系邮箱：sec-a@faculty.example.edu，电话 010-82311111</p>"},
 					{Title: "招生信息", HTML: "<p>报考请发邮件至 admissions@faculty.example.edu</p>"},
@@ -657,6 +675,8 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 	maskedRec := member.do("GET", "schools/east/teachers/"+teacherA.ShortCode+"/homepage", "", 200)
 	if strings.Contains(maskedRec.Body.String(), "sec-a@faculty.example.edu") ||
 		strings.Contains(maskedRec.Body.String(), "010-82311111") ||
+		strings.Contains(maskedRec.Body.String(), "field@faculty.example.edu") ||
+		strings.Contains(maskedRec.Body.String(), "010-82313333") ||
 		strings.Contains(maskedRec.Body.String(), "admissions@faculty.example.edu") {
 		t.Fatalf("H3 regression: masked sections leaked contact PII: %s", maskedRec.Body.String())
 	}
@@ -668,12 +688,40 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 	if !revealedHP.ContactsRevealed || len(revealedHP.Profile.Sections) != 2 || !strings.Contains(revealedHP.Profile.Sections[0].HTML, "sec-a@faculty.example.edu") {
 		t.Fatalf("H3 regression: reveal_contacts=true did not restore section contacts: %+v", revealedHP)
 	}
-	// Hiding phone hides "联系方式" section even when reveal_contacts=true.
-	root.do("PUT", "admin/schools/east/teachers/"+teacherA.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"visible","rules":[{"field":{"field":"phone"},"hidden":true}]}`, 200)
-	afterHidePhone := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacherA.ShortCode+"/homepage?reveal_contacts=true", "", 200))
-	for _, sec := range afterHidePhone.Profile.Sections {
-		if sec.Title == "联系方式" {
-			t.Fatalf("H3 regression: expected 联系方式 section hidden when phone is hidden, got %+v", afterHidePhone.Profile.Sections)
+	// Apply each visibility rule with and without an explicit reveal.
+	const hidePhone = `{"field":{"field":"phone"},"hidden":true}`
+	const hideEmail = `{"field":{"field":"email"},"hidden":true}`
+	var revision int32
+	for _, tc := range []struct {
+		rules        string
+		email, phone bool
+	}{
+		{"", true, true},
+		{hidePhone, true, false},
+		{hideEmail, false, true},
+		{hidePhone + "," + hideEmail, false, false},
+	} {
+		input := fmt.Sprintf(`{"expected_revision":%d,"page_visibility":"visible","rules":[%s]}`, revision, tc.rules)
+		ctrl := decode[catalog.TeacherHomepageControlsState](t, root.do("PUT", "admin/schools/east/teachers/"+teacherA.ID+"/homepage-controls", input, 200))
+		revision = ctrl.Revision
+		for _, reveal := range []bool{false, true} {
+			path := fmt.Sprintf("schools/east/teachers/%s/homepage?reveal_contacts=%t", teacherA.ShortCode, reveal)
+			rec := member.do("GET", path, "", 200)
+			got := decode[catalog.TeacherHomepagePublicResponse](t, rec)
+			if got.Profile == nil || got.ContactsAvailable != (tc.email || tc.phone) || got.ContactsRevealed != (reveal && got.ContactsAvailable) {
+				t.Fatal(tc, reveal, got)
+			}
+			for _, email := range []string{"sec-a", "admissions", "field", "desk"} {
+				if strings.Contains(rec.Body.String(), email+"@faculty.example.edu") != (reveal && tc.email) {
+					t.Fatal(tc, reveal, email, rec.Body)
+				}
+			}
+			for _, phone := range []string{"010-82311111", "010-82312222", "010-82313333", "010-82310002"} {
+				if strings.Contains(rec.Body.String(), phone) != (reveal && tc.phone) {
+					t.Fatal(tc, reveal, phone, rec.Body)
+				}
+			}
+			checkHomepageContactMedia(t, got, media, reveal && tc.email, reveal && tc.phone)
 		}
 	}
 
@@ -789,6 +837,71 @@ func TestR1bRound1ReviewFixesSectionsCampusMoveClearPhotoAndMergeAssets(t *testi
 	var discardedOverride *string
 	if err := owner.QueryRow(t.Context(), `SELECT override_photo_asset_id::text FROM core.teacher_homepage_controls WHERE teacher_id=$1`, teacherB.ID).Scan(&discardedOverride); err != nil || discardedOverride != nil {
 		t.Fatalf("M2 regression: expected discarded source control override_photo_asset_id NULL, got %v err=%v", discardedOverride, err)
+	}
+}
+
+func checkHomepageContactMedia(t *testing.T, got catalog.TeacherHomepagePublicResponse, media []TeacherHomepageScrapedMedia, showEmail, showPhone bool) {
+	t.Helper()
+	p := got.Profile
+	email, numeric, phone, spaced := "***", "***", "***", "***"
+	if showEmail {
+		email, numeric = "desk@faculty.example", "13812345678@faculty.example"
+	}
+	if showPhone {
+		phone, spaced = "010-82310002", "010\u00a08231\u00a00002"
+	}
+	if p.SourceURL != "https://faculty.example.edu/teachers/20230101" {
+		t.Fatalf("numeric source URL unexpectedly altered: %q", p.SourceURL)
+	}
+	if html.UnescapeString(p.BiographyHTML) != "<p>电话/邮箱：<b>"+phone+"</b>/<em>"+email+"</em></p>" ||
+		html.UnescapeString(p.ResearchHTML) != "<p>Lab "+spaced+"</p>" {
+		t.Fatalf("email=%t phone=%t: %s / %s", showEmail, showPhone, p.BiographyHTML, p.ResearchHTML)
+	}
+	if len(p.ExtraFields) == 0 || strings.Contains(p.ExtraFields[0].Value, "13812345678@faculty.example") != showEmail {
+		t.Fatalf("numeric email: %+v", p.ExtraFields)
+	}
+	titles := []string{"咨询电话 " + phone, "邮箱 " + email, numeric, "Guide"}
+	links := []bool{true, showEmail, showEmail, true}
+	if len(p.BodyMedia) != len(titles) {
+		t.Fatalf("visible media: %+v", p.BodyMedia)
+	}
+	for i, item := range p.BodyMedia {
+		wantURL := ""
+		if links[i] {
+			wantURL = media[i].LinkURL
+		}
+		if item.Title != titles[i] || item.LinkURL != wantURL {
+			t.Fatalf("email=%t phone=%t: item %d = %+v, want %q %q", showEmail, showPhone, i, item, titles[i], wantURL)
+		}
+	}
+}
+
+func TestR1bHomepageNumericURLsPreserved(t *testing.T) {
+	t.Parallel()
+	root, member, _ := catalogClients(t)
+	teacher := decode[catalog.TeachersPage](t, member.do("GET", "schools/east/teachers?campus=main", "", 200)).Items[0]
+	root.do("PUT", "admin/schools/east/teacher-homepage/allowlist", `{"expected_revision":0,"allowed_domains":["faculty.example.edu"],"excluded_photo_sha256s":[]}`, 200)
+	site := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"numeric","name":"Numeric","base_url":"https://faculty.example.edu/teachers"}`, 200))
+	const (
+		sourceURL = "https://faculty.example.edu/teachers/20230101"
+		pdfURL    = "https://faculty.example.edu/20260301/a.pdf"
+	)
+	profile := TeacherHomepageScrapedProfile{
+		SourceKey: "20230101", SourceURL: sourceURL, Name: teacher.Name, AutoTeacherID: teacher.ID,
+		BiographyHTML: `<p><a href="` + pdfURL + `">大纲</a></p>`,
+		BodyMedia:     []TeacherHomepageScrapedMedia{{Kind: "attachment", Field: "biography", Title: "大纲", LinkURL: pdfURL}},
+	}
+	if _, err := UpsertTeacherHomepageSnapshot(t.Context(), root.api, TeacherHomepageSnapshotInput{
+		SchoolID: site.SchoolID, SiteID: site.ID, Result: TeacherHomepageScrapeResult{Profiles: []TeacherHomepageScrapedProfile{profile}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	root.do("PUT", "admin/schools/east/teachers/"+teacher.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"visible","rules":[{"field":{"field":"phone"},"hidden":true}]}`, 200)
+	got := decode[catalog.TeacherHomepagePublicResponse](t, member.do("GET", "schools/east/teachers/"+teacher.ShortCode+"/homepage", "", 200))
+	if got.Profile == nil || got.ContactsAvailable || got.Profile.SourceURL != sourceURL ||
+		len(got.Profile.BodyMedia) != 1 || got.Profile.BodyMedia[0].LinkURL != pdfURL ||
+		!strings.Contains(got.Profile.BiographyHTML, pdfURL) {
+		t.Fatalf("numeric URLs were mangled: %+v profile=%+v", got, got.Profile)
 	}
 }
 

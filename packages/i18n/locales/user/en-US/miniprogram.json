@@ -1,10 +1,16 @@
 {
-  "mp.bind": "WeChat binding code (optional)",
+  "mp.bind": "WeChat linking code (optional)",
   "mp.previous": "Previous",
   "mp.skip": "Skip",
   "mp.exportFile": "Export file",
-  "mp.receipt": "Review reference number",
+  "mp.receipt": "Review reference",
   "mp.upvote": "Agree",
   "mp.downvote": "Disagree",
-  "mp.compare": "Compare courses"
+  "mp.compare": "Compare",
+  "mp.postTitle": "Title (up to 120 characters)",
+  "mp.favorited": "Saved",
+  "mp.badge.student": "Current student",
+  "mp.badge.teacher": "Teacher",
+  "mp.badge.alumni": "Alumni",
+  "mp.badge.newcomer": "New student"
 }

@@ -32,7 +32,7 @@ export function useMyFeedbackDetail(id: () => string) {
     'my-feedback-detail',
     async (api) => {
       const target = id()
-      if (!target) return undefined
+      if (!target) return null
       return (
         await api().GET('/api/v1/me/feedback/tickets/{id}', {
           params: { path: { id: target } },
@@ -61,12 +61,12 @@ export function useCreateFeedbackTicket() {
 
 export function useReplyMyFeedbackTicket() {
   const { client, sessionEpoch } = useRuntime()
-  return useScopedMutation<{ id: string; body: string }, Schema['FeedbackMessage']>(
+  return useScopedMutation<{ id: string; body: string; media_asset_ids: string[] }, Schema['FeedbackMessage']>(
     async (http, input, key) => {
       const epoch = sessionEpoch.value
       const { data } = await http.api().POST('/api/v1/me/feedback/tickets/{id}/messages', {
         params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
-        body: { body: input.body },
+        body: { body: input.body, media_asset_ids: input.media_asset_ids },
       })
       await Promise.all([
         client.invalidateQueries({ queryKey: ['my-feedback-detail', epoch] }),

@@ -3,6 +3,8 @@ import { PenLine, Search } from 'lucide-vue-next'
 import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { errorCode, useDebouncedValue } from '@stuhelper/vue-core'
+import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { useAccess } from '../account/access'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import { useActiveSchool, useLauncherSearch } from './api'
@@ -15,19 +17,14 @@ const router = useRouter()
 const searchId = useId()
 const open = ref(false)
 const query = ref('')
-const search = ref('')
 const input = ref<HTMLInputElement>()
 const { school } = useActiveSchool()
-watch(query, (text, _, cleanup) => {
-  const timer = setTimeout(() => {
-    search.value = text.trim()
-  }, 200)
-  cleanup(() => clearTimeout(timer))
-})
+watch(() => school.value?.slug, () => { query.value = '' }, { flush: 'sync' })
+const search = useDebouncedValue(() => query.value.trim(), { resetOn: () => school.value?.slug })
 const { recent } = useAccess()
 const viewed = computed(() =>
   recent.value
-    .filter((row) => row.kind === 'course')
+    .filter((row) => row.kind === 'course' && row.school === school.value?.slug)
     .map((row) => ({
       id: row.path,
       name: row.title,
@@ -45,7 +42,7 @@ const results = computed(() => (searching.value ? [] : (matches.data.value ?? []
 const searchFailed = matches.isError
 function show() {
   open.value = true
-  query.value = search.value = ''
+  query.value = ''
   setTimeout(() => input.value?.focus(), 60)
 }
 function close() {
@@ -53,7 +50,7 @@ function close() {
 }
 function write(course: Addressable) {
   close()
-  void router.push({ path: coursePath(course), query: { write: '1' } })
+  void router.push({ path: coursePath(course), query: { write: '1', school: school.value?.slug } })
 }
 </script>
 
@@ -87,7 +84,7 @@ function write(course: Addressable) {
           ref="input"
           v-model="query"
           class="launcher-input"
-          type="search"
+          type="search" maxlength="128"
           autocomplete="off"
           :placeholder="t('academic.launcher.search')"
           :aria-label="t('academic.launcher.search')"
@@ -101,9 +98,7 @@ function write(course: Addressable) {
         :aria-label="t('academic.launcher.results')"
         :aria-busy="searching || undefined"
       >
-        <p v-if="searchFailed" class="notice notice-error small" role="alert">
-          {{ t('academic.launcher.searchFailed') }}
-        </p>
+        <ErrorNotice v-if="searchFailed" :code="errorCode(matches.error.value)" @retry="matches.refetch()" />
         <p v-else-if="!searching && !results.length" class="empty small">
           {{ t('academic.launcher.noResults') }}
         </p>
@@ -131,7 +126,7 @@ function write(course: Addressable) {
             </li>
           </ul>
         </section>
-        <RouterLink v-else class="btn" to="/courses" @click="close">
+        <RouterLink v-else class="btn" :to="{ path: '/courses', query: { school: school?.slug } }" @click="close">
           {{ t('academic.subject.browseCourses') }}
         </RouterLink>
       </template>
@@ -139,10 +134,11 @@ function write(course: Addressable) {
   </SheetDialog>
 </template>
 <style scoped>
+.launcher-search:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .launcher-bar { flex: none; }
 .launcher-bar svg { width: 15px; height: 15px; }
 .launcher-secondary { background: var(--glass-strong); }
-.launcher-fab { position: fixed; inset-inline-end: 1rem; inset-block-end: calc(var(--tab-height, 64px) + var(--safe-bottom, 0px) + 1rem); z-index: 40; display: grid; place-items: center; width: var(--review-launcher-size, 52px); height: var(--review-launcher-size, 52px); border: 0; border-radius: 50%; background: var(--button-fill); color: var(--on-accent); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 35%); cursor: pointer; transition: transform .3s var(--spring); }
+.launcher-fab { display: grid; place-items: center; width: var(--review-launcher-size, 52px); height: var(--review-launcher-size, 52px); border: 0; border-radius: 50%; background: var(--button-fill); color: var(--on-accent); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 35%); cursor: pointer; transition: transform .3s var(--spring); }
 .launcher-fab:active { transform: scale(.92); }
 .launcher-fab svg { width: 22px; height: 22px; }
 .launcher { display: grid; gap: 1rem; min-height: min(60vh, 28rem); align-content: start; }

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useInvalidateModeration } from '../../shared/moderationCache'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { useI18n } from 'vue-i18n'
-import { Button, Input, Alert, Descriptions, DescriptionsItem, TabPane, Tabs, Tag } from 'ant-design-vue'
+import CatalogObjectSelect from './CatalogObjectSelect.vue'
+import { Button, Select, Alert, Descriptions, DescriptionsItem, TabPane, Tabs, Tag } from 'ant-design-vue'
 import { useScopedMutation, useErrorText, useRuntime, useFormat, useScopedQuery } from '@stuhelper/vue-core'
 import type { components } from '@stuhelper/client-core'
 import { stateColor } from '../../shared/ui/state-color'
@@ -12,18 +13,30 @@ const props = defineProps<{ entry: components['schemas']['Review'] }>()
 const { t } = useI18n()
 const format = useFormat()
 const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
+const activeTab = ref('current')
 const historyQuery = useScopedQuery(
   'admin-review-edit-history',
-  async (api) =>
-    (
+  async (api) => activeTab.value !== 'history' ? null : (
       await api().GET('/api/v1/admin/reviews/{id}/history', {
         params: { path: { id: props.entry.id } },
       })
     ).data!,
-  () => [props.entry.id, props.entry.revision],
+  () => [props.entry.school, props.entry.id, props.entry.revision, activeTab.value === 'history'],
 )
 type Reassign = components['schemas']['ReassignInputBody']
-const edit = ref<{ target: string; term?: string; teachers: string; reason: string; revision: number }>()
+const edit = ref<{ target: string; term?: string; teachers: string[]; reason: string; revision: number }>()
+const terms = useScopedQuery('review-reassign-terms', async (api) => {
+  if (!edit.value || props.entry.kind !== 'course') return []
+  return (await api().GET('/api/v1/schools/{school}/terms', {
+    params: { path: { school: props.entry.school } },
+  })).data ?? []
+}, () => [props.entry.school, !!edit.value, props.entry.kind])
+const termChoices = computed(() => {
+  const options = new Map((terms.data.value ?? []).map(term => [term.id, term.name]))
+  if (props.entry.term_id && props.entry.term_name) options.set(props.entry.term_id, props.entry.term_name)
+  return [...options].map(([value, label]) => ({ value, label }))
+})
+const invalid = computed(() => !edit.value?.target || (props.entry.kind === 'course' && !edit.value.term))
 const { principal } = useRuntime()
 const invalidate = useInvalidateModeration()
 const errorText = useErrorText()
@@ -36,11 +49,11 @@ const reassign = useScopedMutation<{ id: string; body: Reassign }>(async (http, 
 watch(() => [props.entry.id, props.entry.revision], () => { edit.value = undefined; reassign.reset() })
 function submit() {
   const value = edit.value
-  if (!value || (!principal.value?.is_super_admin && !value.reason.trim())) return
+  if (!value || invalid.value || reassign.isPending.value || (!principal.value?.is_super_admin && !value.reason.trim())) return
   reassign.mutate({ id: props.entry.id, body: {
     expected_revision: value.revision, target_id: value.target.trim(), reason: value.reason.trim(),
     ...(props.entry.kind === 'course' ? {
-      term_id: value.term?.trim(), teacher_ids: value.teachers.split(/[\s,]+/).filter(Boolean),
+      term_id: value.term?.trim(), teacher_ids: value.teachers ?? [],
     } : {}),
   } }, { onSuccess() { edit.value = undefined } })
 }
@@ -78,22 +91,34 @@ function submit() {
   </Descriptions>
 
   <div v-if="entry.kind !== 'reply' && entry.state !== 'deleted'" class="my-3">
-    <Button v-if="!edit" @click="edit = { target: entry.target_id, term: entry.term_id, teachers: (entry.teacher_ids ?? []).join(', '), revision: entry.revision, reason: '' }">
+    <Button v-if="!edit" @click="edit = { target: entry.target_id, term: entry.term_id, teachers: [...(entry.teacher_ids ?? [])], revision: entry.revision, reason: '' }">
       {{ t('page.moderation.changeOrigin.reassign') }}
     </Button>
     <form v-else class="grid gap-2" @submit.prevent="submit">
-      <label>{{ t('reassign.target') }}<Input v-model:value="edit.target" required /></label>
+      <label>{{ t('page.moderation.target') }}
+        <CatalogObjectSelect v-model="edit.target" :kind="entry.kind === 'course' ? 'course' : 'teacher'"
+          :review-school="entry.school" :disabled="reassign.isPending.value"
+          :initial="[{ id: entry.target_id, name: entry.target_name, short_code: entry.target_short_code }]" />
+      </label>
       <template v-if="entry.kind === 'course'">
-        <label>{{ t('reassign.term') }}<Input v-model:value="edit.term" required /></label>
-        <label>{{ t('reassign.teachers') }}<Input v-model:value="edit.teachers" /></label>
+        <label>{{ t('page.moderation.term') }}
+          <Select v-model:value="edit.term" class="w-full" :options="termChoices"
+            :loading="terms.isFetching.value" :disabled="reassign.isPending.value" />
+        </label>
+        <Button v-if="terms.error.value" danger @click="terms.refetch()">{{ errorText(terms.error.value) }} · {{ t('page.common.retry') }}</Button>
+        <label>{{ t('page.moderation.teacher') }}
+          <CatalogObjectSelect v-model="edit.teachers" kind="teacher" multiple :review-school="entry.school"
+            :disabled="reassign.isPending.value"
+            :initial="entry.teacher_ids.map((id, index) => ({ id, name: entry.teacher_names[index], short_code: '' }))" />
+        </label>
       </template>
       <ReasonInput v-model="edit.reason" />
       <Alert v-if="reassign.error.value" type="error" :message="errorText(reassign.error.value)" />
-      <Button html-type="submit" type="primary" :disabled="!principal?.is_super_admin && !edit.reason.trim()" :loading="reassign.isPending.value">{{ t('page.common.save') }}</Button>
+      <Button html-type="submit" type="primary" :disabled="invalid || (!principal?.is_super_admin && !edit.reason.trim())" :loading="reassign.isPending.value">{{ t('page.common.save') }}</Button>
       <Button :disabled="reassign.isPending.value" @click="edit = undefined">{{ t('common.cancel') }}</Button>
     </form>
   </div>
-  <Tabs default-active-key="current" size="small">
+  <Tabs v-model:active-key="activeTab" size="small">
     <TabPane key="current" :tab="t('page.moderation.currentVersion')">
       <section class="rounded border border-border p-4">
         <h3 v-if="entry.title" class="mb-2 text-base font-semibold">
@@ -113,7 +138,10 @@ function submit() {
       </section>
     </TabPane>
     <TabPane key="history" :tab="t('page.moderation.editHistory')">
-      <Alert v-if="historyQuery.error.value" type="error" :message="errorText(historyQuery.error.value)" />
+      <Alert v-if="historyQuery.error.value" type="error" :message="errorText(historyQuery.error.value)">
+        <template #action><Button @click="historyQuery.refetch()">{{ t('page.common.retry') }}</Button></template>
+      </Alert>
+      <p v-else-if="historyQuery.isPending.value">{{ t('page.common.loading') }}</p>
       <div v-else-if="historyQuery.data.value?.length" class="flex flex-col gap-3">
         <section
           v-for="snap in historyQuery.data.value"

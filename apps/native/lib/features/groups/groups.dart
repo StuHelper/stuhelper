@@ -44,12 +44,17 @@ class _GroupWriteState extends State<_GroupWrite> {
   Widget build(BuildContext c) => widget.buildAction(c, setState, write);
 }
 
+String _effectiveJoinMode(Group g) =>
+    g.visibility == GroupVisibility.membersOnly
+    ? 'invite_only'
+    : g.joinMode.value;
+
 String _details(BuildContext c, Group g, {bool row = false}) => [
   if (!row && g.description.isNotEmpty) g.description,
   [
     c.tr('groups.states.${g.state.value}'),
     c.tr('groups.kinds.${g.kind.value}'),
-    c.tr('groups.joinModes.${g.joinMode.value}'),
+    c.tr('groups.joinModes.${_effectiveJoinMode(g)}'),
     c.tr('groups.visibilities.${g.visibility.value}'),
     if (g.myRole?.value.isNotEmpty == true)
       c.tr('groups.roles.${g.myRole!.value}'),
@@ -57,7 +62,7 @@ String _details(BuildContext c, Group g, {bool row = false}) => [
   if (row)
     ['#${g.shortCode}', for (final tag in g.tags) '#$tag'].join(' ')
   else ...[
-    '#${g.shortCode} · ${g.memberCount} / ${g.memberLimit}',
+    '\u2066#${g.shortCode}\u2069 · \u2066${g.memberCount} / ${g.memberLimit}\u2069',
     if (g.tags.isNotEmpty) g.tags.map((t) => '#$t').join(' '),
   ],
   if (g.decisionReason?.isNotEmpty == true)
@@ -159,6 +164,7 @@ class _DirectoryState extends State<_Directory> {
   late int denialEpoch;
   bool mine = false;
   bool blocked = false;
+  bool initialLoad = true;
   // Only a successful page in the current authorization epoch shows filters.
   bool resolved = false;
   String campus = '', kind = '', query = '';
@@ -174,7 +180,7 @@ class _DirectoryState extends State<_Directory> {
   void invalidate() {
     if (denialEpoch == session.denialEpoch) return;
     denialEpoch = session.denialEpoch;
-    setState(() => blocked = resolved = false);
+    setState(() => initialLoad = blocked = resolved = false);
   }
 
   @override
@@ -191,12 +197,14 @@ class _DirectoryState extends State<_Directory> {
   void directoryLoaded() {
     if (resolved && !blocked) return;
     setState(() {
+      initialLoad = false;
       resolved = true;
       blocked = false;
     });
   }
 
   void directoryError(Object? error) {
+    if (initialLoad && error != null) setState(() => initialLoad = false);
     if (!blocked && statusOf(error) == 403) {
       setState(() => blocked = true);
     }
@@ -266,7 +274,7 @@ class _DirectoryState extends State<_Directory> {
               }, (v) => set(() => nextCampus = v)),
             if (square)
               ShCompactRow(
-                c.title('groups'),
+                '${c.tr('groups.new')} · ${c.tr('groups.joinByInvite')}',
                 icon: ShIconName.usersRound,
                 onTap: () {
                   Navigator.pop(sheet);
@@ -314,8 +322,33 @@ class _DirectoryState extends State<_Directory> {
                     }),
                   ),
                 ),
+        ),
+      if (square && initialLoad && !blocked)
+        box(
+          const SizedBox(
+            height: 44,
+            child: Center(child: ShSkeleton(height: 24)),
+          ),
+        ),
+      if (square && resolved && !blocked && !c.session.closing)
+        box(
+          Wrap(
+            alignment: WrapAlignment.center,
+            children: [
+              Run(
+                c.tr('groups.new'),
+                () => editPanel(
+                  c,
+                  c.tr('groups.new'),
+                  groupForm(c, refresh: refresh),
+                ),
+                prefix: ShIconName.plus,
+              ),
+              joinByInvite(c, refresh),
+            ],
+          ),
         )
-      else
+      else if (!square)
         box(
           Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
@@ -337,7 +370,7 @@ class _DirectoryState extends State<_Directory> {
                             Expanded(
                               child: Run(
                                 c.tr('groups.new'),
-                                () => panel(
+                                () => editPanel(
                                   c,
                                   c.tr('groups.new'),
                                   groupForm(c, refresh: refresh),
@@ -405,7 +438,7 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
       tags = group?.tags.join(', ') ?? '',
       limit = (group?.memberLimit ?? 200).toString(),
       campus = '',
-      mode = group?.joinMode.value ?? 'open',
+      mode = group == null ? 'open' : _effectiveJoinMode(group),
       kind = group?.kind.value ?? 'study',
       visibility = group?.visibility.value ?? 'school';
   bool current(BuildContext context) =>
@@ -414,6 +447,16 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
       generation == s.sensitive.value &&
       s.member &&
       !s.closing;
+  int minimum() => (group?.memberCount ?? 2).clamp(2, 2000);
+  String? limitError(String? value) {
+    try {
+      numberIn(value ?? '', minimum(), 2000);
+      return null;
+    } on FormatException {
+      return "${c.tr('groups.fields.memberLimit')} · \u2066${minimum()}–2000\u2069";
+    }
+  }
+
   Future<void> submit(
     BuildContext context,
     CommunityWrite write, {
@@ -427,12 +470,34 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
             !current(context))) {
       return;
     }
+    if (!archive) {
+      final invalid = Form.maybeOf(context)?.validateGranularly();
+      if (invalid != null && invalid.isNotEmpty) {
+        final field = invalid.first;
+        if (field.mounted) {
+          await Scrollable.ensureVisible(field.context, alignment: .35);
+        }
+        return;
+      }
+    }
     if (!archive &&
         (name.trim().runes.length < 2 ||
             name.trim().runes.length > 80 ||
             description.trim().runes.length > 2000)) {
       throw const FormatException();
     }
+    final switchingToMembersOnly =
+        !archive &&
+        group != null &&
+        group.visibility != GroupVisibility.membersOnly &&
+        visibility == 'members_only';
+    if (switchingToMembersOnly &&
+        (!await confirm(context, 'groups.membersOnlyCancelRequestsHint') ||
+            !context.mounted ||
+            !current(context))) {
+      return;
+    }
+    final effectiveMode = visibility == 'members_only' ? 'invite_only' : mode;
     final memberLimit = archive
         ? null
         : numberIn(
@@ -446,7 +511,7 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
             name: name.trim(),
             description: description.trim(),
             kind: CreateGroupBodyKind.fromJson(kind),
-            joinMode: CreateGroupBodyJoinMode.fromJson(mode),
+            joinMode: CreateGroupBodyJoinMode.fromJson(effectiveMode),
             visibility: CreateGroupBodyVisibility.fromJson(visibility),
             campusId: campus.isEmpty ? null : campus,
             memberLimit: memberLimit!,
@@ -462,7 +527,7 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
             name: name.trim(),
             description: description.trim(),
             kind: UpdateGroupBodyKind.fromJson(kind),
-            joinMode: UpdateGroupBodyJoinMode.fromJson(mode),
+            joinMode: UpdateGroupBodyJoinMode.fromJson(effectiveMode),
             visibility: UpdateGroupBodyVisibility.fromJson(visibility),
             memberLimit: memberLimit,
             tags: labels,
@@ -498,53 +563,101 @@ Widget groupForm(BuildContext c, {Group? group, VoidCallback? refresh}) {
   }
 
   return _GroupWrite(
-    (context, set, write) => StackList([
-      Input(c.tr('groups.fields.name'), (v) => name = v, initial: name),
-      Input(
-        c.tr('groups.fields.description'),
-        (v) => description = v,
-        initial: description,
-        multiline: true,
-      ),
-      Input(
-        '${c.tr('groups.fields.tags')} · 6',
-        (v) => tags = v,
-        initial: tags,
-        multiline: true,
-      ),
-      Input(
-        '${c.tr('groups.fields.memberLimit')} · 2–2000',
-        (v) => limit = v,
-        initial: limit,
-      ),
-      if (group == null && campuses.isNotEmpty)
-        Choice(c.tr('catalog.campus'), campus, {
-          '': c.tr('common.notSpecified'),
-          for (final item in campuses) item.id: item.name,
-        }, (v) => set(() => campus = v)),
-      Choice(c.tr('groups.kind'), kind, {
-        for (final v in CreateGroupBodyKind.values)
-          v.value: c.tr('groups.kinds.${v.value}'),
-      }, (v) => set(() => kind = v)),
-      Choice(c.tr('groups.fields.joinMode'), mode, {
-        for (final v in CreateGroupBodyJoinMode.values)
-          v.value: c.tr('groups.joinModes.${v.value}'),
-      }, (v) => set(() => mode = v)),
-      Choice(c.tr('groups.fields.visibility'), visibility, {
-        for (final v in CreateGroupBodyVisibility.values)
-          v.value: c.tr('groups.visibilities.${v.value}'),
-      }, (v) => set(() => visibility = v)),
-      Run(c.tr('common.submit'), () => submit(context, write), filled: true),
-      if (group?.state == GroupState.published)
-        Run(
-          c.tr('groups.archiveAction'),
-          () => submit(context, write, archive: true),
+    (context, set, write) {
+      final membersOnly = visibility == 'members_only';
+      final switchingToMembersOnly =
+          group != null &&
+          group.visibility != GroupVisibility.membersOnly &&
+          membersOnly;
+      return StackList([
+        Input(
+          c.tr('groups.fields.name'),
+          (v) => name = v,
+          initial: name,
+          validator: (v) {
+            final n = v?.trim().runes.length ?? 0;
+            return n >= 2 && n <= 80
+                ? null
+                : "${c.tr('groups.fields.name')} · \u20662–80\u2069";
+          },
         ),
-      TextButton(
-        onPressed: () => context.pop(),
-        child: Text(c.tr('common.cancel')),
-      ),
-    ]),
+        Input(
+          c.tr('groups.fields.description'),
+          (v) => description = v,
+          initial: description,
+          validator: (v) => (v?.trim().runes.length ?? 0) > 2000
+              ? "${c.tr('groups.fields.description')} · 2000"
+              : null,
+          multiline: true,
+        ),
+        Input(
+          '${c.tr('groups.fields.tags')} · 6',
+          (v) => tags = v,
+          initial: tags,
+          validator: (v) {
+            try {
+              parseTags(v ?? '', max: 6, length: 32);
+              return null;
+            } on FormatException {
+              return c.tr('tags.hint', {'max': 6});
+            }
+          },
+          multiline: true,
+        ),
+        Input(
+          '${c.tr('groups.fields.memberLimit')} · \u2066${minimum()}–2000\u2069',
+          (v) => limit = v,
+          validator: limitError,
+          initial: limit,
+        ),
+        if (group == null && campuses.isNotEmpty)
+          Choice(c.tr('catalog.campus'), campus, {
+            '': c.tr('common.notSpecified'),
+            for (final item in campuses) item.id: item.name,
+          }, (v) => set(() => campus = v)),
+        Choice(c.tr('groups.kind'), kind, {
+          for (final v in CreateGroupBodyKind.values)
+            v.value: c.tr('groups.kinds.${v.value}'),
+        }, (v) => set(() => kind = v)),
+        Choice(
+          c.tr('groups.fields.joinMode'),
+          membersOnly ? 'invite_only' : mode,
+          {
+            for (final v in CreateGroupBodyJoinMode.values)
+              v.value: c.tr('groups.joinModes.${v.value}'),
+          },
+          (v) => set(() => mode = v),
+          enabled: !membersOnly,
+        ),
+        if (membersOnly)
+          Text(
+            c.tr('groups.membersOnlyInviteHint'),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        Choice(c.tr('groups.fields.visibility'), visibility, {
+          for (final v in CreateGroupBodyVisibility.values)
+            v.value: c.tr('groups.visibilities.${v.value}'),
+        }, (v) => set(() {
+          visibility = v;
+          if (v == 'members_only') mode = 'invite_only';
+        })),
+        if (switchingToMembersOnly)
+          Text(
+            c.tr('groups.membersOnlyCancelRequestsHint'),
+            style: TextStyle(color: context.tokens.warning),
+          ),
+        Run(c.tr('common.submit'), () => submit(context, write), filled: true),
+        if (group?.state == GroupState.published)
+          Run(
+            c.tr('groups.archiveAction'),
+            () => submit(context, write, archive: true),
+          ),
+        TextButton(
+          onPressed: () => Navigator.maybePop(context),
+          child: Text(c.tr('common.cancel')),
+        ),
+      ]);
+    },
   );
 }
 
@@ -564,31 +677,33 @@ class _GroupDetail extends StatefulWidget {
 }
 
 class _GroupDetailState extends State<_GroupDetail> {
-  String tab = 'announcements', requestState = 'pending';
+  String tab = 'announcements',
+      managementTab = 'requests',
+      requestState = 'pending';
   final write = CommunityWrite();
   @override
   Widget build(BuildContext c) {
     final s = c.session, api = s.api;
     return Load.sliver(() => api.getGroup(id: widget.code), (g, refresh) {
-      final owner = _owner(g), published = g.state == GroupState.published;
+      final owner = _owner(g),
+          published = g.state == GroupState.published,
+          archived = g.state == GroupState.archived;
       final manager = owner || g.myRole == GroupMyRole.admin;
+      final full = g.memberCount >= g.memberLimit;
       final member = g.myRole?.value.isNotEmpty == true;
+      final effectiveJoinMode = g.visibility == GroupVisibility.membersOnly
+          ? GroupJoinMode.inviteOnly
+          : g.joinMode;
       final manage =
           manager &&
-          (published ||
-              g.state == GroupState.archived ||
-              (owner && g.state != GroupState.removed));
+          (published || archived || (owner && g.state != GroupState.removed));
       final canManage = manager && published && !s.closing;
       final pending =
           !member &&
           published &&
-          g.joinMode == GroupJoinMode.approval &&
+          effectiveJoinMode == GroupJoinMode.approval &&
           g.myRequestState == GroupMyRequestState.pending;
-      final sections = [
-        'announcements',
-        'members',
-        if (manage) ...['requests', 'invites'],
-      ];
+      final sections = ['announcements', 'members', if (manage) 'settings'];
       if (!sections.contains(tab)) tab = 'announcements';
       final generation = s.sensitive.value;
       bool current() =>
@@ -597,7 +712,7 @@ class _GroupDetailState extends State<_GroupDetail> {
           s.sensitive.value == generation &&
           s.foreground.value;
       Future<void> reportGroup(
-        ReportGroupBodyKind kind,
+        bool appeal,
         String reason, [
         String? category,
       ]) async {
@@ -605,18 +720,18 @@ class _GroupDetailState extends State<_GroupDetail> {
         if (reason.isEmpty || reason.runes.length > 500) {
           throw const FormatException();
         }
-        final body = ReportGroupBody(
-          kind: kind,
-          reason: reason,
-          category: category,
-        );
+        final body = appeal
+            ? ReportGroupBody(kind: ReportGroupBodyKind.appeal, reason: reason)
+            : ReportGroupBody(
+                kind: ReportGroupBodyKind.report,
+                reason: reason,
+                category: category,
+              );
         await write.run(body.toJson(), (key) async {
           await api.reportGroup(id: g.id, idempotencyKey: key, body: body);
           if (c.mounted && current()) {
             c.toast(
-              kind == ReportGroupBodyKind.appeal
-                  ? 'groups.appealSubmitted'
-                  : 'groups.reportSubmitted',
+              appeal ? 'groups.appealSubmitted' : 'groups.reportSubmitted',
             );
           }
         });
@@ -631,44 +746,63 @@ class _GroupDetailState extends State<_GroupDetail> {
             actions: [
               if (pending)
                 Text(c.tr('groups.requestPending'))
+              else if (published && !member && full)
+                Text("${c.tr('groups.fields.memberLimit')} · ${g.memberLimit}")
               else if (published && !member && !s.closing)
-                if (g.joinMode == GroupJoinMode.inviteOnly)
-                  joinByInvite(c, refresh)
-                else
-                  Run(
-                    c.tr(
-                      g.joinMode == GroupJoinMode.open
-                          ? 'groups.joinAction'
-                          : 'groups.applyJoin',
-                    ),
-                    () async {
-                      final message = g.joinMode == GroupJoinMode.open
-                          ? ''
-                          : await prompt(c, c.tr('groups.fields.joinMessage'));
-                      if (message == null || !current()) return;
-                      if (message.runes.length > 300) {
-                        throw const FormatException();
-                      }
-                      await write.run(['join', message], (key) async {
-                        final result = await api.joinGroup(
-                          id: g.id,
-                          idempotencyKey: key,
-                          body: JoinGroupBody(message: message),
-                        );
-                        if (!c.mounted || !current()) return;
-                        c.toast(
-                          result.status == JoinGroupResultStatus.pending
-                              ? 'groups.requestSent'
-                              : 'groups.joined',
-                        );
-                        refresh();
-                      });
-                    },
-                    filled: true,
-                  ),
-              if (member)
+                effectiveJoinMode == GroupJoinMode.inviteOnly
+                    ? joinByInvite(c, refresh)
+                    : Run(
+                        c.tr(
+                          effectiveJoinMode == GroupJoinMode.open
+                              ? 'groups.joinAction'
+                              : 'groups.applyJoin',
+                        ),
+                        () async {
+                          final message = effectiveJoinMode == GroupJoinMode.open
+                              ? ''
+                              : await prompt(
+                                  c,
+                                  c.tr('groups.fields.joinMessage'),
+                                );
+                          if (message == null || !current()) return;
+                          if (message.runes.length > 300) {
+                            throw const FormatException();
+                          }
+                          await write.run(['join', message], (key) async {
+                            final result = await api.joinGroup(
+                              id: g.id,
+                              idempotencyKey: key,
+                              body: JoinGroupBody(message: message),
+                            );
+                            if (!c.mounted || !current()) return;
+                            c.toast(
+                              result.status == JoinGroupResultStatus.pending
+                                  ? 'groups.requestSent'
+                                  : 'groups.joined',
+                            );
+                            refresh();
+                          });
+                        },
+                        filled: true,
+                      ),
+              if (member && owner && !archived && g.memberCount > 1)
+                TextButton(
+                  onPressed: () => setState(() => tab = 'members'),
+                  child: Text(c.tr('groups.memberActions.transferOwner')),
+                )
+              else if (member)
                 Run(c.tr('groups.leave'), () async {
-                  if (!await confirm(c, 'groups.leave') || !current()) return;
+                  if (!archived &&
+                      (!await confirm(
+                            c,
+                            'groups.leave',
+                            detail: g.memberCount == 1
+                                ? '${g.name} · ${c.tr(published ? 'groups.archiveAction' : 'groups.states.removed')}'
+                                : g.name,
+                          ) ||
+                          !current())) {
+                    return;
+                  }
                   await write.run('leave', (key) async {
                     await api.leaveGroup(id: g.id, idempotencyKey: key);
                     if (!c.mounted || !current()) return;
@@ -680,16 +814,10 @@ class _GroupDetailState extends State<_GroupDetail> {
                     }
                   });
                 }),
-              if (_editable(g) && !s.closing)
-                Run(c.tr('groups.edit'), () async {
-                  await panel(c, c.tr('groups.edit'), groupForm(c, group: g));
-                  if (current()) refresh();
-                }),
               if (published && !s.closing)
                 report(
                   c,
-                  (category, reason) =>
-                      reportGroup(ReportGroupBodyKind.report, reason, category),
+                  (category, reason) => reportGroup(false, reason, category),
                   label: 'groups.report',
                 ),
               if (owner &&
@@ -699,21 +827,56 @@ class _GroupDetailState extends State<_GroupDetail> {
                 Run(c.tr('groups.appeal'), () async {
                   final reason = await prompt(c, c.tr('groups.fields.reason'));
                   if (reason != null) {
-                    await reportGroup(ReportGroupBodyKind.appeal, reason);
+                    await reportGroup(true, reason);
                   }
                 }),
             ],
           ),
         ),
-        box(
-          ShPillBar(
-            {for (final k in sections) k: c.tr('groups.tabs.$k')},
-            tab,
-            (v) => setState(() => tab = v),
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: c.surface,
+            child: ShPillBar(
+              {
+                for (final k in sections)
+                  k: k == 'settings'
+                      ? c.tr('nav.settings')
+                      : c.tr('groups.tabs.$k'),
+              },
+              tab,
+              (v) => setState(() => tab = v),
+            ),
           ),
         ),
+        if (manage && tab == 'settings') ...[
+          box(
+            Wrap(
+              children: [
+                if (_editable(g) && !s.closing)
+                  Run(c.tr('groups.edit'), () async {
+                    await editPanel(
+                      c,
+                      c.tr('groups.edit'),
+                      groupForm(c, group: g),
+                    );
+                    if (current()) refresh();
+                  }),
+                if (canManage) announcement(c, g, refresh),
+              ],
+            ),
+          ),
+          box(
+            ShPillBar(
+              {
+                'requests': c.tr('groups.tabs.requests'),
+                'invites': c.tr('groups.tabs.invites'),
+              },
+              managementTab,
+              (v) => setState(() => managementTab = v),
+            ),
+          ),
+        ],
         if (tab == 'announcements') ...[
-          if (canManage) box(announcement(c, g, refresh)),
           Pages<GroupAnnouncement>(
             (cursor) async {
               final page = await api.listGroupAnnouncements(
@@ -813,7 +976,7 @@ class _GroupDetailState extends State<_GroupDetail> {
               ],
             ),
           ),
-        if (manage && tab == 'requests') ...[
+        if (manage && tab == 'settings' && managementTab == 'requests') ...[
           box(
             ShPillBar(
               {
@@ -848,24 +1011,25 @@ class _GroupDetailState extends State<_GroupDetail> {
                 if (r.username.isNotEmpty) publicName(c, r.username),
                 if (canManage && r.state == GroupJoinRequestState.pending)
                   for (final decision in DecideRequestBodyDecision.values)
-                    Run(c.tr('groups.${decision.value}'), () async {
-                      await write.run([decision.value, r.id], (key) async {
-                        await api.decideGroupJoinRequest(
-                          id: g.id,
-                          requestId: r.id,
-                          idempotencyKey: key,
-                          body: DecideRequestBody(decision: decision),
-                        );
-                        if (current()) refresh();
-                      });
-                    }),
+                    if (!full || decision != DecideRequestBodyDecision.approve)
+                      Run(c.tr('groups.${decision.value}'), () async {
+                        await write.run([decision.value, r.id], (key) async {
+                          await api.decideGroupJoinRequest(
+                            id: g.id,
+                            requestId: r.id,
+                            idempotencyKey: key,
+                            body: DecideRequestBody(decision: decision),
+                          );
+                          if (current()) refresh();
+                        });
+                      }),
               ],
             ),
             key: ValueKey(requestState),
             emptyKey: 'groups.emptyRequests',
           ),
         ],
-        if (manage && tab == 'invites')
+        if (manage && tab == 'settings' && managementTab == 'invites')
           _Invites(
             g,
             create: canManage,
@@ -920,12 +1084,12 @@ class _InvitesState extends State<_Invites> {
         box(
           StackList([
             Input(
-              '${c.tr('groups.fields.maxUses')} · 1–500',
+              '${c.tr('groups.fields.maxUses')} · \u20661–500\u2069',
               (v) => uses = v,
               initial: uses,
             ),
             Input(
-              '${c.tr('groups.fields.expiresDays')} · 1–30',
+              '${c.tr('groups.fields.expiresDays')} · \u20661–30\u2069',
               (v) => days = v,
               initial: days,
             ),
@@ -976,7 +1140,7 @@ class _InvitesState extends State<_Invites> {
         (invite, reload) => Tile(
           '${invite.codePrefix}…',
           caption: [
-            '${invite.usedCount} / ${invite.maxUses}',
+            '\u2066${invite.usedCount} / ${invite.maxUses}\u2069',
             c.date(invite.expiresAt),
             if (invite.revokedAt != null) c.tr('groups.revoked'),
           ].join(' · '),
@@ -1007,7 +1171,7 @@ Widget announcement(BuildContext c, Group g, VoidCallback refresh) =>
       (_, _, write) => Run(c.tr('groups.newAnnouncement'), () async {
         var title = '', body = '', pin = false;
         final s = c.session, generation = s.sensitive.value;
-        await panel(
+        await editPanel(
           c,
           c.tr('groups.newAnnouncement'),
           StatefulBuilder(

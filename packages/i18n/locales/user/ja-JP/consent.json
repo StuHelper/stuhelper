@@ -10,5 +10,6 @@
   "consent.version": "バージョン {version}",
   "consent.documents.privacy": "プライバシーポリシー",
   "consent.accepted": "同意済み",
-  "consent.pending": "未同意"
+  "consent.pending": "未同意",
+  "consent.agreeDocuments": "{documents}を読み、同意します。"
 }

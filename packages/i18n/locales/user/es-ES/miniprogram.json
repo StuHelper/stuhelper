@@ -3,8 +3,14 @@
   "mp.previous": "Anterior",
   "mp.skip": "Omitir",
   "mp.exportFile": "Exportar archivo",
-  "mp.receipt": "Número de referencia de la solicitud",
+  "mp.receipt": "Referencia de revisión",
   "mp.upvote": "De acuerdo",
   "mp.downvote": "En desacuerdo",
-  "mp.compare": "Comparar cursos"
+  "mp.compare": "Comparar",
+  "mp.postTitle": "Título (máximo 120 caracteres)",
+  "mp.favorited": "Guardado",
+  "mp.badge.student": "Estudiante matriculado",
+  "mp.badge.teacher": "Docente",
+  "mp.badge.alumni": "Antiguo alumno",
+  "mp.badge.newcomer": "Estudiante de nuevo ingreso"
 }

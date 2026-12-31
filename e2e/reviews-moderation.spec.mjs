@@ -110,7 +110,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
       expect(publicDOM).not.toContain(secret)
       expect(JSON.stringify(publicPage)).not.toContain(secret)
     }
-    await page.locator('.subnav a[href="/courses"]').click()
+    await page.locator('.subnav a[href^="/courses"]').click()
     await expect(line.locator('.cell.small').last()).toHaveText('1')
     await expect(line.locator('.rec .d-level')).toHaveCount(0)
     await name.click()
@@ -131,7 +131,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await submit(page, 'PATCH', draftPath, button(editor, '保存草稿'), 409)
     await button(editor, '查看已保存版本').click()
     await expect(editor).toContainText('A newer saved version')
-    await button(editor, '用当前内容更新此版本').click()
+    await button(editor, '保留当前输入').click()
     const signed = await submit(page, 'POST', draftPath + '/publish', button(editor, '发布'))
     expect(signed).toMatchObject({
       signed: true,
@@ -143,7 +143,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await expect(page.locator('.stats .dist li')).toHaveCount(5)
     await expect(page.locator('.stats .trend')).toBeVisible()
     await expect(page.locator('.stats')).toContainText('闭卷考试')
-    await page.locator('.subnav a[href="/courses"]').click()
+    await page.locator('.subnav a[href^="/courses"]').click()
     await expect(line.locator('.cell.small').last()).toHaveText('2')
     await expect(line.locator('.rec .d-level')).toHaveText('强烈推荐')
     for (const label of ['评价最多', '最推荐']) {
@@ -181,7 +181,9 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     foldThreshold = await temporaryPolicy(reader, web, 'reviews.low_score_fold_threshold', 'east')
     await foldThreshold.update(-1, 'Exercise low-score handling with a single voter')
     await reader.goto(web + '/' + path)
-    await expect(reader).toHaveURL(web + coursePath + '?review=' + root.short_code)
+    await expect(reader).toHaveURL(
+      web + coursePath + (coursePath.includes('?') ? '&review=' : '?review=') + root.short_code,
+    )
     const card = reader.locator('.pinned > article')
     await expect(card.locator('.review-name')).toHaveText('匿名用户')
     const detail = await (await reader.request.get(api + path)).json()
@@ -282,7 +284,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await page.locator('.related a').filter({ hasText: '张示例' }).click()
     await expect(page.locator('.feed .review-title')).toHaveCount(2)
     await page.getByRole('tab', { name: '导师评价' }).click()
-    await expect(page.locator('.feed')).toContainText('暂无导师评论')
+    await expect(page.locator('.feed')).toContainText('暂无导师评价')
     await page.locator('.subject-head .write').click()
     await expect(editor).toBeVisible()
     await expect(editor.getByRole('group', { name: '评课学期' })).toHaveCount(0)
@@ -512,7 +514,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(queue.items).toHaveLength(1)
     const task = queue.items[0]
     expect(task.ticket_no).toMatch(/^RV\d{12}$/)
-    await expect(operator.getByText('Waiting tasks at this school: 1')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 1')).toBeVisible()
     await expect(operator.getByText(task.ticket_no)).toBeVisible()
     const detail = operator.getByTestId('moderation-split-detail')
     const taskDetail = response(operator, 'GET', tasks + '/' + task.id)
@@ -556,7 +558,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     expect(approved.request().headers()['idempotency-key']).toBeTruthy()
     const published = await approved.json()
     expect(published.target_state).toBe('published')
-    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 0')).toBeVisible()
     await reader.goto(course)
     const visible = reader.locator('#review-' + review.id)
     await expect(visible).toContainText(title)
@@ -573,7 +575,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     const report = await (await reportResult).json()
     expect(report.task_id).toBeTruthy()
     await operator.reload()
-    await operator.getByRole('button', { name: /Spam or ads/ }).click()
+    await operator.getByRole('button', { name: /Spam or advertising/ }).click()
     await expect(operator).toHaveURL(/category=spam/)
     await field(operator, 'q').fill('Lab report check')
     await button(operator, 'Search').click()
@@ -583,7 +585,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     const drawer = operator.locator('.ant-drawer-content:visible')
     await expect(drawer).toContainText(title)
     await expect(drawer.locator('.ant-alert-description')).toContainText(
-      'Original report category · Spam or ads',
+      'Original report category · Spam or advertising',
     )
     const category = drawer.locator('.ant-select').filter({
       has: operator.locator('#decisionpanel-field-category'),
@@ -594,10 +596,10 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await drawer.locator('h3').click()
     await operator.keyboard.press('r')
     await expect(drawer.locator('#decisionpanel-field-category')).toBeFocused()
-    await expect(drawer.locator('.ant-select-selection-item').first()).toHaveText('Hide content')
+    await expect(drawer.locator('.ant-select-selection-item').first()).toHaveText('Hide the review')
     await drawer.locator('.ant-select-selector').first().click()
     await operator
-      .locator('.ant-select-dropdown:visible .ant-select-item-option[title="Reject"]')
+      .locator('.ant-select-dropdown:visible .ant-select-item-option[title="Dismiss the report and keep the review"]')
       .click()
     await field(drawer, 'reason').fill('Report lacks evidence')
     const dismissal = response(operator, 'POST', tasks + '/' + report.task_id + '/decisions')
@@ -622,7 +624,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     const extra = [await pendingReview('Batch one'), await pendingReview('Batch two')]
     await operator.setViewportSize({ width: 1350, height: 900 })
     await operator.goto(admin + '/moderation/queue?school=west')
-    await expect(operator.getByText('Waiting tasks at this school: 2')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 2')).toBeVisible()
     const tickets = operator.locator('tbody tr.ant-table-row')
     await expect(tickets).toHaveCount(2)
     await operator.keyboard.press('j')
@@ -635,6 +637,11 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await tickets.nth(0).getByRole('checkbox').check()
     await tickets.nth(1).getByRole('checkbox').check()
     const batch = operator.getByTestId('moderation-batch')
+    await expect(button(batch, 'Preview each item')).toBeDisabled()
+    await batch.locator('.ant-select-selector').click()
+    await operator
+      .locator('.ant-select-dropdown:visible .ant-select-item-option[title="Approve"]')
+      .click()
     await button(batch, 'Preview each item').click()
     await expect(field(batch, 'reason')).toHaveJSProperty('required', true)
     await expect(button(batch, 'Submit batch decisions')).toHaveCount(0)
@@ -651,7 +658,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     )
     await expect(batch.getByText('Decision saved', { exact: true })).toHaveCount(2)
     await expect(batch.getByText('Published', { exact: true })).toHaveCount(2)
-    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 0')).toBeVisible()
 
     // A held follow-up and a proposed replacement each have their own diff.
     await student.goto(web + '/me/reviews/' + extra[0].id)
@@ -668,7 +675,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
       reason: 'Fix typo',
     })
     await operator.reload()
-    await expect(operator.getByText('Waiting tasks at this school: 2')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 2')).toBeVisible()
     await operator.keyboard.press('j')
     await expect(detail.locator('ins')).toContainText('Updated experiment notes')
     await expect(detail.getByRole('checkbox')).toBeChecked()
@@ -685,7 +692,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     const editDecision = response(operator, 'POST', tasks + '/' + correction.task_id + '/decisions')
     await button(detail, 'Save decision').click()
     expect((await editDecision).status()).toBe(200)
-    await expect(operator.getByText('Waiting tasks at this school: 0')).toBeVisible()
+    await expect(operator.getByText('Pending tasks at this school · 0')).toBeVisible()
     const revised = await reader.request.get(web + api + 'reviews/' + extra[1].short_code)
     expect((await revised.json()).body).toBe('Edited notes for Batch two')
 
@@ -802,10 +809,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await expect(menus).toHaveCount(0)
     await expect(operator.getByTestId('tabs').getByRole('link')).toHaveCount(0)
     await operator.keyboard.press('Control+k')
-    await expect(palette).toBeVisible()
-    await expect(palette.getByRole('option')).toHaveCount(0)
-    await expect(palette).not.toContainText('Moderation queue')
-    await expect(palette).not.toContainText('Content management')
+    await expect(palette).toHaveCount(0)
     expect(errors).toEqual([])
   } finally {
     await Promise.all([mode?.restore(), editWindow?.restore()])

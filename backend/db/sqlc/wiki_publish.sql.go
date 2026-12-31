@@ -350,6 +350,11 @@ func (q *Queries) WikiSubmissionForTask(ctx context.Context, arg WikiSubmissionF
 }
 
 const wikiSupersede = `-- name: WikiSupersede :many
+WITH refreshed_reports AS (
+ UPDATE platform.moderation_tasks t SET revision=t.revision+1,target_revision=p.revision,updated_at=now()
+ FROM core.wiki_pages p WHERE p.id=$1::text::uuid AND t.target_id=p.id
+ AND t.module='wiki' AND t.content_kind='wiki_report' AND t.state='waiting'
+)
 UPDATE platform.moderation_tasks t SET state='failed',decision_action='superseded',revision=t.revision+1,updated_at=now(),decided_at=now(),search_text='',payload='{}'
 FROM core.wiki_submissions a WHERE t.id=a.task_id AND t.module='wiki' AND t.content_kind='wiki_submit' AND t.state='waiting'
  AND a.page_id=$1::text::uuid AND a.base_revision_id IS NOT DISTINCT FROM nullif($2::text,'')::uuid
@@ -368,6 +373,8 @@ type WikiSupersedeRow struct {
 	Task   string `json:"task"`
 }
 
+// A report still points to the historical revision. Invalidate the preview
+// before an operator can hide a newer current page with the old task version.
 func (q *Queries) WikiSupersede(ctx context.Context, arg WikiSupersedeParams) ([]WikiSupersedeRow, error) {
 	rows, err := q.db.Query(ctx, wikiSupersede, arg.Page, arg.Base, arg.ExcludeID)
 	if err != nil {

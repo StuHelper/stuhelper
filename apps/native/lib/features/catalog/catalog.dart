@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import '../../core/ui.dart';
+import '../../core/class_day.dart';
+import '../../api/binary.gen.dart';
+import '../legal/reading.dart' show legalBody;
 import '../campus/visits.dart';
 import '../favorites/favorites.dart';
 import '../reviews/reviews.dart';
@@ -102,7 +105,7 @@ class CourseRating extends StatelessWidget {
             reviews,
             textAlign: TextAlign.end,
             style: TextStyle(
-              color: c.tokens.label3,
+              color: c.tokens.label2,
               fontSize: 10.5,
               fontFeatures: tabular,
             ),
@@ -124,7 +127,7 @@ class _CourseRank extends StatelessWidget {
       style: TextStyle(
         fontFeatures: tabular,
         fontWeight: rank <= 3 ? FontWeight.w600 : FontWeight.w500,
-        color: rank <= 3 ? c.tokens.cFlame : c.tokens.label3,
+        color: rank <= 3 ? c.tokens.cFlame : c.tokens.label2,
       ),
     ),
   );
@@ -149,7 +152,7 @@ class CourseCard extends StatelessWidget {
   Widget build(BuildContext c) {
     final x = course;
     final meta = TextStyle(
-      color: c.tokens.label3,
+      color: c.tokens.label2,
       fontSize: 11.5,
       height: 1.25,
       fontFeatures: tabular,
@@ -232,7 +235,7 @@ class CourseCard extends StatelessWidget {
             if (c.allowed('reviews'))
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(c).width * .24,
+                  maxWidth: MediaQuery.sizeOf(c).width * .30,
                 ),
                 child: CourseRating(
                   x.reviewCount,
@@ -240,7 +243,7 @@ class CourseCard extends StatelessWidget {
                   preview: preview,
                 ),
               ),
-            ShIcon(ShIconName.chevronRight, size: 13, color: c.tokens.label3),
+            ShIcon(ShIconName.chevronRight, size: 13, color: c.tokens.label2),
           ],
         ),
       ),
@@ -283,7 +286,7 @@ class TeacherCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 10.5, color: c.tokens.label3),
+              style: TextStyle(fontSize: 10.5, color: c.tokens.label2),
             ),
           if (c.allowed('reviews'))
             CourseRating(t.reviewCount, t.recommendation.value, compact: true),
@@ -403,10 +406,14 @@ Widget directoryRows(
 
 Widget search(BuildContext c) => const CatalogSearch();
 
-String _stripTags(String? html) => (html ?? '')
-    .replaceAll(RegExp(r'<[^>]+>'), ' ')
-    .replaceAll(RegExp(r'\s+'), ' ')
-    .trim();
+String _stripTags(String? html) {
+  if (html == null || html.trim().isEmpty) return '';
+  try {
+    return legalBody(html).toPlainText().trim();
+  } on FormatException {
+    return html.trim();
+  }
+}
 
 // A standalone homepage lookup needs a school to resolve the teacher ID.
 Widget teacherHomepage(BuildContext c) {
@@ -471,6 +478,12 @@ class _TeacherHomepageCardState extends State<_TeacherHomepageCard> {
             true;
         Widget profileBody({required Widget child}) =>
             protect ? ProtectedContentScope(child: child) : child;
+        String supervisorLabel(String value) => switch (value) {
+          'doctoral' => c.tr('teacherHomepage.supervisors.doctoral'),
+          'masters' => c.tr('teacherHomepage.supervisors.masters'),
+          'postdoc' => c.tr('teacherHomepage.supervisors.postdoc'),
+          _ => value,
+        };
         return Load(
           protectedContent: false,
           key: ValueKey('hp:$school:$shortCode:$revealContacts'),
@@ -501,7 +514,9 @@ class _TeacherHomepageCardState extends State<_TeacherHomepageCard> {
               else if (profile != null) ...[
                 if (profile.photo case final photo?
                     when photo.url ==
-                        '/api/v1/schools/$school/teachers/$shortCode/homepage/photo')
+                        BinaryEndpoint.getTeacherHomepagePhoto.template
+                            .replaceFirst('{school}', school)
+                            .replaceFirst('{short_code}', shortCode))
                   ScopedPreview(
                     path: photo.url,
                     mime: 'image/png',
@@ -545,7 +560,7 @@ class _TeacherHomepageCardState extends State<_TeacherHomepageCard> {
                       for (final field in profile.extraFields)
                         '${field.label} · ${field.value}',
                       if (profile.supervisors.isNotEmpty)
-                        "${c.tr('teacherHomepage.fields.supervisors')} · ${profile.supervisors.map((s) => c.tr('teacherHomepage.supervisors.$s')).join(' · ')}",
+                        "${c.tr('teacherHomepage.fields.supervisors')} · ${profile.supervisors.map(supervisorLabel).join(' · ')}",
                       if (hp.contactsAvailable && !hp.contactsRevealed)
                         c.tr('teacherHomepage.maskedHint'),
                       if (profile.email != null && profile.email!.isNotEmpty)
@@ -586,7 +601,10 @@ class _TeacherHomepageCardState extends State<_TeacherHomepageCard> {
                   if (media.assetUrl case final url?
                       when media.kind == HomepageBodyMediaItemKind.image &&
                           url.startsWith(
-                            '/api/v1/schools/$school/teachers/$shortCode/homepage/images/',
+                            BinaryEndpoint.getTeacherHomepageBodyImage.template
+                                .replaceFirst('{school}', school)
+                                .replaceFirst('{short_code}', shortCode)
+                                .replaceFirst('{asset_id}', ''),
                           ))
                     ExpansionTile(
                       title: Text(
@@ -721,7 +739,7 @@ Widget _courseOfferingsCard(
                   cls.teachers.map((t) => t.name).join(' · '),
                   for (final sc in cls.schedules)
                     [
-                      sc.timeText,
+                      meetingTime(c, sc),
                       sc.location,
                     ].where((s) => s.isNotEmpty).join(' · '),
                 ].where((s) => s.isNotEmpty).join('\n'),
@@ -855,6 +873,8 @@ class _Subject extends StatefulWidget {
 }
 
 class _SubjectState extends State<_Subject> {
+  int reviewRevision = 0;
+  final detailActions = GlobalKey();
   PreviewCancellation? visit;
 
   @override
@@ -917,6 +937,13 @@ class _SubjectState extends State<_Subject> {
         id = widget.id,
         name = widget.name,
         kind = course ? 'course' : 'teacher';
+    Future<void> writeReview() async {
+      await c.push<void>(
+        c.route('editor', {'id': id, 'kind': kind, 'school': school}),
+      );
+      if (mounted) setState(() => reviewRevision++);
+    }
+
     final tabs = {
       'overview': c.tr('me.overview'),
       if (!course && c.allowed('reviews'))
@@ -931,6 +958,22 @@ class _SubjectState extends State<_Subject> {
     };
     return ShPageTitle(
       title: name,
+      actions: [
+        ShNavButton(
+          const ShIcon(ShIconName.ellipsis),
+          MaterialLocalizations.of(c).moreButtonTooltip,
+          () {
+            final anchor = detailActions.currentContext;
+            if (anchor != null) {
+              Scrollable.ensureVisible(
+                anchor,
+                alignment: .5,
+                duration: const Duration(milliseconds: 180),
+              );
+            }
+          },
+        ),
+      ],
       child: slivers([
         box(
           ShCard(
@@ -949,28 +992,23 @@ class _SubjectState extends State<_Subject> {
                     ],
                   ),
                 ),
+                if (!c.session.closing && (course || c.allowed('editor')))
+                  Run(
+                    c.tr(
+                      course
+                          ? 'schedule.addCourse'
+                          : 'academic.subject.writeMentor',
+                    ),
+                    course ? locateOfferings : writeReview,
+                    filled: true,
+                  ),
                 Wrap(
+                  key: detailActions,
                   children: [
-                    if (course && !c.session.closing)
-                      Run(
-                        c.tr('schedule.enroll'),
-                        locateOfferings,
-                        filled: true,
-                      ),
-                    if (c.allowed('editor'))
+                    if (course && c.allowed('editor'))
                       TextButton(
-                        onPressed: () => c.visit('editor', {
-                          'id': id,
-                          'kind': kind,
-                          'school': school,
-                        }),
-                        child: Text(
-                          c.tr(
-                            course
-                                ? 'compose.review'
-                                : 'academic.subject.writeMentor',
-                          ),
-                        ),
+                        onPressed: writeReview,
+                        child: Text(c.tr('compose.review')),
                       ),
                     if (c.allowed('compare'))
                       compareButton(
@@ -988,21 +1026,24 @@ class _SubjectState extends State<_Subject> {
             ),
           ),
         ),
-        box(
-          Row(
-            children: [
-              Expanded(
-                child: ShPillBar(tabs, tab, (v) => setState(() => tab = v)),
-              ),
-              if (course && tab == 'reviews' && c.allowed('reviews'))
-                IconButton(
-                  tooltip: c.tr('common.filters'),
-                  isSelected: courseFilters,
-                  icon: const ShIcon(ShIconName.slidersHorizontal),
-                  onPressed: () =>
-                      setState(() => courseFilters = !courseFilters),
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: c.surface,
+            child: Row(
+              children: [
+                Expanded(
+                  child: ShPillBar(tabs, tab, (v) => setState(() => tab = v)),
                 ),
-            ],
+                if (course && tab == 'reviews' && c.allowed('reviews'))
+                  IconButton(
+                    tooltip: c.tr('common.filters'),
+                    isSelected: courseFilters,
+                    icon: const ShIcon(ShIconName.slidersHorizontal),
+                    onPressed: () =>
+                        setState(() => courseFilters = !courseFilters),
+                  ),
+              ],
+            ),
           ),
         ),
         if (course)
@@ -1023,14 +1064,17 @@ class _SubjectState extends State<_Subject> {
           if (c.allowed('reviews')) box(_summary(c, school, kind, id)),
         ],
         if (c.allowed('reviews') && (tab == 'reviews' || tab == 'teaching'))
-          reviewList(
-            c,
-            school: school,
-            kind: kind,
-            id: id,
-            teaching: tab == 'teaching',
-            showFilters: !course || courseFilters,
-            courses: widget.courses,
+          KeyedSubtree(
+            key: ValueKey(reviewRevision),
+            child: reviewList(
+              c,
+              school: school,
+              kind: kind,
+              id: id,
+              teaching: tab == 'teaching',
+              showFilters: !course || courseFilters,
+              courses: widget.courses,
+            ),
           ),
         if (tabs.containsKey('resources') && tab == 'resources') ...[
           if (c.allowed('upload'))
@@ -1187,24 +1231,11 @@ Widget _termCard(
   ReviewSummary summary,
   ReviewTrend term,
 ) {
-  final value = termLevels(summary, term)?['recommendation'];
+  // The trend has no per-term eligibility verdict. Keep it count-only
+  // until the authoritative summary is requested by expanding this term.
   return ExpansionTile(
     title: Text(term.termName),
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          [
-            c.tr('academic.stats.reviews', {'count': term.reviewCount}),
-            value == null
-                ? c.tr('academic.stats.fewData')
-                : c.tr('academic.ratings.recommendation.level$value'),
-          ].join(' · '),
-        ),
-        if (value != null)
-          ExcludeSemantics(child: LinearProgressIndicator(value: value / 5)),
-      ],
-    ),
+    subtitle: Text(c.tr('academic.stats.reviews', {'count': term.reviewCount})),
     children: [
       Load(
         () => c.session.api.getReviewSummary(

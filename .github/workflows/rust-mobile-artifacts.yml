@@ -49,10 +49,10 @@ jobs:
       NDK_VERSION: '28.2.13676358'
       RUSTFLAGS: '-C link-arg=-Wl,-z,max-page-size=16384'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Link for Android API 24 and verify 16 KiB PT_LOAD segments
@@ -85,7 +85,7 @@ jobs:
           lib=out/jniLibs/arm64-v8a/libstuhelper_core.so
           install -Dm644 target/aarch64-linux-android/release/libstuhelper_core_ffi.so "$lib"
           node scripts/check-mobile-artifacts.mjs aarch64-linux-android "$lib" out/manifest.json
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version-file: '.flutter-version'
           cache: true
@@ -94,11 +94,23 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           cp -R ../../out/jniLibs android/app/src/main/
-          flutter build apk --debug --no-pub --target-platform android-arm64
-          unzip -p build/app/outputs/flutter-apk/app-debug.apk lib/arm64-v8a/libstuhelper_core.so > "$RUNNER_TEMP/packaged.so"
+          flutter build apk --debug --no-pub --target-platform android-arm64 --split-per-abi
+          apk=build/app/outputs/flutter-apk/app-arm64-v8a-debug.apk
+          python3 - "$apk" <<'PYTHON'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              libs = [i for i in apk.infolist() if i.filename.startswith('lib/') and i.filename.endswith('.so')]
+              abis = {i.filename.split('/')[1] for i in libs}
+              for abi in sorted(abis):
+                  size = sum(i.compress_size for i in libs if i.filename.split('/')[1] == abi)
+                  print(f"{abi} {size} compressed bytes")
+              if abis != {'arm64-v8a'} or 'lib/arm64-v8a/libflutter.so' not in apk.namelist():
+                  sys.exit('Expected a single arm64 Flutter APK')
+          PYTHON
+          unzip -p "$apk" lib/arm64-v8a/libstuhelper_core.so > "$RUNNER_TEMP/packaged.so"
           node ../../scripts/check-mobile-artifacts.mjs aarch64-linux-android "$RUNNER_TEMP/packaged.so" "$RUNNER_TEMP/packaged.json"
           python3 ../../scripts/check-android-push.py build/app/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-arm64
           path: out/
@@ -110,10 +122,10 @@ jobs:
     env:
       IPHONEOS_DEPLOYMENT_TARGET: '15.0'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Assemble device and simulator archives and link with dead stripping
@@ -129,7 +141,7 @@ jobs:
             -library target/aarch64-apple-ios-sim/release/libstuhelper_core_ffi.a -headers crates/stuhelper-core-ffi/include \
             -output out/StuHelperCore.xcframework
           node scripts/check-mobile-artifacts.mjs ios out/StuHelperCore.xcframework out/manifest.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-xcframework
           path: |
@@ -144,10 +156,10 @@ jobs:
     env:
       SDK_VERSION: '5.0.3.135'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
       - name: Verify and extract the public OpenHarmony native SDK
@@ -170,7 +182,7 @@ jobs:
           "$OHOS_NATIVE_HOME/llvm/bin/llvm-readelf" -h -d "$lib"
           "$OHOS_NATIVE_HOME/llvm/bin/llvm-nm" -D --defined-only "$lib"
           node scripts/check-mobile-artifacts.mjs aarch64-unknown-linux-ohos "$lib" out/manifest.json
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ohos-arm64
           path: out/

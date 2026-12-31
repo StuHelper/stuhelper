@@ -73,7 +73,8 @@ DELETE FROM platform.idempotency_replays WHERE ctid=ANY(ARRAY(
 
 -- name: ExpireSessions :execrows
 DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE coalesce(refresh_expires_at,expires_at)<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED));
+ SELECT ctid FROM identity.sessions WHERE coalesce(refresh_expires_at,expires_at)<=now()-interval '7 days'
+ ORDER BY coalesce(refresh_expires_at,expires_at),id LIMIT 1000 FOR UPDATE SKIP LOCKED));
 
 -- name: ExpireRevoked :execrows
 DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(

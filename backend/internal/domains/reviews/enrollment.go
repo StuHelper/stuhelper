@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 )
@@ -15,7 +14,7 @@ import (
 // Only the current sync can establish a course enrollment. Persisted synced
 // rows can outlive a grant, or belong to a different source or partial fetch.
 type courseEvidence struct {
-	byTerm   map[string]appcore.SyncedEnrollmentItem
+	byTerm   map[string][]appcore.SyncedEnrollmentItem
 	complete bool
 }
 
@@ -29,14 +28,15 @@ func applyCourseSync(ctx context.Context, tx pgx.Tx, uid string, target sqlc.Rev
 	if err != nil {
 		return courseEvidence{}, err
 	}
-	if stats.Upserted != len(res.Items) {
+	if stats.Superseded || stats.Upserted != len(res.Items) {
 		// A newer stored revision superseded at least one fetched item.
 		return courseEvidence{}, appcore.Conflict()
 	}
-	evidence := courseEvidence{byTerm: make(map[string]appcore.SyncedEnrollmentItem), complete: res.Complete}
+	evidence := courseEvidence{byTerm: make(map[string][]appcore.SyncedEnrollmentItem), complete: res.Complete}
 	for _, item := range res.Items {
 		if strings.EqualFold(item.CourseID, target.ID) {
-			evidence.byTerm[strings.ToLower(item.TermID)] = item
+			term := strings.ToLower(item.TermID)
+			evidence.byTerm[term] = append(evidence.byTerm[term], item)
 		}
 	}
 	return evidence, nil
@@ -89,13 +89,17 @@ func (s Service) composerEnrollment(ctx context.Context, api *appcore.API, schoo
 			}
 			c.EnrollmentSyncActive = true
 			for _, term := range c.Terms {
-				if item, found := evidence.byTerm[term.ID]; found {
-					teachers, err := enrolledTeachers(ctx, q, target.SchoolID, item)
-					if err != nil {
-						return err
+				if items, found := evidence.byTerm[term.ID]; found {
+					for _, item := range items {
+						teachers, err := enrolledTeachers(ctx, q, target.SchoolID, item)
+						if err != nil {
+							return err
+						}
+						c.EnrolledTermID = term.ID
+						c.EnrolledTeacherIDs = append(c.EnrolledTeacherIDs, teachers...)
 					}
-					c.EnrolledTermID = term.ID
-					c.EnrolledTeacherIDs = append(c.EnrolledTeacherIDs, teachers...)
+					slices.Sort(c.EnrolledTeacherIDs)
+					c.EnrolledTeacherIDs = slices.Compact(c.EnrolledTeacherIDs)
 					c.EnrollmentStatus, c.EnrollmentVerified = "enrolled", true
 					return nil
 				}
@@ -109,7 +113,7 @@ func (s Service) composerEnrollment(ctx context.Context, api *appcore.API, schoo
 			return err
 		}
 	}
-	return s.prefillManual(ctx, school, target, c)
+	return s.prefillManual(ctx, target, c)
 }
 
 // A sync may identify the class without listing its teachers. Resolve the
@@ -140,8 +144,8 @@ func enrolledTeachers(ctx context.Context, q *sqlc.Queries, schoolID string, ite
 	return active, err
 }
 
-func (s Service) prefillManual(ctx context.Context, school string, target sqlc.ReviewTargetRow, c *Composer) error {
-	latest, err := s.Q.LatestUserCourseEnrollment(ctx, sqlc.LatestUserCourseEnrollmentParams{
+func (s Service) prefillManual(ctx context.Context, target sqlc.ReviewTargetRow, c *Composer) error {
+	latest, err := s.Q.LatestManualReviewEnrollment(ctx, sqlc.LatestManualReviewEnrollmentParams{
 		Uid: s.UID, Sid: target.SchoolID, CourseID: target.ID,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -150,34 +154,6 @@ func (s Service) prefillManual(ctx context.Context, school string, target sqlc.R
 	if err != nil {
 		return err
 	}
-	if latest.Source == "manual" {
-		c.EnrolledTermID, c.EnrolledTeacherIDs, c.EnrollmentStatus = latest.TermID, latest.TeacherIds, "enrolled"
-		return nil
-	}
-	// The latest query ranks synced rows first. A retained snapshot must
-	// neither supply a prefill nor hide the user's own manual entry.
-	rows, err := s.Q.ListMyEnrollments(ctx, sqlc.ListMyEnrollmentsParams{Uid: s.UID, School: school})
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		entry, err := decode[struct {
-			Source   string                `json:"source"`
-			TermID   string                `json:"term_id"`
-			CourseID string                `json:"course_id"`
-			Teachers []struct{ ID string } `json:"teachers"`
-		}](row, nil)
-		if err != nil {
-			return err
-		}
-		if entry.Source == "manual" && entry.CourseID == target.ID && slices.ContainsFunc(c.Terms, func(term academic.Term) bool { return term.ID == entry.TermID }) {
-			c.EnrolledTermID, c.EnrollmentStatus = entry.TermID, "enrolled"
-			for _, teacher := range entry.Teachers {
-				c.EnrolledTeacherIDs = append(c.EnrolledTeacherIDs, teacher.ID)
-			}
-			slices.Sort(c.EnrolledTeacherIDs)
-			break
-		}
-	}
+	c.EnrolledTermID, c.EnrolledTeacherIDs, c.EnrollmentStatus = latest.TermID, latest.TeacherIds, "enrolled"
 	return nil
 }

@@ -13,9 +13,10 @@
   "legal.status.published": "منشور",
   "legal.status.archived": "مؤرشف",
   "legal.readingGate.title": "دليل القراءة الإلزامي",
-  "legal.readingGate.description": "يرجى القراءة حتى النهاية وانتظار انتهاء العد التنازلي قبل التأكيد.",
-  "legal.readingGate.scrollHint": "مرّر إلى أسفل النص لتفعيل زر التأكيد.",
+  "legal.readingGate.description": "يرجى القراءة والتمرير حتى نهاية الدليل وانتظار انتهاء العد التنازلي قبل التأكيد والمتابعة.",
+  "legal.readingGate.scrollHint": "مرّر حتى نهاية النص وانتظر انتهاء العد التنازلي لتفعيل زر التأكيد.",
   "legal.readingGate.waitSeconds": "يرجى متابعة القراءة (متبقي {seconds} ثانية)",
   "legal.readingGate.confirm": "لقد قرأت وأؤكد",
-  "legal.readingGate.confirmed": "تم تأكيد القراءة"
+  "legal.readingGate.confirmed": "تم تأكيد القراءة",
+  "legal.status.inEffect": "ساري المفعول"
 }

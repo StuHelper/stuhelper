@@ -3,9 +3,11 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, isUncertainMutation } from '@stuhelper/vue-core'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import { askConfirm } from '../../shared/ui/confirm'
 import AppSelect from '../../shared/ui/AppSelect.vue'
 import MutationNotice from '../../shared/ui/MutationNotice.vue'
 import {
+  isSafeOAuthRedirect,
   oauthGrantTypes,
   oauthScopes,
   useSaveDeveloperApp,
@@ -17,6 +19,18 @@ const emit = defineEmits<{ close: []; saved: [app: OAuthApp, isEdit: boolean] }>
 const { t } = useI18n()
 
 const saveApp = useSaveDeveloperApp()
+const formEl = ref<HTMLFormElement>()
+const redirects = ref<HTMLTextAreaElement>()
+const invalid = ref('')
+watch(saveApp.error, (error) => {
+  if (!error) return
+  const notice = formEl.value?.querySelector<HTMLElement>('[role="alert"]')
+  if (notice) {
+    notice.tabIndex = -1
+    notice.focus({ preventScroll: true })
+    notice.scrollIntoView?.({ block: 'center' })
+  }
+}, { flush: 'post' })
 const uncertain = computed(
   () => Boolean(saveApp.error.value) && isUncertainMutation(saveApp.error.value),
 )
@@ -35,6 +49,7 @@ watch(
   () => [props.open, props.editTarget] as const,
   ([open, target]) => {
     if (!open) return
+    invalid.value = ''
     saveApp.reset()
     form.value = target
       ? {
@@ -59,9 +74,15 @@ watch(
   { immediate: true },
 )
 
+const redirectLabel = computed(() => form.value.client_type === 'public'
+  ? t('openPlatform.fields.redirectUris')
+  : t('openPlatform.fields.confidentialRedirectUris'),
+)
+
 watch(
   () => form.value.client_type,
   (next) => {
+    invalid.value = ''
     if (next === 'public') {
       form.value.grant_types = form.value.grant_types.filter((g) => g !== 'client_credentials')
     }
@@ -74,9 +95,9 @@ function toggleList(list: string[], value: string) {
   else list.push(value)
 }
 
-function close() {
+async function close() {
   if (saveApp.isPending.value) return
-  if (uncertain.value && !window.confirm(t('common.leaveUncertain'))) return
+  if (uncertain.value && !(await askConfirm(t('common.leaveUncertain')))) return
   saveApp.reset()
   emit('close')
 }
@@ -90,6 +111,23 @@ function submit() {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
+  const grants = form.value.grant_types
+  const scopes = form.value.allowed_scopes
+  const code = grants.includes('authorization_code')
+  invalid.value = ''
+  if ((code && !redirect_uris.length) || redirect_uris.length > 10 ||
+    redirect_uris.some(uri => !isSafeOAuthRedirect(uri, form.value.client_type)) || new Set(redirect_uris).size !== redirect_uris.length) {
+    invalid.value = redirectLabel.value
+    redirects.value?.focus()
+    redirects.value?.scrollIntoView?.({ block: 'center' })
+    return
+  }
+  if ((!code && grants.includes('refresh_token')) ||
+    (scopes.includes('offline_access') && !grants.includes('refresh_token')) ||
+    (!code && scopes.some(scope => ['profile:read', 'schedule:read', 'offline_access'].includes(scope)))) {
+    invalid.value = [t('openPlatform.fields.allowedScopes'), t('openPlatform.fields.grantTypes')].join(' · ')
+    return
+  }
   if (props.editTarget) {
     saveApp.mutate(
       {
@@ -138,7 +176,7 @@ function retry() {
     :title="editTarget ? t('openPlatform.developers.editApp') : t('openPlatform.developers.createApp')"
     @close="close"
   >
-    <form class="op-form-stack" @submit.prevent="submit">
+    <form ref="formEl" class="op-form-stack" @submit.prevent="submit">
       <MutationNotice
         :busy="saveApp.isPending.value"
         :error="saveApp.error.value ? errorCode(saveApp.error.value) : ''"
@@ -159,7 +197,7 @@ function retry() {
           <input
             v-model="form.homepage_url"
             class="input"
-            type="url"
+            type="url" dir="ltr"
             maxlength="512"
             placeholder="https://example.org"
           />
@@ -172,8 +210,9 @@ function retry() {
           </AppSelect>
         </label>
         <label class="field">
-          <span>{{ t('openPlatform.fields.redirectUris') }}</span>
+          <span>{{ redirectLabel }}</span>
           <textarea
+            ref="redirects" dir="ltr"
             v-model="form.redirect_uris_text"
             class="input"
             rows="3"
@@ -208,6 +247,7 @@ function retry() {
           </div>
         </fieldset>
       </fieldset>
+      <p v-if="invalid" class="notice notice-error" role="alert">{{ t('error.invalid') }} · {{ invalid }}</p>
       <div class="op-actions">
         <button
           class="btn btn-primary"

@@ -287,3 +287,23 @@ test('user-facing parameters match the arguments supplied by the clients in all 
     if (locale === 'zh-CN') assert.equal(notifications['notifications.ownerOnlyStatus'], '仅本人可见')
   }
 })
+
+test('static translation calls recurse into conditional and coalescing branches only', () => {
+  const code = `const sample = "t('spurious.key')"; t(ok ? 'common.ok' : (key ?? 'lost.key'))`
+  assert.deepEqual([...extractStaticKeys(code)], ['common.ok', 'lost.key'])
+  const vue = `<template><p>{{ t(course ? 'course.absent' : 'teacher.absent') }}</p></template>`
+  assert.deepEqual([...extractStaticKeys(vue, 'subject.vue')], ['course.absent', 'teacher.absent'])
+  assert.deepEqual([...extractStaticKeys("c.tr(flag ? 'first' : 'second')", 'screen.dart')], ['first', 'second'])
+})
+
+test('WXML dictionary subscripts validate every finite branch', () => {
+  const expr = "{{msg[guest ? 'a' : staff ? 'b' : 'c']}}"
+  assert.deepEqual([...extractStaticKeys(expr)], ['a', 'b', 'c'])
+  assert.throws(() => checkWxmlBindings(expr, { a: 'ok', b: '{name}', c: 'ok' }, 'a.wxml'), /b exposes/)
+  assert.throws(() => checkWxmlBindings(expr, { a: 'ok', b: 'ok' }, 'a.wxml'), /missing c/)
+})
+
+test('plain non-dotted property fallbacks are not treated as translation keys', () => {
+  const code = `const state = { tab: v.form.tab || tabs.find(Boolean) || 'ledger', titleKey: ok ? 'nav.home' : 'nav.me' }`
+  assert.deepEqual([...extractStaticKeys(code)], ['nav.home', 'nav.me'])
+})

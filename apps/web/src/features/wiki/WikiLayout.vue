@@ -26,41 +26,43 @@ watch(() => props.code, () => (expanded.value = false))
       <button type="button" class="btn toggle" :aria-expanded="expanded" @click="expanded = !expanded">
         <ListTree />{{ t('wiki.directory') }}<ChevronDown />
       </button>
-      <div class="panel stack">
-        <h2 class="row"><ListTree :size="20" />{{ t('wiki.directory') }}</h2>
-        <ErrorNotice v-if="schools.error.value" :code="errorCode(schools.error.value)" @retry="schools.refetch()" />
-        <div class="stack-sm">
-          <AppSelect
-            v-if="current"
-            class="select"
-            :model-value="school"
-            :aria-label="t('catalog.school')"
-            @update:model-value="router.push(wikiPath($event))"
+      <div class="panel-wrap">
+        <div class="panel stack">
+          <h2 class="row"><ListTree :size="20" />{{ t('wiki.directory') }}</h2>
+          <ErrorNotice v-if="schools.error.value" :code="errorCode(schools.error.value)" @retry="schools.refetch()" />
+          <div class="stack-sm">
+            <AppSelect
+              v-if="current"
+              class="select"
+              :model-value="school"
+              :aria-label="t('catalog.school')"
+              @update:model-value="router.push(wikiPath($event))"
+            >
+              <option v-for="s in schools.data.value" :key="s.slug" :value="s.slug">{{ s.name }}</option>
+            </AppSelect>
+            <AppSelect v-model="campus" class="select" :aria-label="t('catalog.campus')">
+              <option value="">{{ t('catalog.allCampuses') }}</option>
+              <option v-for="c in campuses" :key="c.slug" :value="c.slug">{{ c.name }}</option>
+            </AppSelect>
+          </div>
+          <ChipScroller :label="t('wiki.section')" :active="section">
+            <button class="d-chip" :aria-pressed="!section" @click="section = ''">{{ t('common.all') }}</button>
+            <button
+              v-for="s in sections" :key="s.id" class="d-chip" :aria-pressed="section === s.id"
+              @click="section = s.id"
+            >{{ [s.nav_group, label(s)].filter(Boolean).join(' · ') }} ({{ s.page_count }})</button>
+          </ChipScroller>
+          <AsyncState
+            :status="tree.error.value ? 'error' : tree.isFetching.value ? 'loading' : 'ready'"
+            :empty="!branches.length"
+            :error="errorCode(tree.error.value)"
+            @retry="tree.refetch()"
           >
-            <option v-for="s in schools.data.value" :key="s.slug" :value="s.slug">{{ s.name }}</option>
-          </AppSelect>
-          <AppSelect v-model="campus" class="select" :aria-label="t('catalog.campus')">
-            <option value="">{{ t('catalog.allCampuses') }}</option>
-            <option v-for="c in campuses" :key="c.slug" :value="c.slug">{{ c.name }}</option>
-          </AppSelect>
+            <nav :aria-label="t('wiki.directory')">
+              <WikiTreeNav :branches="branches" :school="school" :current="code" />
+            </nav>
+          </AsyncState>
         </div>
-        <ChipScroller :label="t('wiki.section')" :active="section">
-          <button class="d-chip" :aria-pressed="!section" @click="section = ''">{{ t('common.all') }}</button>
-          <button
-            v-for="s in sections" :key="s.id" class="d-chip" :aria-pressed="section === s.id"
-            @click="section = s.id"
-          >{{ [s.nav_group, label(s)].filter(Boolean).join(' · ') }} ({{ s.page_count }})</button>
-        </ChipScroller>
-        <AsyncState
-          :status="tree.error.value ? 'error' : tree.isFetching.value ? 'loading' : 'ready'"
-          :empty="!branches.length"
-          :error="errorCode(tree.error.value)"
-          @retry="tree.refetch()"
-        >
-          <nav :aria-label="t('wiki.directory')">
-            <WikiTreeNav :branches="branches" :school="school" :current="code" />
-          </nav>
-        </AsyncState>
       </div>
     </aside>
     <div class="stack-lg"><slot /></div>
@@ -76,7 +78,9 @@ h2 { font-size: 1.0625rem; }
   .wiki-layout { grid-template-columns: minmax(0, 1fr); }
   aside { position: static; padding: .5rem; }
   .toggle { display: flex; }
-  .panel h2, aside:not(.expanded) .panel { display: none; }
-  .panel { padding: .5rem; }
+  .panel h2 { display: none; }
+  .panel-wrap { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .24s var(--ease-out), visibility .24s; }
+  .expanded .panel-wrap { grid-template-rows: 1fr; visibility: visible; }
+  .panel { min-block-size: 0; overflow: hidden; padding-inline: .5rem; }
 }
 </style>

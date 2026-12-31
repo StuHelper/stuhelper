@@ -40,7 +40,7 @@ const applied = page.values
 const filters = computed<CourseFilter>(() => {
   const { q, campus, department, category, nature, teacher, sort } = applied.value
   return {
-    q: q || undefined,
+    q: Array.from(q).slice(0, 128).join('') || undefined,
     campus: campus || undefined,
     department_id: department || undefined,
     sort:
@@ -70,9 +70,16 @@ const categories = computed(() =>
 const departments = computed(() => info.value?.departments ?? [])
 const departmentName = (id: string) => departments.value.find((d) => d.id === id)?.name
 const count = computed(() => first.value?.total ?? 0)
+const sources = [schools, profile, structure, counts, query]
 const failure = computed(() =>
-  [schools, profile, structure, counts, query].find((item) => item.error.value),
+  sources.find((item) => errorCode(item.error.value) === 'eligibility_required') ??
+  sources.find((item) => item.error.value) ??
+  sources.find((item) => item.cancellation.value),
 )
+function retryDirectory() {
+  for (const item of sources)
+    if (item.error.value || item.cancellation.value) void item.refetch()
+}
 const status = computed(() =>
   failure.value
     ? 'error'
@@ -192,6 +199,7 @@ const activeFilters = computed(() => [
           key: 'category',
           label:
             facets.value.categories.find((f) => f.id === applied.value.category)?.name ??
+            info.value?.categories.find((c) => c.id === applied.value.category)?.name ??
             t('browse.category'),
           clear: () => set({ category: undefined }),
         },
@@ -242,6 +250,8 @@ const setAll = (expanded: boolean) => {
 }
 const groups = computed(() => facets.value.departments.filter((f) => f.count > 0))
 watch(slug, () => {
+  clearTimeout(typing)
+  text.value = applied.value.q
   quick.value = undefined
 })
 function open(row: Schema['CourseItem'] | Schema['TeacherItem']) {
@@ -334,7 +344,7 @@ const columns = computed(() => {
       </ChipScroller>
       <div class="row filters">
         <SearchField
-          v-model="text"
+          v-model="text" maxlength="128"
           :aria-label="t(kind === 'course' ? 'browse.searchCourses' : 'browse.searchTeachers')"
           :placeholder="t(kind === 'course' ? 'browse.searchCourseHint' : 'browse.searchTeacherName')"
         />
@@ -387,7 +397,7 @@ const columns = computed(() => {
       </div>
       <FilterBar :items="activeFilters" @clear-all="clear" />
       <div
-        v-if="kind === 'course' && grouped && groups.length"
+        v-if="kind === 'course' && grouped && groups.some(group => group.count > PREVIEW)"
         class="bulk"
         role="group"
         :aria-label="t('browse.groupDisplay')"
@@ -414,10 +424,11 @@ const columns = computed(() => {
 
     <PagedState
       :status="status"
-      :error="failure ? errorCode(failure.error.value) : ''"
+      :error="failure?.cancellation.value ? 'forbidden' : errorCode(failure?.error.value)"
       :count="courseRows.length + teacherRows.length"
       :next="grouped && kind === 'course' ? '' : (pages.at(-1)?.next_cursor ?? '')"
       :appending="query.isFetchingNextPage.value"
+      :append-error="failure === query && query.isFetchNextPageError.value"
       :retry-label="
         t(kind === 'course' ? 'academic.directory.reloadCourses' : 'academic.directory.reloadTeachers')
       "
@@ -432,7 +443,7 @@ const columns = computed(() => {
       "
       :total="count"
       :filtered="activeFilters.length > 0"
-      @retry="failure?.refetch()"
+      @retry="retryDirectory"
       @more="query.fetchNextPage()"
     >
       <ul
@@ -451,7 +462,7 @@ const columns = computed(() => {
               :url="row.homepage_photo_url || row.avatar_url"
             />
             <div class="row-main">
-              <RouterLink class="row-title" :to="teacherPath(row)">
+              <RouterLink class="row-title" :to="{ path: teacherPath(row), query: { school: slug } }">
                 {{ row.name }}
               </RouterLink>
               <p class="row-meta">

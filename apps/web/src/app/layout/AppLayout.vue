@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompareTray from '../../features/compare/CompareTray.vue'
 import ReviewLauncher from '../../features/academic/ReviewLauncher.vue'
 import { writingReview } from '../../features/academic/writing'
 import { ChevronDown } from 'lucide-vue-next'
@@ -106,7 +107,7 @@ const visibleTabs = computed(() =>
       campus:
         meta.product === 'home' && !meta.mobileOnly && meta.section !== 'me' && meta.layout !== 'me',
       bottomTab: meta.bottomTab && !meta.desktopOnly,
-      preserveSchool: Boolean(meta.preserveSchool || meta.product === 'home' || meta.kind),
+      preserveSchool: Boolean(path === '/me' || meta.preserveSchool || meta.product === 'home' || meta.kind),
       active: () => section.value === meta.section,
     })),
 )
@@ -300,10 +301,8 @@ watch(
         </div>
       </nav>
     </header>
-    <div v-if="showReviewFab" class="launcher-phone">
-      <ReviewLauncher :key="launcherScope" variant="fab" />
-    </div>
     <main id="main-content" class="container shell-main" tabindex="-1">
+      <CompareTray v-if="principal && capabilities.has('reviews')" />
       <slot />
     </main>
     <footer class="shell-footer">
@@ -342,6 +341,9 @@ watch(
         />
         <span>{{ t(tab.label) }}</span>
       </RouterLink>
+      <div v-if="showReviewFab" class="launcher-phone">
+        <ReviewLauncher :key="launcherScope" variant="fab" />
+      </div>
     </nav>
   </div>
 </template>
@@ -390,7 +392,7 @@ watch(
 .subnav-row a svg { width: 16px; height: 16px; transition: transform .4s var(--spring); }
 .subnav-row a:hover svg { transform: translateY(-1px) scale(1.08); }
 .subnav-row a[aria-current="page"] { color: var(--accent); font-weight: 600; }
-.shell-main { flex: 1; min-height: calc(100dvh - var(--nav-height)); view-transition-name: page; padding-block: clamp(1.25rem, 2.2vw, 2rem) clamp(2.5rem, 5vw, 4rem); }
+.shell-main { min-inline-size: 0; flex: 1; min-height: calc(100dvh - var(--nav-height)); view-transition-name: page; padding-block: clamp(1.25rem, 2.2vw, 2rem) clamp(2.5rem, 5vw, 4rem); }
 .shell-footer { padding-block: 1.25rem; box-shadow: inset 0 .5px 0 var(--separator); color: var(--label-3); font-size: .8125rem; }
 .footer-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
 .footer-brand { color: var(--label-2); font-weight: 650; }
@@ -404,6 +406,8 @@ watch(
 
 @media (min-width: 761px) and (max-width: 940px) {
   .nav-bar { gap: .625rem; }
+  .nav-links { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav-tools { flex: none; container-type: normal; }
   .nav-links a { padding-inline: .5rem; font-size: .875rem; }
   .nav-tools { gap: .25rem; }
 }
@@ -430,12 +434,12 @@ watch(
   /* Size containers have zero intrinsic width. Let tools size to content on narrow screens. */
   .nav-tools { container-type: normal; flex: none; gap: .125rem; }
   .subnav { display: none; }
-  .launcher-phone { display: block; }
+  .launcher-phone { display: grid; place-items: center; min-width: 0; }
   .shell-main { padding-block: 1.25rem 2.5rem; }
   .footer-note { margin-inline-start: 0; }
   .has-tabbar .shell-footer { padding-block-end: calc(var(--tab-height) + var(--safe-bottom) + 1.25rem); }
-  .has-review-launcher { --review-launcher-size: 52px; }
-  .has-review-launcher .shell-footer { padding-block-end: calc(var(--tab-height) + var(--safe-bottom) + var(--review-launcher-size) + 1.25rem); }
+  .has-review-launcher .tabbar { grid-template-columns: repeat(5, minmax(0, 1fr)) 48px; --review-launcher-size: 44px; }
+
   /* The tab bar is a floating glass capsule; the current tab sits in a lozenge. */
   .tabbar {
     position: fixed;

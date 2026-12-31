@@ -1,15 +1,40 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { FileCheck2 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { errorCode, isolate, useErrorText } from '@stuhelper/vue-core'
+import { errorCode, isolate, useCapabilities, useErrorText, useRuntime } from '@stuhelper/vue-core'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import MeLayout from './MeLayout.vue'
 import { useProfileEditor, useTerms } from './api'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const errorText = useErrorText()
+const { extensions } = useRuntime()
+const capabilities = useCapabilities()
+const showGroupCard = computed(
+  () =>
+    capabilities.has('ee.qq_groups') ||
+    extensions.some(
+      (ext) => !!ext.groupCardCapability && capabilities.has(ext.groupCardCapability),
+    ),
+)
 const { data, error, refetch } = useTerms()
-const { activeProfile, busy, privacy, groupCardFields, privacySave, groupCardSave } = useProfileEditor()
+const {
+  activeProfile,
+  error: profileError,
+  refetch: retryProfile,
+  busy,
+  privacy,
+  groupCardFields,
+  privacySave,
+  groupCardSave,
+} = useProfileEditor()
+
+function docTitle(doc: { document_key: string; title: string }) {
+  if (doc.title) return doc.title
+  const key = 'consent.documents.' + doc.document_key
+  return te(key) ? t(key) : doc.document_key
+}
 
 function togglePrivacy(key: (typeof privacy)[number], event: Event) {
   const input = event.target as HTMLInputElement
@@ -44,11 +69,11 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
           </span>
           <span class="group-body">
             <span class="group-title">
-              {{ doc.title || t('consent.documents.' + doc.document_key) }}
+              {{ docTitle(doc) }}
             </span>
             <span class="group-detail">
               {{ t('consent.version', { version: isolate(doc.version) }) }}
-              <template v-if="doc.accepted"> · {{ t('consent.allAccepted') }}</template>
+              · {{ t(doc.accepted ? 'consent.accepted' : 'consent.pending') }}
             </span>
             <span class="row small">
               <RouterLink :to="`/legal/${doc.document_key}`">{{ t('legal.readFull') }}</RouterLink>
@@ -64,6 +89,7 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
       </p>
     </section>
 
+    <ErrorNotice v-if="profileError" :code="errorCode(profileError)" @retry="retryProfile()" />
     <section v-if="activeProfile" class="section" aria-labelledby="privacy-profile-flags">
       <h2 id="privacy-profile-flags" class="d-title">
         {{ t('profile.privacy') }}
@@ -88,7 +114,11 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
       </div>
     </section>
 
-    <section v-if="activeProfile" class="section" aria-labelledby="privacy-group-card">
+    <section
+      v-if="activeProfile && showGroupCard"
+      class="section"
+      aria-labelledby="privacy-group-card"
+    >
       <h2 id="privacy-group-card" class="d-title">
         {{ t('privacy.groupCardTitle') }}
       </h2>

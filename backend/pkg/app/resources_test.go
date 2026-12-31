@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,47 @@ type resourceResult struct {
 	Code      string `json:"short_code"`
 	Task      string `json:"task_id"`
 	Revision  int
+}
+
+func TestResourcesOpenAPI(t *testing.T) {
+	var buf bytes.Buffer
+	if err := New().ExportOpenAPI(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]struct {
+			Post struct {
+				RequestBody struct {
+					Content map[string]struct {
+						Schema struct {
+							Ref string `json:"$ref"`
+						}
+					}
+				}
+			}
+		}
+		Components struct {
+			Schemas map[string]struct {
+				Properties struct{ Action struct{ Enum []string } }
+			}
+		}
+	}
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := doc.Paths["/api/v1/resources/{short_code}/files/{file_id}/preview"]; ok {
+		t.Fatal("unexpected member preview")
+	}
+	actions := func(path string) []string {
+		ref := doc.Paths[path].Post.RequestBody.Content["application/json"].Schema.Ref
+		return doc.Components.Schemas[strings.TrimPrefix(ref, "#/components/schemas/")].Properties.Action.Enum
+	}
+	if got := actions("/api/v1/admin/resources/{id}/moderate"); !slices.Equal(got, []string{"hide", "remove", "restore"}) {
+		t.Fatal("resource moderation actions", got)
+	}
+	if got := actions("/api/v1/admin/moderation/tasks/{id}/decisions"); !slices.Contains(got, "approve") {
+		t.Fatal("task decisions lost approval", got)
+	}
 }
 
 func TestResourceFlow(t *testing.T) {
@@ -176,6 +218,7 @@ func TestResourceFlow(t *testing.T) {
 	m.do("PUT", "resources/"+r.ID, edit, 200)
 	checkPrivateDraft(false)
 	// Moderating the published version must never turn a private edit into review history.
+	root.do("POST", "admin/resources/"+r.ID+"/moderate", `{"expected_revision":4,"action":"approve"}`, 422)
 	root.do("POST", "admin/resources/"+r.ID+"/moderate", `{"expected_revision":4,"action":"hide"}`, 200)
 	checkPrivateDraft(false)
 	root.do("POST", "admin/resources/"+r.ID+"/moderate", `{"expected_revision":5,"action":"restore"}`, 200)
@@ -580,7 +623,10 @@ func TestPackageReplayQuotaAndDisconnect(t *testing.T) {
 		Path string `json:"download_path"`
 	}
 	first := decode[receipt](t, m.do("POST", path, body, 200))
-	if got := decode[receipt](t, m.do("POST", path, body, 200)); got != first || driver.stats != 1 {
+	got := decode[receipt](t, m.do("POST", path, body, 200))
+	firstPath, _, _ := strings.Cut(first.Path, "?")
+	replayPath, _, _ := strings.Cut(got.Path, "?")
+	if got.ID != first.ID || replayPath != firstPath || firstPath == "" || driver.stats != 1 {
 		t.Fatal(got, driver.stats)
 	}
 	m.do("POST", path, fmt.Sprintf(`{"file_ids":[%q]}`, f.course.ID), 409)
@@ -697,10 +743,8 @@ func TestMigrationReadRouting(t *testing.T) {
 			}
 			continue
 		}
-		for _, action := range []string{"download", "preview"} {
-			if got := m.do("GET", base+action, "", 200).Body.String(); got != "hello" {
-				t.Fatal(got)
-			}
+		if got := m.do("GET", base+"download", "", 200).Body.String(); got != "hello" {
+			t.Fatal(got)
 		}
 		if got := m.do("GET", image, "", 200).Body.String(); got != png {
 			t.Fatal("incorrect image")
@@ -1055,7 +1099,7 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	fileID := detail.Version.Files[0].ID
 	versionID := detail.Version.ID
 
-	// 1. Member download (including ticket flow) & preview are stamped with Accept-Ranges: none.
+	// 1. Ticket downloads are stamped with Accept-Ranges: none.
 	ticket := decode[struct {
 		Path string `json:"download_path"`
 	}](t, f.member.do("POST", "resources/"+r.Code+"/files/"+fileID+"/download-ticket", "", 200))
@@ -1066,12 +1110,8 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	if dl.Body.String() != "hello|STAMP:east" || dl.Header().Get("Accept-Ranges") != "none" {
 		t.Fatalf("download body=%q accept-ranges=%q", dl.Body.String(), dl.Header().Get("Accept-Ranges"))
 	}
-	pv := f.member.do("GET", "resources/"+r.Code+"/files/"+fileID+"/preview", "", 200)
-	if dl.Header().Get(DeliveryHeader) != "explicit_export" || pv.Header().Get(DeliveryHeader) != "memory_only" {
-		t.Fatal("transfer route purpose mismatch")
-	}
-	if pv.Body.String() != "hello|STAMP:east" {
-		t.Fatalf("preview body=%q", pv.Body.String())
+	if dl.Header().Get(DeliveryHeader) != "explicit_export" {
+		t.Fatal("download purpose mismatch")
 	}
 	// 2. Dynamically transformed files serve full 200 with Accept-Ranges: none even if Range is sent.
 	ranged := f.member
@@ -1106,11 +1146,11 @@ func TestFileTransferHookIntegration(t *testing.T) {
 	if string(entryBytes) != "hello|STAMP:east" {
 		t.Fatalf("zip entry=%q", string(entryBytes))
 	}
-	if len(hook.inputs) != 4 || hook.inputs[3].ResourceCode != r.Code || !hook.inputs[3].InPackage {
+	if len(hook.inputs) != 3 || hook.inputs[2].ResourceCode != r.Code || !hook.inputs[2].InPackage {
 		t.Fatalf("expected ZIP input with ResourceCode=%q, got %+v", r.Code, hook.inputs)
 	}
-	if len(hook.outcomes) != 4 {
-		t.Fatalf("expected 4 OnFinish outcomes, got %d", len(hook.outcomes))
+	if len(hook.outcomes) != 3 {
+		t.Fatalf("expected 3 OnFinish outcomes, got %d", len(hook.outcomes))
 	}
 	for i, out := range hook.outcomes {
 		if !out.Completed || out.BytesWritten != int64(len("hello|STAMP:east")) {
@@ -1187,7 +1227,9 @@ func TestZIPFailureDeliveryAccountingTicketReplayAndScopeChecks(t *testing.T) {
 	f.root.do("POST", decisionPath(sub1.Task), `{"action":"approve","expected_revision":1}`, 200)
 	d1 := decode[struct {
 		Version struct {
-			Files []struct{ ID string `json:"id"` } `json:"files"`
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
 		} `json:"version"`
 	}](t, f.member.do("GET", "resources/"+r1.Code, "", 200))
 	file1 := d1.Version.Files[0].ID
@@ -1197,7 +1239,9 @@ func TestZIPFailureDeliveryAccountingTicketReplayAndScopeChecks(t *testing.T) {
 	f.root.do("POST", decisionPath(sub2.Task), `{"action":"approve","expected_revision":1}`, 200)
 	d2 := decode[struct {
 		Version struct {
-			Files []struct{ ID string `json:"id"` } `json:"files"`
+			Files []struct {
+				ID string `json:"id"`
+			} `json:"files"`
 		} `json:"version"`
 	}](t, f.member.do("GET", "resources/"+r2.Code, "", 200))
 	file2 := d2.Version.Files[0].ID

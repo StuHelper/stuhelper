@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, copyFileSync, globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib'
@@ -44,6 +45,20 @@ export function validateWasmBinaryStrictMvp(
   return { rawBytes: buf.length, memoryLimits: { min, max }, exports }
 }
 
+export function wasmBuildSettings(env) {
+  return Object.entries(env)
+    .filter(([name]) => /^(?:CARGO_(?:TARGET_.*|PROFILE_.*|BUILD_.*|ENCODED_RUSTFLAGS|HOME)|RUSTUP_TOOLCHAIN|RUSTC(?:_.*)?|RUSTFLAGS|CC|AR|CFLAGS|LDFLAGS|LINKER)$/.test(name))
+    .sort(([a], [b]) => a.localeCompare(b))
+}
+
+export function wasmArtifact(messages) {
+  const outputs = messages.trim().split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line))
+    .filter(m => m.reason === 'compiler-artifact' && m.target.name === 'stuhelper_core_wasm')
+    .flatMap(m => m.filenames.filter(name => name.endsWith('.wasm')))
+  assert.equal(outputs.length, 1, 'Expected one core WASM artifact from Cargo')
+  return outputs[0]
+}
+
 export function buildCoreWasm(repoRoot, { copyMpDist = false, copyWebGenerated = false, env = process.env } = {}) {
   const root = resolve(repoRoot)
   const abiSpec = JSON.parse(readFileSync(join(root, 'spec/mobile/abi.json'), 'utf8'))
@@ -61,10 +76,21 @@ export function buildCoreWasm(repoRoot, { copyMpDist = false, copyWebGenerated =
     'spec/mobile/abi.json', 'spec/mobile/wasm.json', 'scripts/build-core-wasm.mjs',
     ...globSync(['crates/**/*.rs', 'crates/**/Cargo.toml'], { cwd: root }).sort(),
   ]
+  // Cargo merges configuration from the workspace up to the filesystem
+  // root and CARGO_HOME. Never persist raw configuration or environment values.
+  const configDirs = new Set([env.CARGO_HOME ?? join(homedir(), '.cargo')])
+  for (let dir = root; ; dir = dirname(dir)) {
+    configDirs.add(join(dir, '.cargo'))
+    if (dir === dirname(dir)) break
+  }
+  const version = command => execFileSync(command, ['-vV'], { cwd: root, env, encoding: 'utf8' })
   const inputSha256 = digest(JSON.stringify({
     files: inputs.map((file) => [file, digest(readFileSync(join(root, file)))]),
-    RUSTFLAGS: env.RUSTFLAGS,
-    CARGO_ENCODED_RUSTFLAGS: env.CARGO_ENCODED_RUSTFLAGS,
+    config: [...configDirs].flatMap(dir => ['config', 'config.toml'].map(file => resolve(root, dir, file)))
+      .filter(file => existsSync(file)).map(file => digest(readFileSync(file))),
+    settings: wasmBuildSettings(env),
+    rustc: version(env.RUSTC || 'rustc'),
+    cargo: version('cargo'),
   }))
   const cached = () => {
     if (env.FORCE_WASM_BUILD === '1') return
@@ -84,13 +110,12 @@ export function buildCoreWasm(repoRoot, { copyMpDist = false, copyWebGenerated =
     }
   }
   function build() {
-    execFileSync(
+    const messages = execFileSync(
       'cargo',
-      ['build', '--locked', '--release', '--target', target, '-p', 'stuhelper-core-wasm'],
-      { cwd: root, env, stdio: 'inherit' },
+      ['build', '--locked', '--release', '--target', target, '-p', 'stuhelper-core-wasm', '--message-format=json-render-diagnostics'],
+      { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 16 << 20 },
     )
-
-    const rawPath = join(root, 'target', target, 'release/stuhelper_core_wasm.wasm')
+    const rawPath = wasmArtifact(messages)
     const rawBytes = readFileSync(rawPath)
 
     const validation = validateWasmBinaryStrictMvp(rawBytes, {

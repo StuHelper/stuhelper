@@ -95,6 +95,9 @@ func (w *Writer) MergeCourses(ctx context.Context, m Merge, before Pair[CourseIt
 	if err := w.q.MoveTermCoursesOnCourseMerge(ctx, sqlc.MoveTermCoursesOnCourseMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
+	if err := w.combineManualTeachers(ctx, s.ID, t.ID); err != nil {
+		return Pair[CourseItem]{}, err
+	}
 	if err := w.q.MoveUserEnrollmentsOnCourseMerge(ctx, sqlc.MoveUserEnrollmentsOnCourseMergeParams{Sid: w.school.ID, Source: s.ID, Target: t.ID}); err != nil {
 		return Pair[CourseItem]{}, err
 	}
@@ -181,4 +184,18 @@ func (w *Writer) moveTargets(ctx context.Context, p sqlc.MoveReviewTargetsParams
 		return errors.New("catalog moves require registered content listeners")
 	}
 	return w.move(ctx, w.tx, p)
+}
+
+// The merge already holds the school lock. Preserve both manual selections
+// before the enrollment move removes duplicate rows. A single oversized union
+// aborts the entire merge rather than silently truncating an instructor list.
+func (w *Writer) combineManualTeachers(ctx context.Context, source, target string) error {
+	overflow, err := w.q.CombineManualEnrollmentTeachers(ctx, sqlc.CombineManualEnrollmentTeachersParams{Sid: w.school.ID, Source: source, Target: target})
+	if err != nil {
+		return err
+	}
+	if overflow {
+		return ErrConflict
+	}
+	return nil
 }

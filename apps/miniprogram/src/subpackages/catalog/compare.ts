@@ -142,7 +142,7 @@ Page(
     }
     async function search(more = false) {
       if (more && !next) return
-      const q = more ? submitted : [...v.form.q.trim()].slice(0, 200).join('')
+      const q = more ? submitted : [...v.form.q.trim()].slice(0, 128).join('')
       const response = await lookup({ q: q || undefined, cursor: more ? next : undefined })
       submitted = q
       next = response.next ?? ''

@@ -176,7 +176,7 @@ export function targetRoute(
     case 'profile':
       return '/me/profile'
     case 'feedback_ticket':
-      return '/me/feedback'
+      return n.target_id ? withFilters('/me/feedback', { ticket: n.target_id }) : '/me/feedback'
   }
   for (const extension of extensions) {
     const to = extension.notificationRoute?.(n)

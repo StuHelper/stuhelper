@@ -77,7 +77,7 @@ export function markdown(v: View, scope: () => Scope, changed: () => void, edite
         : await api().GET('/api/v1/schools/{school}/wiki/recent', {
             params: { path, query: { limit: 12 } }, signal,
           })
-      if (signal.aborted || v.signal.aborted || v.form.markdown !== text) return
+      if (signal.aborted || v.signal.aborted || v.form.markdown !== text || cursor !== to) return
       completion = { text, to, from: to - match[0].length }
       suggestions = data!.items.filter((item) => shortCode.test(item.short_code))
         .map(({ short_code, title }) => ({ short_code, title }))
@@ -198,7 +198,7 @@ export function markdown(v: View, scope: () => Scope, changed: () => void, edite
       },
       complete({ code }: Record<string, string>) {
         const choice = suggestions.find((s) => s.short_code === code)
-        if (!choice || !scope().editable || completion?.text !== v.form.markdown) return
+        if (!choice || !scope().editable || completion?.text !== v.form.markdown || completion.to !== cursor) return
         const title = choice.title.replace(/[\\[\]]/g, '\\$&')
         insert('[' + title + '](wiki://' + code + ')', '', completion.from, completion.to)
       },

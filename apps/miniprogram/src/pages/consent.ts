@@ -1,4 +1,3 @@
-import { finishAuthentication } from '../runtime/boot'
 import { screen } from '../runtime/page'
 import { api, recheck, logout } from '../runtime/http'
 import { t, ui } from '../runtime/i18n'
@@ -59,6 +58,11 @@ Page(
       dismiss()
       const { data } = await api().GET('/api/v1/auth/consents', { signal })
       signal.throwIfAborted()
+      if (data!.accepted && session.principal?.consent_required) {
+        await recheck()
+        if (signal.aborted) return
+        if (session.principal?.consent_required) throw new Error('Consent status is stale')
+      }
       documents = data!.documents
       set({
         documents: documents.map((d) => ({
@@ -87,11 +91,13 @@ Page(
         await api().POST('/api/v1/auth/consents', { body: { documents: payload }, signal })
         signal.throwIfAborted()
         await recheck()
-        await finishAuthentication()
+        if (!signal.aborted) await load()
       },
       async logout() {
         try {
           await logout()
+        } catch {
+          wx.showToast({ title: t('auth.logoutUnconfirmed'), icon: 'none' })
         } finally {
           go('auth', {}, true)
         }

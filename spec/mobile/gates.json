@@ -120,7 +120,7 @@
           "packages/client-core/src/generated/openapi.gen.ts"
         ],
         "scripts/prepare-flutter-api.mjs": [
-          "assert.equal(binary.length, 21, 'Review binary transfer support')",
+          "assert.equal(binary.length, 20, 'Review binary transfer support')",
           "apps/native/lib/api/binary.gen.dart"
         ],
         "scripts/sync-flutter-l10n.mjs": [

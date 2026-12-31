@@ -87,14 +87,22 @@ export function checkWeappGlobals(dist, entries = []) {
         report(node.getStart(source), 'free ' + node.text)
       }
       if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
-          ts.isIdentifier(node.expression) && node.expression.text === 'require' &&
-          (node.name?.text ?? node.argumentExpression?.text) === 'async') {
+          ts.isIdentifier(node.expression) && node.expression.text === 'require' && isFreeValue(node.expression, checker) &&
+          (node.name?.text === 'async' || ts.isElementAccessExpression(node) &&
+            ts.isStringLiteral(node.argumentExpression) && node.argumentExpression.text === 'async')) {
         const call = node.parent
         if (!ts.isCallExpression(call) || call.expression !== node || call.arguments.length !== 1 ||
             !ts.isStringLiteral(call.arguments[0]) || !/^\.\.?\//.test(call.arguments[0].text)) {
           report(node.getStart(source), 'require.async needs one literal relative path')
         } else {
           counts.asyncEdges.push([name, call.arguments[0].text])
+        }
+      }
+      if (ts.isIdentifier(node) && node.text === 'require' && isFreeValue(node, checker)) {
+        const p = node.parent
+        if (ts.isVariableDeclaration(p) && p.initializer === node ||
+            ts.isElementAccessExpression(p) && p.expression === node && !ts.isStringLiteral(p.argumentExpression)) {
+          report(node.getStart(source), 'require aliases and computed keys cannot be audited')
         }
       }
       ts.forEachChild(node, visit)
@@ -224,9 +232,9 @@ export async function runWeappModes(dist, check, subpackages = [], options = {})
         if (prefix) loadedPackages.add(prefix.slice(0, -1))
         return result
       }
-      const source = readFileSync(file, 'utf8')
-      const fn = runInContext(`(function(${parameters}){${source}\n})`, context, { filename: file })
       try {
+        const source = readFileSync(file, 'utf8')
+        const fn = runInContext(`(function(${parameters}){${source}\n})`, context, { filename: file })
         fn(require, module, module.exports, ...shadows.map(() => undefined))
       } catch (error) {
         modules.delete(file)
@@ -386,7 +394,9 @@ async function checkFiles(context, runtime, view, origin) {
     assert.deepEqual(writes.get(filePath), [80, 75, 3, 4])
     shared++
   }
-  await assert.rejects(files.archive(ticket, 'east', 'bundle'), { status: 403 })
+  await assert.rejects(files.archive(ticket, 'east', 'bundle'), {
+    name: 'DeliveryError', message: 'Invalid export response',
+  })
   assert.equal(shared, 0)
   assert.equal(writes.size, 0)
   purpose = 'explicit_export'

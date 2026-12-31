@@ -1,6 +1,6 @@
 # 第三方组件
 
-下表列出 StuHelper 直接使用的组件及其许可证。具体版本与传递依赖见 `go.mod`、`go.sum`、`Cargo.lock`、各工作区的 `package.json` 和 `pnpm-lock.yaml`。命令行工具的版本和校验值见 `scripts/install-tools.sh`。
+下表列出 StuHelper 直接使用的组件及其许可证。具体版本与传递依赖见 `go.mod`、`go.sum`、`Cargo.lock`、`apps/native/pubspec.lock`、各工作区的 `package.json` 和 `pnpm-lock.yaml`。命令行工具的版本和校验值见 `scripts/install-tools.sh`。
 
 | 用途 | 组件 | 许可证 |
 | --- | --- | --- |

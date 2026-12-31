@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, ref, watch, watchEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
 import { useDepartment, type CourseFilter, type Schema } from './api'
@@ -25,6 +25,9 @@ const props = defineProps<{
 const { t } = useI18n()
 const format = useFormat()
 const expanded = ref(props.bulk?.expanded ?? false)
+const active = ref(true)
+onDeactivated(() => { active.value = false })
+onActivated(() => { active.value = true })
 const visible = ref(false)
 const section = ref<HTMLElement>()
 let observer: IntersectionObserver | undefined
@@ -58,7 +61,7 @@ const remote = computed(() => props.initial.length < wanted.value)
 const query = useDepartment(
   () => props.school,
   () => props.filters,
-  () => visible.value && remote.value,
+  () => active.value && visible.value && remote.value,
 )
 const rows = computed(() =>
   remote.value && query.data.value
@@ -80,7 +83,7 @@ const status = computed(() =>
 )
 watchEffect(() => {
   if (
-    visible.value &&
+    active.value && visible.value &&
     remote.value &&
     rows.value.length < wanted.value &&
     query.hasNextPage.value &&

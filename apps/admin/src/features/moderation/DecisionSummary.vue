@@ -5,6 +5,7 @@ import { moderationCase, wikiSectionName } from '@stuhelper/client-core'
 import { Alert, Button } from 'ant-design-vue'
 import { useFormat } from '@stuhelper/vue-core'
 import { useDirectModeration } from './api'
+import { useDecisionLabels } from './decisionLabels'
 import type { AdminEntry, Schema } from './api'
 import TextDiffView from '@stuhelper/vue-core/diff'
 import WikiTaskImage from './WikiTaskImage.vue'
@@ -16,6 +17,7 @@ const props = defineProps<{
 }>()
 const showDiff = defineModel<boolean>('showDiff', { required: true })
 const { t, te, locale } = useI18n()
+const { actionLabel } = useDecisionLabels()
 const emit = defineEmits<{ preview: [file: { url: string; name: string }] }>()
 const details = computed(() =>
   props.task
@@ -28,6 +30,10 @@ const details = computed(() =>
     : undefined,
 )
 const format = useFormat()
+function attachmentName(file: Schema['Attachment'], index: number) {
+  return props.task?.module === 'community' && file.mime_type.startsWith('image/')
+    ? t('policies.image') + ' ' + (index + 1) : file.filename
+}
 const adapter = useDirectModeration()
 const append = computed(() => props.spec?.proposal_mode === 'append')
 const proposed = computed(
@@ -54,7 +60,7 @@ const baseline = computed(() => props.entry?.body ?? props.task?.preview.origina
       <strong>{{ field.label }}</strong> {{ field.value }}
     </div>
     <div
-      v-for="file in task.preview.attachments"
+      v-for="(file, index) in task.preview.attachments"
       :key="file.preview_url ?? file.filename"
       class="break-words"
     >
@@ -63,8 +69,8 @@ const baseline = computed(() => props.entry?.body ?? props.task?.preview.origina
       <Button
         v-else-if="file.preview_url && task.module !== 'wiki'"
         type="link"
-        @click="emit('preview', { url: file.preview_url, name: file.filename })"
-        >{{ file.filename }}</Button
+        @click="emit('preview', { url: file.preview_url, name: attachmentName(file, index) })"
+        >{{ attachmentName(file, index) }}</Button
       >
       <span v-else>{{ file.filename }}</span> · {{ file.mime_type }} ·
       {{ format.bytes(file.size_bytes) }}
@@ -108,7 +114,7 @@ const baseline = computed(() => props.entry?.body ?? props.task?.preview.origina
     </template>
   </Alert>
   <p v-if="task?.decision_action" class="whitespace-pre-wrap break-words">
-    {{ t('page.moderation.action') }} · {{ t(`page.moderation.actions.${task.decision_action}`) }}
+    {{ t('page.moderation.action') }} · {{ actionLabel(task.decision_action, task.content_kind) }}
     <template v-if="task.decision_reason && task.decision_reason !== task.decision_action">
       · {{ t('page.moderation.decisionNote', { reason: task.decision_reason }) }}
     </template>

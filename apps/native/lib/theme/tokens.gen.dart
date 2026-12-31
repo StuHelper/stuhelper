@@ -86,7 +86,7 @@ abstract final class ShLightTokens {
   static const cRed = Color(0xffff2442);
   static const cPurple = Color(0xffaf52de);
   static const controlEdge = <BoxShadow>[BoxShadow(color: Color(0xb3ffffff), offset: Offset(0, 0.5), blurRadius: 0, spreadRadius: 0)];
-  static const label3 = Color(0xff8e8e93);
+  static const label3 = Color(0xff686870);
   static const accentFill = Color(0xff2d5bff);
   static const warningSoft = Color(0x24ff9500);
   static const shadowCard = <BoxShadow>[BoxShadow(color: Color(0x0a000000), offset: Offset(0, 0), blurRadius: 0, spreadRadius: 0.5), BoxShadow(color: Color(0x08000000), offset: Offset(0, 1), blurRadius: 3, spreadRadius: 0)];
@@ -102,14 +102,19 @@ abstract final class ShLightTokens {
   static const cPink = Color(0xffff2d55);
   static const cGray = Color(0xff8e8e93);
   static const accentFillHover = Color(0xff2448d8);
-  static const badgeFill = Color(0xffff2442);
+  static const onAccentFill = Color(0xffffffff);
+  static const ratingFill = Color(0xffa14f00);
+  static const onRating = Color(0xffffffff);
+  static const dangerFill = Color(0xffd70015);
+  static const onDanger = Color(0xffffffff);
+  static const badgeFill = Color(0xffdb1739);
   static const successSoft = Color(0x2134c759);
   static const surfaceSunken = Color(0xfff2f2f5);
   static const surfaceTint = Color(0xffeef3ff);
   static const borderSubtle = Color(0x0a000000);
   static const avatarBg = Color(0xff2452d6);
   static const ratingGold = Color(0xffd97706);
-  static const ratingText = Color(0xffd97706);
+  static const ratingText = Color(0xffa14f00);
   static const ratingSoft = Color(0xfffef7e6);
   static const badgeDot = Color(0xffff2442);
   static const onBadge = Color(0xffffffff);
@@ -197,7 +202,12 @@ abstract final class ShDarkTokens {
   static const cPink = Color(0xffff2d55);
   static const cGray = Color(0xff8e8e93);
   static const accentFillHover = Color(0xff2d5bff);
-  static const badgeFill = Color(0xffff2442);
+  static const onAccentFill = Color(0xffffffff);
+  static const ratingFill = Color(0xfffbbf24);
+  static const onRating = Color(0xff17171c);
+  static const dangerFill = Color(0xffff6961);
+  static const onDanger = Color(0xff17171c);
+  static const badgeFill = Color(0xffdb1739);
   static const successSoft = Color(0x2b30d158);
   static const surfaceSunken = Color(0xff242428);
   static const surfaceTint = Color(0xff1b233a);
@@ -294,6 +304,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
     required this.cPink,
     required this.cGray,
     required this.accentFillHover,
+    required this.onAccentFill,
+    required this.ratingFill,
+    required this.onRating,
+    required this.dangerFill,
+    required this.onDanger,
     required this.badgeFill,
     required this.successSoft,
     required this.surfaceSunken,
@@ -388,6 +403,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
   final Color cPink;
   final Color cGray;
   final Color accentFillHover;
+  final Color onAccentFill;
+  final Color ratingFill;
+  final Color onRating;
+  final Color dangerFill;
+  final Color onDanger;
   final Color badgeFill;
   final Color successSoft;
   final Color surfaceSunken;
@@ -482,6 +502,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
     cPink: ShLightTokens.cPink,
     cGray: ShLightTokens.cGray,
     accentFillHover: ShLightTokens.accentFillHover,
+    onAccentFill: ShLightTokens.onAccentFill,
+    ratingFill: ShLightTokens.ratingFill,
+    onRating: ShLightTokens.onRating,
+    dangerFill: ShLightTokens.dangerFill,
+    onDanger: ShLightTokens.onDanger,
     badgeFill: ShLightTokens.badgeFill,
     successSoft: ShLightTokens.successSoft,
     surfaceSunken: ShLightTokens.surfaceSunken,
@@ -576,6 +601,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
     cPink: ShDarkTokens.cPink,
     cGray: ShDarkTokens.cGray,
     accentFillHover: ShDarkTokens.accentFillHover,
+    onAccentFill: ShDarkTokens.onAccentFill,
+    ratingFill: ShDarkTokens.ratingFill,
+    onRating: ShDarkTokens.onRating,
+    dangerFill: ShDarkTokens.dangerFill,
+    onDanger: ShDarkTokens.onDanger,
     badgeFill: ShDarkTokens.badgeFill,
     successSoft: ShDarkTokens.successSoft,
     surfaceSunken: ShDarkTokens.surfaceSunken,
@@ -695,6 +725,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
     Color? cPink,
     Color? cGray,
     Color? accentFillHover,
+    Color? onAccentFill,
+    Color? ratingFill,
+    Color? onRating,
+    Color? dangerFill,
+    Color? onDanger,
     Color? badgeFill,
     Color? successSoft,
     Color? surfaceSunken,
@@ -788,6 +823,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
     cPink: cPink ?? this.cPink,
     cGray: cGray ?? this.cGray,
     accentFillHover: accentFillHover ?? this.accentFillHover,
+    onAccentFill: onAccentFill ?? this.onAccentFill,
+    ratingFill: ratingFill ?? this.ratingFill,
+    onRating: onRating ?? this.onRating,
+    dangerFill: dangerFill ?? this.dangerFill,
+    onDanger: onDanger ?? this.onDanger,
     badgeFill: badgeFill ?? this.badgeFill,
     successSoft: successSoft ?? this.successSoft,
     surfaceSunken: surfaceSunken ?? this.surfaceSunken,
@@ -886,6 +926,11 @@ class ShTokens extends ThemeExtension<ShTokens> {
       cPink: Color.lerp(cPink, other.cPink, t)!,
       cGray: Color.lerp(cGray, other.cGray, t)!,
       accentFillHover: Color.lerp(accentFillHover, other.accentFillHover, t)!,
+      onAccentFill: Color.lerp(onAccentFill, other.onAccentFill, t)!,
+      ratingFill: Color.lerp(ratingFill, other.ratingFill, t)!,
+      onRating: Color.lerp(onRating, other.onRating, t)!,
+      dangerFill: Color.lerp(dangerFill, other.dangerFill, t)!,
+      onDanger: Color.lerp(onDanger, other.onDanger, t)!,
       badgeFill: Color.lerp(badgeFill, other.badgeFill, t)!,
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       surfaceSunken: Color.lerp(surfaceSunken, other.surfaceSunken, t)!,
@@ -957,24 +1002,24 @@ ThemeData buildTheme(Brightness brightness) {
     primaryFixedDim: t.buttonFillHover,
     onPrimaryFixed: t.onAccent,
     onPrimaryFixedVariant: t.onAccent,
-    secondary: t.accent,
-    onSecondary: t.onAccent,
+    secondary: t.accentFill,
+    onSecondary: t.onAccentFill,
     secondaryContainer: t.surfaceSunken,
     onSecondaryContainer: t.label,
     secondaryFixed: t.surfaceSunken,
     secondaryFixedDim: t.surfaceTint,
     onSecondaryFixed: t.label,
     onSecondaryFixedVariant: t.label2,
-    tertiary: t.ratingText,
-    onTertiary: t.onAccent,
+    tertiary: t.ratingFill,
+    onTertiary: t.onRating,
     tertiaryContainer: t.ratingSoft,
     onTertiaryContainer: t.ratingText,
     tertiaryFixed: t.ratingSoft,
     tertiaryFixedDim: t.warningSoft,
     onTertiaryFixed: t.ratingText,
     onTertiaryFixedVariant: t.warning,
-    error: t.danger,
-    onError: t.onBadge,
+    error: t.dangerFill,
+    onError: t.onDanger,
     errorContainer: t.dangerSoft,
     onErrorContainer: t.danger,
     surface: t.surface,

@@ -7,26 +7,26 @@
     <block wx:elif="{{ready}}">
       <text class="notice" wx:if="{{model.pending}}">{{msg['community.pendingHint']}}</text>
       <view class="card">
-        <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-          <t-form-item name="title" label="{{msg['academic.editor.title']}}"><t-input maxlength="120" value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-          <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" bind:change="change" maxlength="8000" autosize/>
-          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow || flags.anonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" bind:change="change"/></t-cell>
+        <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+          <t-form-item name="title" label="{{msg['mp.postTitle']}}"><t-input maxlength="{{120}}" suffix="{{model.titleLength}} / 120" value="{{form.title}}" data-field="title" disabled="{{busy}}" bind:change="change"/></t-form-item>
+          <t-textarea placeholder="{{msg['community.body']}}" value="{{form.body}}" data-field="body" disabled="{{busy}}" bind:change="change" maxlength="8000" autosize/>
+          <t-cell title="{{msg['community.anonymous']}}" wx:if="{{model.allow || flags.anonymous}}"><t-switch slot="note" value="{{flags.anonymous}}" data-field="anonymous" disabled="{{busy}}" bind:change="change"/></t-cell>
           <block wx:if="{{!model.edit}}">
             <text class="strong">{{msg['community.zone']}}</text>
-            <t-radio-group value="{{form.zone}}" options="{{model.zones}}" data-field="zone" data-action="zone" bind:change="change"/>
+            <t-radio-group value="{{form.zone}}" options="{{model.zones}}" data-field="zone" data-action="zone" disabled="{{busy}}" bind:change="change"/>
             <text class="strong">{{msg['community.channel']}}</text>
-            <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" bind:change="change"/>
+            <t-radio-group value="{{form.channel}}" options="{{model.channels}}" data-field="channel" disabled="{{busy}}" bind:change="change"/>
             <block wx:if="{{model.campuses.length>1}}">
               <text class="strong">{{msg['catalog.campus']}}</text>
-              <t-radio-group value="{{form.campusId}}" options="{{model.campuses}}" data-field="campusId" bind:change="change"/>
+              <t-radio-group value="{{form.campusId}}" options="{{model.campuses}}" data-field="campusId" disabled="{{busy}}" bind:change="change"/>
             </block>
           </block>
           <block wx:if="{{form.zone==='mutual_aid'}}">
-            <t-form-item name="location" label="{{msg['community.location']}}"><t-input maxlength="200" value="{{form.location}}" data-field="location" bind:change="change"/></t-form-item>
-            <t-form-item name="time" label="{{msg['community.time']}}"><t-input maxlength="200" value="{{form.time}}" data-field="time" bind:change="change"/></t-form-item>
-            <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input maxlength="200" value="{{form.contact}}" data-field="contact" bind:change="change"/></t-form-item>
+            <t-form-item name="location" label="{{msg['community.location']}}"><t-input maxlength="200" value="{{form.location}}" data-field="location" disabled="{{busy}}" bind:change="change"/></t-form-item>
+            <t-form-item name="time" label="{{msg['community.time']}}"><t-input maxlength="200" value="{{form.time}}" data-field="time" disabled="{{busy}}" bind:change="change"/></t-form-item>
+            <t-form-item name="contact" label="{{msg['community.contact']}}"><t-input maxlength="200" value="{{form.contact}}" data-field="contact" disabled="{{busy}}" bind:change="change"/></t-form-item>
           </block>
-          <t-form-item name="tags" label="{{msg['resources.tags']}} · 4"><t-textarea value="{{form.tags}}" data-field="tags" bind:change="change" autosize/></t-form-item>
+          <t-form-item name="tags" label="{{msg['resources.tags']}} · 4"><t-textarea value="{{form.tags}}" data-field="tags" disabled="{{busy}}" bind:change="change" autosize/></t-form-item>
         </t-form>
       </view>
       <view class="card"><include src="../../pages/feed.targets.wxml"/></view>

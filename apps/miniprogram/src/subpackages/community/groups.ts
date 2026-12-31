@@ -61,7 +61,11 @@ Page(
     }
     return {
       project,
+      visibility() {
+        if (v.form.visibility === 'members_only') v.fill({ mode: 'invite_only' })
+      },
       async load() {
+        if (creating) return project()
         project()
         await browse(mine)
       },
@@ -84,12 +88,9 @@ Page(
         if (!active()) return
         creating = true
         groupForm(v)
-        v.set({ create: true })
+        v.set({ create: true, more: false })
       },
-      cancel() {
-        creating = false
-        v.set({ create: false })
-      },
+      cancel: () => browse(mine),
       async submit() {
         if (!active() || !creating) return
         const body = groupBody(v),

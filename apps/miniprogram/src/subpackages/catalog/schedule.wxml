@@ -51,7 +51,7 @@
           <text class="title grow">{{msg['schedule.addTitle']}}</text>
           <t-button data-action="cancelAdd" bind:tap="act" size="small" variant="text">{{msg['common.cancel']}}</t-button>
         </view>
-        <t-input maxlength="128" value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" bind:change="change" disabled="{{busy}}"/>
+        <t-input maxlength="128" value="{{form.q}}" placeholder="{{msg['schedule.searchCourse']}}" data-field="q" data-action="changedQuery" bind:change="change" disabled="{{busy}}"/>
         <t-button data-action="searchCourses" bind:tap="act" size="small" variant="outline" disabled="{{busy}}">{{msg['search.title']}}</t-button>
         <scroll-view scroll-y class="results" wx:if="{{model.results.length}}">
           <view wx:for="{{model.results}}" wx:key="id" class="list-row {{item.id===model.picked?'chosen':''}}" aria-role="button" aria-pressed="{{item.id===model.picked}}" data-action="chooseCourse" data-course="{{item.id}}" bindtap="act">
@@ -59,6 +59,7 @@
           </view>
         </scroll-view>
         <text wx:elif="{{!busy}}" class="muted">{{msg['browse.noMatchCourses']}}</text>
+        <t-button wx:if="{{model.moreCourses}}" data-action="moreCourses" size="small" bind:tap="act">{{msg['common.loadMore']}}</t-button>
         <block wx:if="{{model.picked}}">
           <text class="strong">{{msg['schedule.pickClass']}}</text>
           <view class="list-row {{!model.choice?'chosen':''}}" aria-role="button" aria-pressed="{{!model.choice}}" data-action="chooseClass" data-value="" bindtap="act">{{msg['schedule.noClass']}}</view>
@@ -86,7 +87,7 @@
         </scroll-view>
         <view wx:if="{{model.week!==model.currentWeek}}" class="chip" aria-role="button" bindtap="act" data-action="changeWeek" data-value="current">{{msg['schedule.currentWeek']}}</view>
         <scroll-view wx:if="{{model.columns.length}}" scroll-x class="week" aria-label="{{model.weekLabel}}">
-          <view class="grid">
+          <view class="schedule-grid">
             <view class="grid-row">
               <view class="period"/>
               <view wx:for="{{model.columns}}" wx:key="day" class="day {{item.today?'today':''}}">

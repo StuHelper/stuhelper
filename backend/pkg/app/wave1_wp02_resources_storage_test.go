@@ -315,9 +315,10 @@ func TestWave1WP02TransferAndReports(t *testing.T) {
 	if len(hook.outcomes) != 3 || !hook.outcomes[1].Completed || !hook.outcomes[2].Completed {
 		t.Fatal(hook.outcomes)
 	}
-	m.do("GET", base+"/preview", "", 200)
-	if len(hook.outcomes) != 4 || len(hook.inputs) != 4 || !hook.inputs[3].Inline || hook.inputs[3].InPackage || hook.inputs[3].CancelTransfer == nil || hook.outcomes[3].BytesWritten != int64(len("restricted:east")) {
-		t.Fatal("unmetered inline preview")
+	m.do("GET", base+"/preview", "", 404)
+	m.do("GET", base+"/download", "", 200)
+	if len(hook.outcomes) != 4 || len(hook.inputs) != 4 || hook.inputs[3].DeliveryPurpose != DeliveryExplicitExport || hook.inputs[3].InPackage || hook.inputs[3].CancelTransfer == nil || hook.outcomes[3].BytesWritten != int64(len("restricted:east")) {
+		t.Fatal("unmetered member download")
 	}
 	gate.blocked["report"] = []string{"membership"}
 	request := "resources/" + r.ID + "/requests"

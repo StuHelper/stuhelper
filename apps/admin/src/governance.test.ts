@@ -68,7 +68,7 @@ it('binds all six filters to the audit cursor until a new search is applied', as
   host.querySelector<HTMLButtonElement>('[data-testid="audit-next"]')!.click()
   await vi.waitFor(() => expect(queries.at(-1)?.get('cursor')).toBe('opaque-token'))
   expect(Object.fromEntries(queries.at(-1)!)).toMatchObject({
-    ...fields, from: new Date(fields.from).toISOString(), until: new Date(fields.until).toISOString(),
+    ...fields, from: '2026-04-01T00:00:00.000Z', until: '2026-04-02T01:00:00.000Z',
   })
   submit(form)
   await vi.waitFor(() => expect(queries.at(-1)?.get('action')).toBe('add'))

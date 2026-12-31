@@ -3,7 +3,7 @@ import { h, nextTick, ref, shallowRef, watch, type VNodeChild } from 'vue'
 import type { WikiStructureIndex } from '@stuhelper/client-core'
 import WikiWorker from './wiki.worker?worker'
 import AsyncState from '../../shared/ui/AsyncState.vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import type { Schema } from '../../shared/school'
 import { wikiPath } from './paths'
@@ -16,6 +16,7 @@ type Body = Pick<Schema['WikiPage'], 'school' | 'short_code' | 'nodes' | 'resolv
 }
 const props = defineProps<{ page: Body; draft?: string; submission?: string; uploads?: Map<string, string> }>()
 const { t } = useI18n()
+const route = useRoute()
 const emit = defineEmits<{ ready: [] }>()
 const structure = shallowRef<WikiStructureIndex | null>()
 const retry = ref(0)
@@ -100,7 +101,7 @@ function Content() {
         const tag = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'][(node.level ?? 1) - 1] ?? 'h2'
         return h(tag, { id: node.anchor }, [
           ...body(),
-          h(RouterLink, { to: { hash: '#' + node.anchor }, class: 'anchor', 'aria-label': t('wiki.anchor') }, () => '#'),
+          h(RouterLink, { to: { path: route.path, query: route.query, hash: '#' + node.anchor }, class: 'anchor', 'aria-label': t('wiki.anchor') }, () => '#'),
         ])
       }
       case 'text': return node.text

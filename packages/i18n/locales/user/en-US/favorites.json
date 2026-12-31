@@ -1,7 +1,7 @@
 {
   "favorites.title": "My favorites",
   "favorites.add": "Save to favorites",
-  "favorites.saved": "Saved, manage favorite",
+  "favorites.saved": "Manage favorites",
   "favorites.move": "Move to folder",
   "favorites.remove": "Remove from favorites",
   "favorites.default": "Default folder",
@@ -11,7 +11,7 @@
   "favorites.name": "Folder name (up to 20 characters)",
   "favorites.migrate": "Items will move to the default folder when you delete this folder.",
   "favorites.newest": "Recently saved",
-  "favorites.unavailable": "Content unavailable",
+  "favorites.unavailable": "This favorite is unavailable",
   "capability.favorites": "My favorites",
   "favorites.export": "Export JSON"
 }

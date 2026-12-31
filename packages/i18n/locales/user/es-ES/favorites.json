@@ -1,7 +1,7 @@
 {
   "favorites.title": "Mis favoritos",
   "favorites.add": "Añadir a favoritos",
-  "favorites.saved": "Guardado, gestionar favorito",
+  "favorites.saved": "Gestionar favoritos",
   "favorites.move": "Mover a carpeta",
   "favorites.remove": "Quitar de favoritos",
   "favorites.default": "Carpeta predeterminada",
@@ -11,7 +11,7 @@
   "favorites.name": "Nombre de la carpeta (máximo 20 caracteres)",
   "favorites.migrate": "Al eliminarla, los elementos se moverán a la carpeta predeterminada.",
   "favorites.newest": "Guardados recientemente",
-  "favorites.unavailable": "Contenido no disponible",
+  "favorites.unavailable": "Este favorito no está disponible",
   "capability.favorites": "Mis favoritos",
   "favorites.export": "Exportar JSON"
 }

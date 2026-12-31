@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,7 +59,7 @@ func TestRenderPDFPages(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Logf("page %d in %s, %d bytes", tc.number, time.Since(start), len(page.PNG))
-		if page.Pages != 2 || len(page.PNG) > maxPNGBytes {
+		if page.Pages != 2 || len(page.PNG) > MaxPNGBytes {
 			t.Fatal(page.Pages, len(page.PNG))
 		}
 		img, err := png.Decode(bytes.NewReader(page.PNG))
@@ -115,12 +116,6 @@ func TestRenderReadsPageOnDemand(t *testing.T) {
 	if err != nil || page.Pages != 2 || src.read <= 5 || src.read >= len(data) {
 		t.Fatalf("read %d of %d bytes for page 1: %v", src.read, len(data), err)
 	}
-	if err := CheckPNG(page.PNG); err != nil {
-		t.Fatal(err)
-	}
-	if CheckPNG(data) != ErrUnsupported || CheckPNG(make([]byte, maxPNGBytes+1)) != ErrTooLarge {
-		t.Fatal("post-render limits not enforced")
-	}
 }
 
 type cancelOnSeek struct {
@@ -147,11 +142,57 @@ func TestRenderCanceledDuringDocumentRead(t *testing.T) {
 	}
 }
 
+func TestConcurrentPDFWorkers(t *testing.T) {
+	pool, err := load().readyPool(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := worker(canceled, pool); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled worker checkout: %v", err)
+	}
+	// A second render must finish while the first worker is still checked out.
+	_, release, err := worker(t.Context(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	data := testpdf.TwoPages("")
+	var wg sync.WaitGroup
+	errs := make(chan error, 4)
+	for _, pageNo := range []int{1, 2} {
+		wg.Go(func() {
+			page, err := Render(t.Context(), bytes.NewReader(data), int64(len(data)), pageNo)
+			if err != nil || page.Pages != 2 || len(page.PNG) == 0 {
+				errs <- errors.New("concurrent valid render failed")
+			}
+		})
+	}
+	wg.Go(func() {
+		if _, err := Render(t.Context(), bytes.NewReader([]byte("%PDF-1.7\n%%EOF")), 14, 1); !errors.Is(err, ErrUnsupported) {
+			errs <- errors.New("concurrent invalid render returned unexpected error")
+		}
+	})
+	wg.Go(func() {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		if _, err := Render(ctx, cancelOnSeek{bytes.NewReader(data), stop}, int64(len(data)), 1); !errors.Is(err, context.Canceled) {
+			errs <- errors.New("concurrent canceled render returned unexpected error")
+		}
+	})
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+}
+
 func TestPDFSandboxLimits(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cfg := sandbox()
-	if cfg.FSConfig == nil || cfg.Stdout != io.Discard || cfg.Stderr != io.Discard || cfg.MaxTotal != 1 || cfg.ReuseWorkers {
+	if cfg.FSConfig == nil || cfg.Stdout != io.Discard || cfg.Stderr != io.Discard || cfg.MaxTotal >= 0 || cfg.ReuseWorkers {
 		t.Fatal("unexpected sandbox configuration")
 	}
 	pool, err := load().readyPool(ctx)

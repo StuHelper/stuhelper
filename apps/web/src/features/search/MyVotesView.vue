@@ -21,6 +21,7 @@ const votes = computed(() => list.data.value?.pages.flatMap((page) => page.items
       :count="votes.length"
       :next="list.data.value?.pages.at(-1)?.next_cursor ?? ''"
       :appending="list.isFetchingNextPage.value"
+      :append-error="list.isFetchNextPageError.value"
       @more="list.fetchNextPage()"
       :empty-text="t('search.votes.empty')"
       @retry="list.refetch()"

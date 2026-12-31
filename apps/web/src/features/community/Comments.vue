@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import QuickModeration from '../moderation/QuickModeration.vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { errorCode, useScopedPages, useScopedMutation, useFormat } from '@stuhelper/vue-core'
 import { useToast } from '../../shared/ui/toast'
@@ -18,6 +18,9 @@ const toast = useToast(),
 const body = ref(''),
   anonymous = ref(false),
   target = ref<Comment>()
+watch(() => props.meta?.allow_anonymous, (allowed) => {
+  if (allowed === false) anonymous.value = false
+}, { flush: 'sync' })
 const path = { short_code: props.post.short_code }
 const enabled = computed(() => !props.post.locked && props.meta?.posts_enabled)
 function author(c: Comment) {
@@ -59,7 +62,7 @@ const sections = computed(() =>
       error: query.error.value,
       pending: query.isPending.value,
       next: query.data.value?.pages.at(-1)?.next_cursor ?? '',
-      appending: query.isFetchingNextPage.value,
+      appending: query.isFetchingNextPage.value, appendError: query.isFetchNextPageError.value,
       more: () => query.fetchNextPage(),
       retry: () => query.refetch(),
     }
@@ -82,7 +85,7 @@ const send = useScopedMutation<Schema['NewComment'], Receipt>(
 function submit() {
   if (!enabled.value || send.isPending.value || !body.value.trim()) return
   send.mutate(
-    { body: body.value, anonymous: anonymous.value, parent_id: target.value?.id },
+    { body: body.value, anonymous: !!props.meta?.allow_anonymous && anonymous.value, parent_id: target.value?.id },
     {
       onSuccess: (r) => {
         body.value = ''
@@ -144,6 +147,7 @@ function submit() {
         :error="errorCode(s.error)"
         :next="s.next"
         :appending="s.appending"
+        :append-error="s.appendError"
         @more="s.more"
         @retry="s.retry"
       >

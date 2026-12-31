@@ -1,6 +1,14 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { HttpError } from '@stuhelper/client-core'
-import { useRuntime, useScopedMutation, errorCode, isUncertainMutation, useFormat } from '@stuhelper/vue-core'
+import {
+  useRuntime,
+  useScopedMutation,
+  useScopedQuery,
+  errorCode,
+  isUncertainMutation,
+  useFormat,
+  jsonValue,
+} from '@stuhelper/vue-core'
 import { useDraftExpiry } from './draftExpiry'
 import { useI18n } from 'vue-i18n'
 import { useLeaveGuard } from '../../shared/composables/leave'
@@ -34,6 +42,15 @@ export interface ReviewEditorProps {
   placeholder?: string
 }
 
+export const teacherDisclosureFields = [
+  'real_name',
+  'department',
+  'gender',
+  'teacher',
+  'organization',
+] as const
+export type TeacherDisclosureField = (typeof teacherDisclosureFields)[number]
+
 export function useReviewDraft(
   props: ReviewEditorProps,
   submitted: (result: Review) => void,
@@ -44,11 +61,13 @@ export function useReviewDraft(
   const format = useFormat()
   const api = useReviewAPI()
   const kind = props.targetKind ?? (props.kind === 'mentor' ? 'teacher' : 'course')
-  const { sessionEpoch } = useRuntime()
+  const { sessionEpoch, extensions } = useRuntime()
+  const teacherReply = computed(() => props.kind === 'reply' && props.canTeacherReply === true)
   const context = useComposer(
     () => props.schoolId,
     kind,
     () => props.targetId,
+    () => teacherReply.value,
   )
   const syncedContext = shallowRef<NonNullable<typeof context.data.value>>()
   watch(
@@ -103,57 +122,44 @@ export function useReviewDraft(
     original?.enrollment_status ?? 'unknown',
   )
   const enrollmentPrefilled = ref(false)
-  const enrollmentVerified = computed(() => !!activeContext.value?.enrollment_verified)
+  const matchesEnrollment = computed(() => !activeContext.value?.enrolled_term_id || activeContext.value.enrolled_term_id === term.value)
+  const enrollmentVerified = computed(() => matchesEnrollment.value && !!activeContext.value?.enrollment_verified)
   const enrollmentSyncActive = computed(() => !!activeContext.value?.enrollment_sync_active)
   const canClaimEnrolled = computed(
     () =>
-      activeContext.value?.enrollment_status === 'enrolled' ||
-      !!activeContext.value?.enrolled_term_id,
+      matchesEnrollment.value && (activeContext.value?.enrollment_status === 'enrolled' ||
+      !!activeContext.value?.enrolled_term_id),
   )
   const gradeIncomplete = ref(false)
   const signed = ref(original?.signed ?? false)
-  // The server requires verified instructors to reply under their own identity.
-  const teacherReply = computed(() => props.kind === 'reply' && props.canTeacherReply === true)
   const readingGateSlug = ref('')
   const ratings = ref<number[]>(levels(original?.ratings))
   const disclosures = ref(original?.disclosures)
+  const teacherDisclosureProvider = computed(
+    () => extensions.find((ext) => ext.teacherDisclosures)?.teacherDisclosures,
+  )
+  const teacherDisclosuresQuery = useScopedQuery(
+    'teacher-disclosures',
+    async (queryApi) =>
+      teacherDisclosureProvider.value && props.schoolId
+        ? await teacherDisclosureProvider.value(queryApi, props.schoolId)
+        : [],
+    () => [props.schoolId, !!teacherDisclosureProvider.value],
+  )
+  const activeDisclosures = computed<TeacherDisclosureField[]>(() => {
+    const raw = disclosures.value?.length
+      ? disclosures.value
+      : (teacherDisclosuresQuery.data.value ?? [])
+    return teacherDisclosureFields.filter((field) => raw.includes(field))
+  })
   const draftId = ref(props.draft?.id ?? '')
   const revision = ref(props.draft?.revision ?? 0)
+  const withdrawn = ref(props.draft?.withdrawn)
   const expires = ref(props.draft?.expires_at)
   const success = ref('')
   const latest = shallowRef<Draft>()
   const latestError = ref('')
   let restoring = false
-
-  let prefillApplied = !!props.draft
-  watch(
-    activeContext,
-    (ctx) => {
-      if (!ctx || props.kind !== 'course' || prefillApplied) return
-      prefillApplied = true
-      let didPrefill = false
-      if (!term.value && ctx.enrolled_term_id) {
-        restoring = true
-        term.value = ctx.enrolled_term_id
-        didPrefill = true
-        if (!teachers.value.length && ctx.enrolled_teacher_ids.length) {
-          teachers.value = ctx.enrolled_teacher_ids.slice()
-        }
-        void nextTick(() => {
-          restoring = false
-        })
-      }
-      if (ctx.enrollment_status) {
-        enrollmentStatus.value = ctx.enrollment_status
-      }
-      if (didPrefill) {
-        enrollmentPrefilled.value = true
-        baselineTeachers = teachers.value.slice()
-        baseline.value = JSON.stringify(input())
-      }
-    },
-    { immediate: true },
-  )
 
   function input(): Schema['DraftPayload'] {
     const payload = { body: body.value, signed: signed.value }
@@ -172,44 +178,72 @@ export function useReviewDraft(
       enrollment_status: enrollmentStatus.value,
     }
   }
-  const baseline = ref(JSON.stringify(input()))
+  const serialize = (value: Schema['DraftPayload']) => JSON.stringify(jsonValue(value))
+  const baseline = ref(serialize(input()))
   let baselineTeachers = teachers.value.slice()
   const sameTeachers = (a: readonly string[], b: readonly string[]) =>
     a.length === b.length && a.every((id, i) => id === b[i])
-  const dirty = computed(() => JSON.stringify(input()) !== baseline.value)
+  const dirty = computed(() => serialize(input()) !== baseline.value)
+  let prefillApplied = !!props.draft
+  watch(activeContext, (ctx) => {
+    if (!ctx || props.kind !== 'course' || prefillApplied) return
+    prefillApplied = true
+    // Merge only untouched automatic fields into the original, ordered payload.
+    const initial = JSON.parse(baseline.value) as Schema['DraftPayload']
+    if (!term.value && ctx.enrolled_term_id && !initial.term_id) {
+      restoring = true
+      initial.term_id = term.value = ctx.enrolled_term_id
+      enrollmentPrefilled.value = true
+      if (!teachers.value.length && ctx.enrolled_teacher_ids?.length) {
+        teachers.value = ctx.enrolled_teacher_ids.slice()
+        initial.teacher_ids = baselineTeachers = teachers.value.slice()
+      }
+      void nextTick(() => { restoring = false })
+    }
+    if (ctx.enrollment_status && enrollmentStatus.value === initial.enrollment_status &&
+      (!ctx.enrolled_term_id || ctx.enrolled_term_id === term.value)) {
+      initial.enrollment_status = enrollmentStatus.value = ctx.enrollment_status
+    }
+    baseline.value = serialize(initial)
+  }, { immediate: true })
   // Only replay a frozen publication. Saving and publishing a draft have separate concurrency checks.
   type Publish =
-    | { action: 'publish'; id: string; revision: number }
+    | { action: 'publish'; id: string; body: Schema['ExpectedRevision'] }
     | { action: 'reply'; code: string; body: Schema['ReviewReply'] }
     | { action: 'review'; school: string; body: Schema['NewReview'] }
   type Write =
     | Publish
     | { action: 'create'; body: Schema['NewDraft'] }
     | { action: 'update'; id: string; body: Schema['EditDraftInputBody']; publish: boolean }
-  const pending = shallowRef<Publish>()
+  const pending = shallowRef<Publish | Extract<Write, { action: 'create' }>>()
   const uncertain = computed(() => !!pending.value)
   function saved(draft: Draft, snapshot: Schema['DraftPayload']) {
     draftId.value = draft.id
     revision.value = draft.revision
+    withdrawn.value = draft.withdrawn
     expires.value = draft.expires_at
     if (snapshot.teacher_ids) {
       teachers.value = draft.payload.teacher_ids?.slice() ?? []
       snapshot = { ...snapshot, teacher_ids: teachers.value }
     }
     baselineTeachers = teachers.value.slice()
-    baseline.value = JSON.stringify(snapshot)
+    baseline.value = serialize(snapshot)
   }
   const write = useScopedMutation<Write>(async (http, request, key) => {
     const signal = http.binarySignal
     if (request.action === 'create' || request.action === 'update') {
       const draft =
         request.action === 'create'
-          ? await api.createDraft(request.body, key)
+          ? await api.createDraft(request.body, key).catch((err: unknown) => {
+            pending.value = isUncertainMutation(err) ? request : undefined
+            throw err
+          })
           : await api.updateDraft(request.id, request.body)
       signal.throwIfAborted()
+      pending.value = undefined
       saved(draft, request.body.payload!)
       if (request.action === 'update' && request.publish) {
-        await publish.mutateAsync({ action: 'publish', id: draft.id, revision: draft.revision })
+        await publish.mutateAsync({ action: 'publish', id: draft.id, body: { expected_revision: draft.revision } })
         return
       }
       success.value = t('academic.editor.draftSaved')
@@ -224,7 +258,7 @@ export function useReviewDraft(
     let result: Review
     try {
       if (request.action === 'publish')
-        result = await api.publishDraft(request.id, request.revision, key)
+        result = await api.publishDraft(request.id, request.body, key)
       else if (request.action === 'reply') result = await api.reply(request.code, request.body, key)
       else result = await api.create(request.school, request.body, key)
     } catch (err) {
@@ -237,7 +271,7 @@ export function useReviewDraft(
     signal.throwIfAborted()
     pending.value = undefined
     baselineTeachers = teachers.value.slice()
-    baseline.value = JSON.stringify(input())
+    baseline.value = serialize(input())
     submitted(result)
     await api.invalidate(props.kind !== 'reply')
   })
@@ -246,7 +280,7 @@ export function useReviewDraft(
   }
   const error = computed(() => (write.error.value ? errorCode(write.error.value) : ''))
   const expired = computed(() => !!expires.value && Date.parse(expires.value) <= now.value)
-  const locked = computed(() => write.isPending.value || uncertain.value || expired.value)
+  const locked = computed(() => write.isPending.value || uncertain.value || (expired.value && !!withdrawn.value))
   const ratingsMissing = computed(
     () => props.kind === 'course' && ratings.value.some((level) => !level),
   )
@@ -273,7 +307,10 @@ export function useReviewDraft(
   )
 
   watch(term, () => {
-    if (!restoring) teachers.value = []
+    if (restoring) return
+    teachers.value = []
+    enrollmentPrefilled.value = false
+    enrollmentStatus.value = matchesEnrollment.value ? activeContext.value?.enrollment_status ?? 'unknown' : 'unknown'
   })
   useLeaveGuard(
     () =>
@@ -286,13 +323,14 @@ export function useReviewDraft(
   )
 
   function submit(saveDraft: boolean) {
+    if (saveDraft && pending.value?.action === 'create') return retry()
     if (locked.value || (!saveDraft && !canPublish.value)) return
     success.value = ''
     latest.value = undefined
     const payload: Schema['DraftPayload'] = JSON.parse(JSON.stringify(input()))
     const target = { target_kind: kind, target_id: props.targetId }
     const parent_id = props.parentId
-    const id = draftId.value
+    const id = expired.value ? undefined : draftId.value
     if (saveDraft && !id) {
       write.mutate({
         action: 'create',
@@ -304,7 +342,7 @@ export function useReviewDraft(
           payload,
         },
       })
-    } else if (id && (saveDraft || dirty.value || props.draft?.withdrawn)) {
+    } else if (id && (saveDraft || dirty.value || withdrawn.value)) {
       write.mutate({
         action: 'update',
         id,
@@ -312,7 +350,7 @@ export function useReviewDraft(
         body: { expected_revision: revision.value, payload, withdrawn: false },
       })
     } else if (id) {
-      write.mutate({ action: 'publish', id, revision: revision.value })
+      write.mutate({ action: 'publish', id, body: { expected_revision: revision.value } })
     } else if (props.kind === 'reply') {
       write.mutate({
         action: 'reply',
@@ -320,7 +358,7 @@ export function useReviewDraft(
         body: {
           body: payload.body!,
           signed: teacherReply.value ? true : payload.signed,
-          teacher_reply: teacherReply.value || undefined,
+          ...(teacherReply.value ? { teacher_reply: true } : {}),
           parent_id,
         },
       })
@@ -359,16 +397,16 @@ export function useReviewDraft(
     teachers.value = data.payload.teacher_ids?.slice() ?? []
     grade.value = data.payload.grade
     assessmentMethod.value = data.payload.assessment_method ?? ''
-    if (data.payload.enrollment_status) {
-      enrollmentStatus.value = data.payload.enrollment_status
-    }
+    enrollmentStatus.value = data.payload.enrollment_status ?? 'unknown'
+    enrollmentPrefilled.value = false
     signed.value = data.payload.signed ?? false
     ratings.value = levels(data.payload.ratings)
     disclosures.value = data.payload.disclosures
     revision.value = data.revision
+    withdrawn.value = data.withdrawn
     expires.value = data.expires_at
     baselineTeachers = teachers.value.slice()
-    baseline.value = JSON.stringify(input())
+    baseline.value = serialize(input())
     latest.value = undefined
     write.reset()
     await nextTick()
@@ -383,8 +421,9 @@ export function useReviewDraft(
       teachers.value = remoteTeachers.slice()
     }
     baselineTeachers = remoteTeachers?.slice() ?? []
-    baseline.value = JSON.stringify(latest.value.payload)
+    baseline.value = serialize(latest.value.payload)
     revision.value = latest.value.revision
+    withdrawn.value = latest.value.withdrawn
     expires.value = latest.value.expires_at
     latest.value = undefined
     write.reset()
@@ -421,12 +460,13 @@ export function useReviewDraft(
     gradeIncomplete,
     signed,
     teacherReply,
+    activeDisclosures,
     readingGateSlug,
     onReadingConfirmed,
     ratings,
     draftId,
     expires,
-    success,
+    success: computed(() => dirty.value || write.isPending.value ? '' : success.value),
     latest,
     latestError,
     locked,

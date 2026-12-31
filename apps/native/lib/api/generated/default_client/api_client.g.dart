@@ -131,7 +131,7 @@ class _ApiClient extends ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required CommunityModeration body,
+    required CommentModeration body,
   }) async {
     final _extra = <String, dynamic>{};
     _extra.addAll(extra);
@@ -1616,7 +1616,7 @@ class _ApiClient extends ApiClient {
     Options? options,
     required String id,
     required String idempotencyKey,
-    required DecideInputBody body,
+    required ResourceModeration body,
   }) async {
     final _extra = <String, dynamic>{};
     _extra.addAll(extra);
@@ -1881,7 +1881,7 @@ class _ApiClient extends ApiClient {
     CancelToken? cancelToken,
     Options? options,
     required String id,
-    required RoleChange body,
+    required ReplaceRoleInputBody body,
   }) async {
     final _extra = <String, dynamic>{};
     _extra.addAll(extra);
@@ -1919,6 +1919,44 @@ class _ApiClient extends ApiClient {
       rethrow;
     }
     return _value;
+  }
+
+  @override
+  Future<void> deleteRole({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String id,
+    required DeleteRoleInputBody body,
+  }) async {
+    final _extra = <String, dynamic>{};
+    _extra.addAll(extra);
+    final queryParameters = <String, dynamic>{};
+    queryParameters.removeWhere((k, v) => v == null);
+    final _headers = <String, dynamic>{
+      r'Accept': 'application/json',
+      r'Content-Type': 'application/json',
+    };
+    _headers.removeWhere((k, v) => v == null);
+    final _data = <String, dynamic>{};
+    _data.addAll(body.toJson());
+    final _options = _setStreamType<void>(
+      Options(
+            method: 'DELETE',
+            headers: _headers,
+            extra: _extra,
+            contentType: 'application/json',
+          )
+          .compose(
+            _dio.options,
+            '/api/v1/admin/roles/${id}',
+            queryParameters: queryParameters,
+            data: _data,
+            cancelToken: cancelToken,
+          )
+          .copyWith(baseUrl: _combineBaseUrls(_dio.options.baseUrl, baseUrl)),
+    );
+    await _dio.fetch<void>(_options);
   }
 
   @override

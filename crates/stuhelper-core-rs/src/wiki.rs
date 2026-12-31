@@ -1,6 +1,7 @@
 //! Wiki Flat-AST structural validation and semantic block / heading indexing (`SHWK` -> `SHWI` v1).
 
 use alloc::vec::Vec;
+use core::mem::MaybeUninit;
 
 use crate::cancel::ShCancelToken;
 use crate::error::ShErrorCode;
@@ -14,6 +15,17 @@ pub const WIKI_MAX_SPARSE_TABLE_CELLS: usize = 20_000;
 pub const SHWK_MAGIC: [u8; 4] = *b"SHWK";
 pub const SHWI_MAGIC: [u8; 4] = *b"SHWI";
 pub const SHWK_VERSION: u16 = 1;
+
+/// SHWI borrows anchors from SHWK while writing. The two destinations and
+/// the input must be disjoint before either ABI writes through a host pointer.
+pub fn buffers_overlap(input: usize, len: usize, output: usize, cap: usize, length: usize) -> bool {
+    let overlaps =
+        |a: usize, n: usize, b: usize, m: usize| a < b.saturating_add(m) && b < a.saturating_add(n);
+    overlaps(input, len, length, 4)
+        || (cap != 0
+            && output != 0
+            && (overlaps(input, len, output, cap) || overlaps(output, cap, length, 4)))
+}
 
 pub const NODE_DOCUMENT: u8 = 0;
 pub const NODE_HEADING: u8 = 1;
@@ -35,6 +47,7 @@ struct ParsedNode<'a> {
     anchor: &'a [u8],
 }
 
+#[derive(Clone, Copy)]
 pub struct WikiBlockSlice {
     pub root_node_index: u32,
     pub end_node_index: u32,
@@ -43,6 +56,7 @@ pub struct WikiBlockSlice {
     pub flags: u16,
 }
 
+#[derive(Clone, Copy)]
 pub struct WikiHeadingEntry<'a> {
     pub node_index: u32,
     pub block_index: u32,
@@ -82,16 +96,6 @@ fn read_i32_le(buf: &[u8], off: usize) -> Option<i32> {
     read_u32_le(buf, off).map(|v| v as i32)
 }
 
-#[inline]
-fn push_u16_le(out: &mut Vec<u8>, v: u16) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-fn push_u32_le(out: &mut Vec<u8>, v: u32) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
-
 // A bounded WASM instance can still be short of workspace when the host owns
 // a large input/output pair. Never call the aborting allocator on that path.
 fn reserved<T>(count: usize) -> Result<Vec<T>, ShErrorCode> {
@@ -108,11 +112,20 @@ fn filled(count: usize, value: u32) -> Result<Vec<u32>, ShErrorCode> {
     Ok(values)
 }
 
-/// Validates a `SHWK` v1 structural metadata payload and returns block slices and heading indices.
-pub fn validate_and_index_wiki<'a>(
+/// Validated metadata. Anchors borrow the input until the final SHWI write.
+pub struct WikiIndexPlan<'a> {
+    nodes: Vec<ParsedNode<'a>>,
+    max_depth: u16,
+    block_count: usize,
+    heading_count: usize,
+    anchor_bytes: usize,
+}
+
+/// Validate once and count the wire records without allocating an output index.
+pub fn prepare_wiki_index<'a>(
     input: &'a [u8],
     cancel: Option<&ShCancelToken>,
-) -> Result<WikiIndexResult<'a>, ShErrorCode> {
+) -> Result<WikiIndexPlan<'a>, ShErrorCode> {
     if input.len() > WIKI_MAX_INPUT_BYTES {
         return Err(ShErrorCode::LimitExceeded);
     }
@@ -137,9 +150,9 @@ pub fn validate_and_index_wiki<'a>(
     let mut nodes: Vec<ParsedNode<'a>> = reserved(node_count)?;
     let mut ancestors = [0i32; WIKI_MAX_DEPTH as usize + 1];
     let mut depth = 0usize;
-    let mut subtree_end: Vec<u32> = reserved(node_count)?;
     let mut max_depth: u16 = 0;
     let (mut block_count, mut heading_count) = (0, 0);
+    let mut anchor_bytes = 0;
 
     let mut cursor: usize = 12;
     for i in 0..node_count {
@@ -194,8 +207,9 @@ pub fn validate_and_index_wiki<'a>(
         }
         if kind == NODE_HEADING && !anchor.is_empty() {
             heading_count += 1;
+            // Disjoint ranges of the bounded input.
+            anchor_bytes += anchor.len();
         }
-        subtree_end.push(index + 1);
         nodes.push(ParsedNode {
             parent_index,
             kind,
@@ -208,7 +222,7 @@ pub fn validate_and_index_wiki<'a>(
         return Err(ShErrorCode::InvalidStructure);
     }
 
-    // Compute contiguous preorder subtree bounds in reverse order and validate parent-child nesting.
+    // Validate parent-child nesting and count table cells in reverse order.
     let mut child_cell_counts: Vec<u32> = filled(node_count, 0)?;
     let mut row_counts: Vec<u32> = filled(node_count, 0)?;
     let mut max_cols: Vec<u32> = filled(node_count, 0)?;
@@ -218,9 +232,6 @@ pub fn validate_and_index_wiki<'a>(
             return Err(ShErrorCode::Cancelled);
         }
         let p = nodes[i].parent_index as usize;
-        if subtree_end[i] > subtree_end[p] {
-            subtree_end[p] = subtree_end[i];
-        }
         let parent_kind = nodes[p].kind;
         let child_kind = nodes[i].kind;
 
@@ -251,103 +262,177 @@ pub fn validate_and_index_wiki<'a>(
         }
     }
 
-    // Build top-level semantic block slices (direct children of document root 0) and heading map.
-    let mut blocks: Vec<WikiBlockSlice> = reserved(block_count)?;
-    let mut node_to_block: Vec<u32> = filled(node_count, u32::MAX)?;
-
-    for i in 1..node_count {
-        if nodes[i].parent_index == 0 {
-            let block_idx = blocks.len() as u32;
-            let end_idx = subtree_end[i];
-            let clamped_level = if nodes[i].kind == NODE_HEADING {
-                nodes[i].level.clamp(1, 6)
-            } else {
-                nodes[i].level
-            };
-            blocks.push(WikiBlockSlice {
-                root_node_index: i as u32,
-                end_node_index: end_idx,
-                kind: nodes[i].kind,
-                level: clamped_level,
-                flags: 0,
-            });
-            let mut k = i;
-            while k < end_idx as usize {
-                node_to_block[k] = block_idx;
-                k += 1;
-            }
-        }
-    }
-
-    let mut headings: Vec<WikiHeadingEntry<'a>> = reserved(heading_count)?;
-    for i in 1..node_count {
-        if nodes[i].kind == NODE_HEADING && !nodes[i].anchor.is_empty() {
-            headings.push(WikiHeadingEntry {
-                node_index: i as u32,
-                block_index: node_to_block[i],
-                level: nodes[i].level.clamp(1, 6),
-                anchor: nodes[i].anchor,
-            });
-        }
-    }
-
-    Ok(WikiIndexResult {
+    Ok(WikiIndexPlan {
+        nodes,
         max_depth,
+        block_count,
+        heading_count,
+        anchor_bytes,
+    })
+}
+
+impl<'a> WikiIndexPlan<'a> {
+    // Preorder validation guarantees each top-level block ends at the next root.
+    fn blocks(&self) -> impl Iterator<Item = WikiBlockSlice> + '_ {
+        let mut roots = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.parent_index == 0)
+            .peekable();
+        core::iter::from_fn(move || {
+            let (i, node) = roots.next()?;
+            let end = roots.peek().map_or(self.nodes.len(), |(next, _)| *next);
+            Some(WikiBlockSlice {
+                root_node_index: i as u32,
+                end_node_index: end as u32,
+                kind: node.kind,
+                level: if node.kind == NODE_HEADING {
+                    node.level.clamp(1, 6)
+                } else {
+                    node.level
+                },
+                flags: 0,
+            })
+        })
+    }
+
+    fn headings(&self) -> impl Iterator<Item = WikiHeadingEntry<'a>> + '_ {
+        let mut blocks_seen = 0;
+        self.nodes.iter().enumerate().filter_map(move |(i, node)| {
+            if node.parent_index == 0 {
+                blocks_seen += 1;
+            }
+            if node.kind == NODE_HEADING && !node.anchor.is_empty() {
+                Some(WikiHeadingEntry {
+                    node_index: i as u32,
+                    block_index: blocks_seen - 1,
+                    level: node.level.clamp(1, 6),
+                    anchor: node.anchor,
+                })
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn encoded_len(&self) -> Result<usize, ShErrorCode> {
+        encoded_len(self.block_count, self.heading_count, self.anchor_bytes)
+    }
+
+    /// Write directly into caller-owned storage. A short buffer is left untouched.
+    pub fn write_into(&self, out: &mut [MaybeUninit<u8>]) -> Result<(), ShErrorCode> {
+        let required = self.encoded_len()?;
+        if out.len() < required {
+            return Err(ShErrorCode::BufferTooSmall);
+        }
+        let mut cursor = 0;
+        write_index(
+            |bytes| {
+                let end = cursor + bytes.len();
+                out[cursor..end].write_copy_of_slice(bytes);
+                cursor = end;
+            },
+            self.max_depth,
+            self.block_count,
+            self.heading_count,
+            self.blocks(),
+            self.headings(),
+        );
+        debug_assert_eq!(cursor, required);
+        Ok(())
+    }
+}
+
+/// Materialize an owned index for Rust callers that need random access.
+pub fn validate_and_index_wiki<'a>(
+    input: &'a [u8],
+    cancel: Option<&ShCancelToken>,
+) -> Result<WikiIndexResult<'a>, ShErrorCode> {
+    let plan = prepare_wiki_index(input, cancel)?;
+    let mut blocks = reserved(plan.block_count)?;
+    let mut headings = reserved(plan.heading_count)?;
+    blocks.extend(plan.blocks());
+    headings.extend(plan.headings());
+    Ok(WikiIndexResult {
+        max_depth: plan.max_depth,
         blocks,
         headings,
     })
 }
 
+fn encoded_len(blocks: usize, headings: usize, anchor_bytes: usize) -> Result<usize, ShErrorCode> {
+    blocks
+        .checked_add(headings)
+        .and_then(|n| n.checked_mul(12))
+        .and_then(|n| n.checked_add(16))
+        .and_then(|n| n.checked_add(anchor_bytes))
+        .filter(|&n| n <= WIKI_MAX_OUTPUT_BYTES)
+        .ok_or(ShErrorCode::LimitExceeded)
+}
+
+fn write_index<'a>(
+    mut put: impl FnMut(&[u8]),
+    max_depth: u16,
+    block_count: usize,
+    heading_count: usize,
+    blocks: impl Iterator<Item = WikiBlockSlice>,
+    headings: impl Iterator<Item = WikiHeadingEntry<'a>>,
+) {
+    put(&SHWI_MAGIC);
+    put(&SHWK_VERSION.to_le_bytes());
+    put(&max_depth.to_le_bytes());
+    put(&(block_count as u32).to_le_bytes());
+    put(&(heading_count as u32).to_le_bytes());
+    for b in blocks {
+        put(&b.root_node_index.to_le_bytes());
+        put(&b.end_node_index.to_le_bytes());
+        put(&[b.kind, b.level]);
+        put(&b.flags.to_le_bytes());
+    }
+    for h in headings {
+        put(&h.node_index.to_le_bytes());
+        put(&h.block_index.to_le_bytes());
+        put(&[h.level, 0]);
+        put(&(h.anchor.len() as u16).to_le_bytes());
+        put(h.anchor);
+    }
+}
+
 pub fn encode_wiki_index(result: &WikiIndexResult<'_>) -> Result<Vec<u8>, ShErrorCode> {
-    let mut total = 16usize
-        .checked_add(
-            result
-                .blocks
-                .len()
-                .checked_mul(12)
-                .ok_or(ShErrorCode::LimitExceeded)?,
-        )
-        .ok_or(ShErrorCode::LimitExceeded)?;
+    let mut anchor_bytes = 0usize;
     for h in &result.headings {
-        total = total
-            .checked_add(12)
-            .and_then(|v| v.checked_add(h.anchor.len()))
+        if h.anchor.len() > u16::MAX as usize {
+            return Err(ShErrorCode::LimitExceeded);
+        }
+        anchor_bytes = anchor_bytes
+            .checked_add(h.anchor.len())
             .ok_or(ShErrorCode::LimitExceeded)?;
     }
-    if total > WIKI_MAX_OUTPUT_BYTES {
-        return Err(ShErrorCode::LimitExceeded);
-    }
-
+    let total = encoded_len(result.blocks.len(), result.headings.len(), anchor_bytes)?;
     let mut out = reserved(total)?;
-    out.extend_from_slice(&SHWI_MAGIC);
-    push_u16_le(&mut out, SHWK_VERSION);
-    push_u16_le(&mut out, result.max_depth);
-    push_u32_le(&mut out, result.blocks.len() as u32);
-    push_u32_le(&mut out, result.headings.len() as u32);
-
-    for b in &result.blocks {
-        push_u32_le(&mut out, b.root_node_index);
-        push_u32_le(&mut out, b.end_node_index);
-        out.push(b.kind);
-        out.push(b.level);
-        push_u16_le(&mut out, b.flags);
-    }
-
-    for h in &result.headings {
-        push_u32_le(&mut out, h.node_index);
-        push_u32_le(&mut out, h.block_index);
-        out.push(h.level);
-        out.push(0u8);
-        push_u16_le(&mut out, h.anchor.len() as u16);
-        out.extend_from_slice(h.anchor);
-    }
-
+    write_index(
+        |bytes| out.extend_from_slice(bytes),
+        result.max_depth,
+        result.blocks.len(),
+        result.headings.len(),
+        result.blocks.iter().copied(),
+        result.headings.iter().copied(),
+    );
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn push_u16_le(out: &mut Vec<u8>, v: u16) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn push_u32_le(out: &mut Vec<u8>, v: u32) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
 
     fn encode_nodes(nodes: &[(u32, i32, u8, u8, &[u8])]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -388,6 +473,30 @@ mod tests {
 
         let encoded = encode_wiki_index(&res).expect("encode");
         assert_eq!(&encoded[0..4], &SHWI_MAGIC);
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_unrepresentable_output_before_writing() {
+        let input = encode_nodes(&[
+            (0, -1, NODE_DOCUMENT, 0, b""),
+            (1, 0, NODE_HEADING, 1, b"\xed\xa0\x80"),
+        ]);
+        assert_eq!(
+            prepare_wiki_index(&input, None).err(),
+            Some(ShErrorCode::InvalidStructure)
+        );
+
+        // The extra SHWI heading records can push a legal SHWK past the output budget.
+        let anchor = alloc::vec![b'a'; 65_515];
+        let mut nodes = alloc::vec![(0, -1, NODE_DOCUMENT, 0, b"".as_slice())];
+        for i in 1..=64 {
+            nodes.push((i, 0, NODE_HEADING, 1, &anchor));
+        }
+        let input = encode_nodes(&nodes);
+        assert!(input.len() < WIKI_MAX_INPUT_BYTES);
+        let plan = prepare_wiki_index(&input, None).unwrap();
+        assert_eq!(plan.encoded_len(), Err(ShErrorCode::LimitExceeded));
+        assert_eq!(plan.write_into(&mut []), Err(ShErrorCode::LimitExceeded));
     }
 
     #[test]

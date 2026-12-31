@@ -81,7 +81,7 @@ function transitions(status: Schema['DeletionNotice']['acknowledgement']): Ack['
         <ErrorNotice
           v-if="acknowledge.error.value && acknowledge.variables.value?.notice_id === item.id"
           :code="errorCode(acknowledge.error.value)"
-          @retry="notices.refetch()"
+          @retry="acknowledge.variables.value && !acknowledge.isPending.value && acknowledge.mutate(acknowledge.variables.value)"
         />
       </article>
       <button v-if="notices.hasNextPage.value" class="btn" :disabled="notices.isFetching.value" @click="notices.fetchNextPage()">

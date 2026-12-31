@@ -3,6 +3,7 @@ package feedback
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -206,6 +207,9 @@ func (e *Extension) ingestEmail(ctx context.Context, a *app.API, in app.Feedback
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		if in.DedupeKey != "" {
+			if err := q.LockReplayKey(ctx, "feedback.ingest:"+in.DedupeKey); err != nil {
+				return err
+			}
 			if existing, err := q.GetFeedbackTicketByDedupeKey(ctx, in.DedupeKey); err == nil {
 				ticketID = existing
 				return nil
@@ -244,19 +248,27 @@ func (e *Extension) ingestEmail(ctx context.Context, a *app.API, in app.Feedback
 		if err != nil {
 			return err
 		}
+		attachmentIDs := make([]string, 0, len(in.Attachments))
 		for _, att := range in.Attachments {
 			status := "stored"
 			if att.Rejected {
 				status = "rejected"
 			}
-			if _, err := q.InsertFeedbackAttachment(ctx, sqlc.InsertFeedbackAttachmentParams{
+			attachment, err := q.InsertFeedbackAttachment(ctx, sqlc.InsertFeedbackAttachmentParams{
 				TicketID:  id,
 				MessageID: msg.ID,
 				Filename:  att.Filename,
 				MimeType:  att.MimeType,
 				SizeBytes: int64(len(att.Content)),
 				Status:    status,
-			}); err != nil {
+			})
+			if err != nil {
+				return err
+			}
+			attachmentIDs = append(attachmentIDs, attachment.ID)
+		}
+		if in.PersistInTx != nil {
+			if err := in.PersistInTx(ctx, tx, id, msg.ID, attachmentIDs); err != nil {
 				return err
 			}
 		}
@@ -264,7 +276,10 @@ func (e *Extension) ingestEmail(ctx context.Context, a *app.API, in app.Feedback
 		created = true
 		return nil
 	})
-	return ticketID, created, err
+	if err != nil {
+		return "", false, err
+	}
+	return ticketID, created, nil
 }
 
 func (e *Extension) Register(a *app.API) {
@@ -277,7 +292,7 @@ func (e *Extension) Register(a *app.API) {
 
 	// --- Member Routes ---
 	app.Register(a, op("POST", "/api/v1/feedback/tickets", "createFeedbackTicket"), memberWrite, func(ctx context.Context, in *struct {
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Category      string   `json:"category" enum:"general,bug,suggestion,appeal,abuse,other"`
 			Subject       string   `json:"subject" minLength:"1" maxLength:"200"`
@@ -379,24 +394,23 @@ func (e *Extension) Register(a *app.API) {
 	})
 
 	app.Register(a, op("GET", "/api/v1/me/feedback/tickets/{id}", "getMyFeedbackTicket"), memberRead, func(ctx context.Context, in *app.ResourceID) (*out[MemberFeedbackDetail], error) {
-		uid := app.Current(ctx).ID
-		t, err := a.Queries().GetMyFeedbackTicket(ctx, sqlc.GetMyFeedbackTicketParams{ID: in.ID, Uid: uid})
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		msgs, err := loadMessagesWithAttachments(ctx, a.Queries(), t.ID)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		return reply(MemberFeedbackDetail{
-			MemberFeedbackTicket: toMemberTicket(t),
-			Messages:             msgs,
-		}, nil)
+		var detail MemberFeedbackDetail
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			t, err := q.GetMyFeedbackTicket(ctx, sqlc.GetMyFeedbackTicketParams{ID: in.ID, Uid: app.Current(ctx).ID})
+			if err != nil {
+				return err
+			}
+			detail.MemberFeedbackTicket = toMemberTicket(t)
+			detail.Messages, err = loadMessagesWithAttachments(ctx, q, t.ID)
+			return err
+		})
+		return reply(detail, err)
 	})
 
 	app.Register(a, op("POST", "/api/v1/me/feedback/tickets/{id}/messages", "appendMyFeedbackMessage"), memberWrite, func(ctx context.Context, in *struct {
 		app.ResourceID
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Body          string   `json:"body" minLength:"1" maxLength:"20000"`
 			MediaAssetIDs []string `json:"media_asset_ids,omitempty" maxItems:"5" uniqueItems:"true"`
@@ -438,8 +452,21 @@ func (e *Extension) Register(a *app.API) {
 			if err := bindAttachmentsTx(ctx, tx, uid, ticket.ID, msg.ID, in.Body.MediaAssetIDs); err != nil {
 				return FeedbackMessage{}, err
 			}
-			if err := q.TouchFeedbackTicket(ctx, ticket.ID); err != nil {
+			// A reporter's follow-up changes activity, not staff acceptance.
+			if err := q.TouchMemberFeedbackTicket(ctx, ticket.ID); err != nil {
 				return FeedbackMessage{}, err
+			}
+			attachments := []FeedbackAttachment{}
+			if len(in.Body.MediaAssetIDs) > 0 {
+				rows, err := q.ListFeedbackAttachments(ctx, ticket.ID)
+				if err != nil {
+					return FeedbackMessage{}, err
+				}
+				for _, a := range rows {
+					if a.MessageID == msg.ID {
+						attachments = append(attachments, FeedbackAttachment{ID: a.ID, MessageID: a.MessageID, Filename: a.Filename, MimeType: a.MimeType, SizeBytes: a.SizeBytes, Status: a.Status, CreatedAt: a.CreatedAt.Time})
+					}
+				}
 			}
 			return FeedbackMessage{
 				ID:            msg.ID,
@@ -447,7 +474,7 @@ func (e *Extension) Register(a *app.API) {
 				AuthorName:    app.Current(ctx).DisplayName,
 				Body:          msg.Body,
 				DeliveryState: msg.DeliveryState,
-				Attachments:   []FeedbackAttachment{},
+				Attachments:   attachments,
 				CreatedAt:     msg.CreatedAt.Time,
 			}, nil
 		}))
@@ -457,7 +484,7 @@ func (e *Extension) Register(a *app.API) {
 	const adminBase = "/api/v1/admin/feedback/tickets"
 
 	app.Register(a, op("GET", adminBase, "listAdminFeedbackTickets"), adminRead, func(ctx context.Context, in *struct {
-		State      string `query:"state" enum:"new,processing,resolved,spam"`
+		State      string `query:"state" enum:"new,processing,resolved,spam,open"`
 		Source     string `query:"source" enum:"web,email"`
 		AssigneeID string `query:"assignee_id" format:"uuid"`
 		Suspicious bool   `query:"suspicious"`
@@ -529,16 +556,18 @@ func (e *Extension) Register(a *app.API) {
 	})
 
 	app.Register(a, op("GET", adminBase+"/{id}", "getAdminFeedbackTicket"), adminRead, func(ctx context.Context, in *app.ResourceID) (*out[AdminFeedbackDetail], error) {
-		r, err := a.Queries().GetAdminFeedbackTicket(ctx, in.ID)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		msgs, err := loadMessagesWithAttachments(ctx, a.Queries(), r.ID)
-		if err != nil {
-			return nil, app.ResourceError(err)
-		}
-		item := toAdminTicket(r)
-		return reply(AdminFeedbackDetail{AdminFeedbackTicket: item, Messages: msgs}, nil)
+		var detail AdminFeedbackDetail
+		err := pgx.BeginTxFunc(ctx, a.Pool(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			t, err := q.GetAdminFeedbackTicket(ctx, in.ID)
+			if err != nil {
+				return err
+			}
+			detail.AdminFeedbackTicket = toAdminTicket(t)
+			detail.Messages, err = loadMessagesWithAttachments(ctx, q, t.ID)
+			return err
+		})
+		return reply(detail, err)
 	})
 
 	attOp := huma.Operation{
@@ -670,7 +699,7 @@ func (e *Extension) Register(a *app.API) {
 
 	app.Register(a, op("POST", adminBase+"/{id}/replies", "replyAdminFeedbackTicket"), adminManage, func(ctx context.Context, in *struct {
 		app.ResourceID
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Body             string `json:"body" minLength:"1" maxLength:"20000"`
 			ReplyToMessageID string `json:"reply_to_message_id,omitempty" format:"uuid"`
@@ -691,51 +720,62 @@ func (e *Extension) Register(a *app.API) {
 		var msg FeedbackMessage
 		var outbound *app.FeedbackMailOutbound
 
-		// Phase 1: commit ticket state + outbound message ('delivered' for web, 'sending' for email) BEFORE invoking mail hook.
-		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-			q := sqlc.New(tx)
-			ticket, err := q.LockFeedbackTicket(ctx, in.ID)
-			if err != nil {
-				return err
-			}
-			if _, err := app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason); err != nil {
-				return err
-			}
-			// Idempotency guard: if this Idempotency-Key was already recorded for this ticket
-			// (including 'sending' or 'unknown'), return it WITHOUT invoking FeedbackMailHook again!
-			if existing, gerr := q.GetFeedbackMessageByIdempotencyKey(ctx, sqlc.GetFeedbackMessageByIdempotencyKeyParams{
-				TicketID:       ticket.ID,
-				IdempotencyKey: in.Key,
-			}); gerr == nil {
-				msg = FeedbackMessage{
-					ID:            existing.ID,
-					Direction:     existing.Direction,
-					AuthorName:    actorName,
-					Body:          existing.Body,
-					DeliveryState: existing.DeliveryState,
-					Attachments:   []FeedbackAttachment{},
-					CreatedAt:     existing.CreatedAt.Time,
-				}
-				return nil
-			} else if !errors.Is(gerr, pgx.ErrNoRows) {
-				return gerr
-			}
-
-			if ticket.State == "spam" {
-				return app.Conflict()
-			}
-			replyTo := ticket.ExternalMessageID
-			if in.Body.ReplyToMessageID != "" {
-				if ticket.Source != "email" {
-					return app.Invalid()
-				}
-				replyTo, err = q.FeedbackInboundMessage(ctx, sqlc.FeedbackInboundMessageParams{Ticket: ticket.ID, Message: in.Body.ReplyToMessageID})
+		var ticket sqlc.LockFeedbackTicketRow
+		request := struct{ Ticket, Actor, Body, ReplyTo, Reason string }{
+			strings.ToLower(in.ID), actorID, body, strings.ToLower(in.Body.ReplyToMessageID), reason,
+		}
+		opts := app.ReplayOptions{
+			Pool: a.Pool(), Scope: "feedback.reply:" + request.Ticket, Key: in.Key, Request: request,
+			Authorize: func(tx pgx.Tx) error {
+				var err error
+				ticket, err = sqlc.New(tx).LockFeedbackTicket(ctx, in.ID)
 				if err != nil {
 					return err
 				}
+				_, err = app.AuthorizeInTx(ctx, tx, managePermission, app.GlobalScope, reason)
+				return err
+			},
+			AuthorizeReplay: func(tx pgx.Tx, cached []byte) error {
+				// Only the ID is cached. Delivery may have finished since the
+				// first commit, and the mail transport must run at most once.
+				var id string
+				if err := json.Unmarshal(cached, &id); err != nil {
+					return err
+				}
+				existing, err := sqlc.New(tx).GetFeedbackMessageByIdempotencyKey(ctx, sqlc.GetFeedbackMessageByIdempotencyKeyParams{
+					TicketID: ticket.ID, IdempotencyKey: in.Key,
+				})
+				if err != nil {
+					return err
+				}
+				if existing.ID != id || existing.AuthorID != actorID {
+					return app.Conflict()
+				}
+				msg = FeedbackMessage{ID: existing.ID, Direction: existing.Direction, AuthorName: actorName, Body: existing.Body,
+					DeliveryState: existing.DeliveryState, Attachments: []FeedbackAttachment{}, CreatedAt: existing.CreatedAt.Time}
+				return nil
+			},
+		}
+		// The permanent unique message key also prevents a second delivery
+		// once the shorter-lived replay entry has expired.
+		_, err := app.RunAuthorized(ctx, opts, func(tx pgx.Tx) (string, error) {
+			q := sqlc.New(tx)
+			if ticket.State == "spam" {
+				return "", app.Conflict()
+			}
+			replyTo := ticket.ExternalMessageID
+			var err error
+			if in.Body.ReplyToMessageID != "" {
+				if ticket.Source != "email" {
+					return "", app.Invalid()
+				}
+				replyTo, err = q.FeedbackInboundMessage(ctx, sqlc.FeedbackInboundMessageParams{Ticket: ticket.ID, Message: in.Body.ReplyToMessageID})
+				if err != nil {
+					return "", err
+				}
 			}
 			if ticket.Source == "email" && !a.HasFeedbackMailHook() {
-				return app.ServerError(ctx, 503, "feedbackMail", errors.New("feedback mail transport not configured"))
+				return "", app.ServerError(ctx, 503, "feedbackMail", errors.New("feedback mail transport not configured"))
 			}
 
 			initialState := "delivered"
@@ -751,10 +791,10 @@ func (e *Extension) Register(a *app.API) {
 				IdempotencyKey: in.Key,
 			})
 			if err != nil {
-				return err
+				return "", err
 			}
 			if err := q.TouchFeedbackTicket(ctx, ticket.ID); err != nil {
-				return err
+				return "", err
 			}
 			if err := app.InsertAudit(ctx, tx, actorID, app.AuditEvent{
 				Action: "feedback.ticket.reply",
@@ -764,7 +804,7 @@ func (e *Extension) Register(a *app.API) {
 				Reason: reason,
 				After:  map[string]any{"message_id": inserted.ID, "source": ticket.Source, "delivery_state": initialState},
 			}); err != nil {
-				return err
+				return "", err
 			}
 			if ticket.Source == "web" && ticket.ReporterID != "" {
 				if err := a.NotifyTx(ctx, tx, app.NotificationEvent{
@@ -776,7 +816,7 @@ func (e *Extension) Register(a *app.API) {
 					TitleKey:     "feedback.replied",
 					DedupKey:     "feedback:reply:" + inserted.ID,
 				}); err != nil {
-					return err
+					return "", err
 				}
 			}
 			msg = FeedbackMessage{
@@ -797,7 +837,7 @@ func (e *Extension) Register(a *app.API) {
 					Body:      body,
 				}
 			}
-			return nil
+			return inserted.ID, nil
 		})
 		if err != nil {
 			return nil, app.ResourceError(err)
@@ -817,6 +857,17 @@ func (e *Extension) Register(a *app.API) {
 			}
 			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
+			if a.FeedbackMailPersistsDeliveryState() {
+				saved, err := a.Queries().GetFeedbackMessageByIdempotencyKey(saveCtx, sqlc.GetFeedbackMessageByIdempotencyKeyParams{TicketID: ticket.ID, IdempotencyKey: in.Key})
+				if err != nil {
+					return nil, app.ServerError(ctx, 500, "feedbackMailState", err)
+				}
+				msg.DeliveryState = saved.DeliveryState
+				if msg.DeliveryState == "sending" && sendErr != nil {
+					return nil, app.TransientError(ctx, "feedbackMailState", sendErr)
+				}
+				return reply(msg, nil)
+			}
 			if err := a.Queries().UpdateFeedbackMessageDelivery(saveCtx, sqlc.UpdateFeedbackMessageDeliveryParams{
 				ID:            outbound.MessageID,
 				DeliveryState: state,
@@ -895,6 +946,11 @@ type pruneFeedbackWorker struct {
 }
 
 func (w *pruneFeedbackWorker) Work(ctx context.Context, _ *river.Job[pruneFeedbackArgs]) error {
+	// A crashed sender cannot establish whether a provider accepted mail.
+	// Never automatically resend these replies.
+	if err := sqlc.New(w.pool).RecoverInterruptedFeedbackDeliveries(ctx); err != nil {
+		return err
+	}
 	for {
 		var count int
 		err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
@@ -904,10 +960,8 @@ func (w *pruneFeedbackWorker) Work(ctx context.Context, _ *river.Job[pruneFeedba
 				return err
 			}
 			count = len(ids)
-			for _, id := range ids {
-				if err := q.DeleteFeedbackTicket(ctx, id); err != nil {
-					return err
-				}
+			if err := q.DeleteExpiredFeedbackTickets(ctx, ids); err != nil {
+				return err
 			}
 			return attachment.Release(ctx, tx, "", "feedback", ids...)
 		})

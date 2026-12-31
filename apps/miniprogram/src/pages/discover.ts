@@ -252,6 +252,7 @@ Page(
         more() {
           if (v.form.explore && cursor) return square(true)
         },
+        retryCover: photos.retry,
         async like({ id }) {
           if (!available('posts') || session.principal?.closure_effective_at) return
           const post = posts.find((row) => row.id === id && row.state === 'published' && !row.unavailable_reason)
@@ -269,6 +270,6 @@ Page(
         },
       }
     },
-    { initial, publicModel },
+    { initial, publicModel, diffItems: true },
   ),
 )

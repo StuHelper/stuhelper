@@ -135,6 +135,31 @@ Future<void> waitPreview(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'E10-001 E10-021 Wiki retains local edits during picker pause and confirms toolbar leave',
+    (t) async {
+      await large(t);
+      final picker = _Picker()..waiting = Completer<PickedFile?>();
+      final api = CollaborationApi();
+      await _mountWithPicker(t, api, picker);
+      final c = t.element(field('wiki.markdown'));
+      final s = c.session;
+      await t.enterText(field('wiki.markdown'), 'Draft in progress');
+      await t.pump();
+      await t.tap(find.byTooltip(tr('wiki.image')));
+      await t.pump();
+      s.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pump();
+      picker.waiting!.complete(null);
+      s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.text('Draft in progress'), findsOneWidget);
+      await t.tap(find.byTooltip(tr('common.goHome')));
+      await t.pumpAndSettle();
+      expect(find.text(tr('common.leaveUnsaved')), findsOneWidget);
+    },
+  );
+
   test('wiki collaboration routes preserve the owning school and require membership and capability', () {
     final s = controller(Transport((_) => privateReply(null)));
     for (final name in ['wikiEditor', 'wikiHistory', 'wikiWorkspace']) {
@@ -724,7 +749,8 @@ void main() {
       });
       api.overrides[photo] = () => binary();
       await api.mount(tester, '/wikiWorkspace?school=east');
-      await tap(tester, find.text(code));
+      expect(find.textContaining(code), findsOneWidget);
+      await tap(tester, find.text('Proposal'));
       expect(api.at(submission), hasLength(1));
       expect(find.text(tr('resources.withdraw')), findsNothing);
       await tap(tester, find.textContaining('WK-1'));
@@ -857,10 +883,12 @@ void main() {
 }
 
 class _Picker implements FilePickerPort {
+  Completer<PickedFile?>? waiting;
   String name = 'a[1].png';
   @override
   Future<PickedFile?> pick({bool image = false}) async {
     expect(image, true);
+    if (waiting != null) return waiting!.future;
     return (name: name, size: bytes.length, bytes: Stream.value(bytes));
   }
 }

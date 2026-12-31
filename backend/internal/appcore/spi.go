@@ -56,6 +56,11 @@ const (
 	ScopeResource
 )
 
+type EligibilityBypass struct {
+	Module      string
+	Permissions []string
+}
+
 type RoutePolicy struct {
 	Permission    string
 	Scope         ScopeMode
@@ -66,6 +71,10 @@ type RoutePolicy struct {
 	AllowNoOrigin bool
 	// Member routes resolve school from {school}, or require EligibilitySchoolResolver.
 	EligibilityAction EligibilityAction
+	// EligibilityBypass allows callers whose active admin grants cover the route's
+	// school (and optional Module) with any listed permission to bypass student-side
+	// EligibilityAction checks when Admin views reuse a Member read route.
+	EligibilityBypass *EligibilityBypass
 	// AlternativePermissions only admit additional callers to a resource-scoped
 	// admin GET. The handler must recheck the matching grant for each resource.
 	AlternativePermissions []string
@@ -135,11 +144,8 @@ type FileTransferInput struct {
 	FileName        string
 	MimeType        string
 	Size            int64
-	Inline          bool
 	InPackage       bool
-	// PDFPage is one-based for a rasterized PDF preview and zero for a full file.
-	PDFPage   int
-	Principal Principal
+	Principal       Principal
 	// CancelTransfer interrupts the caller's transfer context, including a pending open.
 	CancelTransfer context.CancelFunc
 }
@@ -154,18 +160,13 @@ type FileTransferOutcome struct {
 type FileTransferResult struct {
 	// Empty preserves the authorized purpose. Hooks may only restrict delivery.
 	DeliveryPurpose DeliveryPurpose
-	// Only PDF page previews may omit Body to retain the current source and size.
-	Body io.ReadSeekCloser
-	Size int64
-	// TransformPage runs on the rendered PNG in hook order, before the final
-	// access check. Return the input or a new PNG. An error prevents delivery.
-	TransformPage func(ctx context.Context, png []byte) ([]byte, error)
-	OnFinish      func(context.Context, FileTransferOutcome)
+	Body            io.ReadSeekCloser
+	Size            int64
+	OnFinish        func(context.Context, FileTransferOutcome)
 }
 
-// FileTransferHook optionally transforms a member file stream before delivery
-// (for example, stamping downloads or previews). Admin moderation previews
-// bypass this hook so reviewers always inspect the unmodified upload.
+// FileTransferHook optionally transforms a member download or ZIP entry.
+// Moderators always preview the unmodified upload.
 type FileTransferHook interface {
 	TransformFile(ctx context.Context, in FileTransferInput, open func() (io.ReadCloser, error)) (*FileTransferResult, bool, error)
 }
@@ -359,6 +360,9 @@ type FeedbackEmailInbound struct {
 	Body              string
 	ReceivedAt        time.Time
 	Attachments       []FeedbackEmailAttachment
+	// PersistInTx runs only for a new ticket. Attachment IDs follow the
+	// original order, including rejected entries. An error rolls back intake.
+	PersistInTx func(ctx context.Context, tx pgx.Tx, ticketID, messageID string, attachmentIDs []string) error
 }
 
 // FeedbackMailHook sends outbound email replies for email-sourced feedback tickets.
@@ -456,6 +460,10 @@ type UnverifiedRelatedPage struct {
 }
 
 type ContentLifecycleEvent struct {
+	PreviousLinkedKind  string
+	PreviousLinkedID    string
+	LinkedKind          string
+	LinkedID            string
 	Module              string
 	Action              string
 	SchoolID            string
@@ -633,6 +641,7 @@ type AcademicEnrollmentSyncer interface {
 }
 
 type SyncUserEnrollmentsStats struct {
+	Superseded  bool
 	Upserted    int
 	Deactivated int
 }

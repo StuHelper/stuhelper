@@ -300,3 +300,42 @@ it('limits governance by campus and section in both tree and search, retaining d
   await vi.waitFor(() => expect(host.textContent).toContain('north hit'))
   expect(host.textContent).not.toContain('south hit')
 })
+
+it('E04-033 keeps pagination available when the first search page is entirely outside scope', async () => {
+  const cursors: (string | null)[] = []
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const url = new URL(req.url)
+    if (!url.pathname.endsWith('/search')) return Response.json({ pages: [], sections: [] })
+    const cursor = url.searchParams.get('cursor')
+    cursors.push(cursor)
+    return Response.json(cursor ? { items: [hit] } : {
+      items: [{ ...hit, id: 'other', section_id: boards[1].group_id.slice(5) }], next_cursor: 'next',
+    })
+  })
+  const host = await mountManage('*')
+  await fill(host, 'q', 'article')
+  const more = () => [...host.querySelectorAll('button')].find(b => b.textContent === messages['zh-CN']['page.common.loadMore'])
+  await vi.waitFor(() => expect(more()).toBeTruthy())
+  expect(host.textContent).not.toContain(hit.title)
+  more()!.click()
+  await vi.waitFor(() => expect(host.textContent).toContain(hit.title))
+  expect(cursors).toEqual([null, 'next'])
+})
+
+it('G02-006 uses moderation section labels for patrol when the reader tree is unavailable', async () => {
+  const paths: string[] = []
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const path = new URL(req.url).pathname
+    paths.push(path)
+    if (path.endsWith('/tree')) return Response.json({ code: 'internal' }, { status: 500 })
+    if (path.endsWith('/schools')) return Response.json([])
+    if (path.endsWith('/moderation/sections')) return Response.json({ items: [
+      { id: hit.section_id, names: { 'zh-CN': 'Test section' }, slug: 'test' },
+    ] })
+    return Response.json({ items: [], sections: [] })
+  })
+  const host = await mountManage('*')
+  host.querySelectorAll<HTMLElement>('[role=tab]')[1].click()
+  await vi.waitFor(() => expect(paths).toContain('/api/v1/admin/schools/east/wiki/moderation/sections'))
+  await vi.waitFor(() => expect([...host.querySelectorAll('option')].some(o => o.textContent === hit.section_id)).toBe(true))
+})

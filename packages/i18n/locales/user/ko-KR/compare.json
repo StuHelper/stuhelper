@@ -1,16 +1,16 @@
 {
   "compare.title": "비교",
-  "compare.description": "최대 4개의 과목 또는 교수를 5가지 항목으로 나란히 비교합니다.",
-  "compare.mobileDescription": "강의를 최대 4개까지 선택해 5개 항목의 평가 등급과 평가 수를 비교하세요.",
+  "compare.description": "강의 4개 또는 교원 4명까지 다섯 항목의 점수와 평가 수를 비교하세요.",
+  "compare.mobileDescription": "강의 4개까지 점수와 평가 수를 비교하세요.",
   "compare.add": "비교에 추가",
   "compare.added": "비교 담김",
   "compare.open": "비교 보기",
   "compare.clear": "전체 비우기",
   "compare.empty": "아직 비교할 항목을 선택하지 않았습니다",
-  "compare.radarTitle": "5개 항목 레이더 차트",
-  "compare.tableTitle": "항목별 평균 비교",
+  "compare.radarTitle": "다섯 항목 점수 비교",
+  "compare.tableTitle": "항목별 평균",
   "compare.dimension": "항목",
-  "compare.sampleCount": "리뷰 수",
+  "compare.sampleCount": "평가 수",
   "compare.recentCourses": "최근 본 과목",
   "compare.clearRecent": "최근 본 강의 기록 지우기",
   "compare.clearRecentConfirm": "모든 학교의 강의 조회 기록을 지우시겠습니까?",
@@ -19,5 +19,6 @@
   "compare.emptyHint": "위에서 검색해 추가하거나 강의 또는 교수 페이지에서 ‘비교에 추가’를 선택하세요.",
   "compare.mobileEmpty": "강의를 검색해 비교 목록에 추가하세요. 강의 상세 페이지에서도 추가할 수 있습니다.",
   "compare.browseCourses": "강의 둘러보기",
-  "compare.browseTeachers": "교수 찾아보기"
+  "compare.browseTeachers": "교수 찾아보기",
+  "compare.full": "4개 항목을 모두 선택했습니다. 먼저 하나를 제거하세요."
 }

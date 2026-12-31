@@ -1,40 +1,44 @@
-# 移动端渲染引擎与小程序迁移规范
+# Flutter 渲染与微信页面试点
 
-本文规范公开核心在 Flutter 三端 Impeller 渲染策略、脱敏帧时间观测，以及微信小程序向 `glass-easel` 与逐页 Skyline 迁移的技术基线与兼容约束。
+## 1. 按平台确认渲染后端
 
-## 1. Flutter 三端渲染引擎策略
+用签名制品的原生日志或引擎诊断确认实际后端。无法确认时填 `unknown`，不能根据机型、API 等级或模拟器结果推断。
 
-### 平台渲染现状与策略
+| 平台 | 项目配置与验收重点 |
+|---|---|
+| iOS | 工程设置（`apps/native/ios/Runner.xcodeproj/project.pbxproj`）中查 `IPHONEOS_DEPLOYMENT_TARGET`，目标为 15.0。`Info.plist` 启用 `CADisableMinimumFrameDurationOnPhone`。使用 Impeller/Metal，重点测首帧、大图与 PDF 纹理、平台视图、后台切换和高刷新率 |
+| Android | 使用锁定 Flutter 的默认 minSdk（24），保留硬件加速和引擎默认选择。分别记录 Vulkan、OpenGLES 和回退表现。禁止全局关闭 Impeller 或在 Dart 中维护 GPU 黑名单，问题设备使用独立诊断包 |
+| OpenHarmony NEXT | 按[鸿蒙构建步骤](../../apps/native/docs/openharmony.md)分别安装 Impeller/Vulkan 候选包与 Skia/OpenGLES 诊断包。验证两种后端，视觉效果兼容 OpenGLES 安全子集 |
 
-| 平台 | 锁定基线 | 引擎行为与核查事实 | 架构规则与实施状态 |
-| --- | --- | --- | --- |
-| **iOS** | Flutter `3.50.4`，iOS 最低部署版本 `15.0`（`project.pbxproj:363`），`Info.plist` 已开启 `CADisableMinimumFrameDurationOnPhone` | 强制使用 **Impeller/Metal**，官方已无受支持的 Skia 切换路径 | 固定采用 Impeller/Metal（现状 `current`）；不设计 Skia 应急开关；重点优化首帧 GPU 资源创建、大图与 PDF 纹理占用、平台视图合成、后台切换及高刷新率帧预算（观测与预算校验为 `required`，Phase 1B） |
-| **Android** | Flutter `3.50.4`，默认 `minSdkVersion` 24，硬件加速开启 | API 29+ 进入 Impeller 自动选择（优先 Impeller/Vulkan，驱动不兼容或不可用时回退 Impeller/OpenGLES）；旧版本或特定构建保留 Skia/OpenGLES 路径；部分强制切换开关仅在 Debug/Profile 生效 | 保持引擎官方默认选择；**禁止**在 `AndroidManifest.xml` 全局关闭 Impeller 或在 Dart 维护 GPU 黑名单；**禁止**将模拟器渲染结果作为真机 Vulkan 证据；保留针对问题设备构建独立诊断包的能力（`required`，Phase 1B） |
-| **OpenHarmony NEXT** | 锁定预览分支 `oh-3.50.0-preview`（提交 `9b4e3db89ed77afbfe625e074e78b70e4c6d928e`） | 上游 `FlutterLoader.ets` 读取 `buildinfo.json5`（缺省且非模拟器时默认开启 Impeller）；`ohos_main.cpp` 与 `platform_view_ohos.cpp` 同时包含 Impeller/Vulkan（`kImpellerVulkan`）与 Skia/OpenGLES（`kOpenGLES`）两条路径 | **禁止**假设鸿蒙具备 Android 同等的 Vulkan 自动回退能力；每次验收产出两份独立 HAP（Impeller/Vulkan 候选包 + Skia/OpenGLES 诊断包），以真机启动日志中观测到的实际渲染后端为准；UI 视觉效果须以 OpenGLES 安全子集为下限（`required`，Phase 1B） |
-
-### 渲染性能编码约束（状态：`required`，Phase 1A）
+### 滚动与重绘约束
 
 - 禁止在 `SliverList`、`ListView` 或 `Pages<T>` 滚动列表子项内叠加 `BackdropFilter`、无必要的 `Opacity`（改用带透明通道的颜色）或频繁触发离屏 `saveLayer`。
 - 禁止在自定义 `CustomPainter.paint()` 的高频重绘路径中每帧重复构造 `TextPainter` 并执行 `layout()`；重复图案应预渲染为受生命周期管理的单瓦片 `ui.Image` + `ImageShader`，并在敏感清理或销毁时同步释放 `ImageShader`、`ui.Image` 及持有它们的绘制对象引用。
 
-### 脱敏帧时间与渲染观测（状态：`required`，Phase 1B）
+### 设备测量项目
 
-在公开核心提供统一的本地性能观测接口（基于 `SchedulerBinding.instance.addTimingsCallback`），供基准测试与开发诊断导出，生产遥测接入由发行侧在用户同意与最小采集约束下按需启用。
+本地诊断可通过 `SchedulerBinding.instance.addTimingsCallback` 采集帧耗时。上线遥测须另行确认用户同意与最小采集范围。
 
-- **必录指标**：`process_to_first_frame_ms`、`dart_entry_to_raster_ms`、`session_restore_ms`、`home_usable_ms`、`frame_build_us`、`frame_raster_us`、`missed_frame_ratio`（按设备实际刷新周期 60/90/120Hz 计算）、`decoded_image_bytes`（共享缓存与敏感图片分列）、`memory_pressure_count`、`renderer_backend`（仅采信原生日志或引擎诊断结果，未知时记录 `unknown`，禁止通过机型或 API Level 猜测）。
-- **严禁采集的字段**：完整 URL、查询参数、请求正文、用户 ID、学校标识、页面文本、令牌与设备唯一标识。允许维度仅限构建版本、操作系统版本分段、刷新率档位、设备性能分级、路由元数据名称与实测渲染后端。
+| 观察对象 | 记录字段 |
+|---|---|
+| 启动、恢复与可交互时间 | `process_to_first_frame_ms`、`dart_entry_to_raster_ms`、`session_restore_ms`、`home_usable_ms` |
+| 滚动 | `frame_build_us`、`frame_raster_us`，按实际刷新周期复算 `missed_frame_ratio` |
+| 内存 | `decoded_image_bytes` 分列共享缓存与敏感解码，另记 `memory_pressure_count` |
+| 渲染 | `renderer_backend`，附脱敏的实际后端证据 |
+
+采集维度限构建版本、系统版本分段、刷新率、性能档、路由元数据名称和实测渲染后端。禁止记录完整 URL、查询参数、正文、账号、学校标识、页面文字、令牌或设备唯一标识。
 
 ## 2. 微信小程序版本基线与 Skyline 启用条件分离
 
-微信小程序的能力支持分布在不同客户端与基础库版本上，文档、规格与测试矩阵必须严格区分以下版本维度，禁止混用单一版本号（同步记录于 `spec/mobile/platforms.json`）：
+按[平台规格](../../spec/mobile/platforms.json)选择设备。这些是项目验收条件，每次同时记录微信客户端、基础库版本和实际渲染器。
 
 | 版本维度 | 基线版本 | 适用范围与说明 |
 | --- | --- | --- |
-| **WASM 与分包异步化最低基础库** | 基础库 `3.0.0` | 产品最低启动门槛（涵盖 `WXWebAssembly` 2.13.0、`.wasm.br` 2.14.0、`require.async` 2.11.2 与 `wx.getRandomValues` 2.15.0），在微信公众平台管理后台配置 |
-| **鸿蒙微信常规真机验收基线** | 基础库 `3.7.0+` | 鸿蒙平台微信小程序常规功能与 WASM 实机验收基线；**该版本不足以证明 Skyline 已可用** |
-| **WebView 使用 `glass-easel` 组件框架** | 基础库 `3.8.12+` | 微信官方文档规定的 WebView 启用 `glass-easel` 起始基础库版本，用于验证组件框架迁移与低版本回退 |
-| **Skyline 实际启用基线（Android / iOS）** | 微信客户端 `8.0.40+` 且基础库 `3.0.2+` | 微信官方 Skyline 迁移指南规定的移动端起始启用条件 |
-| **Skyline 实际启用基线（鸿蒙微信）** | 鸿蒙微信 `1.0.10+` 且基础库 `3.11.3+` | 鸿蒙微信实机验证 Skyline 渲染模式时须满足该条件；验收记录必须同时登记微信客户端版本、基础库版本与实际观测渲染器 |
+| WASM 与异步分包 | 基础库 `3.0.0` | 产品最低启动门槛，在微信公众平台配置 |
+| 鸿蒙微信常规功能 | 基础库 `3.7.0+` | 登录、阅读和 WASM 的常规验收 |
+| WebView 下的 `glass-easel` | 基础库 `3.8.12+` | 组件框架迁移和低版本回退 |
+| Android、iOS Skyline | 微信 `8.0.40+` 且基础库 `3.0.2+` | 试点页启用条件 |
+| 鸿蒙微信 Skyline | 微信 `1.0.10+` 且基础库 `3.11.3+` | 独立记录试点页结果 |
 
 ## 3. `glass-easel` 迁移前置条件
 
@@ -51,20 +55,17 @@
 
 ## 4. 逐页 Skyline 试点策略
 
-Skyline 迁移采用**分两步验证**方式：先在目标页开启 `componentFramework: "glass-easel"` + `glassEaselWebview: true` 于 WebView 验证组件框架，再逐页开启 `renderer: "skyline"`（状态：`required`，Phase 2）。
+先在目标页设置 `componentFramework: "glass-easel"` 和 `glassEaselWebview: true`，用 WebView 验证组件框架。再按[渲染清单](../../spec/mobile/renderers.json)逐页批准 `renderer: "skyline"`。保留现有 `!app.style` 检查、低版本 WebView 回退和灰度能力。禁止全局启用 Skyline 或全局设置 `disableABTest`。
 
-### 强制限制
+### 逐页核对组件
 
-- **禁止全局切换**：`app.json` 根节点禁止设置全局 `"renderer": "skyline"`，禁止全局设置 `disableABTest: true`，`style` 字段变更前须完成兼容性检查（继续维持 `!app.style` 断言），保留微信官方低版本基础库 WebView 自动回退与灰度能力。
-- **准入清单管理**：全部 43 个公开核心页面的当前模式与允许演进阶段统一登记于 [spec/mobile/renderers.json](../../spec/mobile/renderers.json)，未声明页面开启 Skyline 须由静态门禁拒绝。
-
-### 逐页试点顺序与组件依赖前置条件
-
-经核查现有页面 `.json` 与 WXML，首批 4 个试点页当前仍声明了位于 WebView 保留清单中的组件（且允许列表中的 `t-cell` 会传递依赖 `t-image`）。**任何批次切换至 Skyline 前，必须先对其页面中的受限组件在启用前完成以下两项措施之一：替换为已验证的 Skyline 兼容实现（如 `<root-portal>` 确认弹层、自定义单选/输入交互），或经真机验证后明确批准并加入 `spec/mobile/renderers.json` 的允许列表及传递依赖闭包。**
+1. 列出页面直接声明的组件，沿构建产物逐层查依赖。以投票页为例，除了 `t-dialog`，还要查 `t-cell` 引入的 `t-image`。
+2. 受限组件可换成已验证的实现，或在真机通过后把组件及其间接依赖登记到允许列表。
+3. 按下表推进，记录每页的渲染后端和回退表现。
 
 | 批次 | 目标页面 | 当前已声明的待处置 TDesign 组件与传递依赖 | 试点前置与验收条件 |
 | --- | --- | --- | --- |
-| **M0（基线）** | 最初 36 页保持 `webview` | — | 完成 3 处循环 `<include>` 修复、清理 `app.wxss:242` 属性选择器、`ScrollHost` 抽象、PostCSS/WXML 静态检查与 Phase 0B WebView 性能基线采集 |
+| **M0（基线）** | 当前 43 页均为 WebView | — | 模板、样式和 `ScrollHost` 已有检查。采集同一版本的 WebView 设备基线 |
 | **M1** | `subpackages/catalog/votes` | 声明 `t-dialog`（待替换或真机批准）；`t-cell` 传递依赖 `t-image` | 单一分页列表、无自定义 TabBar 与双 Sheet；处置 `t-dialog` 并验证 `t-cell`/`t-image` 后验证列表回收、触底加载与撤销交互 |
 | **M2** | `subpackages/catalog/recent` | 声明 `t-dialog`；`t-cell` 传递依赖 `t-image` | 处置 `t-dialog` 并验证列表时间展示、清空确认、选校切换与页面跳转 |
 | **M3** | `subpackages/wiki/wiki` | 声明 `t-dialog`、`t-radio-group`；`t-cell` 传递依赖 `t-image` | 处置 `t-dialog` 与 `t-radio-group` 后验证搜索筛选、嵌套目录、校区切换与阿拉伯语 RTL |
@@ -73,13 +74,13 @@ Skyline 迁移采用**分两步验证**方式：先在目标页开启 `component
 | **M8** | `pages/me` 及其他合适列表页 | 按页面依赖闭包逐页核查 | 依据双引擎真机实测收益逐页决策；无明确收益则保留 WebView |
 | **长期保留 WebView** | `pages/auth`、`pages/consent`、`subpackages/catalog/editor`、`subpackages/catalog/drafts`、`subpackages/resources/upload`、`subpackages/community/publish`、`subpackages/moderation/triage`、`subpackages/moderation/quick` 等复杂表单/编辑/审核页 | `t-form`、`t-input`、`t-textarea`、`t-radio-group`、`t-checkbox`、`t-switch` 等 | TDesign `1.18.1` 表单组件尚未具备完整 Skyline 验证；不以牺牲功能完整性或自写表单组件为代价追求 100% 切换 |
 
-### TDesign `1.18.1` 依赖闭包核查
+### TDesign 依赖与实机布局
 
-公开核心当前使用 18 类 TDesign 组件，且单个页面引入少量标签时会通过组件依赖闭包间接引入 `t-overlay`、`t-image`、`t-radio`、`t-sticky` 等子组件。每批次试点必须按构建后的实际依赖闭包校验组件白名单（登记于 `spec/mobile/renderers.json`），不能仅凭源码 WXML 表面标签判定兼容；同时核查图标字体格式（Skyline 对字体格式存在限制）与弱网加载表现。
+公开页面直接使用 18 类 TDesign 标签。构建检查页面声明和清单中已登记的间接依赖。另查最终组件树中的 `t-overlay`、`t-image`、`t-radio` 和 `t-sticky`，验证图标字体与弱网加载。
 
-## 5. WXSS 与 WXML 兼容性规则
+## 5. WXSS 和 WXML 检查
 
-对全局 `app.wxss` 及声明 `renderer: "skyline"` 的页面与依赖组件实施以下静态规则（基于 PostCSS 与 WXML 解析器实现，仅依靠正则无法验证模板及样式语义；状态：`required`，Phase 1A/2）：
+[页面校验脚本](../../scripts/miniprogram-rendering.mjs)检查滚动类型、事件绑定、局部刷新和可回收子项。构建样式检查（`apps/miniprogram/check-skyline.mjs`）扫描全部产出 WXSS，对非第三方文件执行完整选择器和布局检查。第三方预制样式另处理 `flex-flow` 并检查不支持的声明。实际高度须上设备测量，检查首屏、触底和回顶。
 
 | 类别 | 强制规则 | 说明与替代写法 |
 | --- | --- | --- |
@@ -91,7 +92,7 @@ Skyline 迁移采用**分两步验证**方式：先在目标页开启 `component
 
 ## 6. 阿拉伯语（`ar-EG`）RTL 专项验收
 
-当前构建检查校验所有页面包含 `direction: {{dir}}`（状态：`current`），但这仅覆盖基础契约，不能证明 Skyline 下真实布局正确。任何 Skyline 试点页在进入灰度前必须在 iOS 与 Android 真机（及符合 Skyline 基线 `1.0.10+` / `3.11.3+` 的鸿蒙微信真机）上完成以下 `ar-EG` 专项验收（状态：`required`，Phase 2）：
+构建脚本检查每页的 `direction: {{dir}}`。灰度前切换到 `ar-EG`，在 iOS、Android 和符合试点版本要求的鸿蒙微信上逐项验证布局。
 
 1. **物理胶囊避让**：微信右上角系统胶囊按钮始终位于物理右侧，导航栏避让区域不得随 `direction: rtl` 机械镜像到左侧，确保标题与返回按钮不被遮挡。
 2. **逻辑属性兼容**：不假设 Skyline 对所有 CSS 逻辑方向属性（`margin-inline-start`、`padding-inline-start`、`inset-inline`、`border-inline-start`）与 WebView 行为完全一致；必要时在构建期将 Skyline 样式表中的逻辑属性显式展开为默认 LTR 与 `.rtl` 镜像规则。

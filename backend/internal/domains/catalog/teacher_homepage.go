@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -29,6 +31,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/microcosm-cc/bluemonday"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -51,8 +55,13 @@ var (
 
 	domainLabelRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	sha256HexRe   = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	emailMaskRe   = regexp.MustCompile(`(?i)[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
-	phoneMaskRe   = regexp.MustCompile(`\+?\(?[0-9][0-9 ().-]{5,}[0-9]`)
+
+	// Keep contact and URL delimiters (notably /, |, & and =) out of the
+	// local part. A preceding phone must remain a separate match.
+	emailMaskRe  = regexp.MustCompile(`(?i)[a-z0-9._%'+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
+	phoneLabelRe = regexp.MustCompile(`(?i)(?:电话|手机|致电|传真|tel(?:ephone)?|phone|fax)[\s\p{Zs}:：.]*$`)
+	// Match a whole web address before the phone alternative can see a numeric path.
+	phoneMaskRe = regexp.MustCompile(`(?i)https?://[a-z0-9._~:/?#\[\]@!$&()*+;=%-]+|\+?\(?[0-9][0-9\p{Zs}\t().-]{5,}[0-9]`)
 )
 
 func getHomepageHTMLPolicy() *bluemonday.Policy {
@@ -64,6 +73,7 @@ func getHomepageHTMLPolicy() *bluemonday.Policy {
 		p.RequireParseableURLs(true)
 		p.AddTargetBlankToFullyQualifiedLinks(true)
 		p.RequireNoFollowOnLinks(true)
+		p.AddSpaceWhenStrippingTag(true)
 		homepageHTMLPolicy = p
 	})
 	return homepageHTMLPolicy
@@ -75,6 +85,133 @@ func sanitizeHomepageHTML(raw string) string {
 		return ""
 	}
 	return strings.TrimSpace(getHomepageHTMLPolicy().Sanitize(trimmed))
+}
+
+// Mask emails first, then phones outside emails so numeric local parts stay classified as emails.
+func maskContactsText(value string, hidden map[string]bool, reveal bool, available *bool) string {
+	if value == "" {
+		return ""
+	}
+	var out strings.Builder
+	pos := 0
+	apply := func(kind string, start, end int) {
+		if !hidden[kind] {
+			*available = true
+		}
+		if !reveal || hidden[kind] {
+			out.WriteString(value[pos:start])
+			out.WriteString(homepageMaskedPlaceholder)
+			pos = end
+		}
+	}
+	scanPhones := func(start, end int) {
+		for _, m := range phoneMaskRe.FindAllStringIndex(value[start:end], -1) {
+			match := value[start+m[0] : start+m[1]]
+			if strings.Contains(match, "://") {
+				continue
+			}
+			if len(match) == 8 && (strings.HasPrefix(match, "19") || strings.HasPrefix(match, "20")) {
+				if _, err := time.Parse("20060102", match); err == nil && !phoneLabelRe.MatchString(value[:start+m[0]]) {
+					continue
+				}
+			}
+			apply("phone", start+m[0], start+m[1])
+		}
+	}
+	emailEnd := 0
+	for _, m := range emailMaskRe.FindAllStringIndex(value, -1) {
+		scanPhones(emailEnd, m[0])
+		apply("email", m[0], m[1])
+		emailEnd = m[1]
+	}
+	scanPhones(emailEnd, len(value))
+	if pos == 0 {
+		return value
+	}
+	out.WriteString(value[pos:])
+	return out.String()
+}
+
+// Only withhold explicit contact links (mailto:/tel:) or URLs containing an email address;
+// never run phone regexes over https URLs where 7-8 digit dates or staff IDs are routine.
+func maskContactLink(raw string, hidden map[string]bool, reveal bool, available *bool) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return raw
+	}
+	lower := strings.ToLower(trimmed)
+	isEmail := strings.HasPrefix(lower, "mailto:") || emailMaskRe.MatchString(trimmed)
+	if !isEmail {
+		if unescaped, err := url.QueryUnescape(trimmed); err == nil && emailMaskRe.MatchString(unescaped) {
+			isEmail = true
+		}
+	}
+	isPhone := strings.HasPrefix(lower, "tel:")
+	if isEmail && hidden["email"] || isPhone && hidden["phone"] {
+		return ""
+	}
+	if isEmail || isPhone {
+		*available = true
+		if !reveal {
+			return ""
+		}
+	}
+	return raw
+}
+
+func maskContactsHTML(value string, hidden map[string]bool, reveal bool, available *bool) string {
+	if value == "" {
+		return ""
+	}
+	roots, err := html.ParseFragment(strings.NewReader(value), &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div})
+	if err != nil {
+		return maskContactsText(value, hidden, reveal, available)
+	}
+	changed := false
+	var visit func(*html.Node)
+	visit = func(n *html.Node) {
+		if n.Type == html.TextNode {
+			if masked := maskContactsText(n.Data, hidden, reveal, available); masked != n.Data {
+				n.Data = masked
+				changed = true
+			}
+			return
+		}
+		if n.Type != html.ElementNode {
+			return
+		}
+		if n.DataAtom == atom.A {
+			for i := range n.Attr {
+				if n.Attr[i].Key == "href" {
+					if link := maskContactLink(n.Attr[i].Val, hidden, reveal, available); link != n.Attr[i].Val {
+						n.Attr[i].Val = link
+						changed = true
+					}
+				}
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
+	if !changed {
+		return value
+	}
+	var buf strings.Builder
+	for _, root := range roots {
+		if err := html.Render(&buf, root); err != nil {
+			return homepageMaskedPlaceholder
+		}
+	}
+	return buf.String()
+}
+
+func homepageDisplayRevision(sourceDigest string, ctrlRev, allowlistRev int32) int32 {
+	digest := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%d\x00%d", sourceDigest, ctrlRev, allowlistRev)))
+	return int32(binary.BigEndian.Uint32(digest[:4])%2147483647) + 1
 }
 
 func normalizeHomepageLabelKey(label string) string {
@@ -182,7 +319,7 @@ var homepageDefaultExtraLabels = []string{
 var homepageContactLabelAliases = map[string]string{
 	"邮箱": "email", "电子邮箱": "email", "电子邮件": "email", "e-mail": "email", "email": "email", "email address": "email",
 	"电话": "phone", "联系电话": "phone", "办公电话": "phone", "手机": "phone", "phone": "phone", "telephone": "phone", "tel": "phone",
-	"联系方式": "phone", "其他联系方式": "phone", "contact": "phone", "contact details": "phone", "other contact information": "phone",
+	"联系方式": "contact", "其他联系方式": "contact", "contact": "contact", "contact details": "contact", "other contact information": "contact",
 	"办公室": "office_location", "办公地点": "office_location", "办公地址": "office_location",
 	"office": "office_location", "office address": "office_location", "office location": "office_location",
 }
@@ -309,7 +446,7 @@ func normalizeFieldSelectors(fields []HomepageFieldSelector) ([]HomepageFieldSel
 		}
 		dynamic := f.Field == "fields" || f.Field == "sections"
 		label := strings.TrimSpace(f.Label)
-		if dynamic && (label == "" || len(label) > 160) {
+		if dynamic && (label == "" || utf8.RuneCountInString(label) > 160) {
 			return nil, ErrInvalid
 		}
 		if !dynamic && label != "" {
@@ -347,7 +484,7 @@ func normalizeFieldRules(rules []HomepageFieldRule) ([]HomepageFieldRule, error)
 		if !dynamic && label != "" {
 			return nil, ErrInvalid
 		}
-		if len(label) > 160 {
+		if utf8.RuneCountInString(label) > 160 {
 			return nil, ErrInvalid
 		}
 		if !r.Hidden && r.Override == nil {
@@ -416,7 +553,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			val := strings.TrimSpace(*in.Text)
-			if val == "" || len(val) > 2048 {
+			if val == "" || utf8.RuneCountInString(val) > 2048 {
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			return HomepageFieldOverride{Text: &val}, nil
@@ -427,7 +564,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 		items := make([]appcore.TeacherHomepageField, 0, len(*in.Fields))
 		for _, f := range *in.Fields {
 			l, v := strings.TrimSpace(f.Label), strings.TrimSpace(f.Value)
-			if l == "" || v == "" || len(l) > 160 || len(v) > 2048 {
+			if l == "" || v == "" || utf8.RuneCountInString(l) > 160 || utf8.RuneCountInString(v) > 2048 {
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			items = append(items, appcore.TeacherHomepageField{Label: l, Value: v})
@@ -439,7 +576,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			html := sanitizeHomepageHTML(*in.Text)
-			if html == "" || len(html) > 32000 {
+			if html == "" || utf8.RuneCountInString(html) > 32000 {
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			return HomepageFieldOverride{Text: &html}, nil
@@ -450,7 +587,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 		items := make([]appcore.TeacherHomepageSection, 0, len(*in.Sections))
 		for _, s := range *in.Sections {
 			t, h := strings.TrimSpace(s.Title), sanitizeHomepageHTML(s.HTML)
-			if t == "" || h == "" || len(t) > 160 || len(h) > 32000 {
+			if t == "" || h == "" || utf8.RuneCountInString(t) > 160 || utf8.RuneCountInString(h) > 32000 {
 				return HomepageFieldOverride{}, ErrInvalid
 			}
 			items = append(items, appcore.TeacherHomepageSection{Title: t, HTML: h})
@@ -461,7 +598,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 			return HomepageFieldOverride{}, ErrInvalid
 		}
 		html := sanitizeHomepageHTML(*in.Text)
-		if html == "" || len(html) > 32000 {
+		if html == "" || utf8.RuneCountInString(html) > 32000 {
 			return HomepageFieldOverride{}, ErrInvalid
 		}
 		return HomepageFieldOverride{Text: &html}, nil
@@ -470,7 +607,7 @@ func normalizeFieldOverride(sel HomepageFieldSelector, in HomepageFieldOverride)
 			return HomepageFieldOverride{}, ErrInvalid
 		}
 		val := strings.TrimSpace(*in.Text)
-		if val == "" || len(val) > 512 {
+		if val == "" || utf8.RuneCountInString(val) > 512 {
 			return HomepageFieldOverride{}, ErrInvalid
 		}
 		return HomepageFieldOverride{Text: &val}, nil
@@ -519,86 +656,103 @@ func validateScrapedImageBytes(data []byte, bodyImage bool) (validatedImage, err
 	}, nil
 }
 
-// storeSystemHomepageImage stores scraped image bytes via the shared objectstore and media tables.
-func (e *Extension) storeSystemHomepageImage(ctx context.Context, tx pgx.Tx, targetID, filename string, data []byte, bodyImage bool) (assetID string, info validatedImage, err error) {
-	if e.Storage == nil {
-		return "", validatedImage{}, errors.New("object storage not configured")
+// A transfer first commits an uploading row, so a crash or a rolled-back
+// snapshot leaves an object the existing media reaper can find. Only the
+// snapshot transaction may promote it to ready and create asset references.
+type preparedHomepageImage struct {
+	blobID string
+	info   validatedImage
+}
+
+func (e *Extension) prepareHomepageImages(ctx context.Context, q *sqlc.Queries, in appcore.TeacherHomepageSnapshotInput, created *[]string) (map[*appcore.TeacherHomepageScrapedImage]preparedHomepageImage, error) {
+	prepared := map[*appcore.TeacherHomepageScrapedImage]preparedHomepageImage{}
+	byDigest := map[string]string{}
+	prepare := func(img *appcore.TeacherHomepageScrapedImage, body bool) error {
+		if img == nil || len(img.Data) == 0 {
+			return nil
+		}
+		if e.Storage == nil {
+			return errors.New("object storage not configured")
+		}
+		info, err := validateScrapedImageBytes(img.Data, body)
+		if err != nil {
+			return err
+		}
+		id := byDigest[info.SHA256]
+		if id == "" {
+			row, err := q.CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{Driver: e.Storage.Kind(), Sha: info.SHA256, Size: int64(len(img.Data)), ProtectionClass: objectstore.ProtectionStandard, StoredSize: int64(len(img.Data)), Mime: info.ContentType})
+			switch {
+			case err == nil:
+				id = row.ID
+				*created = append(*created, id)
+				if err := e.putHomepageImage(ctx, row.ObjectKey, img.Data); err != nil {
+					return err
+				}
+			case errors.Is(err, pgx.ErrNoRows):
+				existing, err := q.LockMediaBlob(ctx, sqlc.LockMediaBlobParams{Driver: e.Storage.Kind(), ProtectionClass: objectstore.ProtectionStandard, Sha: info.SHA256})
+				if err != nil {
+					return err
+				}
+				if existing.State != "ready" {
+					return ErrConflict
+				}
+				id = existing.ID
+			default:
+				return err
+			}
+			byDigest[info.SHA256] = id
+		}
+		prepared[img] = preparedHomepageImage{blobID: id, info: info}
+		return nil
 	}
-	info, err = validateScrapedImageBytes(data, bodyImage)
+	for _, p := range in.Result.Profiles {
+		if err := prepare(p.Photo, false); err != nil {
+			return nil, err
+		}
+		for _, media := range p.BodyMedia {
+			if media.Kind == "image" {
+				if err := prepare(media.Image, true); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return prepared, nil
+}
+
+func (e *Extension) putHomepageImage(ctx context.Context, key string, data []byte) error {
+	if err := os.MkdirAll(e.Storage.Staging(), 0700); err != nil {
+		return err
+	}
+	tmp, err := objectstore.CreateStagingTemp(e.Storage.Staging(), "thp-*")
 	if err != nil {
-		return "", validatedImage{}, err
+		return err
 	}
+	defer func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if _, err := tmp.Seek(0, 0); err != nil {
+		return err
+	}
+	return e.Storage.Put(ctx, key, tmp)
+}
+
+func (img preparedHomepageImage) bind(ctx context.Context, q *sqlc.Queries, targetID, filename string) (string, error) {
 	name := strings.TrimSpace(filename)
 	if !attachment.ValidName(name) {
 		ext := ".jpg"
-		switch info.ContentType {
+		switch img.info.ContentType {
 		case "image/png":
 			ext = ".png"
 		case "image/gif":
 			ext = ".gif"
 		}
-		name = info.SHA256[:16] + ext
+		name = img.info.SHA256[:16] + ext
 	}
-	q := sqlc.New(tx)
-	driver := e.Storage.Kind()
-	var blobID string
-	existing, lerr := q.LockMediaBlob(ctx, sqlc.LockMediaBlobParams{
-		Driver:          driver,
-		ProtectionClass: objectstore.ProtectionStandard,
-		Sha:             info.SHA256,
+	return q.CreateSystemMediaAsset(ctx, sqlc.CreateSystemMediaAssetParams{
+		Blob: img.blobID, Purpose: "teacher_homepage_image", Filename: name, Mime: img.info.ContentType, Module: "teacher_homepage", TargetID: targetID,
 	})
-	if lerr == nil && existing.State == "ready" {
-		blobID = existing.ID
-	} else if errors.Is(lerr, pgx.ErrNoRows) {
-		created, cerr := q.CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{
-			Driver:          driver,
-			Sha:             info.SHA256,
-			Size:            int64(len(data)),
-			ProtectionClass: objectstore.ProtectionStandard,
-			StoredSize:      int64(len(data)),
-			Mime:            info.ContentType,
-		})
-		if cerr != nil {
-			return "", validatedImage{}, cerr
-		}
-		blobID = created.ID
-		if err := os.MkdirAll(e.Storage.Staging(), 0700); err != nil {
-			return "", validatedImage{}, err
-		}
-		tmp, err := os.CreateTemp(e.Storage.Staging(), "thp-*")
-		if err != nil {
-			return "", validatedImage{}, err
-		}
-		tmpPath := tmp.Name()
-		defer func() {
-			_ = tmp.Close()
-			_ = os.Remove(tmpPath)
-		}()
-		if _, err := tmp.Write(data); err != nil {
-			return "", validatedImage{}, err
-		}
-		if _, err := tmp.Seek(0, 0); err != nil {
-			return "", validatedImage{}, err
-		}
-		if err := e.Storage.Put(ctx, created.ObjectKey, tmp); err != nil {
-			return "", validatedImage{}, err
-		}
-	} else if lerr != nil {
-		return "", validatedImage{}, lerr
-	} else {
-		return "", validatedImage{}, ErrConflict
-	}
-
-	assetID, err = q.CreateSystemMediaAsset(ctx, sqlc.CreateSystemMediaAssetParams{
-		Blob:     blobID,
-		SchoolID: "",
-		Purpose:  "teacher_homepage_image",
-		Filename: name,
-		Mime:     info.ContentType,
-		Module:   "teacher_homepage",
-		TargetID: targetID,
-	})
-	return assetID, info, err
 }
 
 // validateAndBindUploadedPortrait verifies an uploaded teacher_homepage_image asset's dimensions and activates it.
@@ -654,7 +808,27 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 	if in.SchoolID == "" || in.SiteID == "" {
 		return stats, ErrInvalid
 	}
-	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+	if _, err := a.Queries().GetTeacherHomepageSite(ctx, sqlc.GetTeacherHomepageSiteParams{SchoolID: in.SchoolID, ID: in.SiteID}); err != nil {
+		return stats, err
+	}
+	var created []string
+	defer func() {
+		if len(created) == 0 {
+			return
+		}
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		for _, id := range created {
+			// Only still-uploading blobs created by this invocation qualify.
+			// Interrupted cleanup is retried by the stale-upload reaper.
+			_ = a.Queries().AbandonMediaBlob(cleanup, id)
+		}
+	}()
+	prepared, err := e.prepareHomepageImages(ctx, a.Queries(), in, &created)
+	if err != nil {
+		return stats, err
+	}
+	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		slug, err := q.GetSchoolSlugByID(ctx, in.SchoolID)
 		if err != nil {
@@ -734,10 +908,7 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			var photoAssetID string
 			var photoWidth, photoHeight pgtype.Int4
 			if prof.Photo != nil && len(prof.Photo.Data) > 0 {
-				info, verr := validateScrapedImageBytes(prof.Photo.Data, false)
-				if verr != nil {
-					return verr
-				}
+				info := prepared[prof.Photo].info
 				if slices.Contains(excludedPhotos, info.SHA256) {
 					// Excluded placeholder portrait is silently dropped (and PG trigger also blocks any bypass).
 					prof.Photo = nil
@@ -778,41 +949,17 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			}
 
 			if prof.Photo != nil && len(prof.Photo.Data) > 0 {
-				aid, info, serr := e.storeSystemHomepageImage(ctx, tx, profileID, prof.Photo.Filename, prof.Photo.Data, false)
-				if serr != nil {
-					return serr
-				}
-				_, err = q.UpsertTeacherHomepageProfile(ctx, sqlc.UpsertTeacherHomepageProfileParams{
-					SchoolID:            in.SchoolID,
-					SiteID:              in.SiteID,
-					SourceKey:           sourceKey,
-					SourceUrl:           sourceURL,
-					Name:                name,
-					Unit:                strings.TrimSpace(prof.Unit),
-					Position:            strings.TrimSpace(prof.Position),
-					Education:           strings.TrimSpace(prof.Education),
-					Degree:              strings.TrimSpace(prof.Degree),
-					Discipline:          strings.TrimSpace(prof.Discipline),
-					Email:               strings.TrimSpace(prof.Email),
-					Phone:               strings.TrimSpace(prof.Phone),
-					OfficeLocation:      strings.TrimSpace(prof.OfficeLocation),
-					HireDate:            strings.TrimSpace(prof.HireDate),
-					BiographyHtml:       sanitizeHomepageHTML(prof.BiographyHTML),
-					ResearchHtml:        sanitizeHomepageHTML(prof.ResearchHTML),
-					Supervisors:         sup,
-					ExtraFields:         extraJSON,
-					Sections:            sectionsJSON,
-					PhotoAssetID:        aid,
-					PhotoWidth:          pgtype.Int4{Int32: info.Width, Valid: true},
-					PhotoHeight:         pgtype.Int4{Int32: info.Height, Valid: true},
-					AutoTeacherID:       strings.TrimSpace(prof.AutoTeacherID),
-					MatchReason:         strings.TrimSpace(prof.MatchReason),
-					CandidateTeacherIds: candIDs,
-					CandidateCount:      candCount,
-					SourceDigest:        strings.TrimSpace(prof.SourceDigest),
-				})
+				img := prepared[prof.Photo]
+				aid, err := img.bind(ctx, q, profileID, prof.Photo.Filename)
 				if err != nil {
 					return err
+				}
+				n, err := q.SetImportedHomepagePortrait(ctx, sqlc.SetImportedHomepagePortraitParams{SchoolID: in.SchoolID, ProfileID: profileID, AssetID: aid, Width: img.info.Width, Height: img.info.Height})
+				if err != nil {
+					return err
+				}
+				if n != 1 {
+					return ErrConflict
 				}
 			}
 
@@ -826,7 +973,9 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 				var mediaAssetID string
 				var w, h pgtype.Int4
 				if bm.Kind == "image" && bm.Image != nil && len(bm.Image.Data) > 0 {
-					aid, info, serr := e.storeSystemHomepageImage(ctx, tx, profileID, bm.Image.Filename, bm.Image.Data, true)
+					img := prepared[bm.Image]
+					info := img.info
+					aid, serr := img.bind(ctx, q, profileID, bm.Image.Filename)
 					if serr != nil {
 						return serr
 					}
@@ -999,6 +1148,7 @@ type homepageRenderResult struct {
 	EffectivePhotoID  string
 	AllowedBodyAssets map[string]sqlc.ListTeacherHomepageBodyAssetsRow
 	ContactsAvailable bool
+	DisplayRevision   int32
 }
 
 func renderTeacherHomepage(
@@ -1031,19 +1181,15 @@ func renderTeacherHomepage(
 		}
 	}
 
+	// A mixed label can still contain a visible contact of the other type.
+	hiddenFields["contact"] = hiddenFields["email"] && hiddenFields["phone"]
+
 	out := &TeacherHomepageProfileView{
 		Supervisors: []string{},
 		ExtraFields: []appcore.TeacherHomepageField{},
 		Sections:    []appcore.TeacherHomepageSection{},
 		BodyMedia:   []HomepageBodyMediaItem{},
 	}
-	if profile != nil {
-		out.SourceURL = profile.SourceUrl
-		out.Unit = profile.Unit
-		ft := profile.FetchedAt.Time
-		out.FetchedAt = &ft
-	}
-
 	resolveScalar := func(field, sourceVal string) string {
 		if hiddenFields[field] {
 			return ""
@@ -1091,6 +1237,15 @@ func renderTeacherHomepage(
 	out.Phone = resolveScalar("phone", srcPhone)
 	out.OfficeLocation = resolveScalar("office_location", srcOffice)
 	out.HireDate = resolveScalar("hire_date", srcHire)
+	hasContacts := out.Email != "" || out.Phone != "" || out.OfficeLocation != ""
+	var sourceDigest string
+	if profile != nil {
+		out.SourceURL = profile.SourceUrl
+		out.Unit = profile.Unit
+		ft := profile.FetchedAt.Time
+		out.FetchedAt = &ft
+		sourceDigest = profile.SourceDigest
+	}
 
 	// Supervisors
 	if !hiddenFields["supervisors"] {
@@ -1243,8 +1398,8 @@ func renderTeacherHomepage(
 			Kind:         ba.Kind,
 			Field:        ba.Field,
 			SectionTitle: ba.SectionTitle,
-			Title:        ba.Title,
-			LinkURL:      ba.LinkUrl,
+			Title:        maskContactsText(ba.Title, hiddenFields, revealContacts, &hasContacts),
+			LinkURL:      maskContactLink(ba.LinkUrl, hiddenFields, revealContacts, &hasContacts),
 		}
 		if ba.Kind == "image" && ba.MediaAssetID != "" {
 			item.AssetURL = "/api/v1/schools/" + url.PathEscape(schoolSlug) + "/teachers/" + url.PathEscape(teacherShortCode) + "/homepage/images/" + ba.MediaAssetID
@@ -1261,33 +1416,33 @@ func renderTeacherHomepage(
 		out.BodyMedia = append(out.BodyMedia, item)
 	}
 
-	// Contact masking unless reveal_contacts=true
-	hasContacts := out.Email != "" || out.Phone != "" || out.OfficeLocation != ""
-	for i := range out.ExtraFields {
-		lk := normalizeHomepageLabelKey(out.ExtraFields[i].Label)
-		if homepageContactLabelAliases[lk] != "" || emailMaskRe.MatchString(out.ExtraFields[i].Value) || phoneMaskRe.MatchString(out.ExtraFields[i].Value) {
+	out.BiographyHTML = maskContactsHTML(out.BiographyHTML, hiddenFields, revealContacts, &hasContacts)
+	out.ResearchHTML = maskContactsHTML(out.ResearchHTML, hiddenFields, revealContacts, &hasContacts)
+	contactLabel := func(label string, masked bool) bool {
+		alias := homepageContactLabelAliases[normalizeHomepageLabelKey(label)]
+		if alias == "" {
+			return false
+		}
+		if !masked && (alias != "contact" || !hiddenFields["email"] && !hiddenFields["phone"]) {
 			hasContacts = true
-			if !revealContacts {
-				out.ExtraFields[i].Value = homepageMaskedPlaceholder
-			}
+		}
+		return true
+	}
+	for i := range out.ExtraFields {
+		field := &out.ExtraFields[i]
+		masked := maskContactsText(field.Value, hiddenFields, revealContacts, &hasContacts)
+		if labelled := contactLabel(field.Label, masked != field.Value); !revealContacts && (labelled || masked != field.Value) {
+			field.Value = homepageMaskedPlaceholder
+		} else {
+			field.Value = masked
 		}
 	}
 	for i := range out.Sections {
-		lk := normalizeHomepageLabelKey(out.Sections[i].Title)
-		if homepageContactLabelAliases[lk] != "" {
-			hasContacts = true
-			if !revealContacts {
-				out.Sections[i].HTML = homepageMaskedPlaceholder
-			}
-			continue
-		}
-		if emailMaskRe.MatchString(out.Sections[i].HTML) || phoneMaskRe.MatchString(out.Sections[i].HTML) {
-			hasContacts = true
-			if !revealContacts {
-				masked := emailMaskRe.ReplaceAllString(out.Sections[i].HTML, homepageMaskedPlaceholder)
-				masked = phoneMaskRe.ReplaceAllString(masked, homepageMaskedPlaceholder)
-				out.Sections[i].HTML = masked
-			}
+		section := &out.Sections[i]
+		original := section.HTML
+		section.HTML = maskContactsHTML(original, hiddenFields, revealContacts, &hasContacts)
+		if contactLabel(section.Title, section.HTML != original) && !revealContacts {
+			section.HTML = homepageMaskedPlaceholder
 		}
 	}
 	res.ContactsAvailable = hasContacts
@@ -1312,6 +1467,7 @@ func renderTeacherHomepage(
 		return res
 	}
 	res.Profile = out
+	res.DisplayRevision = homepageDisplayRevision(sourceDigest, controls.Revision, allowlist.Revision)
 	return res
 }
 

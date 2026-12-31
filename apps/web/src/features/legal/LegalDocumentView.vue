@@ -19,6 +19,10 @@ const { data, error, isPending, refetch } = usePublicLegalDocument(
   () => slug.value,
   () => version.value,
 )
+const todayDate = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+const isInEffect = (v: { status: string; effective_date?: string }) =>
+  v.status === 'published' && (!v.effective_date || v.effective_date <= todayDate())
 </script>
 
 <template>
@@ -44,6 +48,9 @@ const { data, error, isPending, refetch } = usePublicLegalDocument(
         <div class="row legal-meta">
           <StatusTag :tone="data.status === 'published' ? 'success' : 'warning'">
             {{ t('legal.status.' + data.status) }}
+          </StatusTag>
+          <StatusTag v-if="isInEffect(data)" tone="info">
+            {{ t('legal.status.inEffect') }}
           </StatusTag>
           <span class="subtle">{{ t('consent.version', { version: isolate(data.version) }) }}</span>
           <span v-if="data.effective_date" class="subtle">

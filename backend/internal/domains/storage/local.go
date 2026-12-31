@@ -151,6 +151,9 @@ func (l local) Delete(ctx context.Context, k string) (err error) {
 // Only reap driver-owned temporaries. Root confines traversal and deletion even
 // if a shard is replaced by a symlink during the scan.
 func (e *Extension) CleanTemps(ctx context.Context) error {
+	return errors.Join(e.cleanStaging(ctx), e.cleanLocal(ctx))
+}
+func (e *Extension) cleanLocal(ctx context.Context) error {
 	if e.Kind() != "local" {
 		return nil
 	}

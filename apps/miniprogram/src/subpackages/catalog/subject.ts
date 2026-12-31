@@ -11,8 +11,11 @@ import { reviewExpansion, reviewFacts } from './actions'
 
 function stripTags(html?: string) {
   return (html ?? '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/<li(?:\s[^>]*)?>/gi, '\n• ')
+    .replace(/<(?:br\s*\/?|\/(?:p|div|li|h[1-6]|pre|blockquote|ul|ol))>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+    .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
 
@@ -276,7 +279,9 @@ Page(
       })
       await showPhoto()
     }
-    let offerings: (Schema['TermOffering'] & { enrolled: boolean })[] = []
+    let offerings: (Omit<Schema['TermOffering'], 'classes'> & {
+      enrolled: boolean; classes: (Schema['CourseClass'] & { enrolled: boolean })[]
+    })[] = []
     let taught: Schema['CourseItem'][] = []
     let nextTaught: string | undefined
     async function taughtCourses(more = false) {
@@ -317,12 +322,13 @@ Page(
         }),
         api().GET('/api/v1/me/enrollments', { params: { query: { school } }, signal: v.signal }),
       ] as const)
-      const enrolledTerms = new Set(
-        (enrRes.data ?? []).filter((e) => e.course_id === id).map((e) => e.term_id),
-      )
+      const enrolled = (enrRes.data ?? []).filter((e) => e.course_id === id)
+      const joined = (term: string, cls = '') => enrolled.some((e) =>
+        e.term_id === term && (e.class_id ?? '') === cls)
       offerings = (offRes.data ?? []).map((o: Schema['TermOffering']) => ({
         ...o,
-        enrolled: enrolledTerms.has(o.term_id),
+        enrolled: joined(o.term_id),
+        classes: o.classes.map((cls) => ({ ...cls, enrolled: joined(o.term_id, cls.id) })),
       }))
       v.set({ offerings })
     }
@@ -364,7 +370,20 @@ Page(
         hours: mine?.office_hours || '',
       })
     }
+    let retrySections: (() => Promise<void>)[] = []
+    async function supplemental(reads: (() => Promise<void>)[]) {
+      retrySections = []
+      const outcomes = await Promise.allSettled(reads.map((read) => read()))
+      for (const [i, result] of outcomes.entries()) {
+        if (result.status !== 'rejected') continue
+        if (isTerminalDenial(result.reason)) throw result.reason
+        retrySections.push(reads[i])
+      }
+      v.signal.throwIfAborted()
+      v.set({ sectionError: !!retrySections.length })
+    }
     return {
+      retrySections: () => supplemental(retrySections),
       rendered() {
         rendered = true
         void showPhoto()
@@ -380,7 +399,10 @@ Page(
         if (value === 'teaching' && kind !== 'teacher') return
         if ((value === 'teaching' || value === 'reviews') && !allowed('review', school)) return
         section = value
-        v.set({ section, more: value === 'links' && !!nextTaught })
+        if (value !== 'overview') portrait.clear()
+        v.set({ section, more: value === 'links' && !!nextTaught }, () => {
+          if (value === 'overview' && !v.signal.aborted) void showPhoto()
+        })
         if (value === 'resources') await resources()
         if (feed()) await loadFeed()
       },
@@ -561,11 +583,10 @@ Page(
           links: 'course' in data ? data.teachers : data.courses,
         })
         recordCampusVisit({ school, kind, code: shortCode, title: subject.name })
-        await loadSections([
-          loadOfferings(),
-          loadHomepage(),
-          has('reviews') ? loadStats() : undefined,
-          kind === 'course' && has('reviews') ? loadNotes() : undefined,
+        await supplemental([
+          loadOfferings, loadHomepage,
+          ...(has('reviews') ? [loadStats] : []),
+          ...(kind === 'course' && has('reviews') ? [() => loadNotes()] : []),
         ])
       },
       more: () => (feed() && allowed('review', school) ? list(true) : taughtCourses(true)),
@@ -587,9 +608,9 @@ Page(
           session.principal?.closure_effective_at
         )
           return
-        const offering = offerings.find((row) => row.term_id === term && !row.enrolled)
+        const offering = offerings.find((row) => row.term_id === term && (cls ? row.classes.some((c) => c.id === cls) : !row.enrolled))
         const section = offering?.classes.find((item) => item.id === cls)
-        if (!offering || (!section && (cls || offering.classes.length))) return
+        if (!offering || section?.enrolled || (!section && (cls || offering.classes.length))) return
         await api().POST('/api/v1/me/enrollments', {
           params: mutation(),
           signal: v.signal,
@@ -601,7 +622,8 @@ Page(
             teacher_ids: section?.teachers.map((t) => t.id),
           },
         })
-        offering.enrolled = true
+        if (section) section.enrolled = true
+        else offering.enrolled = true
         v.done('academic.offerings.added')
         await loadOfferings()
       },

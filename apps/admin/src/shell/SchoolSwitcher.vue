@@ -69,7 +69,16 @@ const required = computed(() => {
     (g) => g.permission === route.meta.permission && g.module !== globalModule,
   )
 })
-const canClear = computed(() => hasGlobalSchool.value && !required.value)
+const canClear = computed(() => {
+  if (hasGlobalSchool.value) return !!route.meta.allSchools || !required.value
+  if (!route.meta.allSchools) return false
+  const schools = new Set(
+    (principal.value?.grants ?? [])
+      .filter((g) => g.permission === route.meta.permission && g.school && g.school !== '*')
+      .map((g) => g.school),
+  )
+  return schools.size > 1
+})
 watch(
   [data, required, school, hasGlobalSchool],
   ([schools, needsSchool, selected, global]) => {
@@ -91,11 +100,11 @@ function filterSchool(term: string, option?: { label?: unknown }) {
   }
   return String(option?.label).toLowerCase().includes(term.toLowerCase())
 }
-function resetInput() {
+function onBlur() {
   focused.value = false
   input.value = labelOf(school.value)
 }
-function apply(value: unknown) {
+async function apply(value: unknown) {
   const raw = typeof value === 'string' ? value.trim() : ''
   const code = slugOf(raw)
   if ((!code || code === '*') && !canClear.value) {
@@ -103,10 +112,12 @@ function apply(value: unknown) {
     return
   }
   if (code === school.value) return
-  if (route.meta.permission === 'moderation.decide' && route.query.module === 'wiki') {
-    void router.replace({ query: { ...route.query, school: code || undefined, group_id: undefined, campus: undefined, selected: undefined } })
-  } else school.value = code
-  input.value = code === '*' ? '' : labelOf(code)
+  await router.replace({
+    query: { ...route.query, school: code && code !== '*' ? code : undefined,
+      group_id: undefined, campus: undefined, selected: undefined },
+    hash: route.hash,
+  })
+  input.value = labelOf(school.value)
 }
 </script>
 <template>
@@ -128,7 +139,7 @@ function apply(value: unknown) {
       :options="options"
       :placeholder="t('shell.schoolSwitcher.all')"
       @focus="focused = true"
-      @blur="resetInput"
+      @blur="onBlur"
       @dropdown-visible-change="(open: boolean) => open && !data && refetch()"
       @select="apply"
       @clear="apply('')"

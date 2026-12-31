@@ -1,5 +1,5 @@
-import { computed, ref, watch } from 'vue'
-import { readStorage, useScopedMutation, useScopedQuery, writeStorage } from '@stuhelper/vue-core'
+import { computed, inject, provide, ref, watch, type InjectionKey } from 'vue'
+import { useRuntime, useScopedMutation, useScopedQuery, writeStorage } from '@stuhelper/vue-core'
 
 export interface CompareEntry {
   kind: 'course' | 'teacher'
@@ -9,92 +9,115 @@ export interface CompareEntry {
   name: string
 }
 
-const STORAGE_KEY = 'stuhelper.compare.v1'
 const MAX_COMPARE = 4
+const compareKey: InjectionKey<ReturnType<typeof createCompareStore>> = Symbol('web-compare')
 
-function loadInitial(): CompareEntry[] {
-  try {
-    const raw = readStorage(STORAGE_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const counts = { course: 0, teacher: 0 }
-    return parsed.filter(
-      (item): item is CompareEntry =>
-        item &&
-        (item.kind === 'course' || item.kind === 'teacher') &&
-        typeof item.school === 'string' &&
-        typeof item.short_code === 'string' &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string',
-    ).filter((item) => ++counts[item.kind] <= MAX_COMPARE)
-  } catch {
-    return []
-  }
+export function provideCompare() {
+  const { principal, sessionEpoch, school, activeSchool } = useRuntime()
+  // Retire the former unowned cache without parsing or showing it.
+  writeStorage('stuhelper.compare.v1', '[]')
+  const store = createCompareStore(
+    () => principal.value?.id,
+    () => sessionEpoch.value,
+    () => school.value || activeSchool.value,
+  )
+  provide(compareKey, store)
 }
 
-const entries = ref<CompareEntry[]>(loadInitial())
-
-watch(
-  entries,
-  (list) => {
-    writeStorage(STORAGE_KEY, JSON.stringify(list))
-  },
-  { deep: true },
-)
-
 export function useCompareStore() {
-  const byKind = (kind: CompareEntry['kind']) => entries.value.filter((e) => e.kind === kind)
-  // The tray follows the most recently added kind. Tabs retain separate selections.
-  const tray = computed(() => byKind(entries.value[0]?.kind ?? 'course'))
+  return inject(compareKey)!
+}
+
+export function createCompareStore(user: () => string | undefined, epoch: () => number, school = () => '') {
+  const storageKey = 'stuhelper.compare.v2'
+  const entries = ref<CompareEntry[]>([])
+  const activeKind = ref<CompareEntry['kind']>('course')
+  watch(
+    [user, epoch],
+    ([id], [previous]) => {
+      if (!id && !previous) return
+      let restored: CompareEntry[] = []
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null')
+        if (!previous && id && saved?.owner === id && Array.isArray(saved.entries))
+          restored = saved.entries
+        else sessionStorage.removeItem(storageKey)
+      } catch { /* Session storage can be unavailable. */ }
+      entries.value = restored
+      activeKind.value = restored[0]?.kind ?? 'course'
+    },
+    { immediate: true, flush: 'sync' },
+  )
+  watch(entries, (items) => {
+    try {
+      if (items.length) sessionStorage.setItem(storageKey, JSON.stringify({ owner: user(), entries: items }))
+      else sessionStorage.removeItem(storageKey)
+    } catch { /* Comparisons remain available in memory. */ }
+  }, { flush: 'sync' })
+  const canAdd = (kind: CompareEntry['kind']) => !!user() && byKind(kind).length < MAX_COMPARE
+  const inSchool = (e: CompareEntry) => e.school === (school() || entries.value[0]?.school)
+  const byKind = (kind: CompareEntry['kind']) => entries.value.filter((e) => inSchool(e) && e.kind === kind)
+  // The tray follows the active kind (most recently added or selected tab). Tabs retain separate selections.
+  const tray = computed(() => {
+    const active = byKind(activeKind.value)
+    if (active.length) return active
+    return byKind(activeKind.value === 'course' ? 'teacher' : 'course')
+  })
+
+  function selectKind(kind: CompareEntry['kind']) {
+    activeKind.value = kind
+  }
 
   function has(kind: CompareEntry['kind'], shortCode: string) {
-    return entries.value.some((e) => e.kind === kind && e.short_code === shortCode)
+    return byKind(kind).some((e) => e.short_code === shortCode)
   }
 
   function toggle(item: CompareEntry) {
     if (has(item.kind, item.short_code)) {
-      entries.value = entries.value.filter(
-        (e) => !(e.kind === item.kind && e.short_code === item.short_code),
-      )
+      remove(item.kind, item.short_code)
       return false
     }
     const sameKind = byKind(item.kind)
-    if (sameKind.length >= MAX_COMPARE) return false
-    entries.value = [...sameKind, item, ...entries.value.filter((e) => e.kind !== item.kind)]
+    if (!canAdd(item.kind)) return false
+    activeKind.value = item.kind
+    entries.value = [...sameKind, item, ...entries.value.filter((e) => !sameKind.includes(e))]
     return true
   }
 
   function remove(kind: CompareEntry['kind'], shortCode: string) {
     entries.value = entries.value.filter(
-      (e) => !(e.kind === kind && e.short_code === shortCode),
+      (e) => !(inSchool(e) && e.kind === kind && e.short_code === shortCode),
     )
   }
 
   function clear(kind: CompareEntry['kind']) {
-    entries.value = entries.value.filter((e) => e.kind !== kind)
+    entries.value = entries.value.filter((e) => e.kind !== kind || !inSchool(e))
   }
 
-  return { entries: tray, byKind, has, toggle, remove, clear, max: MAX_COMPARE }
+  return { entries: tray, byKind, selectKind, has, canAdd, toggle, remove, clear, max: MAX_COMPARE }
 }
 
 export function useRecentCourses(school: () => string) {
   return useScopedQuery(
     'recent-courses',
-    async (api) =>
-      (
-        await api().GET('/api/v1/me/recent-courses', {
-          params: { query: { school: school() || undefined, limit: 12 } },
-        })
-      ).data!,
+    async (api) => {
+      const slug = school()
+      if (!slug) return []
+      return (await api().GET('/api/v1/me/recent-courses', {
+        params: { query: { school: slug, limit: 12 } },
+      })).data!
+    },
     school,
   )
 }
 
 export function useRecordCourseVisit() {
+  const { client, sessionEpoch } = useRuntime()
   return useScopedMutation<{ school: string; short_code: string }>(async (http, input, key) => {
+    const epoch = sessionEpoch.value
     await http.api().POST('/api/v1/schools/{school}/courses/{short_code}/visit', {
       params: { path: input, header: { 'Idempotency-Key': key } },
     })
+    if (sessionEpoch.value === epoch) await client.invalidateQueries({ queryKey: ['recent-courses', epoch] })
   })
 }

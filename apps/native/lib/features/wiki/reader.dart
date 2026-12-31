@@ -220,6 +220,15 @@ class _WikiReaderState extends State<WikiReader> {
   @override
   Widget build(BuildContext context) {
     final c = context, names = page.section.names, theme = Theme.of(c);
+    final document = widget.document;
+    final first = document.index.blocks.firstOrNull;
+    final node = first == null ? null : document.nodes[first.rootNodeIndex];
+    final sameTitle =
+        node != null &&
+        node.type == WikiNodeType.heading &&
+        node.level == 1 &&
+        document.label(node, c.tr('wiki.unavailable')).trim() ==
+            page.revision.title.trim();
     return slivers([
       box(
         StackList([
@@ -239,7 +248,14 @@ class _WikiReaderState extends State<WikiReader> {
               ],
             ],
           ),
-          Text(page.revision.title, style: theme.textTheme.headlineMedium),
+          if (!sameTitle)
+            Text(
+              page.revision.title,
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontSize: 24,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           if (!showHistory && page.revision.summary.isNotEmpty)
             Text(page.revision.summary),
           Text(
@@ -276,35 +292,42 @@ class _WikiReaderState extends State<WikiReader> {
                 child: Text(c.tr('wiki.edit')),
               ),
               if (c.allowed('favorites')) _Favorite(page.id),
-              if (!session.closing) Run(c.tr('wiki.report'), reportIssue),
-              TextButton(
-                onPressed: () => c.visit('wikiWorkspace', {
-                  'school': page.school,
-                  'tab': 'reports',
-                }),
-                child: Text(c.tr('wiki.reports')),
-              ),
-              if (c.allowed('feedback') && !session.closing)
-                TextButton(
-                  onPressed: () => c.visit('feedback', {
-                    'category': 'suggestion',
-                    'wikiSchool': page.school,
-                    'wikiCode': page.shortCode,
-                    'wikiVersion': page.revision.versionNo.toString(),
-                  }),
-                  child: Text(c.tr('wiki.feedback')),
-                ),
-              if (wikiId.hasMatch(page.section.id))
-                ?moderationMenu(c, page, widget.reload),
             ],
           ),
-          ListTile(
-            title: Text(c.tr('wiki.history')),
-            trailing: RotatedBox(
-              quarterTurns: showHistory ? 2 : 0,
-              child: const ShIcon(ShIconName.chevronDown),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                TextButton.icon(
+                  label: Text(c.tr('wiki.history')),
+                  icon: RotatedBox(
+                    quarterTurns: showHistory ? 2 : 0,
+                    child: const ShIcon(ShIconName.chevronDown),
+                  ),
+                  onPressed: () => setState(() => showHistory = !showHistory),
+                ),
+                if (!session.closing) Run(c.tr('wiki.report'), reportIssue),
+                TextButton(
+                  onPressed: () => c.visit('wikiWorkspace', {
+                    'school': page.school,
+                    'tab': 'reports',
+                  }),
+                  child: Text(c.tr('wiki.reports')),
+                ),
+                if (c.allowed('feedback') && !session.closing)
+                  TextButton(
+                    onPressed: () => c.visit('feedback', {
+                      'category': 'suggestion',
+                      'wikiSchool': page.school,
+                      'wikiCode': page.shortCode,
+                      'wikiVersion': page.revision.versionNo.toString(),
+                    }),
+                    child: Text(c.tr('wiki.feedback')),
+                  ),
+                if (wikiId.hasMatch(page.section.id))
+                  ?moderationMenu(c, page, widget.reload),
+              ],
             ),
-            onTap: () => setState(() => showHistory = !showHistory),
           ),
         ]),
       ),

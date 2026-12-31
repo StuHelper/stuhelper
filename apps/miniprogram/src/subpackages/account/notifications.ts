@@ -88,6 +88,7 @@ Page(
         writing = false,
         polling = false
       let summary: Schema['UnreadSummary'] | undefined
+      let retryList = false
       // The combined tile keeps independent server cursors and receipt scopes.
       const cursors = new Map<Box, string>()
       function project() {
@@ -131,6 +132,7 @@ Page(
             if (page.next_cursor && page.next_cursor !== cursor) cursors.set(box, page.next_cursor)
             else cursors.delete(box)
           }
+          retryList = false
           v.set({ refreshFailed: false })
           project()
         } finally {
@@ -171,7 +173,7 @@ Page(
         return next
       }
       async function update() {
-        await Promise.all([counts(), list()])
+        await Promise.all([counts(), list(false, true)])
       }
       async function receipt(write: Promise<unknown>) {
         ++revision
@@ -211,9 +213,10 @@ Page(
                 name && (!box || targets().includes(name)) && before.by_box[name] !== after.by_box[name],
             )
           const unread = count(after)
-          if (changed || (unread > 0 && before?.latest_updated_at !== after.latest_updated_at))
+          if (retryList || changed || (unread > 0 && before?.latest_updated_at !== after.latest_updated_at))
             await list(false, true)
         } catch {
+          retryList = true
           if (!v.signal.aborted) v.set({ refreshFailed: true })
         } finally {
           polling = false
@@ -294,17 +297,20 @@ Page(
           }
         },
         async all() {
-          for (const target of targets()) {
-            await receipt(
-              api().POST('/api/v1/notifications/read-all', {
-                signal: v.signal,
-                params: mutation(),
-                body: target ? { box: target } : {},
-              }),
-            )
+          try {
+            for (const target of targets()) {
+              await receipt(
+                api().POST('/api/v1/notifications/read-all', {
+                  signal: v.signal,
+                  params: mutation(),
+                  body: target ? { box: target } : {},
+                }),
+              )
+            }
+            v.done('notifications.allRead')
+          } finally {
+            if (!v.signal.aborted) await update()
           }
-          v.done('notifications.allRead')
-          await update()
         },
         async open({ id }) {
           const item = items.get(id)
@@ -317,14 +323,19 @@ Page(
           const target = items.get(id) === item && destination(item)
           if (target) return go(target.route, target.params)
           if (item.target_status === 'unavailable') v.done('notifications.unavailable')
-          await list()
+          await list(false, true)
         },
         async read({ id }) {
           v.set({ menu: '' })
           const item = items.get(id)
           if (!item || item.read_at) return
           await read(id)
-          await update()
+          if (items.get(id) === item) {
+            if (v.flags.unread) items.delete(id)
+            else items.set(id, { ...item, read_at: new Date().toISOString() })
+            project()
+          }
+          await counts()
         },
         async remove({ id }) {
           v.set({ menu: '' })

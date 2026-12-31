@@ -4,27 +4,32 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { useFormat } from '@stuhelper/vue-core'
 import { coursePath } from './paths'
-import type { ScheduleLesson, Timetable } from './scheduleApi'
+import { layoutLessons, type ScheduleLesson, type Timetable } from './scheduleApi'
 
 const props = withDefaults(
   defineProps<{
     lessons: ScheduleLesson[]
     timetable?: Timetable
+    school?: string
     week: number
     dates?: string[]
     today?: number
   }>(),
-  { timetable: undefined, dates: () => [], today: undefined },
+  { school: undefined, timetable: undefined, dates: () => [], today: undefined },
 )
 const { t } = useI18n()
 const format = useFormat()
 
-const shown = computed(() => props.lessons.filter((lesson) => lesson.weeks.includes(props.week)))
+const shown = computed(() => layoutLessons(props.lessons, props.week))
 const days = computed(() =>
   props.lessons.some((lesson) => lesson.weekday > 5)
     ? [1, 2, 3, 4, 5, 6, 7]
     : [1, 2, 3, 4, 5],
 )
+const dayColumns = computed(() => days.value.map((day) => {
+  const width = Math.max(1, ...shown.value.filter((lesson) => lesson.weekday === day).map((lesson) => lesson.columns))
+  return width > 1 ? `minmax(${width * 3.5}rem, 1fr)` : 'minmax(var(--day-column), 1fr)'
+}).join(' '))
 const periods = computed(() => {
   const last = Math.max(
     props.timetable?.periods.at(-1)?.number ?? 0,
@@ -42,7 +47,9 @@ const dayDate = (day: number) =>
   props.dates[day - 1]
     ? format.value.date(`${props.dates[day - 1]}T04:00:00Z`, { month: 'numeric', day: 'numeric' })
     : ''
-const place = (lesson: ScheduleLesson) => ({
+const place = (lesson: typeof shown.value[number]) => ({
+  marginInlineStart: `calc(${100 * lesson.lane / lesson.columns}% + 1px)`,
+  marginInlineEnd: `calc(${100 * (lesson.columns - lesson.lane - 1) / lesson.columns}% + 1px)`,
   gridColumn: String(days.value.indexOf(lesson.weekday) + 2),
   gridRow: `${lesson.start + 1} / ${lesson.end + 2}`,
 })
@@ -77,7 +84,7 @@ const timeOf = (lesson: ScheduleLesson) => {
       class="week"
       :class="{ wide: days.length > 5 }"
       :style="{
-        gridTemplateColumns: `var(--period-column) repeat(${days.length}, minmax(var(--day-column), 1fr))`,
+        gridTemplateColumns: `var(--period-column) ${dayColumns}`,
         gridTemplateRows: `auto repeat(${periods.length}, minmax(var(--period-row), auto))`,
       }"
     >
@@ -116,7 +123,7 @@ const timeOf = (lesson: ScheduleLesson) => {
         :key="lesson.key"
         class="lesson"
         :style="{ ...place(lesson), '--c': tints.get(lesson.courseId) }"
-        :to="coursePath(lesson.courseShortCode)"
+        :to="{ path: coursePath(lesson.courseShortCode), query: { school } }"
         :aria-label="
           t('schedule.lessonLabel', {
             course: lesson.courseName,
@@ -139,26 +146,26 @@ const timeOf = (lesson: ScheduleLesson) => {
 </template>
 
 <style scoped>
-.week-card { --period-column: 3.25rem; --day-column: 5.5rem; --period-row: 3.25rem; overflow-x: auto; padding: .5rem .625rem .75rem; }
-.week { position: relative; display: grid; column-gap: 4px; }
+.week-card { min-inline-size: 0; max-inline-size: 100%; --period-column: 3.25rem; --day-column: 5.5rem; --period-row: 3.25rem; overflow-x: auto; padding: .5rem .625rem .75rem; }
+.week { inline-size: 100%; position: relative; display: grid; column-gap: 4px; }
 .today-column { border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
 .day { display: grid; justify-items: center; gap: 0; padding: .375rem .25rem .5rem; color: var(--label-2); font-size: .8125rem; line-height: 1.25; }
 .day b { font-weight: 550; }
-.day small { color: var(--label-3); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.day small { color: var(--label-2); font-size: .6875rem; font-variant-numeric: tabular-nums; }
 .day.current, .day.current small { color: var(--accent); }
 .day.current b { font-weight: 650; }
 .period { display: flex; align-items: flex-start; border-block-start: .5px solid var(--separator); pointer-events: none; }
-.period-label { display: grid; justify-items: center; width: var(--period-column); padding-block-start: .375rem; color: var(--label-2); font-size: .8125rem; line-height: 1.2; }
+.period-label { position: sticky; inset-inline-start: 0; z-index: 2; flex: none; background: var(--surface); align-self: stretch; align-content: start; display: grid; justify-items: center; width: var(--period-column); padding-block-start: .375rem; color: var(--label-2); font-size: .8125rem; line-height: 1.2; }
 .period-label b { font-weight: 550; }
-.period-label small { color: var(--label-3); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.period-label small { color: var(--label-2); font-size: .6875rem; font-variant-numeric: tabular-nums; }
 .lesson { position: relative; display: flex; flex-direction: column; gap: .125rem; min-width: 0; margin-block: 3px 2px; padding: .375rem .5rem; padding-inline-start: .625rem; overflow: hidden; border-radius: 10px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); box-shadow: inset 3px 0 0 var(--c); color: var(--label); font-size: .8125rem; line-height: 1.3; text-decoration: none; transition: transform .3s var(--spring), box-shadow .3s; }
-:global([dir="rtl"]) .lesson { box-shadow: inset -3px 0 0 var(--c); }
+.lesson:dir(rtl) { box-shadow: inset -3px 0 0 var(--c); }
 .lesson b { display: -webkit-box; overflow: hidden; font-weight: 600; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .lesson .where { color: var(--label-2); font-size: .75rem; overflow-wrap: anywhere; }
-.lesson .when { margin-block-start: auto; color: var(--label-3); font-size: .6875rem; font-variant-numeric: tabular-nums; }
+.lesson .when { margin-block-start: auto; color: var(--label-2); font-size: .6875rem; font-variant-numeric: tabular-nums; }
 @media (hover: hover) {
   .lesson:hover { box-shadow: inset 3px 0 0 var(--c), var(--shadow-lift); text-decoration: none; transform: translateY(-1px); }
-  :global([dir="rtl"]) .lesson:hover { box-shadow: inset -3px 0 0 var(--c), var(--shadow-lift); }
+  .lesson:dir(rtl):hover { box-shadow: inset -3px 0 0 var(--c), var(--shadow-lift); }
 }
 .lesson:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent-fill) 55%, transparent); outline-offset: 1px; }
 .empty { margin: .75rem 0 .25rem; text-align: center; }

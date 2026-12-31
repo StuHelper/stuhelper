@@ -1,9 +1,9 @@
 {
   "capability.feedback": "フィードバック",
-  "feedback.title": "フィードバック・お問い合わせ",
-  "feedback.description": "不具合報告やご要望を送信し、運営からの返信を確認できます。",
+  "feedback.title": "ご意見と異議申し立て",
+  "feedback.description": "問題の報告、提案、異議申し立てと返信の確認ができます。",
   "feedback.newTicket": "新規チケット作成",
-  "feedback.empty": "送信済みのフィードバックはまだありません。",
+  "feedback.empty": "ご意見や異議申し立てはまだありません。お困りの際はこちらからご連絡ください。",
   "feedback.detailTitle": "チケット詳細",
   "feedback.category": "カテゴリ",
   "feedback.subject": "件名",
@@ -24,7 +24,7 @@
   "feedback.states.new": "未対応",
   "feedback.states.processing": "対応中",
   "feedback.states.resolved": "解決済み",
-  "feedback.states.spam": "スパム",
-  "feedback.attachmentRejected": "添付ファイルが検査に合格しませんでした。",
+  "feedback.states.spam": "迷惑メッセージとして保管",
+  "feedback.attachmentRejected": "添付ファイルは検査に通らなかったため開けません。",
   "feedback.attachmentUnavailable": "この添付ファイルは現在ダウンロードできません。"
 }

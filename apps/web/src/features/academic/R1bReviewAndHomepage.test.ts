@@ -90,7 +90,7 @@ it('L1: shows reveal contacts button when contacts only exist in extra_fields/se
         email: '',
         phone: '',
         office_location: '',
-        supervisors: [],
+        supervisors: ['Faculty mentor'],
         extra_fields: [{ label: 'Office email', value: reveal ? 'lin@faculty.example.edu' : '***' }],
         sections: [{ title: 'Contact details', html: reveal ? '<p>010-82317777</p>' : '***' }],
         body_media: [],
@@ -121,6 +121,9 @@ it('L1: shows reveal contacts button when contacts only exist in extra_fields/se
     const revealBtn = [...host.querySelectorAll('button')].find((b) =>
       b.textContent?.includes(revealLabel),
     )!
+    const panel = host.querySelector('.homepage-panel')
+    expect(host.textContent).toContain('Faculty mentor')
+    expect(host.textContent).not.toContain('teacherHomepage.supervisors.')
     revealBtn.click()
     await nextTick()
     await vi.waitFor(() => {
@@ -128,6 +131,60 @@ it('L1: shows reveal contacts button when contacts only exist in extra_fields/se
       expect(host.textContent).toContain('010-82317777')
     })
     expect(requestedURLs.some((u) => u.includes('reveal_contacts=true'))).toBe(true)
+    expect(host.querySelector('.homepage-panel')).toBe(panel)
+    revealBtn.click()
+    await nextTick()
+    expect(host.querySelector('.homepage-panel')).toBe(panel)
+    expect(host.textContent).not.toContain('lin@faculty.example.edu')
+  } finally {
+    app.unmount()
+  }
+})
+
+it('H-51 dynamically lists active teacher disclosure fields when signed is enabled', async () => {
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const url = new URL(req.url)
+    if (url.pathname.endsWith('/reviews/composer')) {
+      return Response.json({
+        eligible: true,
+        target_id: 'course-1',
+        terms: [{ id: 'term-1', name: '2026 Spring' }],
+        teachers: [],
+        term_teacher_ids: { 'term-1': [] },
+        draft_ids: [],
+        entry_ids: [],
+        enrolled_teacher_ids: [],
+        enrollment_status: 'unknown',
+      })
+    }
+    return Response.json({})
+  })
+  const page = defineComponent(() => () =>
+    h(ReviewEditor, { kind: 'course', targetId: 'course-1', schoolId: 'east' }),
+  )
+  const app = createShell(
+    defineComponent(() => () => h(RouterView)),
+    [{ path: '/', component: page, meta: { title: 'common.home' } }],
+    { 'zh-CN': zh },
+    {
+      extensions: [
+        {
+          id: 'teacher-disclosure-test',
+          teacherDisclosures: async () => ['department', 'teacher'],
+        },
+      ],
+    },
+  )
+  const host = document.createElement('div')
+  app.mount(host)
+  try {
+    await vi.waitFor(() => expect(host.textContent).toContain('2026 Spring'))
+    const signedBox = host.querySelector<HTMLInputElement>('label.check.switch input[type=checkbox]')!
+    signedBox.click()
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain(zh['academic.editor.disclosureFields.department'])
+      expect(host.textContent).toContain(zh['academic.editor.disclosureFields.teacher'])
+    })
   } finally {
     app.unmount()
   }

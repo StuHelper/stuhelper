@@ -14,6 +14,7 @@ Page(
     (v) => {
       let mine = v.query.mine === '1'
       let meta: Schema['Meta'] | undefined
+      let ownerUpload = false
       let rows: Schema['Resource'][] = []
       let next: string | undefined
       let selecting = false
@@ -62,7 +63,7 @@ Page(
             version: {
               ...r.version,
               description: r.version.description?.slice(0, 200) ?? '',
-              files: r.version.files.map((file) => ({ ...file, size: formatBytes(file.size_bytes) })),
+              files: r.version.files.map(({ id, display_name, size_bytes }) => ({ id, display_name, size: formatBytes(size_bytes) })),
             },
           })),
         )
@@ -77,7 +78,7 @@ Page(
         v.set({
           mine,
           selecting,
-          uploadEnabled: meta?.upload_enabled ?? mine,
+          uploadEnabled: mine ? ownerUpload : !!meta?.upload_enabled,
           categories: [all(), ...categories(meta)],
           fields: [all(), ...fields().map((item) => option(item.key, label(item.names)))],
           activeField: active ? label(active.names) : '',
@@ -146,6 +147,12 @@ Page(
           project()
           meta = await resourceOptions(v)
           if (f.course) await assoc.change(true)
+        } else if (v.school) {
+          const policy = await resourceOptions(v).catch(() => {
+            v.signal.throwIfAborted()
+            return undefined
+          })
+          ownerUpload = policy?.upload_enabled === true
         }
         await list()
       }
@@ -201,6 +208,7 @@ Page(
         conflict: load,
         mine: () => toggle(true),
         all: () => toggle(false),
+        moreCourses: assoc.more,
         search: assoc.search,
         async course() {
           await assoc.change()
@@ -256,6 +264,6 @@ Page(
         },
       }
     },
-    { incremental: true },
+    { incremental: true, diffItems: true },
   ),
 )

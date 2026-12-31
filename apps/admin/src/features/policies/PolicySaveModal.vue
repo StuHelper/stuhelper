@@ -4,9 +4,6 @@ import { useI18n } from 'vue-i18n'
 import type { Policy } from './api'
 import { useSchoolScope } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
-const formatPolicyValue = (value: unknown) =>
-  Array.isArray(value) ? value.join(', ') : String(value)
-
 defineProps<{
   target: Policy | null
   before: unknown
@@ -17,7 +14,14 @@ defineProps<{
 }>()
 const reason = defineModel<string>('reason', { required: true })
 const emit = defineEmits<{ confirm: []; cancel: []; reload: [] }>()
-const { t } = useI18n()
+const { t, te } = useI18n()
+function formatPolicyValue(value: unknown) {
+  return (Array.isArray(value) ? value : [value]).map(item => {
+    if (typeof item === 'boolean') return t(item ? 'policies.enabled' : 'policies.disabled')
+    const key = 'policies.' + item
+    return te(key) ? t(key) : String(item)
+  }).join(', ')
+}
 const school = useSchoolScope()
 </script>
 
@@ -52,7 +56,7 @@ const school = useSchoolScope()
           </div>
           <div>
             <div class="text-xs text-muted-foreground">{{ t('policyCenter.diffModal.after') }}</div>
-            <code class="font-semibold text-primary">{{ formatPolicyValue(after) }}</code>
+            <code class="font-semibold text-foreground underline decoration-primary underline-offset-2">{{ formatPolicyValue(after) }}</code>
           </div>
         </div>
       </div>

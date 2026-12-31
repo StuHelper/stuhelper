@@ -1,9 +1,9 @@
 {
   "capability.feedback": "Tickets de retour",
-  "feedback.title": "Retours et assistance",
-  "feedback.description": "Signalez un problème ou envoyez une suggestion et suivez les réponses.",
+  "feedback.title": "Retours et recours",
+  "feedback.description": "Signalez un problème, faites une suggestion ou contestez une décision. Consultez les réponses ici.",
   "feedback.newTicket": "Nouveau ticket",
-  "feedback.empty": "Vous n’avez pas encore envoyé de ticket.",
+  "feedback.empty": "Aucune demande pour le moment. Signalez vos difficultés ici.",
   "feedback.detailTitle": "Détails du ticket",
   "feedback.category": "Catégorie",
   "feedback.subject": "Objet",
@@ -24,7 +24,7 @@
   "feedback.states.new": "Nouveau",
   "feedback.states.processing": "En cours",
   "feedback.states.resolved": "Résolu",
-  "feedback.states.spam": "Indésirable",
-  "feedback.attachmentRejected": "La pièce jointe n’a pas passé le contrôle.",
+  "feedback.states.spam": "Archivé comme indésirable",
+  "feedback.attachmentRejected": "La pièce jointe n’a pas passé le contrôle et ne peut pas être ouverte.",
   "feedback.attachmentUnavailable": "Cette pièce jointe ne peut pas être téléchargée pour le moment."
 }

@@ -1,21 +1,38 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import AccountClosure from './AccountClosure.vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { FileCheck2, LogOut } from 'lucide-vue-next'
-import { useErrorText, errorCode, isolate } from '@stuhelper/vue-core'
+import { useErrorText, useFormat, errorCode, isolate } from '@stuhelper/vue-core'
 import { useConsent } from './api'
 import { usePublicLegalDocument } from '../legal/api'
 import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
+import StatusTag from '../../shared/ui/StatusTag.vue'
 
 defineEmits<{ logout: [] }>()
 defineProps<{ gate?: boolean }>()
-const { t } = useI18n()
-const { documents, checked, accept, error, refetch, submit } = useConsent()
+const { t, te } = useI18n()
+const format = useFormat()
+const { documents, pendingDocuments, allAccepted, checked, accept, error, refetch, submit } =
+  useConsent()
 const sending = accept.isPending
 const errorText = useErrorText()
 const previewSlug = ref('')
-const previewDoc = usePublicLegalDocument(() => previewSlug.value || 'terms')
+const previewDoc = usePublicLegalDocument(
+  () => previewSlug.value,
+  () => documents.value.find((doc) => doc.document_key === previewSlug.value)?.version,
+)
+function docTitle(doc: { document_key: string; title: string }) {
+  if (doc.title) return doc.title
+  const key = 'consent.documents.' + doc.document_key
+  return te(key) ? t(key) : doc.document_key
+}
+const pendingSummary = computed(() =>
+  format.value.list(
+    pendingDocuments.value.map((doc) => `${docTitle(doc)} (${doc.version})`),
+  ),
+)
 </script>
 
 <template>
@@ -25,15 +42,17 @@ const previewDoc = usePublicLegalDocument(() => previewSlug.value || 'terms')
       <component :is="gate ? 'h1' : 'h2'" id="consent-title" class="consent-title">
         {{ t('consent.title') }}
       </component>
-      <p class="muted">
-        {{ t('consent.documents.terms') }}
-      </p>
       <ErrorNotice v-if="error" :code="errorCode(error)" @retry="refetch()" />
       <form v-else-if="documents.length" class="stack" @submit.prevent="submit">
         <ul class="consent-list">
           <li v-for="doc in documents" :key="doc.document_key" class="consent-item">
             <div class="row-between">
-              <strong>{{ doc.title || t('consent.documents.' + doc.document_key) }}</strong>
+              <div class="row">
+                <strong>{{ docTitle(doc) }}</strong>
+                <StatusTag :tone="doc.accepted ? 'success' : 'warning'">
+                  {{ t(doc.accepted ? 'consent.accepted' : 'consent.pending') }}
+                </StatusTag>
+              </div>
               <button
                 class="btn btn-sm btn-ghost"
                 type="button"
@@ -44,22 +63,26 @@ const previewDoc = usePublicLegalDocument(() => previewSlug.value || 'terms')
             </div>
             <p class="small muted">
               {{ t('consent.version', { version: isolate(doc.version) }) }}
-              <template v-if="doc.accepted"> · {{ t('consent.allAccepted') }}</template>
             </p>
           </li>
         </ul>
-        <label class="check">
-          <input v-model="checked" type="checkbox" required :disabled="sending" />
-          <span>{{ t('consent.agree', { name: t('consent.documents.terms') }) }}</span>
-        </label>
-        <p v-if="accept.error.value" class="notice notice-error" role="alert">
-          {{ errorText(accept.error.value) }}
+        <p v-if="allAccepted" class="notice notice-success" role="status">
+          {{ t('consent.allAccepted') }}
         </p>
-        <div class="form-actions">
-          <button class="btn btn-primary" type="submit" :disabled="!checked || sending">
-            {{ t(sending ? 'consent.sending' : 'consent.submit') }}
-          </button>
-        </div>
+        <template v-else>
+          <label class="check">
+            <input v-model="checked" type="checkbox" required :disabled="sending" />
+            <span>{{ t('consent.agreeDocuments', { documents: pendingSummary }) }}</span>
+          </label>
+          <p v-if="accept.error.value" class="notice notice-error" role="alert">
+            {{ errorText(accept.error.value) }}
+          </p>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" :disabled="!checked || sending">
+              {{ t(sending ? 'consent.sending' : 'consent.submit') }}
+            </button>
+          </div>
+        </template>
       </form>
     </section>
     <section class="card stack-sm" aria-labelledby="consent-decline">
@@ -76,6 +99,7 @@ const previewDoc = usePublicLegalDocument(() => previewSlug.value || 'terms')
         </button>
       </div>
     </section>
+    <AccountClosure v-if="gate" />
     <SheetDialog
       :open="!!previewSlug"
       :title="previewDoc.data.value?.title || t('legal.title')"
@@ -86,6 +110,11 @@ const previewDoc = usePublicLegalDocument(() => previewSlug.value || 'terms')
         class="legal-preview"
         dir="auto"
         v-html="previewDoc.data.value.html"
+      />
+      <ErrorNotice
+        v-else-if="previewDoc.error.value"
+        :code="errorCode(previewDoc.error.value)"
+        @retry="previewDoc.refetch()"
       />
       <p v-else class="skeleton"><span aria-hidden="true" /></p>
     </SheetDialog>

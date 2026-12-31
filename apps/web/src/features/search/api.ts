@@ -10,7 +10,7 @@ export function searchText(text: string) {
   let query = ''
   let count = 0
   for (const letter of text.trim()) {
-    if (count++ >= 200) break
+    if (count++ >= 128) break
     query += letter
   }
   return query
@@ -22,7 +22,7 @@ export function targetRoute(hit: SearchItem) {
   if (hit.kind === 'post') return '/community/posts/' + hit.short_code
   if (hit.kind === 'resource') return '/resources/' + hit.short_code
   if (hit.kind === 'review') return '/reviews/' + hit.short_code
-  return subjectPath(hit.kind, hit.short_code!)
+  return withFilters(subjectPath(hit.kind, hit.short_code!), { school: hit.school })
 }
 
 export type PopularKind = 'course' | 'teacher' | 'resource'
@@ -31,7 +31,7 @@ export function usePopularSearch(school: () => string, kind: () => PopularKind) 
     'search-popular',
     async (api) => {
       const slug = school()
-      if (!slug) return undefined
+      if (!slug) return null
       return (
         await api().GET('/api/v1/schools/{school}/search/popular', {
           params: { path: { school: slug }, query: { kind: kind(), limit: 10 } },

@@ -198,7 +198,8 @@ it.each(['schedule', 'catalog', 'feed', 'subject'] as const)(
     expect(state.error).toBeTruthy()
     expect(requests.filter(({ url }) => !url.pathname.endsWith('/auth/session'))).toHaveLength(1)
     const template = wxml(name)
-    const gate = name === 'subject' ? 'ready && !error && model.subject' : 'ready && !error'
+    const gate = name === 'catalog' || name === 'feed' ? 'ready || (error && recoverable)' :
+      name === 'subject' ? 'ready && model.subject' : 'ready && !error'
     const content = template.split('status.wxml"/>')[1].split('<include')[0]
     expect(content.trim().startsWith('<block wx:if="{{' + gate + '}}">')).toBe(true)
     expect(template).toMatch(/<\/block>\s*<include src="[^"]*feedback.wxml"/)
@@ -294,7 +295,7 @@ it('shows no subject tabs when the requested object is missing', async () => {
   expect(state.ready).toBe(false)
   expect(model().subject).toBeFalsy()
   expect(wxml('subject')).toMatch(
-    /wx:if="{{ready && !error && model.subject}}"[\s\S]*data-action="section"/,
+    /wx:if="{{ready && model.subject}}"[\s\S]*data-action="section"/,
   )
 })
 
@@ -733,5 +734,21 @@ it('keeps the selected comparison when backgrounded, and submits search without 
   expect(requests.at(-1)?.url.searchParams.get('q')).toBe('Algebra')
   await page.perform('load')
   expect(model().items).toMatchObject([{ id: 'low' }])
+  page.onUnload()
+})
+
+it('E07-044 I02-002 refreshes a conflicted draft without deleting its newer revision', async () => {
+  let changed = false
+  const { page, requests, model } = await mount('drafts', ({ method }) => {
+    if (method === 'DELETE') {
+      changed = true
+      return [409, { code: 'conflict' }]
+    }
+    return [200, { items: [{ ...draft, revision: changed ? 2 : 1 }] }]
+  }, { section: 'drafts' })
+  await page.perform('remove', { id: draft.id })
+  const deletes = requests.filter((r) => r.method === 'DELETE')
+  expect(deletes).toHaveLength(1)
+  expect(model().items).toMatchObject([{ revision: 2 }])
   page.onUnload()
 })

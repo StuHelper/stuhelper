@@ -480,9 +480,9 @@ void main() {
       singleRow();
       s.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await t.pumpAndSettle();
-      singleRow();
-      await t.tap(retry);
-      await t.pumpAndSettle();
+      // The visible group list is restored by the verified foreground read.
+      expect(find.text('Campus club'), findsOneWidget);
+      expect(retry, findsNothing);
       expect(find.byType(ShFilterChipBar), findsOneWidget);
       await t.tap(find.text(_label('groups.tabs.mine')));
       await t.pumpAndSettle();
@@ -832,6 +832,31 @@ void main() {
       expect(f.router(t).state.uri.toString(), '/tool4?mode=tool4');
     },
   );
+
+  testWidgets('home and square reload photo covers after a tab switch', (
+    t,
+  ) async {
+    final f = _ImageFixture()..postImages = 1;
+    await f.mount(t);
+    final cover = find.descendant(
+      of: find.byType(ShXhsNoteCard),
+      matching: find.byType(ShScopedImage),
+    );
+    for (final tab in ['tab-campus', 'tab-square']) {
+      if (tab == 'tab-square') await tapKey(t, tab);
+      final first = t.widget<ShScopedImage>(cover);
+      await tapKey(t, 'tab-me');
+      expect(find.byType(ShScopedImage, skipOffstage: false), findsNothing);
+      final before = f.calls.length;
+      await tapKey(t, tab);
+      expect(cover, findsOneWidget);
+      expect(t.widget<ShScopedImage>(cover).bytes, isNot(same(first.bytes)));
+      expect(
+        f.calls.skip(before).where((o) => o.path.contains('/images/')),
+        hasLength(1),
+      );
+    }
+  });
 
   testWidgets('a photo cover keeps its read scope and disappears on pause', (
     t,

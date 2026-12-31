@@ -188,6 +188,29 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 	return items, nil
 }
 
+const canAppealReview = `-- name: CanAppealReview :one
+SELECT EXISTS (
+    SELECT FROM (
+        SELECT id FROM platform.moderation_decisions
+        WHERE module='reviews' AND target_id=$1::text::uuid AND school_id=$2::text::uuid AND adverse AND applied_revision<=$3::int
+        ORDER BY applied_revision DESC,id DESC LIMIT 1
+    ) d WHERE NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.appeal_decision_id=d.id)
+)::boolean
+`
+
+type CanAppealReviewParams struct {
+	ID       string `json:"id"`
+	Sid      string `json:"sid"`
+	Revision int32  `json:"revision"`
+}
+
+func (q *Queries) CanAppealReview(ctx context.Context, arg CanAppealReviewParams) (bool, error) {
+	row := q.db.QueryRow(ctx, canAppealReview, arg.ID, arg.Sid, arg.Revision)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const canonicalDraftTeachers = `-- name: CanonicalDraftTeachers :many
 SELECT coalesce(dest.id::text,'')::text AS teacher_id
 FROM unnest($1::text[]::uuid[]) WITH ORDINALITY AS req(id,pos)
@@ -621,11 +644,11 @@ func (q *Queries) FindVerifiedCourseTeacher(ctx context.Context, arg FindVerifie
 
 const focusedReplyIDs = `-- name: FocusedReplyIDs :many
 WITH RECURSIVE chain AS (
-    SELECT r.id,r.parent_id,0 AS depth FROM core.reviews r
+    SELECT r.id,r.parent_id,0 AS depth,ARRAY[r.id] AS visited FROM core.reviews r
     WHERE r.root_id=$1::text::uuid AND r.id=$2::text::uuid AND r.state='published'
     UNION ALL
-    SELECT p.id,p.parent_id,c.depth+1 FROM chain c JOIN core.reviews p ON p.id=c.parent_id
-    WHERE p.root_id=$1::text::uuid AND p.state='published' AND c.depth<20
+    SELECT p.id,p.parent_id,c.depth+1,array_append(c.visited,p.id) FROM chain c JOIN core.reviews p ON p.id=c.parent_id
+    WHERE p.root_id=$1::text::uuid AND p.state='published' AND NOT (p.id=ANY(c.visited))
 )
 SELECT chain.id::text FROM chain
 WHERE EXISTS (SELECT FROM chain ancestor WHERE ancestor.parent_id=$1::text::uuid)
@@ -726,6 +749,45 @@ type InsertReviewHistoryParams struct {
 func (q *Queries) InsertReviewHistory(ctx context.Context, arg InsertReviewHistoryParams) error {
 	_, err := q.db.Exec(ctx, insertReviewHistory, arg.Origin, arg.ReviewID)
 	return err
+}
+
+const latestManualReviewEnrollment = `-- name: LatestManualReviewEnrollment :one
+SELECT e.term_id::text AS term_id,
+       coalesce((
+           SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
+           FROM (
+               SELECT unnest(e.teacher_ids) AS tid
+               UNION SELECT ca.teacher_id FROM core.class_assignments ca WHERE ca.class_id=e.class_id
+           ) x
+           JOIN core.teachers teacher ON teacher.id=x.tid AND teacher.school_id=e.school_id AND teacher.status='active'
+       ),'{}'::text[])::text[] AS teacher_ids
+FROM core.user_enrollments e JOIN core.terms t ON t.id=e.term_id AND t.status='active'
+WHERE e.user_id=$1::text::uuid AND e.school_id=$2::text::uuid
+  AND e.course_id=$3::text::uuid AND e.active AND e.source='manual'
+  AND (e.class_id IS NULL OR EXISTS (
+      SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+      WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
+        AND tc.term_id=e.term_id AND tc.course_id=e.course_id
+  ))
+ORDER BY t.starts_on DESC,e.updated_at DESC,e.id DESC LIMIT 1
+`
+
+type LatestManualReviewEnrollmentParams struct {
+	Uid      string `json:"uid"`
+	Sid      string `json:"sid"`
+	CourseID string `json:"course_id"`
+}
+
+type LatestManualReviewEnrollmentRow struct {
+	TermID     string   `json:"term_id"`
+	TeacherIds []string `json:"teacher_ids"`
+}
+
+func (q *Queries) LatestManualReviewEnrollment(ctx context.Context, arg LatestManualReviewEnrollmentParams) (LatestManualReviewEnrollmentRow, error) {
+	row := q.db.QueryRow(ctx, latestManualReviewEnrollment, arg.Uid, arg.Sid, arg.CourseID)
+	var i LatestManualReviewEnrollmentRow
+	err := row.Scan(&i.TermID, &i.TeacherIds)
+	return i, err
 }
 
 const latestUserCourseEnrollment = `-- name: LatestUserCourseEnrollment :one
@@ -1138,6 +1200,56 @@ func (q *Queries) LockUserReviews(ctx context.Context, uid string) error {
 	return err
 }
 
+const moveOfficialReplies = `-- name: MoveOfficialReplies :many
+UPDATE core.reviews SET teacher_id=$1::text::uuid,revision=revision+1,updated_at=now()
+WHERE school_id=$2::text::uuid AND teacher_id=$3::text::uuid RETURNING id::text AS id
+`
+
+type MoveOfficialRepliesParams struct {
+	Target string `json:"target"`
+	Sid    string `json:"sid"`
+	Source string `json:"source"`
+}
+
+func (q *Queries) MoveOfficialReplies(ctx context.Context, arg MoveOfficialRepliesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, moveOfficialReplies, arg.Target, arg.Sid, arg.Source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const moveReplyDrafts = `-- name: MoveReplyDrafts :exec
+WITH locked AS MATERIALIZED (
+ SELECT d.id FROM core.review_drafts d WHERE d.root_id=$2::text::uuid
+   AND d.target_id<>$1::text::uuid ORDER BY d.id FOR UPDATE
+)
+UPDATE core.review_drafts d SET target_id=$1::text::uuid,revision=d.revision+1,updated_at=now()
+FROM locked l WHERE d.id=l.id
+`
+
+type MoveReplyDraftsParams struct {
+	Target string `json:"target"`
+	RootID string `json:"root_id"`
+}
+
+func (q *Queries) MoveReplyDrafts(ctx context.Context, arg MoveReplyDraftsParams) error {
+	_, err := q.db.Exec(ctx, moveReplyDrafts, arg.Target, arg.RootID)
+	return err
+}
+
 const moveTeacherNotesOnCourseMerge = `-- name: MoveTeacherNotesOnCourseMerge :exec
 WITH duplicates AS (
     SELECT src.id FROM core.review_teacher_notes src
@@ -1361,6 +1473,54 @@ func (q *Queries) ReassignReviewThread(ctx context.Context, arg ReassignReviewTh
 	return err
 }
 
+const reconcileTeacherNotes = `-- name: ReconcileTeacherNotes :one
+WITH notes AS MATERIALIZED (
+    SELECT id, school_id, course_id, owner_id, teacher_id, assessment, references_text, office_hours, revision, deleted, created_at, updated_at FROM core.review_teacher_notes
+    WHERE school_id=$1::text::uuid AND course_id IN ($2::text::uuid,$3::text::uuid) ORDER BY id FOR UPDATE
+), pairs AS MATERIALIZED (
+    SELECT src.id, src.school_id, src.course_id, src.owner_id, src.teacher_id, src.assessment, src.references_text, src.office_hours, src.revision, src.deleted, src.created_at, src.updated_at,dst.id AS dst_id,dst.deleted AS restore,
+      (src.teacher_id,src.assessment,src.references_text,src.office_hours)
+      IS DISTINCT FROM (dst.teacher_id,dst.assessment,dst.references_text,dst.office_hours) AS different
+    FROM notes src JOIN notes dst USING(owner_id)
+    WHERE src.course_id=$2::text::uuid AND dst.course_id=$3::text::uuid AND NOT src.deleted
+), restored AS (
+    UPDATE core.review_teacher_notes n SET teacher_id=p.teacher_id,assessment=p.assessment,
+      references_text=p.references_text,office_hours=p.office_hours,deleted=false,
+      revision=n.revision+1,updated_at=now()
+    FROM pairs p WHERE n.id=p.dst_id AND p.restore
+)
+SELECT EXISTS(SELECT FROM pairs WHERE NOT restore AND different)::boolean
+`
+
+type ReconcileTeacherNotesParams struct {
+	Sid    string `json:"sid"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) ReconcileTeacherNotes(ctx context.Context, arg ReconcileTeacherNotesParams) (bool, error) {
+	row := q.db.QueryRow(ctx, reconcileTeacherNotes, arg.Sid, arg.Source, arg.Target)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const refreshOfficialReplyTasks = `-- name: RefreshOfficialReplyTasks :exec
+WITH changed AS (
+    SELECT id, short_code, school_id, campus_id, kind, target_kind, target_id, root_id, parent_id, term_id, author_id, signed, teacher_reply, teacher_id, enrollment_status, enrollment_verified, state, title, body, ratings, grade, assessment_method, disclosures, featured, moderation_reason_code, upvotes, downvotes, reply_count, search_tsv, revision, published_at, created_at, updated_at FROM core.reviews WHERE id=ANY($1::text[]::uuid[])
+), history AS (
+    INSERT INTO core.review_histories(review_id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,change_origin,target_id,term_id,teacher_ids)
+    SELECT id,revision,title,body,ratings,grade,assessment_method,disclosures,signed,state,'reassign',target_id,term_id,ARRAY[teacher_id] FROM changed
+)
+UPDATE platform.moderation_tasks t SET target_revision=r.revision,revision=t.revision+1,updated_at=now()
+FROM changed r WHERE t.module='reviews' AND t.target_id=r.id AND t.target_revision=r.revision-1 AND t.state='waiting'
+`
+
+func (q *Queries) RefreshOfficialReplyTasks(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, refreshOfficialReplyTasks, ids)
+	return err
+}
+
 const refreshReviewSearch = `-- name: RefreshReviewSearch :exec
 UPDATE platform.moderation_tasks t SET search_text=r.short_code || ' ' || r.title || ' ' || r.body
 FROM core.reviews r WHERE r.id=$1::text::uuid AND t.target_id=r.id
@@ -1449,7 +1609,9 @@ func (q *Queries) ResolveDraftSyncTarget(ctx context.Context, arg ResolveDraftSy
 const retireReviewTasks = `-- name: RetireReviewTasks :exec
 UPDATE platform.moderation_tasks SET state='failed',updated_at=now(),revision=revision+1
 WHERE module='reviews' AND target_id=$1::text::uuid AND state='waiting'
- AND content_kind<>'review_append' AND ($2::text='' OR id<>nullif($2,'')::uuid)
+ AND (content_kind<>'review_append' OR EXISTS (
+      SELECT FROM core.reviews root WHERE root.id=$1::text::uuid AND root.state='deleted'
+ )) AND ($2::text='' OR id<>nullif($2,'')::uuid)
 `
 
 type RetireReviewTasksParams struct {

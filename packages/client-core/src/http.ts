@@ -39,6 +39,13 @@ export class HttpError extends Error {
 export function isTerminalDenial(error: unknown): error is HttpError & { status: 401 | 403 } {
   return error instanceof HttpError && (error.status === 401 || error.status === 403)
 }
+// Only a definite client rejection consumes the retry key. A timeout can
+// have committed on the server even if the client never received a receipt.
+export function isUncertainMutation(error: unknown) {
+  if (error instanceof HttpError)
+    return error.status === 0 || error.status === 408 || error.status >= 500
+  return !(error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')
+}
 export class EtagMemoryCache {
   private entries = new Map<string, { tag: string; body: string }>()
   get size() {
@@ -83,69 +90,75 @@ function parseChallengeMode(response: Response): string {
   if (sm && sm[1] === 'auth') return 'public'
   return 'member'
 }
+// A waiter may leave a shared operation without cancelling its peers.
+function awaitWithSignal<T>(target: Promise<T>, signal?: AbortSignal, onCancel?: () => void) {
+  if (!signal) return target
+  return new Promise<T>((resolve, reject) => {
+    const cancel = () => {
+      signal.removeEventListener('abort', cancel)
+      onCancel?.()
+      reject(signal.reason ?? new DOMException('Cancelled', 'AbortError'))
+    }
+    target.then(
+      value => { signal.removeEventListener('abort', cancel); resolve(value) },
+      error => { signal.removeEventListener('abort', cancel); reject(error) },
+    )
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
 export class GuardChallengeCoordinator {
-  private active?: Promise<boolean>
-  private activeMode?: string
-  private controller?: AbortController
+  private active?: {
+    mode: string
+    controller: AbortController
+    promise: Promise<boolean>
+    waiters: number
+  }
+  private generation = 0
   constructor(private handler?: ChallengeHandler) {}
   reset() {
-    const previous = this.controller
-    this.controller = undefined
+    this.generation++
+    const previous = this.active
     this.active = undefined
-    this.activeMode = undefined
-    previous?.abort(new DOMException('Session changed', 'AbortError'))
+    previous?.controller.abort(new DOMException('Session changed', 'AbortError'))
   }
   async resolve(response: Response, ctx?: { signal?: AbortSignal; http?: HttpClient }) {
     if (!this.handler) return false
     const signal = ctx?.signal
-    if (signal?.aborted) throw new DOMException('Session changed', 'AbortError')
     const mode = parseChallengeMode(response)
-    for (;;) {
-      if (signal?.aborted) throw new DOMException('Session changed', 'AbortError')
-      if (this.active && this.activeMode !== mode) {
-        await this.awaitWithSignal(this.active, signal).catch(() => {})
-        continue
-      }
-      if (!this.active) {
-        const controller = new AbortController()
-        this.controller = controller
-        this.activeMode = mode
-        const promise = this.wait(response, this.handler, controller.signal, ctx?.http).finally(
-          () => {
-            if (this.active === promise) {
-              this.active = undefined
-              this.activeMode = undefined
-            }
-            if (this.controller === controller) this.controller = undefined
-          },
-        )
-        // Avoid unhandledRejection when all callers abort via session switch before handler settles.
-        promise.catch(() => {})
-        this.active = promise
-      }
-      return await this.awaitWithSignal(this.active, signal)
+    const generation = this.generation
+    while (this.active && this.active.mode !== mode) {
+      // A different mode waits for the panel, but is not a consumer of its decision.
+      await awaitWithSignal(this.active.promise, signal).catch(() => {})
+      signal?.throwIfAborted()
+      if (generation !== this.generation) throw new DOMException('Session changed', 'AbortError')
     }
-  }
-  private awaitWithSignal<T>(target: Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!signal) return target
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(new DOMException('Session changed', 'AbortError'))
-      if (signal.aborted) {
-        onAbort()
-        return
+    signal?.throwIfAborted()
+    if (!this.active) {
+      const controller = new AbortController()
+      const result = this.wait(response, this.handler, controller.signal, ctx?.http)
+      const promise = awaitWithSignal(result, controller.signal).finally(() => {
+        if (this.active?.controller === controller) this.active = undefined
+      })
+      this.active = { mode, controller, promise, waiters: 0 }
+    }
+    const round = this.active
+    round.waiters++
+    let left = false
+    const leave = () => {
+      if (left) return
+      left = true
+      if (--round.waiters === 0 && this.active === round) {
+        this.active = undefined
+        round.controller.abort(new DOMException('Cancelled', 'AbortError'))
       }
-      signal.addEventListener('abort', onAbort, { once: true })
-      target.then(
-        (value) => {
-          signal.removeEventListener('abort', onAbort)
-          resolve(value)
-        },
-        (err) => {
-          signal.removeEventListener('abort', onAbort)
-          reject(err)
-        },
-      )
-    })
+    }
+    try {
+      return await awaitWithSignal(round.promise, signal, leave)
+    } finally {
+      leave()
+    }
   }
   private async wait(
     response: Response,
@@ -226,10 +239,36 @@ export function hasNoStore(headers: Headers) {
     value.split(',').some(directive => directive.trim().toLowerCase() === 'no-store')
 }
 
-const PREVIEW_PATH_PATTERN = /^\/api\/v1\/(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/
+const PREVIEW_PATH_PATTERN = /^\/api\/v1\/(?!resources\/)(?:(?:[a-z0-9_-]+\/)+(?:files\/[0-9a-f-]+\/preview|images\/[0-9a-f-]+(?:\/preview)?)|admin\/profiles\/[0-9a-f-]+\/pending-avatar|admin\/teacher-homepage\/requests\/[0-9a-f-]+\/photo|schools\/[a-z0-9-]+\/teachers\/[1-9]\d{9}\/homepage\/photo)$/
 
 export function isAllowedPreviewPath(pathname: string): boolean {
   return PREVIEW_PATH_PATTERN.test(pathname)
+}
+
+export type ResponseHeaders = (status: number, headers: Headers) => void
+
+export class DeliveryError extends TypeError {
+  readonly name = 'DeliveryError'
+}
+
+export function isCompleteExport(status: number, headers: Headers) {
+  return status === 200 && hasNoStore(headers) &&
+    headers.get('X-StuHelper-Delivery-Purpose') === 'explicit_export' &&
+    !headers.has('Content-Range') && !headers.has('Location')
+}
+
+function terminalStatus(status: number, headers: Headers): status is 401 | 403 {
+  return status === 401 || (status === 403 && !headers.has('X-Guard-Challenge'))
+}
+
+function isStrongETag(tag: string | null): tag is string {
+  return tag !== null && /^"[!#-~\x80-\xff]*"$/.test(tag)
+}
+
+function sensitiveResponse(headers: Headers) {
+  const purpose = headers.get('X-StuHelper-Delivery-Purpose')
+  return (purpose !== null && purpose !== 'public_cacheable') ||
+    /\bno-store\b/i.test(headers.get('Cache-Control') ?? '')
 }
 
 export interface HttpClientOptions {
@@ -245,7 +284,7 @@ export interface HttpClientOptions {
   onSessionMismatch?: () => void
   guard?: GuardChallengeCoordinator
   extraHeaders?: () => Record<string, string>
-  transport?: (r: Request, chunk?: ChunkDelivery) => Promise<Response>
+  transport?: (r: Request, chunk?: ChunkDelivery, onHeaders?: ResponseHeaders) => Promise<Response>
 }
 const RESERVED_EXTRA_HEADERS = /^(?:accept-language|authorization|x-csrf-token|cookie|if-none-match)$/i
 export class HttpClient {
@@ -264,12 +303,14 @@ export class HttpClient {
   private readonly getAccessToken?: HttpClientOptions['getAccessToken']
   private readonly refreshAccessToken?: HttpClientOptions['refreshAccessToken']
   private refreshPromise?: Promise<string | null>
+  private readonly endedBy = new WeakMap<AbortSignal, TerminalDenial>()
   private boundToken?: string
   private readonly onSessionMismatch?: () => void
   bindSession(token: string | undefined) {
     this.boundToken = token
   }
   private cacheEpoch = 0
+  private readBodies = new AbortController()
   private sessionEpoch = 0
   private sessionController = new AbortController()
   constructor(options: HttpClientOptions) {
@@ -313,6 +354,9 @@ export class HttpClient {
   purgeCache() {
     this.cacheEpoch++
     this.cache.clear()
+    const previous = this.readBodies
+    this.readBodies = new AbortController()
+    previous.abort(new DOMException('Read invalidated', 'AbortError'))
   }
   private binarySession = new AbortController()
   get binarySignal() {
@@ -370,16 +414,28 @@ export class HttpClient {
       if (offset === size) return data
     }
   }
-  private authenticated(request: Request, check: () => void, chunk?: ChunkDelivery) {
+  private authenticated(
+    request: Request,
+    check: () => void,
+    chunk: ChunkDelivery | undefined,
+    onHeaders: ResponseHeaders,
+  ) {
     // Keep the cookie path synchronous up to transport. Even an extra promise
     // hop here can delay a denial past the completion of a concurrent write.
-    if (this.bearer) return this.sendBearer(request, check, chunk)
-    return chunk ? this.transport(request, chunk) : this.transport(request)
+    if (!this.bearer) return this.transport(request, chunk, onHeaders)
+    return this.sendBearer(request, check, chunk, onHeaders)
   }
-  private async sendBearer(request: Request, check: () => void, chunk?: ChunkDelivery) {
+  private async sendBearer(
+    request: Request,
+    check: () => void,
+    chunk: ChunkDelivery | undefined,
+    onHeaders: ResponseHeaders,
+  ) {
     const session = this.sessionController.signal
     const token = this.getAccessToken?.()
-    const send = (value?: string) => {
+    const refreshable = !!this.refreshAccessToken &&
+      !/^\/api\/v1\/auth\/tokens(?:\/|$)/.test(new URL(request.url).pathname)
+    const send = (value?: string, mayRefresh = false) => {
       check()
       request.signal.throwIfAborted()
       const next = new Request(request.clone(), {
@@ -390,19 +446,23 @@ export class HttpClient {
       next.headers.delete('X-CSRF-Token')
       if (value) next.headers.set('Authorization', 'Bearer ' + value)
       else next.headers.delete('Authorization')
-      return chunk ? this.transport(next, chunk) : this.transport(next)
+      return this.transport(next, chunk, (status, headers) => {
+        if (status !== 401 || !mayRefresh) onHeaders(status, headers)
+      })
     }
-    const response = await send(token)
-    if (
-      response.status !== 401 ||
-      !this.refreshAccessToken ||
-      /^\/api\/v1\/auth\/tokens(?:\/|$)/.test(new URL(request.url).pathname)
-    )
-      return response
+    const response = await send(token, refreshable)
+    if (response.status !== 401 || !refreshable) return response
     check()
     session.throwIfAborted()
+    request.signal.throwIfAborted()
     void response.body?.cancel().catch(() => {})
-    const fresh = await this.refreshBearer(token, request)
+    const rotation = this.refreshBearer(token, request)
+    const fresh = await awaitWithSignal(rotation, request.signal).catch(error => {
+      // A failed rotation itself clears the session. Return its original
+      // terminal denial to every waiter instead of masking it as cancellation.
+      if (session.aborted) return rotation
+      throw error
+    })
     session.throwIfAborted()
     return send(fresh)
   }
@@ -419,7 +479,7 @@ export class HttpClient {
         const pending = Promise.resolve()
           .then(() => {
             session.throwIfAborted()
-            return refresh(session)
+            return awaitWithSignal(refresh(session), session)
           })
           .catch(() => null)
           .then((value) => {
@@ -441,8 +501,13 @@ export class HttpClient {
       }
       fresh = await this.refreshPromise
     }
-    if (!fresh) throw new HttpError(401, 'unauthorized', true)
+    // A refresh endpoint can itself return a terminal denial. Its own
+    // session cancellation must not erase the status or notify a second time.
+    const denial = this.endedBy.get(session)
+    if (!fresh && denial)
+      throw new HttpError(denial.status, fallbackErrorCode(denial.status), true, undefined, denial)
     session.throwIfAborted()
+    if (!fresh) throw new HttpError(401, 'unauthorized', true)
     return fresh
   }
   private async guarded(send: () => Promise<Response>, check: () => void, signal?: AbortSignal) {
@@ -455,12 +520,6 @@ export class HttpClient {
       return send()
     }
     return response
-  }
-  private handleErrorHeaders(response: Response, pathname: string, method = 'GET') {
-    const { status } = response
-    if (status === 429) this.rate.record(response.headers.get('Retry-After'))
-    if (status === 401 || status === 403)
-      return this.terminalDenial(status, pathname, method, 'response')
   }
   private terminalDenial(
     status: 401 | 403,
@@ -478,8 +537,10 @@ export class HttpClient {
       sessionEpoch: this.sessionEpoch,
       cacheEpoch: this.cacheEpoch,
     }
-    if (status === 401 || sessionCheck) this.clear()
-    else this.purgeCache()
+    if (status === 401 || sessionCheck) {
+      this.endedBy.set(this.sessionController.signal, denial)
+      this.clear()
+    } else this.purgeCache()
     try {
       this.onTerminalDenial?.(denial)
     } finally {
@@ -488,64 +549,50 @@ export class HttpClient {
     }
     return denial
   }
-  private guardResponse(response: Response, expectedSession: number, signal: AbortSignal) {
-    if (signal.aborted || expectedSession !== this.sessionEpoch)
-      throw new DOMException('Session changed', 'AbortError')
-    if (!response.body || [101, 204, 205, 304].includes(response.status)) return response
-    // WeChat transports deliver buffered responses. api() and the ETag path
-    // recheck the epoch after parsing, just as they do for a streamed response.
-    if (typeof ReadableStream === 'undefined' || !response.body.getReader) return response
-    const reader = response.body.getReader()
-    let onAbort: (() => void) | undefined
-    const cleanup = () => {
-      if (onAbort) signal.removeEventListener('abort', onAbort)
-      onAbort = undefined
+  private guardResponse(response: Response, signal: AbortSignal, cleanup: () => void) {
+    // Buffered responses are checked after parsing in api(). For a stream,
+    // keep cancellation connected until the last byte or consumer cancellation.
+    if (!response.body?.getReader || typeof ReadableStream === 'undefined' ||
+      [101, 204, 205, 304].includes(response.status)) {
+      cleanup()
+      return response
     }
-    const stream = new ReadableStream({
-      start: (controller) => {
-        const abort = () => {
-          cleanup()
-          void reader.cancel().catch(() => {})
-          try {
-            controller.error(new DOMException('Session changed', 'AbortError'))
-          } catch {
-            /* Stream already settled. */
-          }
-        }
-        if (signal.aborted || expectedSession !== this.sessionEpoch) return abort()
-        onAbort = abort
+    const reader = response.body.getReader()
+    let done = false
+    const release = () => {
+      done = true
+      signal.removeEventListener('abort', abort)
+      cleanup()
+    }
+    let streamController: ReadableStreamDefaultController<Uint8Array>
+    const abort = () => {
+      release()
+      void reader.cancel(signal.reason).catch(() => {})
+      streamController.error(signal.reason ?? new DOMException('Cancelled', 'AbortError'))
+    }
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        streamController = controller
+        if (signal.aborted) return abort()
         signal.addEventListener('abort', abort, { once: true })
       },
-      pull: async (controller) => {
+      async pull(controller) {
         try {
-          const { done, value } = await reader.read()
-          if (signal.aborted || expectedSession !== this.sessionEpoch) {
-            cleanup()
-            void reader.cancel().catch(() => {})
-            try {
-              controller.error(new DOMException('Session changed', 'AbortError'))
-            } catch {
-              /* Stream already settled. */
-            }
-            return
-          }
-          if (done) {
-            cleanup()
+          const result = await reader.read()
+          if (done) return
+          if (result.done) {
+            release()
             controller.close()
-          } else {
-            controller.enqueue(value)
-          }
+          } else controller.enqueue(result.value)
         } catch (err) {
-          cleanup()
-          try {
+          if (!done) {
+            release()
             controller.error(err)
-          } catch {
-            /* Stream already settled. */
           }
         }
       },
-      cancel: (reason) => {
-        cleanup()
+      cancel(reason) {
+        release()
         return reader.cancel(reason)
       },
     })
@@ -570,13 +617,14 @@ export class HttpClient {
   async revealAuthor(
     path: string,
     reason: string,
+    abort?: AbortSignal,
   ): Promise<components['schemas']['RevealReviewAuthorRow']> {
     const url = this.safeURL(
       path,
       /^\/api\/v1\/admin\/(?:[a-z0-9_-]+\/)+[0-9a-f-]+\/author-reveal$/,
     )
     const epoch = this.sessionEpoch
-    const signal = this.binarySignal
+    const signal = abort ? AbortSignal.any([abort, this.binarySignal]) : this.binarySignal
     const response = await this.fetcher()(
       new Request(url, {
         method: 'POST',
@@ -592,45 +640,64 @@ export class HttpClient {
     if (epoch !== this.sessionEpoch) throw new DOMException('Session changed', 'AbortError')
     return data
   }
-  async preview(path: string, abort: AbortSignal, onForbidden?: () => void) {
+  private async binaryResponse(url: URL, abort: AbortSignal, onForbidden?: () => void) {
     const session = this.binarySignal
     const signal = AbortSignal.any([abort, session])
-    const url = this.safeURL(path, PREVIEW_PATH_PATTERN)
-    const response = await this.guarded(
-      () => {
+    const check = () => signal.throwIfAborted()
+    const begin = (status: 401 | 403, headers: Headers) => {
+      session.throwIfAborted()
+      const cancelled = abort.aborted
+      const denial = this.terminalDenial(status, url.pathname, 'GET', 'response')
+      const epoch = this.sessionEpoch
+      if (status === 403 && !signal.aborted) onForbidden?.()
+      const cancelledByClear = !cancelled && abort.aborted
+      return async (response?: Response): Promise<never> => {
+        const source = response?.status === status ? response : new Response(null, { status, headers })
+        const code = await problemCode(source)
+        if (epoch !== this.sessionEpoch) throw new DOMException('Session changed', 'AbortError')
+        if (status !== 401) check()
+        else if (!cancelledByClear) abort.throwIfAborted()
+        throw new HttpError(status, code, true, problemMeta(source), denial)
+      }
+    }
+    let early: ReturnType<typeof begin> | undefined
+    let response: Response
+    try {
+      response = await this.guarded(() => {
+        check()
         const headers = new Headers()
         this.applyExtraHeaders(headers)
         headers.set('Accept-Language', this.scope().locale)
-        return this.authenticated(
-          new Request(url, {
-            headers,
-            credentials: this.bearer ? 'omit' : 'same-origin',
-            cache: 'no-store',
-            redirect: 'error',
-            signal,
-          }),
-          () => signal.throwIfAborted(),
-        )
-      },
-      () => signal.throwIfAborted(),
-      signal,
-    )
-    if (!response.ok) {
-      // A response belonging to a previous session cannot invalidate its successor.
-      if (session.aborted) session.throwIfAborted()
-      const cancelled = abort.aborted
-      const terminal = this.handleErrorHeaders(response, url.pathname)
-      // Session recovery can remount the preview before the error body arrives.
-      if (response.status === 403 && !signal.aborted) onForbidden?.()
-      // A synchronous consumer may abort its own controller in response to clear().
-      const cancelledByClear = !cancelled && abort.aborted
-      const code = await problemCode(response)
-      const meta = problemMeta(response)
-      if (response.status !== 401) signal.throwIfAborted()
-      else if (!cancelledByClear) abort.throwIfAborted()
-      throw new HttpError(response.status, code, !!terminal, meta, terminal)
+        return this.authenticated(new Request(url, {
+          headers,
+          credentials: this.bearer ? 'omit' : 'same-origin',
+          cache: 'no-store',
+          redirect: 'error',
+          signal,
+        }), check, undefined, (status, headers) => {
+          if (!early && !signal.aborted && terminalStatus(status, headers))
+            early = begin(status, headers)
+        })
+      }, check, signal)
+    } catch (error) {
+      if (early) return early()
+      throw error
     }
-    signal.throwIfAborted()
+    if (early) return early(response)
+    if (response.status === 401 || response.status === 403)
+      return begin(response.status, response.headers)(response)
+    check()
+    if (!response.ok) {
+      if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
+      const code = await problemCode(response)
+      check()
+      throw new HttpError(response.status, code, false, problemMeta(response))
+    }
+    return { response, signal }
+  }
+  async preview(path: string, abort: AbortSignal, onForbidden?: () => void) {
+    const url = this.safeURL(path, PREVIEW_PATH_PATTERN)
+    const { response, signal } = await this.binaryResponse(url, abort, onForbidden)
     const mime = response.headers.get('Content-Type')?.split(';')[0] ?? ''
     if (!isPreviewableMime(mime)) {
       await response.body?.cancel()
@@ -663,49 +730,24 @@ export class HttpClient {
     return new Blob(chunks, { type: mime })
   }
   async downloadBlob(path: string, abort: AbortSignal) {
-    const session = this.binarySignal
-    const signal = AbortSignal.any([abort, session])
     const url = this.safeURL(
       path,
       /^\/api\/v1\/(?:admin\/feedback\/tickets\/[0-9a-f-]+\/attachments\/[0-9a-f-]+|me\/schedule\/terms\/[0-9a-f-]+\/calendar\.ics)$/,
     )
-    const response = await this.guarded(
-      () => {
-        const headers = new Headers()
-        this.applyExtraHeaders(headers)
-        headers.set('Accept-Language', this.scope().locale)
-        return this.authenticated(
-          new Request(url, {
-            headers,
-            credentials: this.bearer ? 'omit' : 'same-origin',
-            cache: 'no-store',
-            redirect: 'error',
-            signal,
-          }),
-          () => signal.throwIfAborted(),
-        )
-      },
-      () => signal.throwIfAborted(),
-      signal,
-    )
-    if (!response.ok) {
-      if (session.aborted) session.throwIfAborted()
-      const cancelled = abort.aborted
-      const terminal = this.handleErrorHeaders(response, url.pathname)
-      const cancelledByClear = !cancelled && abort.aborted
-      const code = await problemCode(response)
-      const meta = problemMeta(response)
-      if (response.status !== 401) signal.throwIfAborted()
-      else if (!cancelledByClear) abort.throwIfAborted()
-      throw new HttpError(response.status, code, !!terminal, meta, terminal)
-    }
-    if (response.headers.get('X-StuHelper-Delivery-Purpose') !== 'explicit_export') {
-      await response.body?.cancel()
-      throw new HttpError(403, 'forbidden')
+    const { response, signal } = await this.binaryResponse(url, abort)
+    const calendar = url.pathname.endsWith('/calendar.ics')
+    const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() ?? 'application/octet-stream'
+    if (!isCompleteExport(response.status, response.headers) || (calendar && mime !== 'text/calendar')) {
+      void response.body?.cancel().catch(() => {})
+      throw new DeliveryError('Invalid export response')
     }
     const bytes = await response.arrayBuffer()
     signal.throwIfAborted()
-    const mime = response.headers.get('Content-Type')?.split(';')[0] ?? 'application/octet-stream'
+    const length = response.headers.get('Content-Length')
+    if (length !== null && !response.headers.has('Content-Encoding') &&
+      (!/^\d+$/.test(length) || Number(length) !== bytes.byteLength))
+      throw new DeliveryError('Incomplete export')
+    if (calendar && !bytes.byteLength) throw new DeliveryError('Empty calendar export')
     return new Blob([bytes], { type: mime })
   }
   forQuery(ctx: QueryFunctionContext) {
@@ -717,7 +759,6 @@ export class HttpClient {
       credentials: this.bearer ? 'omit' : 'same-origin',
       fetch: this.fetcher(ctx, policy),
     })
-    const currentSession = () => this.sessionEpoch
     const methods = new Set([
       'GET',
       'PUT',
@@ -730,15 +771,24 @@ export class HttpClient {
       'request',
     ])
     return new Proxy(client, {
-      get(target, prop, receiver) {
+      get: (target, prop, receiver) => {
         const value = Reflect.get(target, prop, receiver)
         if (typeof prop !== 'string' || !methods.has(prop) || typeof value !== 'function')
           return value
         return async (...args: unknown[]) => {
-          const startedSession = currentSession()
+          const session = this.sessionEpoch
+          const cache = this.cacheEpoch
+          const method = prop === 'request' ? String(args[0]).toUpperCase() : prop
+          const read = method === 'GET' || method === 'HEAD'
           const result = await value.apply(target, args)
-          if (startedSession !== currentSession())
+          if (session !== this.sessionEpoch || (read && cache !== this.cacheEpoch))
             throw new DOMException('Session changed', 'AbortError')
+          if (read) {
+            // Buffered transports have no stream listener while the parser runs.
+            const init = args[prop === 'request' ? 2 : 1] as RequestInit | undefined
+            init?.signal?.throwIfAborted()
+            if (ctx && 'signal' in ctx) ctx.signal.throwIfAborted()
+          }
           return result
         }
       },
@@ -761,7 +811,11 @@ export class HttpClient {
       if (policy?.onExportChunk && (!get || policy.onEventChunk))
         throw new HttpError(400, 'invalid')
       if (policy?.requireNoStore) this.cache.delete(key)
-      const entry = get && !policy?.requireNoStore ? this.cache.get(key) : undefined
+      let entry = get && !policy?.requireNoStore ? this.cache.get(key) : undefined
+      if (entry && !isStrongETag(entry.tag)) {
+        this.cache.delete(key)
+        entry = undefined
+      }
       const authFlow = [
         '/api/v1/auth/login',
         '/api/v1/auth/logout',
@@ -778,13 +832,12 @@ export class HttpClient {
           throw new DOMException('Session changed', 'AbortError')
       }
       const requestAbort = new AbortController()
-      const abortRequest = () =>
-        requestAbort.abort(new DOMException('Session changed', 'AbortError'))
-      if (sessionSignal.aborted) abortRequest()
-      else sessionSignal.addEventListener('abort', abortRequest, { once: true })
-      const detachSession = () => sessionSignal.removeEventListener('abort', abortRequest)
-      // The query may be cancelled by its own 403 purge. Keep its cancellation
-      // detachable from the session signal until we know the response status.
+      const signal = requestAbort.signal
+      const readSignal = read ? this.readBodies.signal : undefined
+      const abortRequest = () => requestAbort.abort(new DOMException('Session changed', 'AbortError'))
+      const abortCaller = () => requestAbort.abort(request.signal.reason)
+      // A query can be cancelled by its own 403 purge. Keep that listener
+      // detachable without dropping the caller's independent signal.
       let cancelled: DenialCancellation | undefined
       const onQueryAbort = () => {
         const c = contexts[0]
@@ -792,13 +845,69 @@ export class HttpClient {
         if (error instanceof DenialCancellation) cancelled = error
         abortRequest()
       }
-      if (querySignal?.aborted) abortRequest()
-      else querySignal?.addEventListener('abort', onQueryAbort, { once: true })
-      const signal = !querySignal && request.signal
-        ? AbortSignal.any([requestAbort.signal, request.signal])
-        : requestAbort.signal
+      const cleanup = () => {
+        sessionSignal.removeEventListener('abort', abortRequest)
+        querySignal?.removeEventListener('abort', onQueryAbort)
+        request.signal?.removeEventListener('abort', abortCaller)
+        readSignal?.removeEventListener('abort', abortRequest)
+      }
+      checkEpoch()
+      request.signal?.throwIfAborted()
+      querySignal?.throwIfAborted()
+      sessionSignal.addEventListener('abort', abortRequest, { once: true })
+      querySignal?.addEventListener('abort', onQueryAbort, { once: true })
+      request.signal?.addEventListener('abort', abortCaller, { once: true })
+
+      const evict = () => {
+        this.cache.delete(key)
+        for (const c of contexts) markNoStore(c)
+      }
+      // Process a terminal status once, synchronously at the first definitive
+      // headers. A late body can refine the same denial, never start another.
+      const beginDenial = (status: 401 | 403, headers: Headers) => {
+        checkSession()
+        const endsSession = status === 401 || sessionCheck
+        const denied = endsSession ? [] : contexts
+          .map(c => c.client.getQueryCache().find({ queryKey: c.queryKey }))
+          .filter((q): q is NonNullable<typeof q> => !!q)
+        if (!endsSession && (!cancelled || !denied.some(q => q.state.error === cancelled)))
+          checkEpoch()
+        if (sensitiveResponse(headers)) evict()
+        if (endsSession) sessionSignal.removeEventListener('abort', abortRequest)
+        else querySignal?.removeEventListener('abort', onQueryAbort)
+        const head = new Response(null, { status, headers })
+        const meta = problemMeta(head)
+        const initial = new HttpError(status, fallbackErrorCode(status), true, meta)
+        for (const q of denied) {
+          q.setState({ data: undefined, dataUpdatedAt: 0, status: 'error', error: initial })
+          const onDenied = q.meta?.onDenied
+          if (typeof onDenied === 'function') onDenied(initial, q.queryKey)
+        }
+        const terminal = this.terminalDenial(status, parsed.pathname, request.method, 'response')
+        const errorSession = this.sessionEpoch
+        return async (response?: Response): Promise<never> => {
+          const source = response?.status === status ? response : head
+          const code = await problemCode(source)
+          checkSession(errorSession)
+          const error = new HttpError(status, code, true, problemMeta(source) ?? meta, terminal)
+          for (const q of denied) {
+            if (q.state.error !== initial) continue
+            q.setState({ error })
+            const onDenied = q.meta?.onDenied
+            if (typeof onDenied === 'function') onDenied(error, q.queryKey, initial)
+          }
+          throw error
+        }
+      }
+      let early: ReturnType<typeof beginDenial> | undefined
+      const onHeaders: ResponseHeaders = (status, headers) => {
+        if (!early && !signal.aborted && terminalStatus(status, headers))
+          early = beginDenial(status, headers)
+      }
+      let unconditional = false
       const send = () => {
         checkEpoch()
+        signal.throwIfAborted()
         let csrfToken: string | undefined
         if (!read && !this.bearer) {
           const token = this.csrf()
@@ -816,6 +925,7 @@ export class HttpClient {
         this.applyExtraHeaders(next.headers)
         next.headers.set('Accept-Language', scope.locale)
         if (entry) next.headers.set('If-None-Match', entry.tag)
+        else if (unconditional || policy?.requireNoStore) next.headers.delete('If-None-Match')
         if (csrfToken !== undefined) next.headers.set('X-CSRF-Token', csrfToken)
         const onChunk = policy?.onEventChunk ?? policy?.onExportChunk
         return this.authenticated(next, checkEpoch, onChunk && {
@@ -826,122 +936,83 @@ export class HttpClient {
             if (cache !== this.cacheEpoch) throw new DOMException('Scope changed', 'AbortError')
             onChunk(bytes)
           },
-        })
+        }, onHeaders)
       }
-      let response: Response
+      let streaming = false
       try {
-        response = await this.guarded(send, checkEpoch, signal)
-      } catch (err) {
-        detachSession()
-        throw err
-      }
-      try {
-        checkSession()
-      } catch (err) {
-        detachSession()
-        throw err
-      }
-      // A 401 (or 403 on /auth/session itself) belongs to the live session even if
-      // an earlier scoped 403 already advanced cacheEpoch.
-      if (response.status === 401 || (response.status === 403 && sessionCheck)) {
-        // Keep this response's own error body readable (e.g. login invalid_credentials)
-        // while clear() aborts all other requests in the ended session.
-        detachSession()
-        const terminal = this.handleErrorHeaders(response, parsed.pathname, request.method)
-        const errorSession = this.sessionEpoch
-        const code = await problemCode(response)
-        checkSession(errorSession)
-        throw new HttpError(response.status, code, !!terminal, problemMeta(response), terminal)
-      }
-      // A concurrent purge can abort a read whose 403 headers have already
-      // arrived. Only its own still-current cancellation may become a denial.
-      const denied =
-        response.status === 403
-          ? contexts
-              .map((c) => c.client.getQueryCache().find({ queryKey: c.queryKey }))
-              .filter((q): q is NonNullable<typeof q> => !!q)
-          : []
-      try {
-        if (!cancelled || !denied.some((q) => q.state.error === cancelled)) checkEpoch()
-      } catch (err) {
-        detachSession()
-        throw err
-      }
-      const purpose = response.headers.get('X-StuHelper-Delivery-Purpose')
-      // Evict on any hint of no-store, but require an exact directive in hasNoStore before delivery.
-      const sensitive = (purpose !== null && purpose !== 'public_cacheable') || /\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '')
-      if (sensitive) {
-        this.cache.delete(key)
-        for (const c of contexts) markNoStore(c)
-      }
-      if (response.status === 304 && entry && !sensitive) {
-        detachSession()
-        return this.guardResponse(
-          bufferedResponse(entry.body, { headers: { 'Content-Type': 'application/json' } }),
-          session,
-          sessionSignal,
-        )
-      }
-      if (!response.ok) {
-        // Mark denied observers before a fast session recheck can select them for recovery.
-        const meta = problemMeta(response)
-        const denial = denied.length ? new HttpError(403, 'forbidden', true, meta) : undefined
-        if (denial) {
-          // Purge immediately, but let the problem body refine the inline error.
-          // Ending the session still aborts the read.
-          querySignal?.removeEventListener('abort', onQueryAbort)
-          for (const q of denied) {
-            q.setState({ data: undefined, status: 'error', error: denial })
-            const onDenied = q.meta?.onDenied
-            if (typeof onDenied === 'function') onDenied(denial, q.queryKey)
+        for (;;) {
+          let response: Response
+          try {
+            response = await this.guarded(send, checkEpoch, signal)
+          } catch (error) {
+            if (early) return await early()
+            throw error
           }
-        }
-        const terminal = this.handleErrorHeaders(response, parsed.pathname, request.method)
-        const errorSession = this.sessionEpoch
-        const errorCache = this.cacheEpoch
-        try {
-          const code = await problemCode(response)
-          if (denial) checkSession(errorSession)
-          else checkEpoch(errorSession, errorCache)
-          const error = new HttpError(response.status, code, !!terminal, meta, terminal)
-          if (denial)
-            for (const q of denied)
-              if (q.state.error === denial) {
-                q.setState({ error })
-                const onDenied = q.meta?.onDenied
-                if (typeof onDenied === 'function') onDenied(error, q.queryKey, denial)
-              }
-          throw error
-        } finally {
-          detachSession()
-        }
-      }
-      if (policy?.requireNoStore && (!hasNoStore(response.headers) ||
-        (policy.onExportChunk && (response.status !== 200 || purpose !== 'explicit_export')))) {
-        detachSession()
-        void response.body?.cancel().catch(() => {})
-        // The server may already have committed this mutation. A malformed
-        // success response must not masquerade as an authorization refusal.
-        if (!hasNoStore(response.headers)) throw new TypeError('Missing no-store response policy')
-        throw new HttpError(403, 'forbidden')
-      }
-      const tag = response.headers.get('ETag')
-      if (get && tag && !sensitive) {
-        try {
-          const body = await this.guardResponse(response, session, sessionSignal).text()
+          if (early) return await early(response)
+          if (response.status === 401 || response.status === 403)
+            return await beginDenial(response.status, response.headers)(response)
           checkEpoch()
-          this.cache.set(key, tag, body)
-          return bufferedResponse(body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers: response.headers,
-          })
-        } finally {
-          detachSession()
+          // A transport may finish a committed write despite cancellation.
+          // The caller still needs its receipt for same-session cleanup.
+          if (read || !response.ok) signal.throwIfAborted()
+          const sensitive = sensitiveResponse(response.headers)
+          if (sensitive) evict()
+          const tag = response.headers.get('ETag')
+          const revalidated = response.status === 304
+          if (revalidated) {
+            if (entry && !sensitive && (tag === null || tag === entry.tag) && this.cache.get(key) === entry) {
+              response = bufferedResponse(entry.body, { headers: { 'Content-Type': 'application/json' } })
+            } else {
+              // Drop both representations before an unconditional retry. An
+              // observer must never keep the invalid entity on a failed retry.
+              this.cache.delete(key)
+              for (const c of contexts) {
+                const q = c.client.getQueryCache().find({ queryKey: c.queryKey })
+                q?.setState({ data: undefined, dataUpdatedAt: 0, status: 'pending', error: null })
+              }
+              if (!get || unconditional || policy?.onExportChunk || policy?.onEventChunk)
+                throw new DeliveryError('Unusable conditional response')
+              entry = undefined
+              unconditional = true
+              continue
+            }
+          }
+          if (!response.ok) {
+            if (response.status === 429) this.rate.record(response.headers.get('Retry-After'))
+            const code = await problemCode(response)
+            checkEpoch()
+            signal.throwIfAborted()
+            throw new HttpError(response.status, code, false, problemMeta(response))
+          }
+          if (policy?.requireNoStore && (!hasNoStore(response.headers) ||
+            (policy.onExportChunk && !isCompleteExport(response.status, response.headers)))) {
+            void response.body?.cancel().catch(() => {})
+            if (!hasNoStore(response.headers)) throw new DeliveryError('Missing no-store response policy')
+            throw new DeliveryError('Invalid export response')
+          }
+          // A scoped purge must not silence a late 401 or a concurrent POST.
+          // It may cancel an accepted GET/HEAD body immediately.
+          readSignal?.addEventListener('abort', abortRequest, { once: true })
+          if (get && !revalidated && !sensitive && response.status === 200 &&
+            !response.headers.has('Content-Range') && isStrongETag(tag)) {
+            const body = await this.guardResponse(response, signal, cleanup).text()
+            checkEpoch()
+            signal.throwIfAborted()
+            this.cache.set(key, tag, body)
+            return bufferedResponse(body, {
+              status: response.status,
+              statusText: response.statusText,
+              headers: response.headers,
+            })
+          }
+          if (get && !revalidated) this.cache.delete(key)
+          const guarded = this.guardResponse(response, read ? signal : sessionSignal, cleanup)
+          streaming = true
+          return guarded
         }
+      } finally {
+        if (!streaming) cleanup()
       }
-      detachSession()
-      return this.guardResponse(response, session, sessionSignal)
     }
   }
 }

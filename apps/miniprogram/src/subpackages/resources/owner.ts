@@ -56,8 +56,6 @@ export async function changeResource(v: View, r: Resource, remove: boolean) {
   const answer = await wx.showModal({
     title: t(remove ? 'resources.confirmDelete' : info.withdrawConfirm),
     content: remove ? title : t(detail, { title }),
-    confirmText: t('common.confirm'),
-    cancelText: t('common.cancel'),
   })
   v.signal.throwIfAborted()
   if (!answer.confirm) return false

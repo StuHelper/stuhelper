@@ -91,14 +91,9 @@ const NODE_KIND_MAP: Record<string, number> = {
 export function utf8Encode(str: string): Uint8Array {
   const bytes: number[] = []
   for (let i = 0; i < str.length; i++) {
-    let cp = str.charCodeAt(i)
-    if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < str.length) {
-      const low = str.charCodeAt(i + 1)
-      if (low >= 0xdc00 && low <= 0xdfff) {
-        cp = 0x10000 + ((cp - 0xd800) << 10) + (low - 0xdc00)
-        i++
-      }
-    }
+    let cp = str.codePointAt(i)!
+    if (cp > 0xffff) i++
+    else if (cp >= 0xd800 && cp <= 0xdfff) cp = 0xfffd
     if (cp < 0x80) {
       bytes.push(cp)
     } else if (cp < 0x800) {
@@ -145,11 +140,18 @@ export function utf8Decode(bytes: Uint8Array): string {
   return out
 }
 
+const WIKI_MAX_BYTES = 4 * 1024 * 1024
+
 export function encodeWikiStructure(nodes: readonly WikiStructureNodeInput[]): Uint8Array {
+  return prepareWikiStructure(nodes).encoded
+}
+
+function prepareWikiStructure(nodes: readonly WikiStructureNodeInput[]) {
   // Bound the wire representation before allocating. Tree limits are enforced by Rust.
-  const maxBytes = 4 * 1024 * 1024
   let totalBytes = 12 + nodes.length * 12
-  if (totalBytes > maxBytes) throw new CoreWasmError(SH_ERR_LIMIT_EXCEEDED, 'SHWK too large')
+  if (totalBytes > WIKI_MAX_BYTES) throw new CoreWasmError(SH_ERR_LIMIT_EXCEEDED, 'SHWK too large')
+  // SHWI v1 has a 16-byte header. A top-level heading can emit both records.
+  let indexBytes = 16
   const encodedAnchors: Uint8Array[] = []
   const empty = new Uint8Array(0)
   for (let i = 0; i < nodes.length; i++) {
@@ -163,8 +165,10 @@ export function encodeWikiStructure(nodes: readonly WikiStructureNodeInput[]): U
       throw new CoreWasmError(SH_ERR_LIMIT_EXCEEDED, 'SHWK anchor too long')
     const anchor = n.anchor ? utf8Encode(n.anchor) : empty
     totalBytes += anchor.length
-    if (anchor.length > 0xffff || totalBytes > maxBytes)
+    if (anchor.length > 0xffff || totalBytes > WIKI_MAX_BYTES)
       throw new CoreWasmError(SH_ERR_LIMIT_EXCEEDED, 'SHWK too large')
+    if (n.parent_index === 0) indexBytes += 12
+    if (n.type === 'heading' && anchor.length > 0) indexBytes += 12 + anchor.length
     encodedAnchors.push(anchor)
   }
 
@@ -193,7 +197,7 @@ export function encodeWikiStructure(nodes: readonly WikiStructureNodeInput[]): U
       off += anchorBytes.length
     }
   }
-  return out
+  return { encoded: out, indexBytes }
 }
 
 export function decodeWikiIndex(bytes: Uint8Array): WikiStructureIndex {
@@ -378,11 +382,11 @@ export function createCoreWasmClient(
 
     indexWiki(nodes: readonly WikiStructureNodeInput[]): WikiStructureIndex {
       return runGuarded(() => {
-        const encoded = encodeWikiStructure(nodes)
+        const { encoded, indexBytes } = prepareWikiStructure(nodes)
         let inPtr = 0
         let outLenPtr = 0
         let outPtr = 0
-        let outCap = Math.max(256, nodes.length * 16)
+        let outCap = Math.min(indexBytes, WIKI_MAX_BYTES)
         try {
           inPtr = alloc(encoded.length)
           new Uint8Array(exports.memory.buffer, inPtr, encoded.length).set(encoded)
@@ -392,7 +396,7 @@ export function createCoreWasmClient(
           let rc = exports.sh_core_wiki_index_v1(inPtr, encoded.length, outPtr, outCap, outLenPtr, 0)
           if (rc === SH_ERR_BUFFER_TOO_SMALL) {
             const needed = new DataView(exports.memory.buffer, outLenPtr, 4).getUint32(0, true)
-            if (needed <= outCap || needed > 4 * 1024 * 1024) throw new Error('Invalid SHWI capacity')
+            if (needed <= outCap || needed > WIKI_MAX_BYTES) throw new Error('Invalid SHWI capacity')
             freeZeroed(outPtr, outCap)
             outPtr = 0
             outCap = needed

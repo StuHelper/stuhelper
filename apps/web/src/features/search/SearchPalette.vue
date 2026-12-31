@@ -59,7 +59,7 @@ const hits = computed<Hit[]>(() => {
   if (!query.value)
     return access.recent.value.map((page) => ({
       key: page.path,
-      to: page.path,
+      to: withFilters(page.path, { school: page.school }),
       title: page.title,
       kind: t('search.recent'),
       icon: History,
@@ -117,7 +117,16 @@ function move(step: number) {
     document.getElementById(`palette-${active.value}`)?.scrollIntoView({ block: 'nearest' })
   })
 }
+function navigateHits(event: KeyboardEvent) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (!['Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'Enter') submit(event)
+  else move(event.key === 'ArrowUp' ? -1 : 1)
+}
 function hotkey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+    (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable], [role="dialog"]'))) return
   if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault()
     open.value = true
@@ -161,13 +170,13 @@ const errorText = useErrorText()
             :aria-expanded="!!hits.length"
             :aria-controls="hits.length ? 'palette-list' : undefined"
             :aria-activedescendant="hits.length ? `palette-${active}` : undefined"
-            @keydown.down.prevent="move(1)"
-            @keydown.up.prevent="move(-1)"
-            @keydown.enter.prevent="submit($event)"
+            maxlength="128"
+            @keydown="navigateHits"
           />
         </div>
         <p v-if="query && !allowed && !access.loading.value" class="hint">
           {{ t('account.signInRequired') }}
+          <button class="btn btn-sm" type="button" @click="showAll">{{ t('account.signIn') }}</button>
         </p>
         <div v-else-if="results.error.value" class="hint row" role="alert">
           <span>{{ errorText(results.error.value) }}</span>
@@ -216,7 +225,7 @@ const errorText = useErrorText()
 .trigger-field { display: none; }
 /* Wide screens show a field; it narrows, then becomes an icon. Phones use the tab bar. */
 @media (min-width: 761px) {
-  @container nav-tools (min-width: 23.5rem) {
+  @container nav-tools (min-width: 28rem) {
     .btn.trigger { flex: 1 1 28rem; justify-content: flex-start; gap: .5rem; width: auto; min-width: 14rem; max-width: 28rem; min-height: 36px; margin-inline: auto; padding-inline: .75rem .5rem; border-radius: var(--pill); background: var(--fill); font-size: .875rem; font-weight: 400; }
     .trigger:hover { background: var(--fill-strong); }
     .trigger:active:not(:disabled) { transform: none; }
@@ -231,6 +240,7 @@ const errorText = useErrorText()
 .palette { position: fixed; inset-block-start: 12vh; inset-inline: 0; z-index: 101; width: min(calc(100% - 1.5rem), 44rem); margin-inline: auto; overflow: hidden; border-radius: var(--radius-lg); background: var(--glass-strong); box-shadow: var(--glass-edge), var(--shadow-float); -webkit-backdrop-filter: var(--glass-filter); backdrop-filter: var(--glass-filter); }
 .palette .field-row { display: flex; align-items: center; gap: .625rem; padding-inline: 1rem; border-block-end: .5px solid var(--separator); }
 .palette .field-row svg { flex: none; width: 1.125rem; height: 1.125rem; color: var(--label-3); }
+.palette input:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .palette input { flex: 1; min-width: 0; height: 48px; border: 0; outline: 0; background: transparent; color: var(--label); font: inherit; }
 .palette ul { max-height: 50vh; overflow-y: auto; padding: .375rem; }
 .palette li { display: flex; align-items: center; gap: .75rem; padding: .5rem .625rem; border-radius: var(--radius-sm); cursor: pointer; }

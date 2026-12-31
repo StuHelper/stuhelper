@@ -273,7 +273,7 @@ it('never caches binary previews and revokes their lifetime on auth failure', as
   )
   const session = http.binarySignal
   const preview = () =>
-    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal)
+    http.preview('/api/v1/admin/resources/versions/1234567890/files/abc/preview', new AbortController().signal)
   expect(await (await preview()).text()).toBe('binary')
   expect(http.cache.size).toBe(0)
   status = 401
@@ -287,7 +287,7 @@ it('rejects oversized and cross-origin previews before reading the body', async 
         headers: { 'Content-Type': 'application/pdf', 'Content-Length': '52428801' },
       }),
   )
-  const path = '/api/v1/resources/1234567890/files/abc/preview'
+  const path = '/api/v1/admin/resources/versions/1234567890/files/abc/preview'
   await expect(http.preview(path, new AbortController().signal)).rejects.toMatchObject({
     status: 413,
   })
@@ -310,7 +310,7 @@ it('retries guarded previews once and preserves problem codes', async () => {
   const { http } = setup(send, new GuardChallengeCoordinator(handler))
   const session = http.binarySignal
   const preview = () =>
-    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal)
+    http.preview('/api/v1/admin/resources/versions/1234567890/files/abc/preview', new AbortController().signal)
   expect(await (await preview()).text()).toBe('preview')
   expect(handler).toHaveBeenCalledOnce()
   expect(session.aborted).toBe(false)
@@ -331,7 +331,7 @@ it('cancels an unsupported preview stream without consuming it', async () => {
       }),
   )
   await expect(
-    http.preview('/api/v1/resources/1234567890/files/abc/preview', new AbortController().signal),
+    http.preview('/api/v1/admin/resources/versions/1234567890/files/abc/preview', new AbortController().signal),
   ).rejects.toMatchObject({ status: 415 })
   expect(cancel).toHaveBeenCalledOnce()
 })
@@ -344,6 +344,7 @@ it('accepts queue and managed previews but rejects path normalization', async ()
     http.preview('/api/v1/' + scope + '/files/abc/preview', new AbortController().signal)
   await expect(preview('admin/resources/versions/def')).resolves.toBeInstanceOf(Blob)
   await expect(preview('admin/resources/123/versions/def')).resolves.toBeInstanceOf(Blob)
+  await expect(preview('resources/1234567890')).rejects.toMatchObject({ status: 400 })
   await expect(preview('resources/123/../def')).rejects.toMatchObject({ status: 400 })
   await expect(preview('admin/resources/123%2Fdef')).rejects.toMatchObject({ status: 400 })
   expect(http.cache.size).toBe(0)

@@ -6,6 +6,7 @@ export async function renderPdf(
   canvas: Ref<HTMLCanvasElement | undefined>,
   signal: AbortSignal,
   fail: (error: unknown) => void,
+  onStart?: () => void,
 ) {
   const [pdf, worker, data] = await Promise.all([
     import('pdfjs-dist'),
@@ -28,6 +29,7 @@ export async function renderPdf(
   const stop = watch(
     [page, canvas],
     async ([number, target], _, cleanup) => {
+      onStart?.()
       if (!target) return
       let cancelled = false
       cleanup(() => {

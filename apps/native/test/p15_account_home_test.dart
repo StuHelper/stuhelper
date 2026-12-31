@@ -81,6 +81,43 @@ Map<String, Object?> _notice(
 };
 
 void main() {
+  for (final scoped in [false, true]) {
+    testWidgets(
+      'extension routes preserve chosen parameters without target UUID (scoped=$scoped)',
+      (t) async {
+        final f = _Fixture();
+        await f.mount(
+          t,
+          extensions: [
+            StuHelperNativeExtension(
+              id: 'sample',
+              routes: {
+                'sample': AppRouteMeta(
+                  titleKey: 'account.title',
+                  schoolSource: scoped
+                      ? RouteSchoolSource.resource
+                      : RouteSchoolSource.account,
+                  view: (_) => const Text('sample target'),
+                ),
+              },
+              resolveNotification: (n) => n.targetKind == 'sample'
+                  ? (route: 'sample', params: {'section': 'history'})
+                  : null,
+            ),
+          ],
+        );
+        final c = t.element(find.byType(ShSchoolPill));
+        notificationAction(c, Notification.fromJson(_notice('sample')))!.call();
+        await t.pumpAndSettle();
+        expect(f.router(t).state.uri.path, '/sample');
+        expect(f.router(t).state.uri.queryParameters, {
+          'section': 'history',
+          if (scoped) 'school': 'west',
+        });
+      },
+    );
+  }
+
   for (final review in [false, true]) {
     testWidgets('guest login resumes only an explicit review ($review)', (
       t,
@@ -340,7 +377,7 @@ void main() {
       final router = f.router(t);
       await _tap(
         t,
-        shIcon(cover == 'settings' ? ShIconName.settings : ShIconName.bell),
+        cover == 'settings' ? shIcon(ShIconName.settings) : find.byType(ShBell),
       );
       await f.deny(t);
       expect(f.summaries, 1);

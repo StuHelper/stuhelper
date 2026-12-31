@@ -55,7 +55,11 @@ SELECT id FROM core.community_posts WHERE author_id=sqlc.arg(uid)::text::uuid
  ORDER BY id FOR UPDATE;
 
 -- name: LockUserCommunityComments :exec
-SELECT id FROM core.community_comments WHERE author_id=sqlc.arg(uid)::text::uuid AND state<>'published' ORDER BY id FOR UPDATE;
+SELECT c.id FROM core.community_comments c WHERE
+ (c.author_id=sqlc.arg(uid)::text::uuid AND c.state<>'published') OR
+ (c.state='pending' AND EXISTS (SELECT FROM core.community_posts p WHERE p.id=c.post_id
+    AND p.author_id=sqlc.arg(uid)::text::uuid AND (p.zone='mutual_aid' OR p.channel='market' OR p.state<>'published')))
+ ORDER BY c.id FOR UPDATE OF c;
 
 -- name: DetachUserCommunityImages :exec
 DELETE FROM core.community_post_images i USING core.community_posts p WHERE p.author_id=sqlc.arg(uid)::text::uuid AND i.post_id=p.id;
@@ -74,9 +78,15 @@ WITH comments AS (UPDATE core.community_comments SET state='withdrawn',revision=
  WHERE author_id=sqlc.arg(uid)::text::uuid AND state<>'published' RETURNING id,state,revision)
  UPDATE platform.moderation_tasks t SET state=CASE WHEN x.state='withdrawn' THEN 'failed' ELSE t.state END,
  target_revision=x.revision,revision=t.revision+1,updated_at=now()
- FROM (SELECT id,state,revision FROM core.community_posts WHERE author_id=sqlc.arg(uid)::text::uuid UNION ALL SELECT *
-    FROM comments) x
- WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting';
+ FROM (
+    SELECT id,state,revision,false AS first_review_only FROM core.community_posts WHERE author_id=sqlc.arg(uid)::text::uuid
+    UNION ALL SELECT id,state,revision,false FROM comments
+    UNION ALL SELECT c.id,'withdrawn',c.revision,true FROM core.community_comments c
+      JOIN core.community_posts p ON p.id=c.post_id WHERE p.author_id=sqlc.arg(uid)::text::uuid
+        AND p.state='withdrawn' AND c.author_id IS DISTINCT FROM sqlc.arg(uid)::text::uuid
+ ) x
+ WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'
+   AND (NOT x.first_review_only OR t.content_kind='community_comment');
 
 -- name: SeedCommunity :exec
 WITH posts AS (
@@ -140,7 +150,10 @@ UPDATE core.community_posts SET comment_count=comment_count+sqlc.arg(delta)::int
 
 -- name: FailCommunityTasks :exec
 UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now() WHERE module='community'
-    AND target_id=sqlc.arg(target_id)::text::uuid AND state='waiting' AND id::text<>sqlc.arg(except_id)::text;
+    AND (target_id=sqlc.arg(target_id)::text::uuid OR (content_kind='community_comment' AND target_id IN (
+        SELECT c.id FROM core.community_comments c JOIN core.community_posts p ON p.id=c.post_id
+        WHERE p.id=sqlc.arg(target_id)::text::uuid AND p.state='withdrawn'
+    ))) AND state='waiting' AND id::text<>sqlc.arg(except_id)::text;
 
 -- name: CommunityAuthor :one
 SELECT id::text,username,display_name FROM identity.users WHERE id=sqlc.arg(uid)::text::uuid;
@@ -237,13 +250,20 @@ WITH bound AS (UPDATE core.media_assets SET state='active',module='community',ta
 SELECT core.community_link_available(sqlc.arg(school_id)::text::uuid,sqlc.arg(kind)::text,sqlc.arg(id)::text::uuid,sqlc.arg(ext_avail)::boolean)::boolean;
 
 -- name: SyncCommunityExtLinkAvailability :execrows
-UPDATE core.community_posts
-SET linked_ext_available = sqlc.arg(available)::boolean,
-    revision = revision + 1,
-    updated_at = now()
-WHERE linked_kind = sqlc.arg(kind)::text
-  AND linked_id = sqlc.arg(target_id)::text::uuid
-  AND linked_ext_available IS DISTINCT FROM sqlc.arg(available)::boolean;
+WITH locked AS MATERIALIZED (
+    SELECT id FROM core.community_posts
+    WHERE linked_kind=sqlc.arg(kind)::text AND linked_id=sqlc.arg(target_id)::text::uuid AND linked_ext_available IS DISTINCT FROM sqlc.arg(available)::boolean
+    ORDER BY id FOR UPDATE
+), changed AS (
+    UPDATE core.community_posts p SET linked_ext_available=sqlc.arg(available)::boolean, revision=p.revision+1, updated_at=now()
+    FROM locked l WHERE p.id=l.id RETURNING p.id,p.revision
+), tasks AS MATERIALIZED (
+    SELECT t.id,c.revision FROM platform.moderation_tasks t JOIN changed c ON t.target_id=c.id
+    WHERE t.module='community' AND t.content_kind IN ('community_post','community_post_report','community_post_appeal') AND t.state='waiting'
+      AND t.target_revision=c.revision-1 ORDER BY t.target_id,t.id FOR UPDATE OF t
+)
+UPDATE platform.moderation_tasks t SET target_revision=x.revision, revision=t.revision+1, updated_at=now()
+FROM tasks x WHERE t.id=x.id;
 
 -- name: CreateCommunityPost :one
 INSERT INTO core.community_posts(short_code,school_id,campus_id,zone,channel,author_id,anonymous,state,title,body,tags,linked_kind,linked_id,linked_ext_available,mutual_aid,published_at)
@@ -622,3 +642,10 @@ WHERE i.post_id=ANY(sqlc.arg(ids)::text[]::uuid[])
   AND NOT EXISTS (SELECT FROM platform.moderation_tasks t WHERE t.module='community'
     AND t.target_id=i.post_id AND t.content_kind='community_post_appeal' AND t.state='waiting')
 RETURNING i.post_id::text;
+
+-- name: ClosingCommunityLinks :many
+SELECT school_id::text AS school_id,id::text AS id,linked_kind,linked_id::text AS linked_id
+FROM core.community_posts
+WHERE author_id=sqlc.arg(uid)::text::uuid AND state='published' AND (zone='mutual_aid' OR channel='market')
+  AND linked_id IS NOT NULL
+ORDER BY school_id,linked_kind,linked_id,id;

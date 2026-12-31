@@ -125,6 +125,20 @@ it('links the saved username and exposes only the public response to guests', as
   expect(model()).toMatchObject({ avatar: '', initial: 'P' })
   page.onUnload()
 })
+it('localizes a visible identity and school without revealing a hidden badge', async () => {
+  const { session } = await import('../../runtime/session')
+  session.schools = [{ slug: 'east', name: 'East Campus' } as typeof session.schools[number]]
+  let visible = true
+  const { page, model, t } = await mount('publicProfile', () => [200, {
+    username: 'synthetic', display_name: 'Member', preferred_school: 'east', avatar_url: '',
+    show_badge: visible, badge: 'student',
+  }], { username: 'synthetic' }, null)
+  expect(model()).toMatchObject({ school: 'East Campus', badge: t('mp.badge.student') })
+  visible = false
+  await page.perform('load')
+  expect(model().badge).toBe('')
+  page.onUnload()
+})
 it('rejects a malformed username before making a request', async () => {
   const { page, state, requests } = await mount('publicProfile', () => [200, {}], { username: '../me' }, null)
   expect(requests).toEqual([])
@@ -152,16 +166,34 @@ it('keeps a draft while saving one privacy field and clearing the hosted avatar'
   expect(writes[2]).toEqual({ expected_revision: 3, bio: 'Draft' })
   page.onUnload()
 })
-it('restores the last confirmed group card field on failure and requires closure acknowledgment', async () => {
-  const { page, state, requests, t } = await mount('profile', ({method}) =>
-    method === 'GET' ? [200, profile] : [422, { code: 'invalid' }])
-  page.context!.fill({ phrase: t('security.closure.phrase') }, { gc_name: true })
+it('restores the last confirmed group card field on failure, hides group card without extension, and enforces closure trim/cooling_days', async () => {
+  const { registerMiniProgramExtensions } = await import('../../runtime/extensions')
+  const { page, state, requests, t, model, session } = await mount('profile', ({ method, path }) => {
+    if (path.endsWith('/closure')) return [200, { status: 'none', cooling_days: 14 }]
+    return method === 'GET' ? [200, profile] : [422, { code: 'invalid' }]
+  })
+  // H-22: hidden and blocked without groupCardCapability extension
+  expect(model().showGroupCard).toBe(false)
+  // H-47: real cooling_days from backend + H-46: in-place no-quotes hint + trim
+  expect(model().grace).toBe(t('security.closure.coolingDays', { days: 14 }))
+  expect(model().typeHint).toBe(t('security.closure.typeHint', { phrase: t('security.closure.phrase') }))
+  page.context!.fill({ phrase: '  ' + t('security.closure.phrase') + '  ' }, { gc_name: true })
+  await page.perform('edited')
+  expect(model().phraseMatch).toBe(true)
+  const beforeClose = requests.length
   await page.perform('close')
-  expect(requests).toHaveLength(1)
+  expect(requests).toHaveLength(beforeClose)
+  await page.perform('privacy', { field: 'gc_name', value: 'true' })
+  expect(requests).toHaveLength(beforeClose)
+  registerMiniProgramExtensions([{ id: 'ext.test', groupCardCapability: 'ext.groups' }])
+  session.capabilities.push('ext.groups')
+  await page.perform('project')
+  expect(model().showGroupCard).toBe(true)
   await page.perform('privacy', { field: 'gc_name', value: 'true' })
   expect(requests.at(-1)?.body).toEqual({ expected_revision: 1, group_card_consent: { name: true } })
   expect(state.flags).toMatchObject({ gc_name: false })
   expect(state.error).toBeTruthy()
+  registerMiniProgramExtensions([])
   page.onUnload()
 })
 it('forgets a bind code at expiry, before revoking, and after a late background response', async () => {
@@ -365,10 +397,14 @@ it('requires media capability and commits only a completed profile avatar, witho
   expect(chooseMedia).not.toHaveBeenCalled()
   session.capabilities.push('media')
   await page.perform('uploadAvatar')
-  expect(requests[1].path).toMatch(/\/media\/uploads$/)
-  expect(requests[1].query.has('school')).toBe(false)
-  expect(requests[1].body).toMatchObject({ purpose: 'profile_avatar', declared_size: 3 })
-  expect(requests[2].body).toEqual({ expected_revision: 1, avatar_asset_id: 'approved' })
+  const uploadReq = requests.find((r) => r.path.endsWith('/media/uploads'))!
+  expect(uploadReq).toBeTruthy()
+  expect(uploadReq.query.has('school')).toBe(false)
+  expect(uploadReq.body).toMatchObject({ purpose: 'profile_avatar', declared_size: 3 })
+  expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({
+    expected_revision: 1,
+    avatar_asset_id: 'approved',
+  })
   expect(state.error).toBe('')
   page.onUnload()
 })
@@ -389,7 +425,7 @@ it('upload cancellation never attaches a late avatar and discards progress', asy
     path.endsWith('/uploads') ? late : [200, profile], {}, member, ['media'])
   Object.assign(wx, { chooseMedia: async () => ({ tempFiles: [{ tempFilePath: 'example.png', size: 3 }] }) })
   const pending = page.perform('uploadAvatar')
-  await vi.waitFor(() => expect(requests).toHaveLength(2))
+  await vi.waitFor(() => expect(requests.some((r) => r.path.endsWith('/uploads'))).toBe(true))
   void page.handlers?.cancelUpload?.({})
   release([200, { id: 'upload', asset_id: 'abandoned' }])
   await pending

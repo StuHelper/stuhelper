@@ -65,6 +65,11 @@ class ScopedPreview extends StatefulWidget {
 class _ScopedPreviewState extends State<ScopedPreview> {
   late final session = context.session;
   PreviewCancellation? request;
+  void release() {
+    request?.cancel();
+    request = null;
+  }
+
   ReadScope? scope;
 
   @override
@@ -75,12 +80,12 @@ class _ScopedPreviewState extends State<ScopedPreview> {
   }
 
   void clear() {
-    request?.cancel();
+    release();
     if (mounted) setState(() => scope = null);
   }
 
   void reset() {
-    request?.cancel();
+    release();
     scope = session.captureRead(widget.school, widget.path, widget.revision);
   }
 
@@ -99,15 +104,15 @@ class _ScopedPreviewState extends State<ScopedPreview> {
   @override
   void dispose() {
     session.mediaChanges.removeListener(clear);
-    request?.cancel();
+    release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     if (!TickerMode.valuesOf(context).enabled) {
-      request?.cancel();
-      scope = null;
+      // Unmount Load and its bytes. Only an unchanged scope may reload on return.
+      release();
       return const SizedBox.shrink();
     }
     final captured = scope;
@@ -176,6 +181,15 @@ class ShScopedImage extends StatefulWidget {
   @override
   State<ShScopedImage> createState() => _ShScopedImageState();
 }
+
+// Limit simultaneous engine buffers and codec allocations. Recheck the
+// generation after admission so obsolete work never starts decoding.
+class _DecodeBudget {
+  final slots = List<Future<void>?>.filled(2, null);
+  int next = 0;
+}
+
+final _decodeBudgets = Expando<_DecodeBudget>();
 
 class _ShScopedImageState extends State<ShScopedImage> {
   SessionController? _session;
@@ -308,9 +322,17 @@ class _ShScopedImageState extends State<ShScopedImage> {
     int targetWidth,
     int targetHeight,
   ) async {
+    final owner = _session ?? Zone.current;
+    final budget = _decodeBudgets[owner] ??= _DecodeBudget();
+    final slot = budget.next++ % budget.slots.length;
+    final prior = budget.slots[slot];
+    final done = Completer<void>();
+    budget.slots[slot] = done.future;
     ui.Codec? codec;
     ui.FrameInfo? frame;
     try {
+      if (prior != null) await prior;
+      if (!_current(gen)) return;
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       if (!_current(gen)) {
         buffer.dispose();
@@ -352,6 +374,9 @@ class _ShScopedImageState extends State<ShScopedImage> {
       if (_current(gen)) {
         setState(() => _error = err);
       }
+    } finally {
+      if (budget.slots[slot] == done.future) budget.slots[slot] = null;
+      done.complete();
     }
   }
 

@@ -157,14 +157,8 @@ func (w *ExpireNotificationsWorker) Work(ctx context.Context, _ *river.Job[expir
 		{q.ExpireReadNotifications, p.read},
 		{q.ExpireUnreadNotifications, p.unread},
 	} {
-		for {
-			n, err := batch.expire(ctx, batch.days)
-			if err != nil {
-				return err
-			}
-			if n < 1000 {
-				break
-			}
+		if err := app.PurgeBatches(ctx, func(ctx context.Context) (int64, error) { return batch.expire(ctx, batch.days) }); err != nil {
+			return err
 		}
 	}
 	return drainDedup(ctx, q, q.ExpiredNotificationKeys, max(p.read, p.unread))

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
+import { retryPages } from '../../shared/editing'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
@@ -32,20 +34,34 @@ import {
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
+import { stopExpandedSelectEscape } from '../../shared/ui/popupEscape'
 import { stateColor } from '../../shared/ui/state-color'
 
 type Schema = components['schemas']
 type Ticket = Schema['AdminFeedbackTicket']
 type TicketState = Ticket['state']
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+const deliveryLabel = (state: string) => {
+  const key = 'feedback.deliveryStates.' + state
+  return te(key) ? t(key) : state
+}
 const format = useFormat()
 const errorText = useErrorText()
 const { principal, http, client, sessionEpoch } = useRuntime()
 
 const canManage = computed(() => hasPermission(principal.value, 'feedback.manage', true))
 
-const state = ref<'' | TicketState>('')
+const route = useRoute()
+const states: TicketState[] = ['new', 'processing', 'resolved', 'spam']
+const state = ref<'' | 'open' | TicketState>('')
+watch(
+  () => route.query.state,
+  (value) => {
+    state.value = value === 'open' ? value : (states.find((s) => s === value) ?? '')
+  },
+  { immediate: true },
+)
 const source = ref<'' | 'web' | 'email'>('')
 const suspicious = ref(false)
 const q = ref('')
@@ -66,7 +82,7 @@ const pages = useScopedPages<Schema['AdminFeedbackPage']>({
       await api().GET('/api/v1/admin/feedback/tickets', {
         params: {
           query: {
-            state: (state.value || undefined) as TicketState | undefined,
+            state: state.value || undefined,
             source: (source.value || undefined) as 'web' | 'email' | undefined,
             suspicious: suspicious.value ? true : undefined,
             q: debouncedQ.value || undefined,
@@ -80,6 +96,12 @@ const pages = useScopedPages<Schema['AdminFeedbackPage']>({
 
 const rows = computed(() => pages.data.value?.pages.flatMap((p) => p.items) ?? [])
 const selectedId = ref('')
+const drawerOpen = ref(false)
+function openTicket(id: string) {
+  if (busy.value) return
+  selectedId.value = id
+  drawerOpen.value = true
+}
 
 const detail = useScopedQuery(
   'admin-feedback-detail',
@@ -104,56 +126,89 @@ const original = computed(() => detail.data.value?.messages.find((m) => m.id ===
 const downloadError = ref('')
 
 watch(
-  () => detail.data.value,
-  (val) => {
-    if (!val) return
-    editState.value = val.state
-    editNote.value = val.internal_note ?? ''
-    editReason.value = ''
-    replyTo.value = ''
-    replyBody.value = ''
-    replyReason.value = ''
-    downloadError.value = ''
+  selectedId,
+  () => {
+    editReason.value =
+      replyTo.value =
+      replyBody.value =
+      replyReason.value =
+      downloadError.value =
+        ''
+    updateTicket.reset()
+    replyTicket.reset()
   },
-  { immediate: true },
+  { flush: 'sync' },
 )
+watch(detail.data, (ticket, previous) => {
+  if (!ticket || ticket.id !== selectedId.value) return
+  // A reply refreshes the ticket. Follow its new state without replacing unsaved edits.
+  const changedTicket = previous?.id !== ticket.id
+  if (changedTicket || editState.value === previous.state) editState.value = ticket.state
+  if (changedTicket || editNote.value === (previous.internal_note ?? ''))
+    editNote.value = ticket.internal_note ?? ''
+})
 
-const updateTicket = useScopedMutation<void>(async (h) => {
-  const cur = detail.data.value
-  if (!cur) return
+const updateTicket = useScopedMutation<{
+  id: string
+  body: Schema['UpdateAdminFeedbackTicketRequest']
+}>(async (h, { id, body }) => {
   const epoch = sessionEpoch.value
   await h.api().PATCH('/api/v1/admin/feedback/tickets/{id}', {
-    params: { path: { id: cur.id } },
-    body: {
-      expected_revision: cur.revision,
-      state: editState.value,
-      internal_note: editNote.value,
-      reason: editReason.value.trim() || undefined,
-    },
+    params: { path: { id } },
+    body,
   })
-  await Promise.all([
-    client.invalidateQueries({ queryKey: ['admin-feedback-detail', epoch] }),
-    client.invalidateQueries({ queryKey: ['admin-feedback-tickets', epoch] }),
-  ])
+  if (id === selectedId.value && editReason.value.trim() === (body.reason ?? '')) editReason.value = ''
+  await Promise.all(
+    ['admin-feedback-detail', 'admin-feedback-tickets', 'admin-overview'].map((name) =>
+      client.invalidateQueries({ queryKey: [name, epoch] }),
+    ),
+  )
 })
+function update() {
+  const cur = detail.data.value
+  if (!cur || busy.value) return
+  updateTicket.mutate(
+    {
+      id: cur.id,
+      body: {
+        expected_revision: cur.revision,
+        state: editState.value === cur.state ? undefined : editState.value,
+        internal_note: editNote.value === (cur.internal_note ?? '') ? undefined : editNote.value,
+        reason: editReason.value.trim() || undefined,
+      },
+    },
+    { onError: () => void detail.refetch() },
+  )
+}
 
 const replyTicket = useScopedMutation<Schema['ReplyAdminFeedbackTicketRequest'] & { id: string }>(
   async (h, input, key) => {
     const epoch = sessionEpoch.value
     await h.api().POST('/api/v1/admin/feedback/tickets/{id}/replies', {
       params: { path: { id: input.id }, header: { 'Idempotency-Key': key } },
-      body: { body: input.body, reason: input.reason, reply_to_message_id: input.reply_to_message_id },
+      body: {
+        body: input.body,
+        reason: input.reason,
+        reply_to_message_id: input.reply_to_message_id,
+      },
     })
-    replyTo.value = ''
-    replyBody.value = ''
-    replyReason.value = ''
+    if (
+      selectedId.value === input.id &&
+      replyBody.value.trim() === input.body &&
+      replyReason.value.trim() === (input.reason ?? '') &&
+      replyTo.value === (input.reply_to_message_id ?? '')
+    ) {
+      replyTo.value = replyBody.value = replyReason.value = ''
+    }
     await Promise.all([
       client.invalidateQueries({ queryKey: ['admin-feedback-detail', epoch] }),
       client.invalidateQueries({ queryKey: ['admin-feedback-tickets', epoch] }),
+      client.invalidateQueries({ queryKey: ['admin-overview', epoch] }),
     ])
   },
 )
 
+const busy = computed(() => updateTicket.isPending.value || replyTicket.isPending.value)
 let download: AbortController | undefined
 watch(selectedId, () => download?.abort())
 onBeforeUnmount(() => download?.abort())
@@ -163,9 +218,13 @@ async function downloadAttachment(ticketId: string, attId: string, filename: str
   const ac = new AbortController()
   download = ac
   try {
-    const { data: blob } = await http.api().GET('/api/v1/admin/feedback/tickets/{id}/attachments/{att_id}', {
-      params: { path: { id: ticketId, att_id: attId } }, parseAs: 'blob', signal: ac.signal,
-    })
+    const { data: blob } = await http
+      .api()
+      .GET('/api/v1/admin/feedback/tickets/{id}/attachments/{att_id}', {
+        params: { path: { id: ticketId, att_id: attId } },
+        parseAs: 'blob',
+        signal: ac.signal,
+      })
     if (!blob || ac.signal.aborted) return
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -180,21 +239,25 @@ async function downloadAttachment(ticketId: string, attId: string, filename: str
   }
 }
 
-const states: TicketState[] = ['new', 'processing', 'resolved', 'spam']
 const columns = computed(() => [
-  { dataIndex: 'ticket_no', title: t('feedback.ticketNo') },
+  { dataIndex: 'ticket_no', title: t('feedback.ticketNo'), width: 150 },
   { dataIndex: 'subject', title: t('feedback.subject') },
-  { key: 'source', title: t('feedback.source') },
-  { key: 'state', title: t('page.common.status') },
-  { key: 'updated', title: t('page.common.updatedAt') },
-  { key: 'actions', title: t('page.common.operation') },
+  { key: 'source', title: t('feedback.source'), width: 100 },
+  { key: 'state', title: t('page.common.status'), width: 96 },
+  { key: 'updated', title: t('page.common.updatedAt'), width: 132 },
+  { key: 'actions', title: t('page.common.operation'), fixed: 'right' as const, width: 92 },
 ])
 </script>
 
 <template>
   <AdminPage :title="t('feedback.title')" :description="t('feedback.description')">
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <Input v-model:value="q" class="sm:w-56!" allow-clear :placeholder="t('page.common.search')" />
+      <Input
+        v-model:value="q"
+        class="sm:w-56!"
+        allow-clear
+        :placeholder="t('page.common.search')"
+      />
       <label class="inline-flex items-center gap-2">
         <span>{{ t('page.common.status') }}</span>
         <Select
@@ -203,6 +266,7 @@ const columns = computed(() => [
           class="min-w-36"
           :options="[
             { value: '', label: t('page.common.all') },
+            { value: 'open', label: t('overview.cards.feedback.open') },
             ...states.map((s) => ({ value: s, label: t('feedback.states.' + s) })),
           ]"
         />
@@ -231,15 +295,33 @@ const columns = computed(() => [
       :error="pages.error.value ? errorCode(pages.error.value) : ''"
       :empty="!rows.length"
       retain-rows
-      @retry="pages.refetch()"
+      @retry="retryPages(pages)"
     >
+      <div class="grid gap-3 sm:hidden">
+        <button
+          v-for="row in rows"
+          :key="row.id"
+          type="button"
+          class="grid gap-1 rounded-lg border bg-background p-3 text-start [overflow-wrap:anywhere]"
+          @click="openTicket(row.id)"
+        >
+          <strong class="underline">{{ row.subject }}</strong>
+          <span
+            >{{ row.ticket_no }} · {{ t('feedback.states.' + row.state) }} ·
+            {{ format.dateTime(row.updated_at) }}</span
+          >
+          <span>{{ t('feedback.sources.' + row.source) }} · {{ t('feedback.inspect') }}</span>
+          <Tag v-if="row.suspicious" color="red">{{ t('feedback.suspicious') }}</Tag>
+        </button>
+      </div>
       <Table
+        class="hidden sm:block"
         :columns="columns"
         :data-source="rows"
         row-key="id"
         :pagination="false"
         size="middle"
-        :scroll="{ x: 820 }"
+        :scroll="{ x: 680 }"
       >
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'source'">
@@ -249,13 +331,13 @@ const columns = computed(() => [
           <Tag v-else-if="column.key === 'state'" :color="stateColor(record.state)">
             {{ t('feedback.states.' + record.state) }}
           </Tag>
-          <template v-else-if="column.key === 'updated'">
+          <span v-else-if="column.key === 'updated'" class="block whitespace-normal break-words">
             {{ format.dateTime(record.updated_at) }}
-          </template>
+          </span>
           <Button
             v-else-if="column.key === 'actions'"
             type="link"
-            @click="selectedId = record.id"
+            @click="openTicket(record.id)"
           >
             {{ t('feedback.inspect') }}
           </Button>
@@ -272,10 +354,11 @@ const columns = computed(() => [
     </LoadState>
 
     <Drawer
-      :open="!!selectedId"
+      :open="drawerOpen"
       :title="detail.data.value?.subject || t('feedback.detailTitle')"
       :width="680"
-      @close="selectedId = ''"
+      @close="!busy && (drawerOpen = false)"
+      @after-open-change="(open) => !open && (selectedId = '')"
     >
       <LoadState
         :status="detail.error.value ? 'error' : detail.data.value ? 'ready' : 'loading'"
@@ -292,13 +375,23 @@ const columns = computed(() => [
                 {{ t('feedback.states.' + detail.data.value.state) }}
               </Tag>
             </DescriptionsItem>
-            <DescriptionsItem v-if="detail.data.value.reporter_username" :label="t('users.username')">
+            <DescriptionsItem
+              v-if="detail.data.value.reporter_username"
+              :label="t('users.username')"
+            >
               @{{ detail.data.value.reporter_username }}
             </DescriptionsItem>
-            <DescriptionsItem v-if="detail.data.value.sender_email" :label="t('feedback.senderEmail')">
+            <DescriptionsItem
+              v-if="detail.data.value.sender_email"
+              :label="t('feedback.senderEmail')"
+            >
               {{ detail.data.value.sender_email }}
             </DescriptionsItem>
-            <DescriptionsItem v-if="detail.data.value.auth_results" :label="t('feedback.authResults')" :span="2">
+            <DescriptionsItem
+              v-if="detail.data.value.auth_results"
+              :label="t('feedback.authResults')"
+              :span="2"
+            >
               <code>{{ detail.data.value.auth_results }}</code>
             </DescriptionsItem>
           </Descriptions>
@@ -313,9 +406,26 @@ const columns = computed(() => [
               :title="`${msg.direction === 'outbound' ? t('feedback.outbound') : t('feedback.inbound')} · ${format.dateTime(msg.created_at)}`"
             >
               <template #extra>
-                <Tag>{{ msg.delivery_state }}</Tag>
-                <Button v-if="canManage && detail.data.value.source === 'email' && msg.direction === 'inbound' && detail.data.value.state !== 'spam'"
-                  size="small" data-testid="feedback-reply-to" :type="replyTo === msg.id ? 'primary' : 'default'" @click="replyTo = msg.id">
+                <Tag
+                  v-if="
+                    detail.data.value.source !== 'web' ||
+                    msg.delivery_state !== 'delivered'
+                  "
+                >
+                  {{ deliveryLabel(msg.delivery_state) }}
+                </Tag>
+                <Button
+                  v-if="
+                    canManage &&
+                    detail.data.value.source === 'email' &&
+                    msg.direction === 'inbound' &&
+                    detail.data.value.state !== 'spam'
+                  "
+                  size="small"
+                  data-testid="feedback-reply-to"
+                  :type="replyTo === msg.id ? 'primary' : 'default'"
+                  @click="replyTo = msg.id"
+                >
                   {{ t('feedback.replyTo') }}
                 </Button>
               </template>
@@ -335,11 +445,13 @@ const columns = computed(() => [
           </div>
 
           <Card v-if="canManage" size="small" :title="t('feedback.triageTitle')">
-            <Form layout="vertical" @submit.prevent="updateTicket.mutate()">
+            <Form layout="vertical" @submit.prevent="update">
               <FormItem :label="t('page.common.status')">
                 <Select
                   v-model:value="editState"
+                  data-testid="feedback-status-select"
                   :options="states.map((s) => ({ value: s, label: t('feedback.states.' + s) }))"
+                  @keydown.esc="stopExpandedSelectEscape"
                 />
               </FormItem>
               <FormItem :label="t('feedback.internalNote')">
@@ -356,16 +468,23 @@ const columns = computed(() => [
                 type="primary"
                 html-type="submit"
                 :loading="updateTicket.isPending.value"
-                :disabled="!principal?.is_super_admin && !editReason.trim()"
+                :disabled="busy || (!principal?.is_super_admin && !editReason.trim())"
               >
                 {{ t('page.common.save') }}
               </Button>
             </Form>
           </Card>
 
-          <Alert v-if="canManage && detail.data.value.state === 'spam'" type="warning" :message="t('feedback.spamLocked')" />
+          <Alert
+            v-if="canManage && detail.data.value.state === 'spam'"
+            type="warning"
+            :message="t('feedback.spamLocked')"
+          />
           <Card v-else-if="canManage" size="small" :title="t('feedback.replyTitle')">
-            <Alert v-if="detail.data.value.source === 'email'" :message="t('feedback.sourceMailbox')" />
+            <Alert
+              v-if="detail.data.value.source === 'email'"
+              :message="t('feedback.sourceMailbox')"
+            />
             <blockquote v-if="original" class="my-2 break-words">
               {{ format.dateTime(original.created_at) }} · {{ original.body.slice(0, 120) }}
               <Button size="small" @click="replyTo = ''">{{ t('common.cancel') }}</Button>
@@ -373,11 +492,14 @@ const columns = computed(() => [
             <Form
               layout="vertical"
               @submit.prevent="
+                !busy &&
                 detail.data.value &&
+                replyBody.trim() &&
                 replyTicket.mutate({
                   id: detail.data.value.id,
                   body: replyBody.trim(),
-                  reply_to_message_id: detail.data.value.source === 'email' ? original?.id : undefined,
+                  reply_to_message_id:
+                    detail.data.value.source === 'email' ? original?.id : undefined,
                   reason: replyReason.trim() || undefined,
                 })
               "
@@ -401,7 +523,9 @@ const columns = computed(() => [
                 html-type="submit"
                 data-testid="admin-feedback-reply-submit"
                 :loading="replyTicket.isPending.value"
-                :disabled="!replyBody.trim() || (!principal?.is_super_admin && !replyReason.trim())"
+                :disabled="
+                  busy || !replyBody.trim() || (!principal?.is_super_admin && !replyReason.trim())
+                "
               >
                 {{ t('feedback.sendReply') }}
               </Button>

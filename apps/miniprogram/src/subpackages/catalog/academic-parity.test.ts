@@ -43,8 +43,12 @@ async function mount(
   const register = vi.fn<(page: ReturnType<typeof screen> & Binding) => void>()
   vi.stubGlobal('Page', register)
   vi.stubGlobal('getCurrentPages', () => [{}, {}])
+  const showModal = vi.fn(async () => ({ confirm: false }))
   vi.stubGlobal('wx', {
+    showModal,
     showToast: vi.fn(),
+    enableAlertBeforeUnload: vi.fn(),
+    disableAlertBeforeUnload: vi.fn(),
     navigateBack: vi.fn(),
     pageScrollTo: vi.fn(),
     request(o: WechatRequestOptions) {
@@ -111,6 +115,7 @@ async function mount(
   await settled()
   return {
     page,
+    showModal,
     state,
     t,
     requests,
@@ -255,11 +260,31 @@ it('applies school, campus and type to search, keeps cursor bound to submitted q
     school: 'west',
     campus: 'main',
     kind: 'teacher',
-    q: '𠮷'.repeat(200),
+    q: '𠮷'.repeat(128),
     cursor: 'next',
   })
   await page.perform('clear')
   expect(Object.fromEntries(requests.at(-1)!.url.searchParams)).toEqual({ q: 'other' })
+})
+it('keeps only the search inputs through a denied campus filter and retries the same request', async () => {
+  const { page, state, requests, settled } = await mount('search', ({ url }) =>
+    url.searchParams.has('campus') ? [403, { code: 'forbidden' }] : [200, { items: [{ kind: 'course', name: 'Previously visible' }] }],
+    { q: 'Math', kind: 'course' },
+  )
+  await page.perform('filter', { field: 'school', value: 'west' })
+  await page.perform('filter', { field: 'campus', value: 'main' })
+  await settled()
+  expect(state).toMatchObject({
+    canRetry: true, form: { q: 'Math' },
+    model: { items: null, filters: [{ active: 'course' }, { active: 'west' }, { active: 'main' }] },
+  })
+  page.retry()
+  await settled()
+  const searches = requests.filter(({ url }) => url.searchParams.has('campus'))
+  expect(searches).toHaveLength(2)
+  for (const { url } of searches)
+    expect(Object.fromEntries(url.searchParams)).toEqual({ q: 'Math', kind: 'course', school: 'west', campus: 'main' })
+  page.onUnload()
 })
 it('discards only uncommitted catalog filters on challenge and resumes paging and category changes', async () => {
   const { page, requests, state, model } = await mount('catalog', ({ url }) =>
@@ -598,13 +623,13 @@ it('uses the authorized class instructors and refuses replay after enrollment', 
           { course: { id: 'c', short_code: '1000000001' }, school: { slug: 'west' }, teachers: [] },
         ]
       if (url.pathname.endsWith('/offerings'))
-        return [200, [{ term_id: 'spring', classes: [{ id: 'lab', teachers: [teacher] }] }]]
+        return [200, [{ term_id: 'spring', classes: [{ id: 'lab', teachers: [teacher] }, { id: 'other', teachers: [teacher] }] }]]
       if (url.pathname.endsWith('/enrollments')) {
         if (method === 'POST') {
           enrolled = true
           return [200, {}]
         }
-        return [200, enrolled ? [{ course_id: 'c', term_id: 'spring' }] : []]
+        return [200, enrolled ? [{ course_id: 'c', term_id: 'spring', class_id: 'lab' }] : []]
       }
       return [200, { items: [] }]
     },
@@ -613,6 +638,7 @@ it('uses the authorized class instructors and refuses replay after enrollment', 
   await page.perform('enroll', { term: 'spring', cls: 'foreign' })
   await page.perform('enroll', { term: 'spring', cls: 'lab' })
   await page.perform('enroll', { term: 'spring', cls: 'lab' })
+  expect(page.model?.offerings).toMatchObject([{ classes: [{ id: 'lab', enrolled: true }, { id: 'other', enrolled: false }] }])
   expect(
     requests
       .filter((r) => r.url.pathname.endsWith('/enrollments') && r.method === 'POST')
@@ -932,4 +958,155 @@ it('adds across page instances, caps each kind, consumes a seed once and clears 
     await enter()
     expect(model().items).toEqual([])
   }
+})
+
+const scores = { quality: 5, grading: 4, difficulty: 3, workload: 2, recommendation: 4 }
+const courseForm = {
+  title: 'Draft title', body: 'Only on this device', term: 'spring',
+  ...Object.fromEntries(Object.entries(scores).map(([key, value]) => [key, String(value)])),
+}
+const composerData = {
+  target_id: 'c', teachers: [], terms: [{ id: 'spring', name: 'Spring' }], term_teacher_ids: { spring: [] },
+}
+it.each(['save', 'publish', 'incomplete'])('E07-045 I02-003 E13-001 retry preserves all inputs after %s', async (action) => {
+  const { page, requests, state, settled } = await mount('editor',
+    ({ method }) => method === 'GET' ? [200, composerData] : [500, { code: 'internal' }],
+    { school: 'west', kind: 'course', id: 'c' })
+  const values = { ...courseForm, quality: action === 'incomplete' ? '' : '5' }
+  page.context!.fill(values)
+  await page.perform(action === 'save' ? 'save' : 'publish')
+  expect(state.error).toBeTruthy()
+  page.retry()
+  await settled()
+  expect(page.context!.form).toMatchObject(values)
+  expect(requests.filter((r) => r.method === 'GET')).toHaveLength(1)
+  if (action === 'save') {
+    await page.perform('save')
+    const writes = requests.filter((r) => r.method === 'POST')
+    expect(writes).toHaveLength(2)
+    expect(writes[0].key).toBeTruthy()
+    expect(writes[0].key).toBe(writes[1].key)
+  }
+  page.onUnload()
+})
+it.each(['edit', 'save', 'republish'])('E07-048 I02-004 explicitly clears both fields on %s', async (mode) => {
+  const row = { id: 'r', short_code: '1234567890', mine: true, kind: 'course', target_kind: 'course',
+    school: 'west', target_id: 'c', state: mode === 'edit' ? 'published' : 'withdrawn',
+    edit_until: '2099-01-01', can_republish: true, revision: 3, body: 'Existing', term_id: 'spring',
+    ratings: scores, grade: { scale: 'percent', value: 91 }, assessment_method: 'mixed' }
+  const { page, requests } = await mount('editor', () => [200, row], { review: 'r' })
+  page.context!.fill({ scale: 'none', assessment: 'none' })
+  await page.perform('publish', { mode })
+  const write = requests.at(-1)!
+  expect(write.method).toBe(mode === 'edit' ? 'PATCH' : 'POST')
+  const body = write.body as { input?: unknown }
+  const input = body.input ?? body
+  expect(input).toMatchObject({ clear_grade: true, clear_assessment: true })
+  expect(input).not.toHaveProperty('grade')
+  expect(input).not.toHaveProperty('assessment_method')
+  page.onUnload()
+})
+it.each(['saveReply', 'reply'])('E07-046 E07-047 keeps action text and reuses the %s key', async (action) => {
+  const row = { id: 'r', short_code: '1234567890', mine: true, school: 'west', target_id: 'c',
+    target_kind: 'course', kind: 'course', state: 'published', body: 'Original', revision: 1 }
+  const { page, requests, model } = await mount('review', ({ url, method }) => {
+    if (method === 'POST') return [500, { code: 'internal' }]
+    return [200, url.pathname.endsWith('/replies') ? { items: [] } : row]
+  }, { code: row.short_code })
+  await page.perform('select', { value: 'request_edit' })
+  const draft = { content: 'Local text', reason: 'Reason', body: 'Reply' }
+  page.context!.fill(draft)
+  await page.perform('vote', { vote: '1' })
+  await page.perform('conflict')
+  expect(page.context!.form).toMatchObject(draft)
+  expect(model().selected).toBe('request_edit')
+  await page.perform(action)
+  await page.perform(action)
+  const writes = requests.filter((r) => r.method === 'POST')
+  expect(writes).toHaveLength(2)
+  expect(writes[0].key).toBeTruthy()
+  expect(writes[0].key).toBe(writes[1].key)
+  page.onUnload()
+})
+it('E06-001 I02-007 restores ready after a failed first category and keeps the next page on retry', async () => {
+  let failure = true
+  const { page, state, requests, settled } = await mount('catalog', ({ url }) => {
+    if (url.pathname.endsWith('/courses')) return [500, { code: 'internal' }]
+    if (url.searchParams.has('cursor') && failure) return [500, { code: 'internal' }]
+    return [200, { items: [{ id: 't', name: 'Teacher' }], facets: { departments: [] }, next_cursor: 'next' }]
+  })
+  expect(state.loadState).toBe('error')
+  await page.perform('category', { value: 'teacher' })
+  expect(state).toMatchObject({ ready: true, error: '', model: { items: [{ id: 't' }] } })
+  await page.perform('more')
+  expect(state.ready).toBe(true)
+  failure = false
+  page.retry()
+  await settled()
+  expect(requests.at(-1)?.url.searchParams.get('cursor')).toBe('next')
+  page.onUnload()
+})
+
+it('B06-004 takes author action flags from the server, including expired withdrawals', async () => {
+  const { reviewActions } = await import('./actions')
+  const row = { mine: true, state: 'withdrawn', can_appeal: false, can_republish: false } as Schema['Review']
+  expect(reviewActions(row)).toMatchObject({ edit: false, actions: ['delete'] })
+  expect(reviewActions({ ...row, can_republish: true }).actions).toContain('republish')
+  expect(reviewActions({ ...row, state: 'hidden' }).actions).not.toContain('appeal')
+  expect(reviewActions({ ...row, state: 'hidden', can_appeal: true }).actions).toContain('appeal')
+})
+it('does not scan course reviews when opening or publishing a reply draft', async () => {
+  const { page, requests } = await mount('editor', ({ method, body }) => {
+    if (method === 'PATCH') return [200, { id: 'reply', kind: 'reply', target_kind: 'teacher', target_id: 'target',
+      target_name: 'Tutor', school: 'west', revision: 2, parent_id: 'root', root_id: 'root', payload: { body: 'Reply', ...(body as object) } }]
+    return [200, { id: 'reply', kind: 'reply', target_kind: 'teacher', target_id: 'target', target_name: 'Tutor',
+      school: 'west', revision: 1, parent_id: 'root', root_id: 'root', payload: { body: 'Reply' } }]
+  }, { draft: 'reply' })
+  await page.perform('save')
+  expect(requests.some((r) => r.url.pathname.endsWith('/reviews'))).toBe(false)
+  page.onUnload()
+})
+it('E07-049 E13-005 clears explicit edit history and the unload warning when accepting the remote version', async () => {
+  let remote = false
+  const { page } = await mount('editor', ({ url, method }) => {
+    if (url.pathname.endsWith('/composer')) return request(url)
+    if (method === 'PATCH') { remote = true; return [409, { code: 'conflict' }] }
+    return [200, { id: 'd', kind: 'mentor', school: 'west', target_id: 't', target_kind: 'teacher',
+      target_name: 'Tutor', revision: remote ? 2 : 1, payload: { body: remote ? 'Latest' : 'Before' } }]
+  }, { draft: 'd' })
+  page.change({ currentTarget: { dataset: { field: 'body' } }, detail: { value: 'Mine' } } as unknown as Parameters<typeof page.change>[0])
+  expect(wx.enableAlertBeforeUnload).toHaveBeenCalled()
+  await page.perform('save')
+  await page.perform('latest')
+  await page.perform('useLatest')
+  expect(page.context!.form.body).toBe('Latest')
+  expect(page.draft).toBeUndefined()
+  expect(wx.disableAlertBeforeUnload).toHaveBeenCalled()
+  page.onUnload()
+})
+it('E07-051 clears verified enrollment and instructors on a different term', async () => {
+  const { page, model } = await mount('editor', () => [200, { ...composerData,
+    enrolled_term_id: 'spring', enrolled_teacher_ids: ['t'], teachers: [teacher], enrollment_status: 'enrolled',
+    enrollment_verified: true, term_teacher_ids: { spring: ['t'] },
+  }], { id: 'c', kind: 'course', school: 'west' })
+  expect(model().enrollmentLocked).toBe(true)
+  page.context!.fill({ term: 'fall' })
+  await page.perform('term')
+  expect(model()).toMatchObject({ enrollmentLocked: false, prefilled: false, teachers: [] })
+  expect(page.context!.form.enrollment).toBe('unknown')
+  expect(page.context!.flags.t).toBe(false)
+  page.onUnload()
+})
+it('E06-011 E06-024 rebinds failed root actions and avoids retransmitting the dictionary', async () => {
+  const { page, state, settled } = await mount('catalog', ({ url }) => url.searchParams.has('cursor')
+    ? [500, { code: 'internal' }] : [200, { items: [], next_cursor: 'next' }])
+  await page.perform('more')
+  expect(state.error).toBeTruthy()
+  page.onHide()
+  const render = vi.spyOn(page, 'setData')
+  page.onShow()
+  await settled()
+  expect(page.handlers?.more).toBeTypeOf('function')
+  expect(render.mock.calls.some(([patch]) => Object.hasOwn(patch, 'msg'))).toBe(false)
+  page.onUnload()
 })

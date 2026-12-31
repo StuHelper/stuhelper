@@ -46,52 +46,78 @@ Map<String, String> _targetLabels(
   };
 }
 
-Future<List<_Target>> _targets(
+Future<Slice<_Target>> _targets(
   BuildContext c,
   String school,
   String kind, {
   String? query,
   String? id,
+  String? cursor,
 }) async {
   final api = c.session.api, limit = id == null ? 20 : 1;
-  final q = query?.trim().isEmpty == true ? null : query;
-  if (school.isEmpty) return [];
+  final q = query == null || query.trim().isEmpty
+      ? null
+      : String.fromCharCodes(
+          query.trim().runes.take(kind == 'resource' ? 200 : 128),
+        );
+  if (school.isEmpty) return (items: <_Target>[], next: null);
   switch (kind) {
     case 'course':
-      if (!c.session.capabilities.contains('catalog')) return [];
+      if (!c.session.capabilities.contains('catalog')) {
+        return (items: <_Target>[], next: null);
+      }
       final page = await api.listSchoolCourses(
         school: school,
         q: q,
         id: id,
         limit: limit,
+        cursor: cursor,
       );
-      return [for (final item in page.items) (id: item.id, name: item.name)];
+      return (
+        items: [for (final item in page.items) (id: item.id, name: item.name)],
+        next: page.nextCursor,
+      );
     case 'teacher':
-      if (!c.session.capabilities.contains('catalog')) return [];
+      if (!c.session.capabilities.contains('catalog')) {
+        return (items: <_Target>[], next: null);
+      }
       final page = await api.listSchoolTeachers(
         school: school,
         q: q,
         id: id,
         limit: limit,
+        cursor: cursor,
       );
-      return [for (final item in page.items) (id: item.id, name: item.name)];
+      return (
+        items: [for (final item in page.items) (id: item.id, name: item.name)],
+        next: page.nextCursor,
+      );
     case 'resource':
-      if (!c.session.capabilities.contains('resources')) return [];
+      if (!c.session.capabilities.contains('resources')) {
+        return (items: <_Target>[], next: null);
+      }
       final page = await api.browseResources(
         school: school,
         q: q,
         id: id,
         limit: limit,
+        cursor: cursor,
       );
-      return [
-        for (final item in page.items) (id: item.id, name: item.version.title),
-      ];
+      return (
+        items: [
+          for (final item in page.items)
+            (id: item.id, name: item.version.title),
+        ],
+        next: page.nextCursor,
+      );
     default:
       for (final ext in c.extensions) {
         final provider = ext.communityTargets[kind];
-        if (provider != null) return provider.search(c, school, q, id);
+        if (provider != null) {
+          return (items: await provider.search(c, school, q, id), next: null);
+        }
       }
-      return [];
+      return (items: <_Target>[], next: null);
   }
 }
 
@@ -142,7 +168,10 @@ class _LinkedTargetState extends State<_LinkedTarget> {
                   : Load(
                       () => _targets(c, school, kind, id: link.id),
                       (items, _) => Text(
-                        items.where((i) => i.id == link.id).firstOrNull?.name ??
+                        items.items
+                                .where((i) => i.id == link.id)
+                                .firstOrNull
+                                ?.name ??
                             c.tr('common.unknown'),
                       ),
                       key: ValueKey((school, kind, link.id)),
@@ -162,9 +191,9 @@ class _LinkedTargetState extends State<_LinkedTarget> {
           onSubmit: (v) => setState(() => query = v),
         ),
         if (query != null)
-          Load(
-            () => _targets(c, school, kind, query: query),
-            (items, _) => Column(
+          ChoicePages<_Target>(
+            (cursor) => _targets(c, school, kind, query: query, cursor: cursor),
+            (items) => Column(
               children: [
                 if (items.isEmpty) Text(c.tr('common.noOptionMatch')),
                 for (final item in items)

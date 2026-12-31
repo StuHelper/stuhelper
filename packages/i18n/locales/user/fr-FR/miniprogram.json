@@ -1,10 +1,16 @@
 {
-  "mp.bind": "Code de liaison WeChat (facultatif)",
+  "mp.bind": "Code d’association WeChat (facultatif)",
   "mp.previous": "Précédent",
   "mp.skip": "Passer",
   "mp.exportFile": "Exporter le fichier",
-  "mp.receipt": "Numéro de suivi de la demande",
+  "mp.receipt": "Référence de vérification",
   "mp.upvote": "D’accord",
   "mp.downvote": "Pas d’accord",
-  "mp.compare": "Comparer les cours"
+  "mp.compare": "Comparer",
+  "mp.postTitle": "Titre (120 caractères maximum)",
+  "mp.favorited": "Enregistré",
+  "mp.badge.student": "Étudiant inscrit",
+  "mp.badge.teacher": "Enseignant",
+  "mp.badge.alumni": "Ancien élève",
+  "mp.badge.newcomer": "Nouvel étudiant"
 }

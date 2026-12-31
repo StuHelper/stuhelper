@@ -348,8 +348,10 @@ SELECT r.id FROM core.reviews r
 WHERE r.school_id = $1::text::uuid AND (
     (r.target_kind = $2::text AND r.target_id = $3::text::uuid)
     OR ($2::text = 'teacher' AND $3::text <> $4::text
-        AND EXISTS (SELECT FROM core.review_teachers rt
-                    WHERE rt.review_id = r.id AND rt.teacher_id = $3::text::uuid))
+        AND (r.teacher_id=$3::text::uuid
+          OR EXISTS (SELECT FROM core.review_teachers rt
+                    WHERE rt.review_id = r.id AND rt.teacher_id = $3::text::uuid)
+          OR EXISTS (SELECT FROM core.reviews reply WHERE reply.root_id=r.id AND reply.teacher_id=$3::text::uuid)))
 )
 ORDER BY r.root_id IS NOT NULL,r.id FOR UPDATE OF r
 `

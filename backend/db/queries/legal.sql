@@ -242,7 +242,10 @@ VALUES (
     now()
 )
 ON CONFLICT (user_id, slug, version) DO UPDATE
-SET locale = excluded.locale, digest = excluded.digest, confirmed_at = identity.legal_reading_confirmations.confirmed_at
+SET locale = excluded.locale, digest = excluded.digest,
+    confirmed_at = CASE WHEN (identity.legal_reading_confirmations.locale,identity.legal_reading_confirmations.digest)
+                        IS DISTINCT FROM (excluded.locale,excluded.digest)
+                   THEN excluded.confirmed_at ELSE identity.legal_reading_confirmations.confirmed_at END
 RETURNING confirmed_at;
 
 -- name: ArchiveClosedLegalConsents :exec
@@ -278,3 +281,18 @@ DELETE FROM identity.legal_consent_archive WHERE ctid = ANY(ARRAY(
 
 -- name: ShareLegalDocument :exec
 SELECT slug FROM platform.legal_documents WHERE slug = sqlc.arg(slug)::text FOR SHARE;
+
+-- name: RequiredConsentStatus :one
+SELECT
+    (count(*) FILTER (WHERE d.slug IN ('terms','privacy'))=2 AND count(*)=count(v.version))::boolean AS available,
+    coalesce(bool_and(c.user_id IS NOT NULL),false)::boolean AS accepted
+FROM platform.legal_documents d
+LEFT JOIN LATERAL (
+    SELECT lv.version,lv.publication_digest FROM platform.legal_document_versions lv
+    WHERE lv.slug=d.slug AND lv.status='published'
+      AND lv.effective_date <= (statement_timestamp() AT TIME ZONE 'Asia/Shanghai')::date
+    ORDER BY lv.effective_date DESC,lv.published_at DESC,lv.version DESC LIMIT 1
+) v ON true
+LEFT JOIN identity.legal_consents c ON c.user_id=sqlc.arg(uid)::text::uuid
+    AND c.document_key=d.slug AND c.version=v.version AND c.digest=v.publication_digest
+WHERE d.requires_consent;

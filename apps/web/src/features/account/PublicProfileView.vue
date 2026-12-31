@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useErrorText, errorKey, useRuntime } from '@stuhelper/vue-core'
+import { useSchools } from '../../shared/school'
 import AsyncState from '../../shared/ui/AsyncState.vue'
 import ProfileAvatar from './ProfileAvatar.vue'
 import { usePublicProfile } from './api'
@@ -10,14 +11,22 @@ const props = defineProps<{ username?: string; preview?: boolean }>()
 const route = useRoute()
 const { t } = useI18n()
 const { extensions } = useRuntime()
+const schools = useSchools()
 const { data, error, isPending, refetch } = usePublicProfile(
   () => props.username ?? String(route.params.username),
 )
+const schoolName = computed(() => {
+  const slug = data.value?.preferred_school
+  if (!slug) return ''
+  return schools.data.value?.find((item) => item.slug === slug)?.name || slug
+})
 const profileSections = computed(() =>
-  extensions
-    .flatMap((ext) => ext.profileSections ?? [])
-    .slice()
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+  props.preview
+    ? []
+    : extensions
+        .flatMap((ext) => ext.profileSections ?? [])
+        .slice()
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
 )
 const errorText = useErrorText()
 </script>
@@ -42,8 +51,8 @@ const errorText = useErrorText()
             <span>
               <bdi dir="ltr">@{{ data.username }}</bdi>
             </span>
-            <span v-if="data.preferred_school" class="subtle">
-              <bdi>{{ data.preferred_school }}</bdi>
+            <span v-if="schoolName" class="subtle">
+              <bdi>{{ schoolName }}</bdi>
             </span>
           </div>
         </div>

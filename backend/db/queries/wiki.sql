@@ -191,7 +191,7 @@ RETURNING id::text,active_revision_id::text;
 
 -- name: WikiImportRevision :exec
 INSERT INTO core.wiki_revisions(id,page_id,version_no,origin,title,slug,markdown,summary,content_hash,added_lines,removed_lines)
-VALUES (sqlc.arg(revision)::text::uuid,sqlc.arg(page)::text::uuid,1,'import',sqlc.arg(title),sqlc.arg(slug),sqlc.arg(markdown),sqlc.arg(summary),sqlc.arg(hash),sqlc.arg(lines)::int,0);
+VALUES (sqlc.arg(revision)::text::uuid,sqlc.arg(page)::text::uuid,1,'import',sqlc.arg(title),sqlc.arg(slug),sqlc.arg(markdown),sqlc.arg(summary),sqlc.arg(hash),sqlc.narg(added)::int,sqlc.narg(removed)::int);
 
 -- name: WikiImportControl :exec
 INSERT INTO core.wiki_controls(revision_id,page_id,checked_at)
@@ -206,3 +206,10 @@ INSERT INTO core.wiki_revision_images(page_id,revision_id,asset_id) SELECT page_
 -- name: RecordWikiImport :exec
 INSERT INTO core.wiki_import_items(school_id,source_key,source_hash,page_id,revision_id)
 VALUES (sqlc.arg(school)::text::uuid,sqlc.arg(source_key),sqlc.arg(source_hash),sqlc.arg(page)::text::uuid,sqlc.arg(revision)::text::uuid);
+
+-- name: WikiLockImportBlobs :many
+SELECT b.id::text AS id,b.sha256,b.state
+FROM core.media_blobs b WHERE b.storage_driver=sqlc.arg(driver)::text
+ AND b.protection_class=sqlc.arg(protection_class)::text AND b.sha256=ANY(sqlc.arg(digests)::text[])
+ AND b.state IN ('ready','uploading')
+ORDER BY b.id FOR UPDATE;

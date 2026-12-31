@@ -44,6 +44,7 @@ const visible = computed(() =>
       :key="s.to"
       :to="s.destination"
       class="shortcut"
+      @focus="($event.currentTarget as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })"
       :class="{ 'phone-only': s.phoneOnly }"
     >
       <span class="icon-tile" :style="{ '--tile': s.tile }">
@@ -70,6 +71,6 @@ const visible = computed(() =>
 }
 @media (max-width: 760px) {
   .shortcuts { flex-wrap: nowrap; }
-  .shortcut { min-height: 40px; }
+  .shortcut { min-height: 40px; scroll-margin-inline: 24px; }
 }
 </style>

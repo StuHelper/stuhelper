@@ -2,7 +2,7 @@ import { api } from '../../runtime/http'
 import { t } from '../../runtime/i18n'
 import { screen, pagination, type Binding } from '../../runtime/page'
 import { requirePath } from './identifiers'
-import { sectionLabel, workspace } from './common'
+import { dateLabel, sectionLabel, workspace } from './common'
 import { session, type Schema } from '../../runtime/session'
 
 type Entry = Schema['WikiEntry']
@@ -57,7 +57,7 @@ Page({
       let q = ''
       const list = pagination<Entry | Schema['WikiSearchHit']>(v, async (cursor) => {
         const query = { ...filters, cursor }
-        return q
+        const result = q
           ? (
               await api().GET('/api/v1/schools/{school}/wiki/search', {
                 params: { path, query: { ...query, q } },
@@ -70,6 +70,9 @@ Page({
                 signal,
               })
             ).data!
+        return { ...result, items: result.items.map((item) => ({
+          ...item, published_at: 'published_at' in item ? dateLabel(item.published_at) : '',
+        })) }
       })
       async function browse() {
         filters = { campus: v.form.campus || undefined, section_id: v.form.section || undefined }

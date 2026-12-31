@@ -104,45 +104,50 @@ const editor = screen('upload', (v) => {
     meta = await resourceOptions(v)
     project()
   }
+  function apply(r: Schema['Resource']) {
+    for (const key of Object.keys(f)) if (key.startsWith('attr_')) delete f[key]
+    files.length = 0
+    const version = r.version
+    if (version.files.some((file) => !file.media_asset_id)) throw new HttpError(400, 'invalid')
+    existing = r
+    base = r
+    files.push(
+      ...version.files.map((file) => ({
+        id: file.media_asset_id!,
+        name: file.display_name,
+        sha: file.sha256,
+        checked: r.course_id,
+      })),
+    )
+    v.fill({
+      course: r.course_id,
+      directory: r.directory_id ?? '',
+      teacher: r.teacher_id ?? '',
+      term: r.term_id ?? '',
+      title: version.title,
+      category: version.category_id,
+      description: version.description ?? '',
+      origin: version.origin_kind,
+      author: version.origin_author ?? '',
+      license: version.origin_license ?? '',
+      source: version.origin_source ?? '',
+      access: version.access,
+      tags: (version.tags ?? []).join(', '),
+      ...Object.fromEntries(
+        Object.entries(version.attributes ?? {}).map(([key, value]) => [
+          'attr_' + key,
+          String(value),
+        ]),
+      ),
+    })
+  }
   async function load() {
     if (saving || submitting) return project()
     loading = true
     if (v.query.code && !existing) {
       const r = await myResource(v.query.code, v.signal)
       if (r.school !== school || !resourceState(r).canEdit) throw new HttpError(403, 'forbidden')
-      const version = r.version
-      if (version.files.some((file) => !file.media_asset_id)) throw new HttpError(400, 'invalid')
-      existing = r
-      base = r
-      files.push(
-        ...version.files.map((file) => ({
-          id: file.media_asset_id!,
-          name: file.display_name,
-          sha: file.sha256,
-          checked: r.course_id,
-        })),
-      )
-      v.fill({
-        course: r.course_id,
-        directory: r.directory_id ?? '',
-        teacher: r.teacher_id ?? '',
-        term: r.term_id ?? '',
-        title: version.title,
-        category: version.category_id,
-        description: version.description ?? '',
-        origin: version.origin_kind,
-        author: version.origin_author ?? '',
-        license: version.origin_license ?? '',
-        source: version.origin_source ?? '',
-        access: version.access,
-        tags: (version.tags ?? []).join(', '),
-        ...Object.fromEntries(
-          Object.entries(version.attributes ?? {}).map(([key, value]) => [
-            'attr_' + key,
-            String(value),
-          ]),
-        ),
-      })
+      apply(r)
     }
     await loadOptions()
     if (!meta?.upload_enabled) return
@@ -295,7 +300,7 @@ const editor = screen('upload', (v) => {
       v.set({ uncertain: !!(saving || submitting) })
       throw error
     }
-    wx.disableAlertBeforeUnload?.({})
+    v.saved()
     v.back()
   }
   async function finish(submit: boolean) {
@@ -324,17 +329,25 @@ const editor = screen('upload', (v) => {
     load,
     project,
     choose,
+    async restored() {
+      if (loading || !meta?.upload_enabled) return
+      v.fill({}, { accepted: false })
+      if (course()) await assoc.change(true)
+      warn()
+      project()
+    },
     async conflict() {
       if (base?.short_code) {
         const fresh = await myResource(base.short_code, v.signal)
         v.signal.throwIfAborted()
         if (fresh.id !== base.id || fresh.school !== school || !resourceState(fresh).canEdit)
           throw new HttpError(409, 'conflict')
-        existing = fresh
-        base = fresh
+        if (fresh.revision !== base.revision) apply(fresh)
       }
       await loadOptions()
+      if (f.course) await assoc.change(true)
     },
+    moreCourses: assoc.more,
     search: assoc.search,
     cancelUpload() {
       transfer?.abort()
@@ -365,7 +378,7 @@ const editor = screen('upload', (v) => {
     draft: () => finish(false),
     retryWrite: persist,
   }
-})
+}, { keepDraft: true })
 Page({
   ...editor,
   change(this: Binding, e: Parameters<typeof editor.change>[0]) {

@@ -31,7 +31,7 @@ const WikiCodeMirror = defineAsyncComponent({
     fail()
   },
 })
-const mirror = ref<{ insert: (before: string, after: string) => void }>()
+const mirror = ref<{ insert: (before: string, after: string, fallback?: string) => void }>()
 const plain = ref<HTMLTextAreaElement>()
 const media = window.matchMedia('(min-width: 760px)')
 const desktop = ref(media.matches)
@@ -53,15 +53,17 @@ const tools = [
   { key: 'inline', icon: Code, start: '`', end: '`' },
   { key: 'block', icon: SquareCode, start: '\n```\n', end: '\n```\n' },
   { key: 'table', icon: Table, start: '\n| A | B |\n| --- | --- |\n|   |   |\n' },
-  { key: 'link', icon: Link, start: '[', end: '](https://)' },
+  { key: 'link', icon: Link, start: '[', end: '](https://example.com)' },
 ]
-function insert(start: string, end = '') {
-  if (mirror.value) return mirror.value.insert(start, end)
+function insert(start: string, end = '', fallback = '') {
+  if (mirror.value) return mirror.value.insert(start, end, fallback)
   const el = plain.value
   if (!el) return
   const { selectionStart: from, selectionEnd: to } = el
-  el.setRangeText(start + el.value.slice(from, to) + end, from, to)
-  el.setSelectionRange(from + start.length, to + start.length)
+  if (start.startsWith('#') && from && el.value[from - 1] !== '\n') start = '\n' + start
+  const selected = el.value.slice(from, to) || fallback
+  el.setRangeText(start + selected + end, from, to)
+  el.setSelectionRange(from + start.length, from + start.length + selected.length)
   model.value = el.value
   el.focus()
 }
@@ -154,7 +156,7 @@ onBeforeUnmount(() => {
           :disabled="!mirror && !plain"
           :title="t('wiki.' + tool.key)"
           :aria-label="t('wiki.' + tool.key)"
-          @click="insert(tool.start, tool.end)"
+          @click="insert(tool.start, tool.end, tool.key === 'link' ? t('wiki.linkPlaceholder') : '')"
         >
           <component :is="tool.icon" />
         </button>

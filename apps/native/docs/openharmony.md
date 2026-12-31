@@ -47,9 +47,9 @@ flutter analyze --fatal-infos
 
 系统浏览器回跳 `org.stuhelper.app://auth/callback` 时，冷启动的 Want 与运行中的 `onNewWant` 都需传给 FlutterAbility 的父类实现。app_links 从 Want 读取 URI，交给 Dart 校验。后端允许列表须逐字一致。使用 HTTPS App Linking 时同步调整域名关联文件、skills、白名单和 `AUTH_CALLBACK`。只允许受信任的 HTTPS API 源。
 
-## 构建与设备检查
+## 构建基础 HAP
 
-在 DevEco Studio 中设置应用标识、签名和目标设备后执行以下命令。
+在独立检出的 `apps/native` 目录中操作。先通过 DevEco Studio 配置应用标识、签名和目标设备。下例用于基础功能检查，默认使用 Dart 校验 Wiki 结构。
 
 ```sh
 flutter build hap --release --dart-define=API_ORIGIN=https://campus.example.org
@@ -59,13 +59,20 @@ hdc list targets
 
 安装签名 HAP 后检查系统浏览器登录、一次性码回跳、杀进程恢复、在另一设备撤销会话后的前台复核、4 MiB 以上文件上传、审核反查与附件在后台清空、阿拉伯语 RTL 和 1.5 倍字号。官方 SDK 下的覆盖依赖解析和 Dart 分析不能替代 ArkTS 编译或这些设备测试。
 
-## 渲染后端与原生资产装配
+## 验证原生索引和两种渲染后端
 
-基于当前锁定预览提交 `9b4e3db89ed77afbfe625e074e78b70e4c6d928e`（分支 `oh-3.50.0-preview`）的上游源码核查结果，OpenHarmony NEXT 构建须遵守以下两项事实约束（完整跨端规范见[移动端渲染规范](../../../docs/mobile/rendering.md)与[移动端工具链规范](../../../docs/mobile/toolchain.md)）：
+1. 取同一提交的 `ohos-arm64` 制品，核对清单与摘要。将 `libstuhelper_core.so` 装配到 `ohos/entry/libs/arm64-v8a/`。目标须为 `aarch64-unknown-linux-ohos`，使用 OHOS SDK 的 Clang 和 sysroot。用 `readelf -h`、`readelf -d` 和 `nm -D` 核对架构、依赖和导出，禁止用普通 Linux ARM64 库替代。
+2. 按所选 SDK 的实际构建配置分别准备 Impeller/Vulkan 候选包和关闭 Impeller 的 Skia/OpenGLES 诊断包。每次构建都开启原生索引，并在下一次构建前单独保存签名 HAP 与摘要。
 
-1. **渲染后端双路径（不得照搬 Android 自动回退假设）**：
-   - `FlutterLoader.ets` 读取 `buildinfo.json5` 中的 `enable_impeller`（模板默认 `"true"`，非模拟器且缺省时默认启用 Impeller），`ohos_main.cpp` 与 `platform_view_ohos.cpp` 同时包含 Impeller/Vulkan（`kImpellerVulkan`）与 Skia/OpenGLES（`kOpenGLES`）两条初始化路径，`ohos_builder.dart` 将构建信息写入 `rawfile`。
-   - 现有上游源码不提供与 Android 等价的 Vulkan 初始化失败自动回退保证。验收须产出并实测两份独立 HAP：一份 Impeller/Vulkan 候选包与一份显式关闭 Impeller 的 Skia/OpenGLES 诊断包，以启动日志中观测到的实际渲染后端为准，并确保视觉效果在 OpenGLES 安全子集下可用。
-2. **Dart Native Assets 钩子与原生动态库显式目标装配**：
-   - 锁定提交中的 `packages/flutter_tools/lib/src/isolated/native_assets/targets.dart` 在内部目标保留 `OS.ohos`，但向第三方构建钩子传递参数时为兼容 `package:code_assets` 暴露为 `targetOS: OS.linux`。
-   - 若仅依赖默认 Dart Native Assets 钩子读取目标操作系统来选择预编译动态库，可能错误装配普通 Linux ARM64 `.so`。引入 Rust C ABI 原生库时（Phase 1A 完成最小目标链接、宿主装配与删除旧实现前的设备验收，Phase 1B 建立正式制品工作流及性能验收），严禁将普通 Linux ARM64 动态库作为鸿蒙制品，必须使用 OHOS SDK Clang 与 sysroot 显式针对 `aarch64-unknown-linux-ohos` 目标编译，并在装配 HAP 前通过 `readelf -h/-d` 与 `nm -D` 核对目标 ABI、动态依赖与导出符号。
+   ```sh
+   flutter build hap --release --dart-define=API_ORIGIN=https://campus.example.org \
+     --dart-define=STUHELPER_CORE_FFI=true
+   ```
+
+3. 逐包安装，记录 SDK 提交、HAP 摘要、启动日志里的实际渲染后端、动态库加载和 ABI 校验结果。打开含目录和表格的长 Wiki，验证索引、跳转与滚动。核对 indexWiki（`apps/native/lib/core/wiki_index.dart`） 走 FFI，不能仅凭页面打开判定原生库可用。视觉效果须兼容 OpenGLES。
+
+## 升级预览 SDK 时复核
+
+上方候选提交中，`FlutterLoader.ets` 从 `buildinfo.json5` 读取 `enable_impeller`，`ohos_builder.dart` 写入 `rawfile`。检查 `ohos_main.cpp` 与 `platform_view_ohos.cpp` 的两条初始化路径，鸿蒙需要分别验证两个后端。
+
+`native_assets/targets.dart` 内部保留 `OS.ohos`，传给第三方构建钩子的目标可能显示为 `OS.linux`。按明确的目标三元组选择库。另见[渲染规范](../../../docs/mobile/rendering.md)和[工具链](../../../docs/mobile/toolchain.md)。

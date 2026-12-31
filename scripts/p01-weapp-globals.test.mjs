@@ -201,3 +201,34 @@ test('audits literal require.async edges even in non-entry chunks', (t) => {
   writeFileSync(join(dist, 'sub/lazy.js'), 'require.async(moduleName)')
   assert.throws(() => checkWeappGlobals(dist), /literal relative path/)
 })
+
+test('module loading retries failed reads and compilation while preserving cycles', async t => {
+  const dist = fixture(t, {
+    'app.js': 'App({onLaunch(){}})',
+    'a.js': "exports.ready=true; exports.b=require('./b.js')",
+    'b.js': "exports.a=require('./a.js')",
+  })
+  await runWeappModes(dist, async ({ mode, modules, load }) => {
+    const path = join(dist, mode + '.js')
+    for (let attempt = 0; attempt < 2; attempt++) {
+      assert.throws(() => load(path), /ENOENT/)
+      assert(!modules.has(path))
+    }
+    writeFileSync(path, 'const broken = ;')
+    assert.throws(() => load(path), /Unexpected token/)
+    assert(!modules.has(path))
+    writeFileSync(path, 'exports.fixed = true')
+    assert(load(path).fixed)
+    const a = load(join(dist, 'a.js'))
+    assert.equal(a.b.a, a)
+  })
+})
+
+test('async edge audit distinguishes host require from lexical bindings', t => {
+  const dist = fixture(t, { 'app.js': "function f(require){require.async(path)}; require['async']('./feature.js')" })
+  assert.deepEqual(checkWeappGlobals(dist).asyncEdges, [['app.js', './feature.js']])
+  for (const code of ["const {async: later}=require; later('./feature.js')", "const key='async'; require[key]('./feature.js')"]) {
+    writeFileSync(join(dist, 'app.js'), code)
+    assert.throws(() => checkWeappGlobals(dist), /cannot be audited/)
+  }
+})

@@ -188,7 +188,9 @@ Future<void> _package(
   if (!c.mounted || !session.accepts(scope) || !intent.available) return;
   _checkTicket(
     result.downloadPath,
-    '/api/v1/schools/$school/resources/packages/${result.id}/download',
+    BinaryEndpoint.downloadResourcePackage.template
+        .replaceFirst('{school}', Uri.encodeComponent(school))
+        .replaceFirst('{id}', Uri.encodeComponent(result.id)),
   );
   await session.http.download(
     result.downloadPath,
@@ -261,7 +263,14 @@ class _ResourceState extends State<ResourceScreen> {
               }
             }),
           if (r.mine && mine) ...[
-            ..._ownerActions(c, r, refresh, onDelete: () => c.pop()),
+            ..._ownerActions(
+              c,
+              r,
+              refresh,
+              onDelete: () => c.finishPage(
+                c.route('resources', {'school': r.school, 'mine': '1'}),
+              ),
+            ),
             if (r.state == 'published' && !_deliverable(r))
               Run(c.tr('resources.published'), () async {
                 await c.push<void>(
@@ -345,7 +354,6 @@ class _FilesState extends State<_Files> {
         files = r.version.files,
         file = files[index],
         session = c.session;
-    final path = '/api/v1/resources/${r.shortCode}/files/${file.id}';
     return StackList([
       if (files.length > 1)
         Choice<int>(c.tr('resources.files'), index, {
@@ -355,27 +363,10 @@ class _FilesState extends State<_Files> {
         file.displayName,
         caption:
             '${file.mimeType} · \u2066${formatBytes(file.sizeBytes)}\u2069',
-        actions: [
-          if (isPreviewableMime(file.mimeType) &&
-              file.sizeBytes > 0 &&
-              file.sizeBytes <= previewLimit)
-            ExpansionTile(
-              key: ValueKey(file.id),
-              title: Text(c.tr('resources.preview')),
-              children: [
-                ScopedPreview(
-                  protectedContent: true,
-                  path: '$path/preview',
-                  mime: file.mimeType,
-                  school: r.school,
-                  revision: (r.revision, r.version.id),
-                  display: (bytes, scope) =>
-                      _filePreview(bytes, file.mimeType, scope),
-                ),
-              ],
-            )
-          else
-            Text(c.tr('resources.downloadOnly')),
+      ),
+      Wrap(
+        alignment: WrapAlignment.spaceEvenly,
+        children: [
           if (!TemporaryFiles.formats.containsKey(file.mimeType))
             Run.export(
               c.tr('resources.zip'),
@@ -392,7 +383,15 @@ class _FilesState extends State<_Files> {
               if (!mounted || !session.accepts(scope) || !intent.available) {
                 return;
               }
-              _checkTicket(ticket.downloadPath, '$path/download');
+              _checkTicket(
+                ticket.downloadPath,
+                BinaryEndpoint.downloadResourceFile.template
+                    .replaceFirst(
+                      '{short_code}',
+                      Uri.encodeComponent(r.shortCode),
+                    )
+                    .replaceFirst('{file_id}', Uri.encodeComponent(file.id)),
+              );
               await session.http.download(
                 ticket.downloadPath,
                 file.mimeType,
@@ -400,70 +399,19 @@ class _FilesState extends State<_Files> {
                 userAction: intent,
               );
             }, key: ValueKey('${file.id}-download')),
+          if (files.length > 1)
+            Run.export(c.tr('resources.zip'), (intent) async {
+              final selection = await choosePackageFiles(c, files);
+              if (!c.mounted ||
+                  !intent.available ||
+                  selection == null ||
+                  selection.isEmpty) {
+                return;
+              }
+              await _package(c, r.school, selection, intent);
+            }),
         ],
       ),
-      if (files.length > 1)
-        Run.export(c.tr('resources.zip'), (intent) async {
-          final selection = await choosePackageFiles(c, files);
-          if (!c.mounted ||
-              !intent.available ||
-              selection == null ||
-              selection.isEmpty) {
-            return;
-          }
-          await _package(c, r.school, selection, intent);
-        }),
     ]);
   }
-}
-
-// Bound the text layout per page. Never hand a partial UTF-8 character to
-// MemoryPreview, or duplicate the whole document in a second decoded string.
-Widget _filePreview(Uint8List bytes, String mime, ReadScope scope) {
-  const chunk = 16 * 1024;
-  if (!mime.startsWith('text/') || bytes.length <= chunk) {
-    return MemoryPreview(bytes, mime, scope: scope);
-  }
-  final count = (bytes.length + chunk - 1) ~/ chunk;
-  int boundary(int i) {
-    final offset = i * chunk;
-    if (offset >= bytes.length) return bytes.length;
-    var index = offset;
-    while (index > 0 && index > offset - 3 && (bytes[index] & 0xc0) == 0x80) {
-      index--;
-    }
-    return index;
-  }
-
-  var page = 0;
-  return StatefulBuilder(
-    builder: (c, set) => StackList([
-      Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          TextButton(
-            onPressed: page == 0 ? null : () => set(() => page--),
-            child: Text(c.tr('common.back')),
-          ),
-          Text('${page + 1} / $count'),
-          TextButton(
-            onPressed: page + 1 == count ? null : () => set(() => page++),
-            child: Text(c.tr('common.next')),
-          ),
-        ],
-      ),
-      SizedBox(
-        height: 320,
-        child: SingleChildScrollView(
-          key: ValueKey(page),
-          child: MemoryPreview(
-            Uint8List.sublistView(bytes, boundary(page), boundary(page + 1)),
-            mime,
-            scope: scope,
-          ),
-        ),
-      ),
-    ]),
-  );
 }

@@ -17,17 +17,17 @@ const full = computed(() => tags.value.length >= props.max)
 function commit(text = draft.value) {
   const pieces = text.split(/[,，\n]/u).map((piece) => piece.trim()).filter(Boolean)
   const next = [...tags.value]
-  let left = ''
+  const left: string[] = []
   problem.value = ''
   for (const piece of pieces) {
-    if ([...piece].length > props.maxLength) { problem.value = 'tooLong'; left = piece; continue }
+    if ([...piece].length > props.maxLength) { problem.value = 'tooLong'; left.push(piece); continue }
     if (next.some((tag) => tag.toLocaleLowerCase() === piece.toLocaleLowerCase())) continue
-    if (next.length >= props.max) { problem.value = 'tooMany'; left = piece; break }
+    if (next.length >= props.max) { problem.value = 'tooMany'; left.push(piece); continue }
     next.push(piece)
   }
   if (next.length !== tags.value.length) tags.value = next
   // Text that could not become a tag stays in the field so it can be fixed.
-  draft.value = left
+  draft.value = left.join(', ')
 }
 
 function handleUpdate(next: string[]) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -31,8 +32,9 @@ func (s Service) Target(ctx context.Context, school, kind, id, code string) (sql
 	return s.Q.ReviewTarget(ctx, sqlc.ReviewTargetParams{School: school, Kind: kind, ID: id, Code: code})
 }
 
-func (s Service) Composer(ctx context.Context, school, kind, id, code string, api *appcore.API) (Composer, error) {
-	target, err := s.Target(ctx, school, kind, id, code)
+func (s Service) Composer(ctx context.Context, in *composerInput, api *appcore.API) (Composer, error) {
+	school, kind := in.School, in.TargetKind
+	target, err := s.Target(ctx, school, kind, in.TargetID, in.TargetCode)
 	if err != nil {
 		return Composer{}, err
 	}
@@ -57,6 +59,21 @@ func (s Service) Composer(ctx context.Context, school, kind, id, code string, ap
 	c, err := decode[Composer](s.Q.ComposerInfo(ctx, sqlc.ComposerInfoParams{Sid: target.SchoolID, Kind: kind, Target: target.ID, Uid: s.UID, Teachers: teachers}))
 	if err != nil {
 		return c, err
+	}
+	// Only the no-store composer needs the viewer's disclosed signature. Publishing
+	// still checks the actual parent, term and teacher binding in its transaction.
+	if in.TeacherReply {
+		err = pgx.BeginTxFunc(ctx, api.Pool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			info, err := api.VerifiedTeacher(ctx, tx, s.UID, target.SchoolID)
+			if info.Verified && info.DisplayName != "" {
+				parts := []string{info.DisplayName, info.Department, info.Gender}
+				c.TeacherReplySignature = strings.Join(slices.DeleteFunc(parts, func(part string) bool { return part == "" }), " · ")
+			}
+			return err
+		})
+		if err != nil {
+			return c, err
+		}
 	}
 	c.TargetID, c.Terms, c.TermTeacherIDs = target.ID, terms, byTerm
 	c.EnrolledTeacherIDs = []string{}
@@ -123,6 +140,18 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 			if v.Mine && v.State == "published" && v.PublishedAt != nil {
 				until := v.PublishedAt.Add(time.Duration(policy.EditMinutes) * time.Minute)
 				v.EditUntil = &until
+			}
+		}
+		if v.Mine && s.projection != nil {
+			v.CanAppeal, err = canAppeal(ctx, s.projection.tx, v)
+			if err != nil {
+				return page, nil, err
+			}
+			if v.State == "withdrawn" {
+				v.CanRepublish, err = s.Q.ReviewWithdrawalActive(ctx, v.ID)
+				if err != nil {
+					return page, nil, err
+				}
 			}
 		}
 		if s.projection != nil {
@@ -314,4 +343,13 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 		}
 	}
 	return out, nil
+}
+
+// The latest adverse decision grants one appeal. An initial screening flag
+// without a decision does not, nor does a prior appeal revive an older right.
+func canAppeal(ctx context.Context, tx pgx.Tx, r Review) (bool, error) {
+	if r.State != "hidden" && r.State != "removed" && r.State != "flagged" {
+		return false, nil
+	}
+	return sqlc.New(tx).CanAppealReview(ctx, sqlc.CanAppealReviewParams{ID: r.ID, Sid: r.SchoolID, Revision: r.Revision})
 }

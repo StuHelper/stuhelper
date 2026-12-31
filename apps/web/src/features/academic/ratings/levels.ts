@@ -1,4 +1,4 @@
-import type { Recommendation } from '../api'
+import type { Recommendation, Schema } from '../api'
 
 /** The five rating dimensions in contract order, with their translated level names. */
 export const dimensionNames = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
@@ -32,4 +32,8 @@ export const recommendationLevel: Record<Recommendation, number> = {
   average: 3,
   recommended: 4,
   strongly_recommended: 5,
+}
+
+export function ratingLevel(summary?: Schema['ReviewSummary']) {
+  return summary?.rated_count ? recommendationLevel[summary.recommendation] : 0
 }

@@ -579,11 +579,19 @@ void main() {
     expect(detail.access, ResourceAccess.public);
     expect(detail.version.access, VersionAccess.public);
     final file = detail.version.files.single;
-    final bytes = await phone.http.preview(
-      '/api/v1/resources/${resource.shortCode}/files/${file.id}/preview',
-      file.mimeType,
+    final ticket = await phone.api.createResourceFileDownloadTicket(
+      shortCode: resource.shortCode,
+      fileId: file.id,
+      school: detail.school,
     );
-    expect(bytes.length, data.length);
+    final download = _Documents();
+    await phone.http.download(
+      ticket.downloadPath,
+      file.mimeType,
+      download,
+      userAction: UserExport(),
+    );
+    expect(download.bytes, data);
     final other = device(MemoryVault());
     await signIn(other);
     expect(other.user!.id, phone.user!.id);

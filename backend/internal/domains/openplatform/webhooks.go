@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 	standardwebhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 )
 
@@ -673,12 +674,50 @@ func isSSRFBlocked(err error) bool {
 }
 
 type expireOpenPlatformWorker struct {
+	ext *Extension
 	river.WorkerDefaults[ExpireOpenPlatformArgs]
 	pool *pgxpool.Pool
 }
 
+// If the final database write failed, a discarded or cancelled delivery
+// has no remaining retry. Preserve successful results and never resend here.
+func (w *expireOpenPlatformWorker) reconcileDeliveries(ctx context.Context, q *sqlc.Queries) error {
+	if w.ext == nil || w.ext.api == nil || w.ext.api.River() == nil {
+		return nil
+	}
+	params := river.NewJobListParams().Kinds((DeliverWebhookArgs{}).Kind()).States(rivertype.JobStateCancelled, rivertype.JobStateDiscarded).First(100)
+	for {
+		page, err := w.ext.api.River().JobList(ctx, params)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for _, job := range page.Jobs {
+			var args DeliverWebhookArgs
+			if err := json.Unmarshal(job.EncodedArgs, &args); err != nil {
+				return err
+			}
+			if args.DeliveryID != "" {
+				ids = append(ids, args.DeliveryID)
+			}
+		}
+		if len(ids) > 0 {
+			if err := q.FailInterruptedWebhookDeliveries(ctx, ids); err != nil {
+				return err
+			}
+		}
+		if len(page.Jobs) < 100 || page.LastCursor == nil {
+			return nil
+		}
+		params = params.After(page.LastCursor)
+	}
+}
+
 func (w *expireOpenPlatformWorker) Work(ctx context.Context, _ *river.Job[ExpireOpenPlatformArgs]) error {
 	q := sqlc.New(w.pool)
+	if err := w.reconcileDeliveries(ctx, q); err != nil {
+		return err
+	}
 	for _, fn := range []func(context.Context) (int64, error){
 		q.ExpireOAuthCodes,
 		q.ExpireOAuthPKCE,

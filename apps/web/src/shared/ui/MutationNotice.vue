@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useErrorText } from '@stuhelper/vue-core'
+import ErrorNotice from './ErrorNotice.vue'
 
 // Shows the outcome of a write. An unknown outcome offers only a retry of the
 // original request, never a fresh submission.
@@ -26,6 +27,11 @@ const errorText = useErrorText()
       {{ t('common.retryOriginal') }}
     </button>
   </div>
+  <ErrorNotice
+    v-else-if="error === 'eligibility_required'"
+    :code="error"
+    :retryable="false"
+  />
   <p
     v-else-if="error"
     class="notice notice-error"

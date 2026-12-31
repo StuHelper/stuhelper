@@ -42,7 +42,9 @@ Page(
       load: () => list(),
       more: () => list(true),
       toggleReview: reviewExpansion(v),
+      conflict: () => list(),
       async remove({ id }) {
+        if (!id || v.form.section !== 'drafts') return
         await api().DELETE('/api/v1/me/review-drafts/{id}', {
           params: { path: { id } },
           signal: v.signal,

@@ -43,7 +43,7 @@ class _Editor extends StatefulWidget {
 
 class _EditorState extends State<_Editor> {
   late final session = context.session;
-  late final scope = session.captureRead(school, widget.code, 'edit');
+  late ReadScope scope = session.captureRead(school, widget.code, 'edit');
   late final api = session.api;
   late String code = widget.code;
   String get school => widget.school;
@@ -478,7 +478,11 @@ class _EditorState extends State<_Editor> {
         cancelToken: action.cancelToken,
       );
       final published = edit?.revision != null;
-      leave(published ? 'wikiPage' : 'wiki', target: published);
+      if (mounted && published && context.canPop()) {
+        context.pop();
+      } else {
+        leave(published ? 'wikiPage' : 'wiki', target: published);
+      }
     });
   }
 
@@ -507,7 +511,10 @@ class _EditorState extends State<_Editor> {
       error = null;
     });
     try {
-      final file = await session.picker.pick(image: true);
+      final file = await session.runSystemPicker(
+        () => session.picker.pick(image: true),
+        cancel: request.cancelToken,
+      );
       if (!current() || file == null) return;
       if (file.size <= 0 ||
           file.size > wikiImageLimit ||
@@ -745,7 +752,7 @@ class _EditorState extends State<_Editor> {
             ) &&
             active &&
             context.mounted) {
-          context.pop();
+          context.finishPage();
         }
       },
       child: slivers([
@@ -854,8 +861,16 @@ class _EditorState extends State<_Editor> {
                 ),
               ],
               Wrap(
+                alignment: WrapAlignment.end,
                 spacing: ShSharedTokens.spaceItem,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (error == null)
+                    ShDraftStatus(
+                      dirty: dirty,
+                      busy: busy || upload != null,
+                      saved: hasDraft && !stale,
+                    ),
                   OutlinedButton(
                     onPressed: canSave ? () => run(save) : null,
                     child: Text(c.tr('academic.editor.saveDraft')),

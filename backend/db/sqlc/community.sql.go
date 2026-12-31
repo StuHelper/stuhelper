@@ -87,14 +87,60 @@ WITH comments AS (UPDATE core.community_comments SET state='withdrawn',revision=
  WHERE author_id=$1::text::uuid AND state<>'published' RETURNING id,state,revision)
  UPDATE platform.moderation_tasks t SET state=CASE WHEN x.state='withdrawn' THEN 'failed' ELSE t.state END,
  target_revision=x.revision,revision=t.revision+1,updated_at=now()
- FROM (SELECT id,state,revision FROM core.community_posts WHERE author_id=$1::text::uuid UNION ALL SELECT id, state, revision
-    FROM comments) x
+ FROM (
+    SELECT id,state,revision,false AS first_review_only FROM core.community_posts WHERE author_id=$1::text::uuid
+    UNION ALL SELECT id,state,revision,false FROM comments
+    UNION ALL SELECT c.id,'withdrawn',c.revision,true FROM core.community_comments c
+      JOIN core.community_posts p ON p.id=c.post_id WHERE p.author_id=$1::text::uuid
+        AND p.state='withdrawn' AND c.author_id IS DISTINCT FROM $1::text::uuid
+ ) x
  WHERE t.module='community' AND t.target_id=x.id AND t.state='waiting'
+   AND (NOT x.first_review_only OR t.content_kind='community_comment')
 `
 
 func (q *Queries) CloseCommunityTasks(ctx context.Context, uid string) error {
 	_, err := q.db.Exec(ctx, closeCommunityTasks, uid)
 	return err
+}
+
+const closingCommunityLinks = `-- name: ClosingCommunityLinks :many
+SELECT school_id::text AS school_id,id::text AS id,linked_kind,linked_id::text AS linked_id
+FROM core.community_posts
+WHERE author_id=$1::text::uuid AND state='published' AND (zone='mutual_aid' OR channel='market')
+  AND linked_id IS NOT NULL
+ORDER BY school_id,linked_kind,linked_id,id
+`
+
+type ClosingCommunityLinksRow struct {
+	SchoolID   string `json:"school_id"`
+	ID         string `json:"id"`
+	LinkedKind string `json:"linked_kind"`
+	LinkedID   string `json:"linked_id"`
+}
+
+func (q *Queries) ClosingCommunityLinks(ctx context.Context, uid string) ([]ClosingCommunityLinksRow, error) {
+	rows, err := q.db.Query(ctx, closingCommunityLinks, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClosingCommunityLinksRow
+	for rows.Next() {
+		var i ClosingCommunityLinksRow
+		if err := rows.Scan(
+			&i.SchoolID,
+			&i.ID,
+			&i.LinkedKind,
+			&i.LinkedID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const communityAuthor = `-- name: CommunityAuthor :one
@@ -458,7 +504,10 @@ func (q *Queries) FailCommunityPostTasks(ctx context.Context, id string) error {
 
 const failCommunityTasks = `-- name: FailCommunityTasks :exec
 UPDATE platform.moderation_tasks SET state='failed',revision=revision+1,updated_at=now() WHERE module='community'
-    AND target_id=$1::text::uuid AND state='waiting' AND id::text<>$2::text
+    AND (target_id=$1::text::uuid OR (content_kind='community_comment' AND target_id IN (
+        SELECT c.id FROM core.community_comments c JOIN core.community_posts p ON p.id=c.post_id
+        WHERE p.id=$1::text::uuid AND p.state='withdrawn'
+    ))) AND state='waiting' AND id::text<>$2::text
 `
 
 type FailCommunityTasksParams struct {
@@ -1571,7 +1620,11 @@ func (q *Queries) LockTeacherCommunityComments(ctx context.Context, arg LockTeac
 }
 
 const lockUserCommunityComments = `-- name: LockUserCommunityComments :exec
-SELECT id FROM core.community_comments WHERE author_id=$1::text::uuid AND state<>'published' ORDER BY id FOR UPDATE
+SELECT c.id FROM core.community_comments c WHERE
+ (c.author_id=$1::text::uuid AND c.state<>'published') OR
+ (c.state='pending' AND EXISTS (SELECT FROM core.community_posts p WHERE p.id=c.post_id
+    AND p.author_id=$1::text::uuid AND (p.zone='mutual_aid' OR p.channel='market' OR p.state<>'published')))
+ ORDER BY c.id FOR UPDATE OF c
 `
 
 func (q *Queries) LockUserCommunityComments(ctx context.Context, uid string) error {
@@ -1808,23 +1861,30 @@ func (q *Queries) SetMutualAidStatus(ctx context.Context, arg SetMutualAidStatus
 }
 
 const syncCommunityExtLinkAvailability = `-- name: SyncCommunityExtLinkAvailability :execrows
-UPDATE core.community_posts
-SET linked_ext_available = $1::boolean,
-    revision = revision + 1,
-    updated_at = now()
-WHERE linked_kind = $2::text
-  AND linked_id = $3::text::uuid
-  AND linked_ext_available IS DISTINCT FROM $1::boolean
+WITH locked AS MATERIALIZED (
+    SELECT id FROM core.community_posts
+    WHERE linked_kind=$1::text AND linked_id=$2::text::uuid AND linked_ext_available IS DISTINCT FROM $3::boolean
+    ORDER BY id FOR UPDATE
+), changed AS (
+    UPDATE core.community_posts p SET linked_ext_available=$3::boolean, revision=p.revision+1, updated_at=now()
+    FROM locked l WHERE p.id=l.id RETURNING p.id,p.revision
+), tasks AS MATERIALIZED (
+    SELECT t.id,c.revision FROM platform.moderation_tasks t JOIN changed c ON t.target_id=c.id
+    WHERE t.module='community' AND t.content_kind IN ('community_post','community_post_report','community_post_appeal') AND t.state='waiting'
+      AND t.target_revision=c.revision-1 ORDER BY t.target_id,t.id FOR UPDATE OF t
+)
+UPDATE platform.moderation_tasks t SET target_revision=x.revision, revision=t.revision+1, updated_at=now()
+FROM tasks x WHERE t.id=x.id
 `
 
 type SyncCommunityExtLinkAvailabilityParams struct {
-	Available bool   `json:"available"`
 	Kind      string `json:"kind"`
 	TargetID  string `json:"target_id"`
+	Available bool   `json:"available"`
 }
 
 func (q *Queries) SyncCommunityExtLinkAvailability(ctx context.Context, arg SyncCommunityExtLinkAvailabilityParams) (int64, error) {
-	result, err := q.db.Exec(ctx, syncCommunityExtLinkAvailability, arg.Available, arg.Kind, arg.TargetID)
+	result, err := q.db.Exec(ctx, syncCommunityExtLinkAvailability, arg.Kind, arg.TargetID, arg.Available)
 	if err != nil {
 		return 0, err
 	}

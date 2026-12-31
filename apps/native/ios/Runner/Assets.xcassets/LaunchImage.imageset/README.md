@@ -1,5 +1,11 @@
-# Launch Screen Assets
+# iOS launch images
 
-You can customize the launch screen with your own desired assets by replacing the image files in this directory.
+For a managed copy, update the source template or the host's assembly rules. Local changes in a synchronized asset catalog will be overwritten.
 
-You can also do it by opening your Flutter project's Xcode project with `open ios/Runner.xcworkspace`, selecting `Runner/Assets.xcassets` in the Project Navigator and dropping in the desired images.
+To update the shared template on macOS, run `open apps/native/ios/Runner.xcworkspace` from the StuHelper repository root. In Xcode, choose **Runner → Assets.xcassets → LaunchImage**. Supply all three scales and keep the filenames in `Contents.json`.
+
+| Scale | File |
+| --- | --- |
+| 1x | `LaunchImage.png` |
+| 2x | `LaunchImage@2x.png` |
+| 3x | `LaunchImage@3x.png` |

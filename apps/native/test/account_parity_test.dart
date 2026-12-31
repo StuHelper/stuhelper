@@ -144,6 +144,9 @@ class _Account extends MobileFixture {
           },
       ]);
     }
+    if (path.endsWith('/profile/closure') && o.method == 'GET') {
+      return reply({'status': 'none', 'cooling_days': 14});
+    }
     if (path.endsWith('/bind-code')) {
       if (cacheable) return response({'bind_code': 'UNSAFE', 'expires_in': 60});
       return reply({'bind_code': 'SYNTHETIC', 'expires_in': 3});
@@ -193,6 +196,74 @@ Future<void> _tap(WidgetTester t, String text) async {
 }
 
 void main() {
+  testWidgets(
+    'E09-002 E09-004 H03-002 H03-003 profile retains edited fields after a covered route and guards toolbar back',
+    (t) async {
+      t.view.physicalSize = const Size(600, 2100);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetPhysicalSize);
+      addTearDown(t.view.resetDevicePixelRatio);
+      final f = _Account();
+      await f.mount(t);
+      unawaited(f.router(t).push<void>('/profile'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField).at(1), 'Draft Name');
+      await t.enterText(find.byType(TextFormField).at(3), 'Draft bio');
+      await Scrollable.ensureVisible(
+        t.element(find.text('@synthetic')),
+        alignment: .5,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('@synthetic'));
+      await t.pumpAndSettle();
+      expect(find.text('Public name'), findsOneWidget);
+      await t.tap(find.byTooltip('Back'));
+      await t.pumpAndSettle();
+      expect(find.text('Draft Name'), findsOneWidget);
+      expect(find.text('Draft bio'), findsOneWidget);
+      await t.tap(find.byTooltip('Back'));
+      await t.pumpAndSettle();
+      expect(find.text(tr('common.leaveUnsaved')), findsOneWidget);
+      await _tap(t, tr('common.cancel'));
+      expect(find.text('Draft bio'), findsOneWidget);
+      expect(f.patches, isEmpty);
+    },
+  );
+  testWidgets(
+    'E09-003 avatar result waits for the same profile after OS pause',
+    (t) async {
+      final picker = PendingPicker();
+      final f = _Account()
+        ..picker = picker
+        ..capabilities.add('media');
+      await f.visit(t, '/profile');
+      await t.enterText(find.byType(TextFormField).at(3), 'Keep my bio');
+      final avatar = find.text(tr('profile.uploadAvatar'));
+      await Scrollable.ensureVisible(t.element(avatar), alignment: .5);
+      await t.pumpAndSettle();
+      await t.tap(avatar);
+      await t.pump();
+      expect(picker.requestedImage, isTrue);
+      final s = f.session;
+      s.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await t.pump();
+      picker.result.complete((
+        name: 'test.png',
+        size: 3,
+        bytes: Stream.value(Uint8List(3)),
+      ));
+      await t.pump();
+      expect(f.patches, isEmpty);
+      s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(f.patches.single, {
+        'expected_revision': 1,
+        'avatar_asset_id': sampleId,
+      });
+      expect(find.text('Keep my bio'), findsOneWidget);
+    },
+  );
+
   testWidgets('devices expands a bounded page without reloading session rows', (
     t,
   ) async {
@@ -452,7 +523,7 @@ void main() {
   testWidgets(
     'privacy and hosted avatar changes are isolated from unsaved fields',
     (t) async {
-      final f = _Account()..capabilities.add('media');
+      final f = _Account()..capabilities.addAll(['media', 'ee.qq_groups']);
       await f.visit(t, '/profile');
       expect(find.text('Queued name'), findsOneWidget);
       expect(find.text(tr('profile.uploadAvatar')), findsOneWidget);
@@ -640,6 +711,16 @@ void main() {
     await _tap(t, 'exempt');
     expect(find.text('Opened exempt'), findsOneWidget);
   });
+  testWidgets(
+    'H-22 hides group card consent switches without ee.qq_groups and H-47 shows server cooling_days',
+    (t) async {
+      final f = _Account();
+      await f.visit(t, '/profile');
+      expect(find.text(tr('privacy.groupCard.name')), findsNothing);
+      await _tap(t, tr('security.closure.request'));
+      expect(find.textContaining('14'), findsWidgets);
+    },
+  );
   testWidgets(
     'the account notification section focuses security and closure controls',
     (t) async {

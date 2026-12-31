@@ -14,7 +14,7 @@
           <view class="row">
             <text class="tag info">{{msg['groups.states.'+model.group.state]}}</text>
             <text class="tag">{{msg['groups.kinds.'+model.group.kind]}}</text>
-            <text class="tag">{{msg['groups.joinModes.'+model.group.join_mode]}}</text>
+            <text class="tag">{{msg['groups.joinModes.'+(model.group.visibility==='members_only'?'invite_only':model.group.join_mode)]}}</text>
             <text class="tag">{{msg['groups.visibilities.'+model.group.visibility]}}</text>
             <text class="tag info" wx:if="{{model.group.my_role}}">{{msg['groups.roles.'+model.group.my_role]}}</text>
             <text class="tag" wx:for="{{model.group.tags}}" wx:key="*this">#{{item}}</text>
@@ -24,18 +24,19 @@
           <text wx:if="{{model.reason}}" class="notice">{{model.reason}}</text>
           <text wx:if="{{model.pending}}" class="tag warn">{{msg['groups.requestPending']}}</text>
           <block wx:if="{{model.canJoin}}">
-            <t-textarea placeholder="{{msg['groups.fields.joinMessage']}}" maxlength="300" value="{{form.message}}" data-field="message" bind:change="change" autosize wx:if="{{model.group.join_mode==='approval'}}"/>
+            <t-textarea placeholder="{{msg['groups.fields.joinMessage']}}" maxlength="300" value="{{form.message}}" data-field="message" disabled="{{busy}}" bind:change="change" autosize wx:if="{{model.group.join_mode==='approval'}}"/>
             <t-button data-action="join" bind:tap="act" size="small" theme="primary">{{msg[model.group.join_mode==='approval'?'groups.applyJoin':'groups.joinAction']}}</t-button>
           </block>
           <view class="row">
             <t-button wx:if="{{model.editable}}" data-action="edit" bind:tap="act" size="small">{{msg['groups.edit']}}</t-button>
-            <t-button data-action="leave" bind:tap="act" size="small" wx:if="{{model.group.my_role}}" data-confirm="groups.leave">{{msg['groups.leave']}}</t-button>
+            <text wx:if="{{model.transferFirst}}" class="notice">{{msg['groups.transferFirst']}}</text>
+            <t-button data-action="leave" bind:tap="act" size="small" wx:elif="{{model.group.my_role}}" data-confirm="{{model.owner && model.group.state!=='archived'?'groups.archiveAndLeaveHint':'groups.leave'}}">{{model.owner && model.group.state!=='archived'?msg['groups.archiveAndLeave']:msg['groups.leave']}}</t-button>
             <t-button wx:if="{{model.canReport && !model.reporting}}" size="small" data-action="report" data-value="open" bind:tap="act">{{msg['groups.report']}}</t-button>
             <t-button wx:if="{{model.canAppeal && !model.reporting}}" size="small" data-action="report" data-value="appeal" bind:tap="act">{{msg['groups.appeal']}}</t-button>
           </view>
           <view class="stack" wx:if="{{model.reporting}}">
-            <t-radio-group wx:if="{{!model.appealing}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
-            <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['groups.fields.reason']}}" data-field="reason" bind:change="change"/>
+            <t-radio-group wx:if="{{!model.appealing}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" disabled="{{busy}}" bind:change="change"/>
+            <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['groups.fields.reason']}}" data-field="reason" disabled="{{busy}}" bind:change="change"/>
             <view class="row">
               <t-button data-action="reportGroup" bind:tap="act" size="small">{{msg[model.appealing?'groups.appeal':'groups.report']}}</t-button>
               <t-button data-action="report" bind:tap="act" size="small">{{msg['common.cancel']}}</t-button>
@@ -46,10 +47,10 @@
           <t-tab-panel wx:for="{{model.sections}}" wx:key="value" value="{{item.value}}" label="{{item.label}}"/>
         </t-tabs>
         <view class="card" wx:if="{{model.canManage && form.section==='announcements'}}">
-          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-            <t-form-item name="title" label="{{msg['groups.fields.announcementTitle']}}"><t-input maxlength="120" value="{{form.title}}" data-field="title" bind:change="change"/></t-form-item>
-            <t-textarea placeholder="{{msg['groups.fields.announcementBody']}}" maxlength="4000" value="{{form.body}}" data-field="body" bind:change="change" autosize/>
-            <t-cell title="{{msg['groups.pinAnnouncement']}}"><t-switch slot="note" value="{{flags.pinned}}" data-field="pinned" bind:change="change"/></t-cell>
+          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+            <t-form-item name="title" label="{{msg['groups.fields.announcementTitle']}}"><t-input maxlength="120" value="{{form.title}}" data-field="title" disabled="{{busy}}" bind:change="change"/></t-form-item>
+            <t-textarea placeholder="{{msg['groups.fields.announcementBody']}}" maxlength="4000" value="{{form.body}}" data-field="body" disabled="{{busy}}" bind:change="change" autosize/>
+            <t-cell title="{{msg['groups.pinAnnouncement']}}"><t-switch slot="note" value="{{flags.pinned}}" data-field="pinned" disabled="{{busy}}" bind:change="change"/></t-cell>
             <t-button data-action="announce" bind:tap="act" size="small" theme="primary">{{msg['groups.publishAnnouncement']}}</t-button>
           </t-form>
         </view>
@@ -57,9 +58,9 @@
           <text wx:for="{{model.requestStates}}" wx:key="value" data-action="filter" data-value="{{item.value}}" class="chip {{form.requestState===item.value?'selected':''}}" bindtap="act">{{item.label}}</text>
         </view>
         <view class="card" wx:if="{{model.canManage && form.section==='invites'}}">
-          <t-form data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-            <t-form-item name="uses" label="{{msg['groups.fields.maxUses']}} · 1–500"><t-input value="{{form.uses}}" data-field="uses" bind:change="change" type="number"/></t-form-item>
-            <t-form-item name="days" label="{{msg['groups.fields.expiresDays']}} · 1–30"><t-input value="{{form.days}}" data-field="days" bind:change="change" type="number"/></t-form-item>
+          <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
+            <t-form-item name="uses" label="{{msg['groups.fields.maxUses']}} · 1–500"><t-input value="{{form.uses}}" data-field="uses" disabled="{{busy}}" bind:change="change" type="number"/></t-form-item>
+            <t-form-item name="days" label="{{msg['groups.fields.expiresDays']}} · 1–30"><t-input value="{{form.days}}" data-field="days" disabled="{{busy}}" bind:change="change" type="number"/></t-form-item>
             <t-button data-action="issue" bind:tap="act" size="small">{{msg['groups.createInvite']}}</t-button>
             <view wx:if="{{model.code}}" class="notice">
               <text class="grow" user-select>{{model.code}}</text>

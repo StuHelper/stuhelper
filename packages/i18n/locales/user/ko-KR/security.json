@@ -10,15 +10,17 @@
   "security.closure.title": "계정 해지",
   "security.closure.typeToConfirm": "계속하려면 \"{phrase}\"를 입력하세요",
   "security.title": "계정 및 보안",
-  "devices.title": "로그인한 기기 및 세션",
+  "devices.title": "로그인한 기기",
   "devices.current": "현재 기기",
-  "devices.revoke": "로그아웃",
+  "devices.revoke": "이 세션 로그아웃",
   "devices.others": "다른 모든 기기에서 로그아웃",
-  "devices.confirmOne": "이 기기에서 로그아웃할까요?",
-  "devices.confirmOthers": "다른 모든 기기에서 로그아웃할까요?",
+  "devices.confirmOne": "이 기기의 해당 로그인 세션을 종료할까요?",
+  "devices.confirmOthers": "현재 세션을 제외한 모든 세션에서 로그아웃할까요?",
   "devices.bind": "WeChat 연결 코드 생성",
-  "devices.hint": "60초 안에 본인의 WeChat 미니 프로그램에 입력하세요. 코드를 공유하지 마세요.",
+  "devices.hint": "60초 이내에 본인의 위챗 미니프로그램에 입력하세요. 코드를 공유하지 마세요.",
   "devices.web": "브라우저",
   "devices.native": "모바일 앱",
-  "devices.miniprogram": "WeChat 미니 프로그램"
+  "devices.miniprogram": "WeChat 미니 프로그램",
+  "security.closure.typeHint": "따옴표 없이 ‘{phrase}’를 입력하세요.",
+  "security.closure.coolingDays": "유예 기간은 {days}일이며, 효력 발생 전까지 ‘계정 및 보안’에서 언제든 취소할 수 있습니다."
 }

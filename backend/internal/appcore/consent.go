@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/text/language"
 )
 
 // ErrConsentRequired signals that the authenticated user must accept current required legal documents.
@@ -122,9 +124,10 @@ func (a *API) termsWithQueries(ctx context.Context, q *sqlc.Queries, uid string)
 		return Terms{}, err
 	}
 	locale := RequestLocale(ctx)
-	if locale == "" {
-		locale = "zh-CN"
+	if req := requestInfo(ctx).req; req != nil {
+		locale = req.Header.Get("Accept-Language")
 	}
+	locale, _ = NegotiateLegalLocale("", locale)
 	docs := make([]RequiredConsent, 0, len(rows))
 	allAccepted := true
 	primaryKey := "terms"
@@ -163,11 +166,14 @@ func (a *API) terms(ctx context.Context, uid string) (Terms, error) {
 }
 
 func (a *API) checkTerms(ctx context.Context, uid string) error {
-	terms, err := a.terms(ctx, uid)
+	status, err := a.store.queries.RequiredConsentStatus(ctx, uid)
 	if err != nil {
-		return err
+		return authReadError(ctx, "consent", err)
 	}
-	if !terms.Accepted {
+	if !status.Available {
+		return TransientError(ctx, "legal.required", pgx.ErrNoRows)
+	}
+	if !status.Accepted {
 		return ErrConsentRequired
 	}
 	return nil
@@ -328,4 +334,49 @@ func (a *API) consentRoutes() {
 		}
 		return &output[EligibilityBatch]{EligibilityBatch{School: in.School, Items: items}}, nil
 	})
+}
+
+var (
+	localeTags = []language.Tag{
+		language.MustParse("zh-CN"),
+		language.MustParse("en-US"),
+		language.MustParse("fr-FR"),
+		language.MustParse("ru-RU"),
+		language.MustParse("ja-JP"),
+		language.MustParse("ko-KR"),
+		language.MustParse("es-ES"),
+		language.MustParse("ar-EG"),
+	}
+	localeByIndex = []string{
+		"zh-CN", "en-US", "fr-FR", "ru-RU", "ja-JP", "ko-KR", "es-ES", "ar-EG",
+	}
+	localeMatcher = language.NewMatcher(localeTags)
+)
+
+// NegotiateLegalLocale resolves an explicit query locale or Accept-Language header to one of the 8 user locales.
+// Returns (resolvedLocale, fellBackToDefault).
+func NegotiateLegalLocale(explicit, acceptLanguage string) (string, bool) {
+	explicit = strings.TrimSpace(explicit)
+	if explicit != "" {
+		if slices.Contains(localeByIndex, explicit) {
+			return explicit, false
+		}
+		if tag, err := language.Parse(explicit); err == nil {
+			_, idx, conf := localeMatcher.Match(tag)
+			if conf != language.No {
+				return localeByIndex[idx], false
+			}
+		}
+		return "zh-CN", true
+	}
+	if strings.TrimSpace(acceptLanguage) != "" {
+		if tags, _, err := language.ParseAcceptLanguage(acceptLanguage); err == nil && len(tags) > 0 {
+			_, idx, conf := localeMatcher.Match(tags...)
+			if conf != language.No {
+				return localeByIndex[idx], false
+			}
+			return "zh-CN", true
+		}
+	}
+	return "zh-CN", false
 }

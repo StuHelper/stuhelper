@@ -1,14 +1,14 @@
 {
   "compare.title": "比較",
-  "compare.description": "最大 4 件の科目や教員を 5 項目で並べて比較できます。",
-  "compare.mobileDescription": "最大4つの授業を選んで、5項目の評価と評価件数を比較できます。",
+  "compare.description": "最大4科目または教員4人の5項目の評価とレビュー数を比較します。",
+  "compare.mobileDescription": "最大4科目の評価とレビュー数を比較できます。",
   "compare.add": "比較に追加",
   "compare.added": "比較リスト済",
   "compare.open": "比較を見る",
   "compare.clear": "すべてクリア",
   "compare.empty": "比較する項目が選択されていません",
-  "compare.radarTitle": "5次元レーダーチャート",
-  "compare.tableTitle": "項目別平均スコア",
+  "compare.radarTitle": "5項目の評価比較",
+  "compare.tableTitle": "項目別平均点",
   "compare.dimension": "評価項目",
   "compare.sampleCount": "レビュー数",
   "compare.recentCourses": "最近閲覧した科目",
@@ -19,5 +19,6 @@
   "compare.emptyHint": "上の検索欄から追加するか、授業または教員のページで「比較に追加」を選んでください。",
   "compare.mobileEmpty": "授業を検索して比較に追加してください。授業の詳細ページからも追加できます。",
   "compare.browseCourses": "授業を探す",
-  "compare.browseTeachers": "教員を探す"
+  "compare.browseTeachers": "教員を探す",
+  "compare.full": "4件選択済みです。先に1件削除してください。"
 }

@@ -10,12 +10,13 @@
   "legal.fallbackNotice": "当前语言暂无此版本译文，已回退显示默认中文版本。",
   "legal.noVersions": "暂无已发布版本",
   "legal.status.draft": "草稿",
-  "legal.status.published": "生效中",
+  "legal.status.published": "已发布",
   "legal.status.archived": "已归档",
   "legal.readingGate.title": "发表前必读指南",
-  "legal.readingGate.description": "请完整阅读并滚动至底部，倒计时结束后即可确认并继续提交。",
-  "legal.readingGate.scrollHint": "请滚动阅读至指南底部",
+  "legal.readingGate.description": "请完整阅读并滚动至文末，等待倒计时结束后再确认并继续提交。",
+  "legal.readingGate.scrollHint": "请先滚动阅读至文末，并等待倒计时结束。",
   "legal.readingGate.waitSeconds": "请继续阅读（还需 {seconds} 秒）",
   "legal.readingGate.confirm": "我已完整阅读并确认",
-  "legal.readingGate.confirmed": "阅读确认已完成"
+  "legal.readingGate.confirmed": "阅读确认已完成",
+  "legal.status.inEffect": "当前生效"
 }

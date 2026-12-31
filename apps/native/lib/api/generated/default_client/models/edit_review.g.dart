@@ -12,6 +12,8 @@ EditReview _$EditReviewFromJson(Map<String, dynamic> json) {
     allowedKeys: const [
       'assessment_method',
       'body',
+      'clear_assessment',
+      'clear_grade',
       'disclosures',
       'grade',
       'ratings',
@@ -21,6 +23,8 @@ EditReview _$EditReviewFromJson(Map<String, dynamic> json) {
     disallowNullValues: const [
       'assessment_method',
       'body',
+      'clear_assessment',
+      'clear_grade',
       'disclosures',
       'ratings',
       'signed',
@@ -32,6 +36,8 @@ EditReview _$EditReviewFromJson(Map<String, dynamic> json) {
       json['assessment_method'],
     ),
     body: json['body'] as String?,
+    clearAssessment: json['clear_assessment'] as bool?,
+    clearGrade: json['clear_grade'] as bool?,
     disclosures: EditReview._read_disclosures(json['disclosures']),
     grade: !json.containsKey('grade')
         ? null
@@ -50,6 +56,8 @@ Map<String, dynamic> _$EditReviewToJson(EditReview instance) =>
         instance.assessmentMethod,
       ),
       'body': ?instance.body,
+      'clear_assessment': ?instance.clearAssessment,
+      'clear_grade': ?instance.clearGrade,
       'disclosures': ?EditReview._write_disclosures(instance.disclosures),
       if (instance.grade case final $value?)
         'grade': EditReview._write_grade($value),

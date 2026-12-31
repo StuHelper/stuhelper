@@ -185,7 +185,8 @@ it.each(['untouched', 'cleared', 'selected'])(
     const selection = () => category.querySelector('.ant-select-selection-item')
     expect(selection()).toBeNull()
     expect(category.querySelector('.ant-select-selection-placeholder')?.textContent).toBeTruthy()
-    await choose('1', admin['zh-CN']['page.moderation.actions.reject'])
+    await choose('1', '驳回举报并保留群组')
+    expect(host.textContent).toContain(admin['zh-CN']['page.moderation.reportHint.reject'])
     if (state !== 'untouched') {
       await choose('category', admin['zh-CN']['page.moderation.categories.fraud'])
       expect(selection()?.textContent).toBe(admin['zh-CN']['page.moderation.categories.fraud'])

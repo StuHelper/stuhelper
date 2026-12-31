@@ -213,6 +213,9 @@ it('keeps plaintext out of lists, refreshes after conflict and revocation, and e
     await page.perform('editApp', { id: 'app' })
     page.context!.fill({ description: '', homepage: '', name: ' Updated ' })
     await page.perform('saveApp')
+    if (n === 4) {
+      expect(state.model).toMatchObject({ mode: 'apps' })
+    }
     const body = calls.filter((r) => r.method === 'PATCH').at(-1)?.body
     expect(body).toMatchObject({
       expected_revision: n,
@@ -772,5 +775,22 @@ it('retries the active developer view without erasing edited fields or rotating 
   await page.perform('load')
   expect(state.model).toMatchObject({ mode: 'secret', label: hook.url, secret: '' })
   expect(calls.filter((r) => r.method === 'POST')).toHaveLength(1)
+  page.onUnload()
+})
+
+it('refreshes webhooks without leaking signing secrets after revision conflict', async () => {
+  let revision = 1
+  const { page, state } = await mount('developerApps', (r) => {
+    if (r.path === apps) return [200, { items: [client] }]
+    if (r.method === 'PATCH' && revision++ === 1) return [409, { code: 'conflict' }]
+    if (r.path === hooks) return [200, [{ ...hook, revision, description: 'Remote', signing_secret: 'secret-only' }]]
+    return [200, hook]
+  })
+  await page.perform('hooks', { id: client.id })
+  await page.perform('editHook', { id: hook.id })
+  page.context!.fill({ description: 'Local' })
+  await page.perform('saveHook')
+  expect(state.model).toMatchObject({ mode: 'hooks' })
+  expect(JSON.stringify(state)).not.toContain('secret-only')
   page.onUnload()
 })

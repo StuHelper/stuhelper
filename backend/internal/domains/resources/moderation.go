@@ -3,7 +3,6 @@ package resources
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -175,7 +174,7 @@ func (e *Extension) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.T
 		return 0, "", app.Conflict()
 	}
 	if r.uid == app.Current(ctx).ID && moderation.Favorable(t.ContentKind, d.Action) {
-		return 0, "", app.Forbidden()
+		return 0, "", app.RecusalRequired()
 	}
 	rev, state, err := applyDecision(ctx, tx, r, t, d)
 	if err == nil && e.api != nil && state != r.State {
@@ -265,17 +264,25 @@ func applyDecision(ctx context.Context, tx pgx.Tx, r target, t moderation.Task, 
 	err = sqlc.New(tx).DecideResource(ctx, sqlc.DecideResourceParams{State: r.State, Pending: r.pending, ID: r.ID})
 	return r.Revision + 1, r.State, err
 }
+
+type ResourceModeration struct {
+	app.ExpectedRevision
+	app.ReasonInput
+	Action   string `json:"action" enum:"hide,remove,restore"`
+	Category string `json:"category,omitempty" maxLength:"80"`
+}
+
 func (e *Extension) moderate(a *app.API) {
-	app.Register(a, op("POST", adminPath+"/{id}/moderate", "moderateResource"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *app.DecideInput) (*out[app.DecisionReceipt], error) {
-		d := i.Body.Decision
+	app.Register(a, op("POST", adminPath+"/{id}/moderate", "moderateResource"), app.AdminPolicy(moderate, app.ScopeResource), func(ctx context.Context, i *struct {
+		app.ResourceID
+		Mutation
+		Body ResourceModeration
+	}) (*out[app.DecisionReceipt], error) {
+		d := moderation.Decision{Action: i.Body.Action, Category: i.Body.Category, Reason: strings.TrimSpace(i.Body.Reason)}
 		if d.Category != "" && moderation.CategoryCode(d.Category) == "" {
 			return nil, app.Invalid()
 		}
-		d.Reason = strings.TrimSpace(d.Reason)
 		if d.Reason == "" && !app.Current(ctx).IsSuperAdmin {
-			return nil, app.Invalid()
-		}
-		if !slices.Contains([]string{"hide", "remove", "restore"}, d.Action) {
 			return nil, app.Invalid()
 		}
 		var r target

@@ -128,13 +128,24 @@ Page({
         v.signal.throwIfAborted()
         if (!data || data.id !== id) throw new HttpError(404, 'not_found')
         ticket = data
-        if (!canReply()) reset()
+        v.set({ unsent: !canReply() && !!(v.form.body || attachments.length), attachments })
         project()
       }
       return {
         load,
         project,
         conflict: load,
+        newTicket() {
+          if (!active() || !ticket || canReply()) return
+          const subject = ticket.subject
+          id = ''
+          delete v.query.id
+          ticket = undefined
+          draft++
+          creating = true
+          v.fill({ subject, category: 'general' })
+          v.set({ ticket: null, creating, unsent: false, attachments })
+        },
         more: () => (!creating && !id ? list(true) : undefined),
         create,
         async back() {

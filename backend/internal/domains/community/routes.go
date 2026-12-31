@@ -67,14 +67,7 @@ func withdraw(ctx context.Context, a *app.API, opID, key, id, code string, revis
 		}
 		res, err := t.transition(ctx, tx, "withdrawn", "")
 		if err == nil && a != nil {
-			err = a.NotifyContentLifecycle(ctx, tx, app.ContentLifecycleEvent{
-				Module:     "community",
-				Action:     "withdrawn",
-				SchoolID:   t.sid,
-				TargetKind: t.kind(),
-				TargetID:   t.ID,
-				AuthorID:   t.uid,
-			})
+			err = a.NotifyContentLifecycle(ctx, tx, t.lifecycle("withdrawn"))
 		}
 		return res, err
 	})

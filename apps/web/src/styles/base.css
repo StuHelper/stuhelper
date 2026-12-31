@@ -149,21 +149,24 @@ main:focus-visible, [tabindex="-1"]:focus-visible { outline: none; }
 /* The gutter stays reserved so a page shorter than the viewport does not shift the layout sideways. */
 html { scrollbar-gutter: stable; background: var(--bg); }
 
-/* Page changes: only the main area fades; the navigation and floating controls stay still. */
+/* Desktop title morphs keep the navigation and floating controls still. */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(*),
+::view-transition-new(*) { pointer-events: none; }
 ::view-transition-old(root) { display: none; }
 ::view-transition-new(root) { animation: none; }
 ::view-transition-group(page) { animation: none; }
-::view-transition-old(page), ::view-transition-new(page) { width: 100%; height: auto; object-fit: none; object-position: top; }
-::view-transition-old(page) { animation: page-out .14s ease-in both; }
-::view-transition-new(page) { animation: page-in .24s var(--ease-out) both; }
+::view-transition-old(page) { display: none; }
+::view-transition-new(page) { width: 100%; height: auto; object-fit: none; object-position: top; animation: page-in .24s var(--ease-out) both; }
 ::view-transition-group(shell-nav), ::view-transition-group(shell-tabbar), ::view-transition-group(demo-switcher) { animation: none; }
 ::view-transition-old(shell-nav), ::view-transition-old(shell-tabbar), ::view-transition-old(demo-switcher) { display: none; }
 ::view-transition-new(shell-nav), ::view-transition-new(shell-tabbar), ::view-transition-new(demo-switcher) { animation: none; }
 @keyframes page-out { to { opacity: 0; } }
 @keyframes page-in { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(page), ::view-transition-new(page) { animation: none; }
-  ::view-transition-old(page) { display: none; }
+  ::view-transition-new(page) { animation: none; }
 }
 
 /*

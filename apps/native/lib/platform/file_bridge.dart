@@ -28,6 +28,11 @@ class SystemPicker implements FilePickerPort {
 // Created by the button callback. Navigation and disposal cancel both the
 // pending HTTP request and any already-created file for this one invocation.
 final class UserExport {
+  UserExport({this.authorizeSave, this.runSystemPicker});
+  final Future<bool> Function()? authorizeSave;
+  final Future<void> Function(Future<void> Function())? runSystemPicker;
+  bool _systemPicker = false;
+  bool get inSystemPicker => _systemPicker;
   bool _claimed = false;
   bool _cancelled = false;
   bool get cancelled => _cancelled;
@@ -45,7 +50,8 @@ final class UserExport {
 // Only a user-requested ordinary document may leave memory. Never hand an
 // arbitrary server-provided filename, URL, or moderation preview to the OS.
 class TemporaryFiles {
-  TemporaryFiles({this.launch = _openViewer});
+  TemporaryFiles({this.launch = _openViewer, this.saveStream});
+  final Future<void> Function(String, String, Stream<Uint8List>)? saveStream;
   final Future<void> Function(String path, String mime) launch;
   int get pending => _paths.length;
   static Future<void> _openViewer(String path, String mime) async {
@@ -98,7 +104,53 @@ class TemporaryFiles {
       if (_generation != generation || userAction.cancelled) return;
       await stream.cast<List<int>>().pipe(file.openWrite());
       if (_generation != generation || userAction.cancelled) return;
-      await launch(file.path, mime);
+      // Android ACTION_VIEW reports success at startActivity, before the
+      // recipient opens the URI. Hand a one-shot stream to the system save
+      // dialog instead. The open descriptor remains readable after unlink.
+      final save = saveStream;
+      if (save != null || Platform.isAndroid && launch == _openViewer) {
+        final source = await file.open();
+        try {
+          await _remove(file);
+          if (_generation != generation || userAction.cancelled) return;
+          userAction._systemPicker = true;
+          Stream<Uint8List> chunks() async* {
+            final authorize = userAction.authorizeSave;
+            if (userAction.cancelled ||
+                authorize != null && !await authorize()) {
+              throw StateError('Expired export');
+            }
+            userAction._systemPicker = false;
+            final handoff = _generation;
+            while (true) {
+              final chunk = await source.read(64 << 10);
+              if (userAction.cancelled || handoff != _generation) {
+                throw StateError('Expired export');
+              }
+              if (chunk.isEmpty) break;
+              yield chunk;
+            }
+          }
+
+          Future<void> launchSave() => save != null
+              ? save('document.$ext', mime, chunks())
+              : FilePicker.saveFileFromStream(
+                  fileName: 'document.$ext',
+                  mimeType: mime,
+                  data: chunks(),
+                );
+          if (userAction.runSystemPicker case final wrap?) {
+            await wrap(launchSave);
+          } else {
+            await launchSave();
+          }
+        } finally {
+          userAction._systemPicker = false;
+          await source.close();
+        }
+      } else {
+        await launch(file.path, mime);
+      }
     } finally {
       userAction._discard = null;
       await _remove(file);

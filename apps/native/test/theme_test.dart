@@ -164,12 +164,12 @@ void main() {
       expect(theme.bottomSheetTheme.modalBackgroundColor, tokens.surfaceRaised);
       expect(tokens.coursePalette, hasLength(8));
       expect(theme.colorScheme.tertiaryContainer, tokens.ratingSoft);
-      expect(tokens.badgeFill, const Color(0xffff2442));
+      expect(tokens.badgeFill, const Color(0xffdb1739));
       expect(tokens.onBadge, Colors.white);
       expect(
         (tokens.onBadge.computeLuminance() + .05) /
             (tokens.badgeFill.computeLuminance() + .05),
-        greaterThan(3.7),
+        greaterThanOrEqualTo(4.5),
       );
       expect(theme.cardTheme.color, surface);
       expect(theme.cardTheme.margin, EdgeInsets.zero);

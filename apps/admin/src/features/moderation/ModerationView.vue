@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core'
+import { retryPages } from '../../shared/editing'
 import { nextTick, computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useCategoryLabel } from './violationCategories'
 import { Alert, Button, Card, Checkbox, Drawer, Empty, Space, Table, Tag } from 'ant-design-vue'
@@ -25,8 +27,9 @@ const format = useFormat()
 const queue = props.mode === 'queue'
 const route = useRoute()
 const router = useRouter()
-const media = window.matchMedia('(min-width: 1024px)')
-const splitPane = ref(media.matches)
+const workspace = useTemplateRef('workspace')
+const { width } = useElementSize(workspace)
+const splitPane = ref(false)
 const categoryCounts = useTemplateRef('categoryCounts')
 const decisionPanel = useTemplateRef('decisionPanel')
 const panelBusy = ref(false)
@@ -40,13 +43,18 @@ const { scope, rows, items, tasks, entries, filters, applied, submit } = useMode
   props.mode,
 )
 const wikiSelection = computed(() => {
-  const first = tasks.value.find(row => chosen.value.includes(row.id))
+  const first = tasks.value.find((row) => chosen.value.includes(row.id))
   return first && first.module === 'wiki'
 })
 function chooseRows(keys: (string | number)[]) {
-  const selected = tasks.value.filter(row => keys.includes(row.id) && row.content_kind !== 'wiki_report')
-  const wiki = wikiSelection.value ?? (selected[0]?.module === 'wiki')
-  chosen.value = selected.filter(row => (row.module === 'wiki') === wiki).slice(0, 20).map(row => row.id)
+  const selected = tasks.value.filter(
+    (row) => keys.includes(row.id) && row.content_kind !== 'wiki_report',
+  )
+  const wiki = wikiSelection.value ?? selected[0]?.module === 'wiki'
+  chosen.value = selected
+    .filter((row) => (row.module === 'wiki') === wiki)
+    .slice(0, 20)
+    .map((row) => row.id)
 }
 const selected = ref('')
 const { principal } = useRuntime()
@@ -71,27 +79,25 @@ const availableModules = computed(() => {
   return canModerateProfiles.value ? ['profiles'] : []
 })
 
-function syncLayout() {
-  if (!locked.value) splitPane.value = media.matches
-}
-watch(locked, syncLayout)
-media.addEventListener('change', syncLayout)
-function canLeave() {
+watch(
+  [width, locked],
+  ([available, editing]) => {
+    if (!editing) splitPane.value = available >= 960
+  },
+  { immediate: true },
+)
+function rowDisabled(row: Task) {
   return (
-    !panelBusy.value &&
-    !batchBusy.value &&
-    (!panelDirty.value || window.confirm(t('page.common.leaveUnsaved')))
+    row.state !== 'waiting' ||
+    locked.value ||
+    row.content_kind === 'wiki_report' ||
+    (wikiSelection.value !== undefined && wikiSelection.value !== (row.module === 'wiki'))
   )
 }
-onBeforeRouteLeave(canLeave)
-onBeforeRouteUpdate((to, from) => {
-  if (
-    to.query.school !== from.query.school ||
-    to.query.campus !== from.query.campus ||
-    to.query.module !== from.query.module || to.query.group_id !== from.query.group_id ||
-    to.query.selected !== from.query.selected
+watch([selected, splitPane], () => {
+  void nextTick(() =>
+    workspace.value?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }),
   )
-    return canLeave()
 })
 watch(
   () => JSON.stringify([scope.value, applied.value]),
@@ -137,7 +143,7 @@ async function search() {
   if (scope.value.module === previous) await categoryCounts.value?.reload()
 }
 async function refreshQueue() {
-  await Promise.all([rows.refetch(), categoryCounts.value?.reload()])
+  await Promise.all([retryPages(rows), categoryCounts.value?.reload()])
   pruneSelection()
 }
 function pruneSelection() {
@@ -189,7 +195,6 @@ function shortcut(event: KeyboardEvent) {
 }
 window.addEventListener('keydown', shortcut)
 onBeforeUnmount(() => {
-  media.removeEventListener('change', syncLayout)
   window.removeEventListener('keydown', shortcut)
 })
 function pending(busy: boolean, dirty: boolean) {
@@ -203,14 +208,14 @@ const taskColumns = computed(() => [
   { key: 'reason', title: t('page.moderation.submissionNote'), ellipsis: true },
   { key: 'state', title: t('page.common.status') },
   { key: 'updated', title: t('page.common.updatedAt') },
-  { key: 'action', title: t('page.common.operation') },
+  { key: 'action', title: t('page.common.operation'), fixed: 'right' as const, width: 90 },
 ])
 const entryColumns = computed(() => [
   { key: 'title', title: t('page.moderation.content'), ellipsis: true },
   { key: 'kind', title: t('page.moderation.contentKind') },
   { key: 'state', title: t('page.common.status') },
   { key: 'published', title: t('page.moderation.publishedAt') },
-  { key: 'action', title: t('page.common.operation') },
+  { key: 'action', title: t('page.common.operation'), fixed: 'right' as const, width: 90 },
 ])
 </script>
 
@@ -231,7 +236,7 @@ const entryColumns = computed(() => [
           }
     "
   >
-    <div class="flex min-w-0 flex-col gap-3">
+    <div ref="workspace" class="moderation-workspace flex min-w-0 flex-col gap-3">
       <Alert
         v-if="lastResult"
         type="success"
@@ -259,6 +264,7 @@ const entryColumns = computed(() => [
         :scope="scope"
         :active="applied.category"
         :locked="locked"
+        :denied-error="rows.error.value"
         @pick="
           (value) => {
             filters.category = value
@@ -269,7 +275,7 @@ const entryColumns = computed(() => [
       <div
         v-if="scopeReady"
         class="grid min-w-0 items-start gap-3"
-        :class="splitPane && selected ? 'lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]' : ''"
+        :class="splitPane && selected ? 'moderation-split' : ''"
       >
         <div class="flex min-w-0 flex-col gap-3">
           <Card :bordered="false">
@@ -281,8 +287,57 @@ const entryColumns = computed(() => [
               :empty-text="t('page.moderation.empty')"
               @retry="refreshQueue"
             >
+              <div
+                v-if="splitPane && selected"
+                class="grid min-w-0 gap-1"
+                data-testid="moderation-compact-list"
+              >
+                <div
+                  v-for="row in items"
+                  :key="row.id"
+                  class="flex min-w-0 items-center gap-2 rounded-lg border p-2"
+                  :class="{ 'border-primary bg-accent': selected === row.id }"
+                >
+                  <Checkbox
+                    v-if="'ticket_no' in row"
+                    :checked="chosen.includes(row.id)"
+                    :disabled="rowDisabled(row)"
+                    :aria-label="row.ticket_no"
+                    @change="
+                      chooseRows(
+                        chosen.includes(row.id)
+                          ? chosen.filter((id) => id !== row.id)
+                          : [...chosen, row.id],
+                      )
+                    "
+                  />
+                  <button
+                    type="button"
+                    class="min-w-0 flex-1 cursor-pointer text-start [overflow-wrap:anywhere]"
+                    :aria-current="selected === row.id ? 'true' : undefined"
+                    :disabled="panelBusy || batchBusy"
+                    @click="open(row.id)"
+                  >
+                    <code>{{ 'ticket_no' in row ? row.ticket_no : row.short_code }}</code>
+                    <span class="block text-sm">{{
+                      'ticket_no' in row
+                        ? t('page.moderation.taskKind.' + row.content_kind)
+                        : row.title || row.body.slice(0, 60)
+                    }}</span>
+                    <Tag :color="stateColor(row.state)">{{
+                      t(
+                        (queue ? 'page.moderation.taskState.' : 'page.moderation.state.') +
+                          row.state,
+                      )
+                    }}</Tag>
+                  </button>
+                  <Button size="small" :disabled="panelBusy || batchBusy" @click="open(row.id)">{{
+                    t('page.common.open')
+                  }}</Button>
+                </div>
+              </div>
               <Table
-                v-if="mode === 'queue'"
+                v-else-if="mode === 'queue'"
                 :columns="taskColumns"
                 :data-source="tasks"
                 :pagination="false"
@@ -292,10 +347,7 @@ const entryColumns = computed(() => [
                 :row-selection="{
                   selectedRowKeys: chosen,
                   onChange: chooseRows,
-                  getCheckboxProps: (row: Task) => ({
-                    disabled: row.state !== 'waiting' || locked || row.content_kind === 'wiki_report' ||
-                      (wikiSelection !== undefined && wikiSelection !== (row.module === 'wiki')),
-                  }),
+                  getCheckboxProps: (row: Task) => ({ disabled: rowDisabled(row) }),
                 }"
               >
                 <template #bodyCell="{ column, record }">
@@ -352,7 +404,8 @@ const entryColumns = computed(() => [
                   <template v-else-if="column.key === 'state'">
                     <Tag :color="stateColor(record.state)">{{
                       t(`page.moderation.state.${record.state}`)
-                    }}</Tag><Tag v-if="record.featured" color="green">
+                    }}</Tag
+                    ><Tag v-if="record.featured" color="green">
                       {{ t('page.moderation.featured') }}
                     </Tag>
                   </template>
@@ -419,7 +472,10 @@ const entryColumns = computed(() => [
               }}</Button>
             </Space>
           </div>
-          <p class="mb-3 text-xs text-muted-foreground" data-testid="moderation-shortcut-hint">
+          <p
+            class="mb-3 hidden text-xs text-muted-foreground md:block"
+            data-testid="moderation-shortcut-hint"
+          >
             {{ t('page.moderation.shortcutsHint') }}
           </p>
           <DecisionPanel
@@ -430,6 +486,7 @@ const entryColumns = computed(() => [
             :queue="queue"
             :blocked="batchBusy || !!chosen.length"
             @decided="decided"
+            @reloaded="pruneSelection"
             @pending="pending"
           />
         </component>
@@ -437,3 +494,27 @@ const entryColumns = computed(() => [
     </div>
   </component>
 </template>
+
+<style scoped>
+.moderation-workspace {
+  container-type: inline-size;
+}
+/* Keep a dirty form mounted when its pane shrinks. Stack until it is safe to switch to a drawer. */
+@container (min-width: 960px) {
+  .moderation-split {
+    grid-template-columns: minmax(320px, 36%) minmax(0, 1fr);
+  }
+  .moderation-split > :first-child {
+    position: sticky;
+    inset-block-start: 4rem;
+    max-block-size: calc(100dvh - 5rem);
+    overflow: auto;
+  }
+}
+@container (max-width: 959px) {
+  .moderation-split > :first-child {
+    max-block-size: 35dvh;
+    overflow: auto;
+  }
+}
+</style>

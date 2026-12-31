@@ -8,7 +8,11 @@ part 'replace_admin_class_assignments_request.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class ReplaceAdminClassAssignmentsRequest {
-  const ReplaceAdminClassAssignmentsRequest({required this.assignments, this.reason});
+  const ReplaceAdminClassAssignmentsRequest({
+    required this.assignments,
+    required this.expectedRevision,
+    this.reason,
+  });
 
   factory ReplaceAdminClassAssignmentsRequest.fromJson(Map<String, Object?> json) =>
       _$ReplaceAdminClassAssignmentsRequestFromJson(json);
@@ -16,8 +20,31 @@ class ReplaceAdminClassAssignmentsRequest {
   @JsonKey(required: true, disallowNullValue: true)
   final List<ClassAssignmentInput> assignments;
 
+  @JsonKey(
+    name: "expected_revision",
+    required: true,
+    disallowNullValue: true,
+    fromJson: ReplaceAdminClassAssignmentsRequest._read_expectedRevision,
+    toJson: ReplaceAdminClassAssignmentsRequest._write_expectedRevision,
+  )
+  final int expectedRevision;
+
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? reason;
 
+  static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
+
+  static Object? _write_expectedRevision(int value) => value;
+
   Map<String, Object?> toJson() => _$ReplaceAdminClassAssignmentsRequestToJson(this);
+}
+
+int _readJsonInteger(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is double && value.isFinite && value == value.toInt()) {
+    return value.toInt();
+  }
+  throw FormatException('Expected a JSON integer.', value);
 }

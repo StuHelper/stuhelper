@@ -14,6 +14,8 @@ class EditReview {
   const EditReview({
     this.assessmentMethod,
     this.body,
+    this.clearAssessment,
+    this.clearGrade,
     this.disclosures,
     this.grade,
     this.ratings,
@@ -34,6 +36,12 @@ class EditReview {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final String? body;
+
+  @JsonKey(name: "clear_assessment", disallowNullValue: true, includeIfNull: false)
+  final bool? clearAssessment;
+
+  @JsonKey(name: "clear_grade", disallowNullValue: true, includeIfNull: false)
+  final bool? clearGrade;
 
   @JsonKey(
     disallowNullValue: true,

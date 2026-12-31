@@ -46,10 +46,17 @@ function sectionName(id: string) {
   <section class="stack" :aria-label="backlinkTo ? t('wiki.backlinks') : query ? t('search.results') : t('catalog.byRecent')">
     <h2>{{ backlinkTo ? t('wiki.backlinks') : query ? t('search.results') : t('catalog.byRecent') }}</h2>
     <PagedState
-      :status="pages.error.value ? 'error' : !visible ? 'loading' : 'ready'"
-      :error="errorCode(pages.error.value)" :empty-text="query ? t('search.noMatch') : ''" :filtered="!!query" :count="rows.length"
+      :status="
+        pages.error.value || pages.cancellation.value
+          ? 'error'
+          : !visible && pages.isFetching.value
+            ? 'loading'
+            : 'ready'
+      "
+      :error="pages.error.value ? errorCode(pages.error.value) : 'forbidden'" :empty-text="query ? t('search.noMatch') : ''" :filtered="!!query" :count="rows.length"
       :next="visible?.pages.at(-1)?.next_cursor ?? ''"
       :appending="pages.isFetchingNextPage.value"
+      :append-error="pages.isFetchNextPageError.value"
       @more="pages.fetchNextPage()" @retry="pages.refetch()"
     >
       <ul class="group">

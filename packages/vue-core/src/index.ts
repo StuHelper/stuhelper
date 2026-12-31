@@ -19,6 +19,8 @@ import {
   useInfiniteQuery,
   useMutation,
   useQuery,
+  type MutateOptions,
+  type UseMutationReturnType,
   type Query,
   type QueryFunctionContext,
 } from '@tanstack/vue-query'
@@ -29,10 +31,13 @@ import {
   createWebHistory,
   useRoute,
   type RouteLocationNormalizedLoaded,
+  type RouterScrollBehavior,
 } from 'vue-router'
 import { direction, type Bundles, type LocaleBundleSource } from '@stuhelper/i18n'
 import {
   createScopedQueryClient,
+  isUncertainMutation,
+  isTerminalDenial,
   DenialCancellation,
   purgeQueryCache,
   HttpClient,
@@ -45,12 +50,14 @@ import {
   type components,
 } from '@stuhelper/client-core'
 
+export { isUncertainMutation }
 export { useFormat, isolate } from './format'
 export type ThemeChoice = 'system' | 'light' | 'dark'
 
 type User = components['schemas']['Principal']
 export interface AppOptions {
   extensions?: ClientExtension[]
+  scrollBehavior?: RouterScrollBehavior
 }
 type Grant = components['schemas']['Grant']
 export type GrantScope = Partial<Omit<Grant, 'permission'>> & { school_slug?: string }
@@ -215,9 +222,10 @@ export function useOidcLogin() {
   }
   return { ...start, handleClick }
 }
-export function createStuHelperRouter(routes: ClientRoute[]) {
+export function createStuHelperRouter(routes: ClientRoute[], scrollBehavior?: RouterScrollBehavior) {
   return createRouter({
     history: createWebHistory(import.meta.env.BASE_URL),
+    scrollBehavior,
     routes: routes.map((r) => ({ ...r, meta: { ...r.meta } })),
   })
 }
@@ -265,10 +273,10 @@ function canAutoFetch(query: { state: { error: unknown } }) {
     (!query.state.error || !recoveredDirectories.has(query))
   )
 }
-function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: readonly string[]) {
+function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: readonly string[], scrollBehavior?: RouterScrollBehavior) {
   const activeSchool = ref('')
   const principal = shallowRef<User>()
-  const router = createStuHelperRouter(routes)
+  const router = createStuHelperRouter(routes, scrollBehavior)
   const school = computed({
     get() {
       return normalizeSchool(router.currentRoute.value.query.school)
@@ -492,9 +500,10 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     const seq = authSeq.value
     if (!principal.value) {
       if (!sessionEnabled.value) {
-        if (!recoveryDenied) recoverMountedQueries(undefined)
+        const directories = interruptedDirectories
+        interruptedDirectories = new Map()
+        if (!recoveryDenied) recoverMountedQueries(undefined, directories)
         recoveryDenied = false
-        interruptedDirectories.clear()
         return
       }
       const sessionQuery = client.getQueryCache().find({ queryKey: ['session', epoch] })
@@ -583,6 +592,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     const current = cache.get(hash)
     if (current?.state.error === previous) current.setState({ error })
   }
+  const confirmedCapabilities = shallowRef<components['schemas']['Capabilities'] | undefined>()
   const csrf = () =>
     document.cookie
       .split('; ')
@@ -600,11 +610,12 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     throw new Error('Duplicate guardChallengeHandler extension registration')
   }
   const handler = challengeHandlers[0]?.guardChallengeHandler
+  const guard = new GuardChallengeCoordinator(handler)
   const http = new HttpClient({
     scope,
     baseUrl: location.origin,
     csrf,
-    guard: new GuardChallengeCoordinator(handler),
+    guard,
     onAuthError: handleAuthError,
     onSessionDenied: () => clearSession(false),
     onSessionMismatch: () => clearSession(true),
@@ -632,6 +643,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
   window.addEventListener('focus', onFocus)
   window.addEventListener('pageshow', syncTabs)
   function disposeAuth() {
+    guard.reset()
     channel?.close()
     window.removeEventListener('focus', onFocus)
     window.removeEventListener('pageshow', syncTabs)
@@ -666,6 +678,7 @@ function runtime(extensions: ClientExtension[], routes: ClientRoute[], locales: 
     extensions,
     routes,
     activeSchool,
+    confirmedCapabilities,
     loadedLocale,
     locales,
   }
@@ -678,7 +691,7 @@ export function createShell(
   root: Component,
   base: ClientRoute[],
   source: Bundles | LocaleBundleSource,
-  { extensions = [] }: AppOptions,
+  { extensions = [], scrollBehavior }: AppOptions,
 ) {
   const byPath = new Map<string, ClientRoute>()
   for (const r of extensions.flatMap((e) => e.routes ?? [])) byPath.set(r.path, r)
@@ -697,7 +710,7 @@ export function createShell(
       : [...merged.slice(0, catchAll), ...added, ...merged.slice(catchAll)]
   const lazy = typeof source.load === 'function' ? (source as LocaleBundleSource) : undefined
   const initial = lazy?.initial ?? (source as Bundles)
-  const rt = runtime(extensions, routes, lazy?.locales ?? Object.keys(initial))
+  const rt = runtime(extensions, routes, lazy?.locales ?? Object.keys(initial), scrollBehavior)
   const merge = (locale: string, base: Record<string, string>) => {
     const merged = { ...base }
     for (const extension of extensions) Object.assign(merged, extension.i18nBundles?.[locale])
@@ -829,6 +842,19 @@ function useQueryScope(name: string, args: () => unknown, publicDirectory = fals
   return { http, queryKey, updateDenial, directoryBlocked }
 }
 
+// The cancellation remains in QueryCache to prevent automatic replay.
+// Only the query which actually received a denial should render an alert.
+function queryFailure(query: { error: { value: unknown }; isError: { value: boolean } }) {
+  const cancellation = computed(() =>
+    query.error.value instanceof DenialCancellation ? query.error.value : undefined,
+  )
+  return {
+    cancellation,
+    error: computed(() => cancellation.value ? undefined : query.error.value ?? undefined),
+    isError: computed(() => !cancellation.value && query.isError.value),
+  }
+}
+
 export function useScopedQuery<T>(
   name: string,
   fetcher: (api: ReturnType<HttpClient['forQuery']>, ctx: QueryFunctionContext) => Promise<T>,
@@ -858,7 +884,7 @@ export function useScopedQuery<T>(
     },
     queryFn: (ctx) => fetcher(http.forQuery(ctx), ctx),
   }))
-  return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
+  return { ...query, queryKey, ...queryFailure(query) }
 }
 
 export function useScopedPages<T extends { next_cursor?: string }>(options: {
@@ -876,7 +902,7 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
     queryFn: (ctx) => options.load(http.forQuery(ctx), ctx.pageParam || undefined),
     getNextPageParam: (page) => page.next_cursor || undefined,
   }))
-  return { ...query, queryKey, error: computed(() => query.error.value ?? undefined) }
+  return { ...query, queryKey, ...queryFailure(query) }
 }
 export { useScopedPages as useScopedInfiniteQuery }
 export type JsonValue =
@@ -912,97 +938,131 @@ function canonicalValue(value: unknown, seen: WeakSet<object>): unknown {
 export function jsonValue(value: unknown): JsonValue {
   return canonicalValue(value, new WeakSet()) as JsonValue
 }
-export function isUncertainMutation(err: unknown) {
-  return err instanceof HttpError
-    ? err.status >= 500
-    : !(err instanceof DOMException && err.name === 'AbortError')
-}
 export function useScopedMutation<T extends MutationInput = void, Result = void>(
   fn: (http: HttpClient, input: T, key: string) => Promise<Result>,
-  options: { sensitive?: boolean } = {},
+  options: {
+    sensitive?: boolean
+    /** A non-secret edit revision for operations whose payload lives outside variables. */
+    retryIdentity?: () => number | string
+  } = {},
 ) {
-  const { http, sessionEpoch } = useRuntime()
-  let pending: { fingerprint: string; key: string; epoch: number } | undefined
+  const { http, sessionEpoch, scope } = useRuntime()
+  type Retry = { fingerprint: string; key: string; epoch: number }
+  type Call = Readonly<{ epoch: number; signal: AbortSignal; seq: number }>
+  // Only the invocation handle goes into MutationCache. Never serialize
+  // inputs or retry fingerprints with an observer.
+  const submissions = new WeakMap<Call, { input: T; retry: Retry } | { error: unknown }>()
+  type Callbacks = MutateOptions<Result, Error, T>
+  let pending: Retry | undefined
   let generation = 0
-  let nextCall: { epoch: number; signal: AbortSignal; seq: number } | undefined
-  const captureCall = () => {
-    nextCall = { epoch: sessionEpoch.value, signal: http.binarySignal, seq: ++generation }
+
+  // TanStack can await onMutate before invoking mutationFn. Each invocation
+  // must carry its own original session, even when reset() detaches the observer.
+  function capture(input: T): Call {
+    const epoch = sessionEpoch.value
+    const call = Object.freeze({ epoch, signal: http.binarySignal, seq: ++generation })
+    const previous = pending
+    pending = undefined
+    try {
+      const snapshot = input === undefined ? input : (jsonValue(input) as T)
+      const identity = options.retryIdentity?.()
+      const { principal, school } = scope()
+      const fingerprint = JSON.stringify([principal, school, input !== undefined, snapshot, identity])
+      const reuse =
+        previous?.epoch === epoch &&
+        previous.fingerprint === fingerprint &&
+        (input !== undefined || identity !== undefined)
+      const retry: Retry = {
+        fingerprint,
+        epoch,
+        key: reuse ? previous.key : crypto.randomUUID(),
+      }
+      submissions.set(call, { input: snapshot, retry })
+    } catch (error) {
+      // Preserve mutateAsync's rejected promise and mutate's observer error.
+      submissions.set(call, { error })
+    }
+    return call
   }
-  const mutation = useMutation({
-    // Do not defer a sensitive action until connectivity returns, or retain
-    // its result after the observer detaches. Keep secrets out of input.
+  function current(call: Call) {
+    return !call.signal.aborted && sessionEpoch.value === call.epoch
+  }
+  function callbacks(call: Call, options?: Callbacks): MutateOptions<Result, Error, Call> | undefined {
+    const submission = submissions.get(call)
+    if (!options || !submission || 'error' in submission) return
+    return {
+      onSuccess(data, _, result, context) {
+        if (current(call)) options.onSuccess?.(data, submission.input, result, context)
+      },
+      onError(error, _, result, context) {
+        if (current(call)) options.onError?.(error, submission.input, result, context)
+      },
+      onSettled(data, error, _, result, context) {
+        if (current(call)) options.onSettled?.(data, error, submission.input, result, context)
+      },
+    }
+  }
+  const mutation = useMutation<Result, Error, Call>({
     ...(options.sensitive ? { networkMode: 'always' as const, retry: false, gcTime: 0 } : {}),
-    mutationFn: async (input: T) => {
-      const call = nextCall ?? {
-        epoch: sessionEpoch.value,
-        signal: http.binarySignal,
-        seq: ++generation,
-      }
-      nextCall = undefined
-      const { epoch, signal, seq } = call
-      if (signal.aborted || sessionEpoch.value !== epoch)
-        throw new DOMException('Session changed', 'AbortError')
-      let fingerprint: string
+    mutationFn: async (call) => {
+      const submission = submissions.get(call)
+      if (!submission || !current(call)) throw new DOMException('Session changed', 'AbortError')
+      if ('error' in submission) throw submission.error
+      const { input, retry } = submission
+      let uncertain = false
       try {
-        fingerprint = input === undefined ? '' : JSON.stringify(jsonValue(input))
-      } catch (err) {
-        if (seq === generation) pending = undefined
-        throw err
-      }
-      const key =
-        pending?.fingerprint === fingerprint && pending.epoch === epoch
-          ? pending.key
-          : crypto.randomUUID()
-      pending = undefined
-      try {
-        const result = await fn(http, input, key)
-        if (signal.aborted || sessionEpoch.value !== epoch)
-          throw new DOMException('Session changed', 'AbortError')
-        if (seq === generation) pending = undefined
+        const result = await fn(http, input, retry.key)
+        if (!current(call)) throw new DOMException('Session changed', 'AbortError')
         return result
-      } catch (err) {
-        if (seq === generation) {
-          if (isUncertainMutation(err) && !signal.aborted && sessionEpoch.value === epoch) {
-            pending = { fingerprint, key, epoch }
-          } else {
-            pending = undefined
-          }
-        }
-        throw err
+      } catch (error) {
+        // An unhandled stale denial would purge the successor via MutationCache.
+        if (!current(call) && isTerminalDenial(error) && !error.handled)
+          throw new DOMException('Session changed', 'AbortError')
+        uncertain = isUncertainMutation(error)
+        throw error
+      } finally {
+        if (uncertain && call.seq === generation && current(call)) pending = retry
       }
     },
   })
-  const rawReset = mutation.reset
-  const rawMutate = mutation.mutate
-  const rawMutateAsync = mutation.mutateAsync
   return {
     ...mutation,
-    mutate(variables: T, options?: Parameters<typeof rawMutate>[1]) {
-      captureCall()
-      return rawMutate(variables, options)
+    variables: computed(() => {
+      const call = mutation.variables.value
+      const submission = call && current(call) ? submissions.get(call) : undefined
+      return submission && 'input' in submission ? submission.input : undefined
+    }),
+    mutate(variables: T, options?: Callbacks) {
+      const call = capture(variables)
+      mutation.mutate(call, callbacks(call, options))
     },
-    mutateAsync(variables: T, options?: Parameters<typeof rawMutateAsync>[1]) {
-      captureCall()
-      return rawMutateAsync(variables, options)
+    mutateAsync(variables: T, options?: Callbacks) {
+      const call = capture(variables)
+      return mutation.mutateAsync(call, callbacks(call, options))
     },
     reset() {
       generation++
-      nextCall = undefined
       pending = undefined
-      rawReset()
+      mutation.reset()
     },
-  } as typeof mutation
+  } as UseMutationReturnType<Result, Error, T, unknown>
 }
 export function useCapabilities() {
+  const { confirmedCapabilities } = useRuntime()
   const query = useScopedQuery(
     'capabilities',
-    async (api) => (await api().GET('/api/v1/system/capabilities')).data!,
+    async (api) => {
+      const result = (await api().GET('/api/v1/system/capabilities')).data!
+      confirmedCapabilities.value = result
+      return result
+    },
     undefined,
-    { recoverAfterDenial: (previouslyLoaded) => !previouslyLoaded },
+    { publicDirectory: true, recoverAfterDenial: (previouslyLoaded) => !previouslyLoaded },
   )
-  // Retain the last confirmed public capability list across 403 purges and offline logout.
+  // Retain the last confirmed public capability list across 403 purges,
+  // school switches, and offline logout, shared across component mounts.
   const data = computed<components['schemas']['Capabilities'] | undefined>(
-    (previous) => query.data.value ?? previous,
+    () => query.data.value ?? confirmedCapabilities.value,
   )
   const has = (cap: string) => data.value?.enabled?.includes(cap) ?? false
   return { ...query, data, has }

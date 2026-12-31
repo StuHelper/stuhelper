@@ -1,14 +1,14 @@
 {
   "compare.title": "Compare",
-  "compare.description": "Compare up to 4 courses or teachers side by side across all 5 dimensions.",
-  "compare.mobileDescription": "Choose up to 4 courses to compare ratings and review counts across five criteria.",
+  "compare.description": "Compare five ratings and review counts for up to 4 courses or 4 teachers.",
+  "compare.mobileDescription": "Compare ratings and review counts for up to 4 courses.",
   "compare.add": "Compare",
   "compare.added": "In compare",
   "compare.open": "Compare now",
   "compare.clear": "Clear all",
   "compare.empty": "Nothing selected for comparison yet",
-  "compare.radarTitle": "5-Dimension Radar",
-  "compare.tableTitle": "Dimension Breakdown",
+  "compare.radarTitle": "Compare five ratings",
+  "compare.tableTitle": "Average by criterion",
   "compare.dimension": "Dimension",
   "compare.sampleCount": "Review count",
   "compare.recentCourses": "Recently viewed courses",
@@ -19,5 +19,6 @@
   "compare.emptyHint": "Use the search above to add items, or select “Compare” on a course or teacher page.",
   "compare.mobileEmpty": "Search for courses to add to the comparison, or add one from its details page.",
   "compare.browseCourses": "Browse courses",
-  "compare.browseTeachers": "Browse teachers"
+  "compare.browseTeachers": "Browse teachers",
+  "compare.full": "You have selected 4 items. Remove one first."
 }

@@ -11,7 +11,7 @@
       <t-cell wx:for="{{model.items}}" wx:key="id" title="{{item.subject}}" description="{{item.ticket_no}} · {{msg['feedback.categories.'+item.category]}} · {{item.updated}}" note="{{msg['feedback.states.'+item.state]}}" arrow data-route="feedback" data-id="{{item.id}}" bind:tap="link"/>
     </block>
     <block wx:else>
-      <t-button variant="outline" size="small" data-action="back" bind:tap="act">{{msg['feedback.title']}}</t-button>
+      <t-button variant="outline" size="small" data-confirm="{{form.body || form.subject || model.attachments.length?'common.leaveUnsaved':''}}" data-action="back" bind:tap="act">{{msg['feedback.title']}}</t-button>
       <view class="card" wx:if="{{model.creating}}">
         <text class="strong">{{msg['feedback.category']}}</text>
         <t-radio-group disabled="{{busy}}" value="{{form.category}}" options="{{model.categories}}" data-field="category" bind:change="change"/>
@@ -30,6 +30,11 @@
           </view>
         </view>
       </block>
+      <view class="card" wx:if="{{model.unsent && !closing}}">
+        <text class="body" user-select>{{form.body}}</text>
+        <text wx:for="{{model.attachments}}" wx:key="id">{{item.name}}</text>
+        <t-button data-action="newTicket" bind:tap="act">{{msg['feedback.newTicket']}}</t-button>
+      </view>
       <view wx:if="{{!closing && (model.creating || model.canReply)}}" class="card">
         <t-textarea disabled="{{busy}}" autosize value="{{form.body}}" placeholder="{{model.creating?msg['feedback.body']:msg['feedback.replyPlaceholder']}}" maxlength="20000" data-field="body" bind:change="change"/>
         <view class="row">

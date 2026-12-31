@@ -14,6 +14,12 @@ const _spec = KindSpec(
   quickHide: 'hide',
   quickReject: 'hide',
 );
+final _wikiSpec = {
+  ..._spec.toJson(),
+  'kind': 'wiki_report',
+  'module': 'wiki',
+  'batch_actions': <String>[],
+};
 const _task = {
   'id': 'task',
   'target_id': 'target',
@@ -94,7 +100,7 @@ Future<void> _mount(WidgetTester tester) async {
           'decided': 0,
           'failed': 0,
           'by_category': <String, int>{},
-          'kinds': [_spec],
+          'kinds': [_spec, _wikiSpec],
           'modules': ['groups'],
         });
       }
@@ -135,36 +141,41 @@ Future<void> _mount(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('case facts, localized group fields and unchanged evidence', (
-    tester,
-  ) async {
-    await _mount(tester);
-    expect(find.text('Study circle'), findsOneWidget);
-    for (final value in [
-      'T-014',
-      'G014',
-      'east · north',
-      'Repeated invitations',
-      'auth.username',
-      'open, study · {name}',
-      for (final key in _labels.keys.where(
-        (key) => key != 'quick.clearCategory',
-      ))
-        _label(key),
-      for (final key in [
-        'quick.modules.groups',
-        'violation.categories.spam.name',
-        'groups.kinds.study',
-        'groups.joinModes.open',
-        'groups.visibilities.school',
-      ])
-        _label(key),
-    ]) {
-      expect(find.textContaining(value), findsWidgets, reason: value);
-    }
-    expect(find.textContaining('join_mode'), findsNothing);
-    expect(tester.takeException(), isNull);
+  test('KindSpec decodes an empty batch action list', () {
+    expect(KindSpec.fromJson(_wikiSpec).batchActions, isEmpty);
   });
+
+  testWidgets(
+    'E10-010 H03-001 empty batch actions, case facts, localized group fields and unchanged evidence',
+    (tester) async {
+      await _mount(tester);
+      expect(find.text('Study circle'), findsOneWidget);
+      for (final value in [
+        'T-014',
+        'G014',
+        'east · north',
+        'Repeated invitations',
+        'auth.username',
+        'open, study · {name}',
+        for (final key in _labels.keys.where(
+          (key) => key != 'quick.clearCategory',
+        ))
+          _label(key),
+        for (final key in [
+          'quick.modules.groups',
+          'violation.categories.spam.name',
+          'groups.kinds.study',
+          'groups.joinModes.open',
+          'groups.visibilities.school',
+        ])
+          _label(key),
+      ]) {
+        expect(find.textContaining(value), findsWidgets, reason: value);
+      }
+      expect(find.textContaining('join_mode'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'decision requires an explicit category and a nonblank reason; clearing restores the hint',

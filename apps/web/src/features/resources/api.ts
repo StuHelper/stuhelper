@@ -8,9 +8,13 @@ export function useResourceOptions(course: () => string) {
   const route = useRoute()
   const active = useActiveSchool()
   const school = computed(() => String(route.query.school || active.school.value?.slug || ''))
-  const { locale } = useI18n()
+  const { locale, t, te } = useI18n()
   const label = (names: Record<string, string>) =>
     names[locale.value] || names['en-US'] || names['zh-CN']
+  const choiceLabel = (value: string) => {
+    const key = 'resources.choiceValues.' + value
+    return te(key) ? t(key) : value
+  }
   const meta = useScopedQuery(
     'resource-meta',
     async (api) =>
@@ -83,6 +87,7 @@ export function useResourceOptions(course: () => string) {
     courses: courses.data,
     selected: selected.data,
     label,
+    choiceLabel,
     directories,
     error: computed(
       () => meta.error.value || selected.error.value || courses.error.value || folders.error.value,

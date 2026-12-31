@@ -65,6 +65,7 @@ type announcementCursor struct {
 }
 
 type inviteCursor struct {
+	AsOf   time.Time
 	Active bool
 	At     time.Time
 	ID     string
@@ -367,13 +368,15 @@ func (e *Extension) registerReads(a *app.API) {
 
 	app.Register(a, op("GET", basePath+"/{id}/invites", "listGroupInvites"), writePolicy, func(ctx context.Context, in *inviteListInput) (*out[GroupInvitePage], error) {
 		items, next, err := readGroupSubresource(ctx, a, "listGroupInvites", in.ID,
-			fmt.Sprintf("groups.invites:%s:%s:%d", app.Current(ctx).ID, in.ID, in.Limit), in.Cursor, in.Limit, true,
+			fmt.Sprintf("groups.invites.v2:%s:%s:%d", app.Current(ctx).ID, in.ID, in.Limit), in.Cursor, in.Limit, true,
 			func(q *sqlc.Queries, pos inviteCursor) ([]sqlc.ListGroupInvitesRow, error) {
 				return q.ListGroupInvites(ctx, sqlc.ListGroupInvitesParams{
-					GroupID: in.ID, LastID: pos.ID, LastActive: pos.Active, LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""}, PageSize: in.Limit + 1,
+					GroupID: in.ID, AsOf: pgtype.Timestamptz{Time: pos.AsOf, Valid: pos.ID != ""}, LastID: pos.ID, LastActive: pos.Active, LastTime: pgtype.Timestamptz{Time: pos.At, Valid: pos.ID != ""}, PageSize: in.Limit + 1,
 				})
 			},
-			func(r sqlc.ListGroupInvitesRow) inviteCursor { return inviteCursor{Active: r.IsActive, At: r.CreatedAt.Time, ID: r.ID} },
+			func(r sqlc.ListGroupInvitesRow) inviteCursor {
+				return inviteCursor{AsOf: r.AsOf.Time, Active: r.IsActive, At: r.CreatedAt.Time, ID: r.ID}
+			},
 			func(r sqlc.ListGroupInvitesRow) GroupInvite {
 				inv := GroupInvite{ID: r.ID, CodePrefix: r.CodePrefix, MaxUses: r.MaxUses, UsedCount: r.UsedCount, ExpiresAt: r.ExpiresAt.Time, CreatedAt: r.CreatedAt.Time}
 				if r.RevokedAt.Valid {

@@ -350,7 +350,11 @@ Page(
       load: () => load(),
       more: () => load(true),
       project,
-      conflict: () => (mode === 'notices' ? loadNotices() : home()),
+      async conflict() {
+        if (mode === 'notices') return loadNotices()
+        if (mode === 'hook' && target) return loadHooks()
+        await home()
+      },
       retryWrite: write.retryWrite,
       discard() {
         write.clear()

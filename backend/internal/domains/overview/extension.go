@@ -119,7 +119,7 @@ func (*Extension) Register(a *app.API) {
 						if err := addCard(app.OverviewCard{
 							Key:       "feedback.open",
 							Count:     counts.OpenFeedbackTickets,
-							RoutePath: "/feedback",
+							RoutePath: "/feedback?state=open",
 							Danger:    counts.OpenFeedbackTickets > 0 && counts.OldestFeedbackAt.Valid && time.Since(counts.OldestFeedbackAt.Time) > 48*time.Hour,
 						}); err != nil {
 							return err
@@ -133,7 +133,7 @@ func (*Extension) Register(a *app.API) {
 						if err := addCard(app.OverviewCard{
 							Key:       "open_platform.pending_apps",
 							Count:     counts.PendingOauthApps,
-							RoutePath: "/open-platform",
+							RoutePath: "/open-platform?state=pending",
 							Danger:    false,
 						}); err != nil {
 							return err
@@ -145,7 +145,7 @@ func (*Extension) Register(a *app.API) {
 						if err := addCard(app.OverviewCard{
 							Key:       "open_platform.overdue_notices",
 							Count:     counts.OverdueOauthNotices,
-							RoutePath: "/open-platform",
+							RoutePath: "/open-platform?tab=notices&overdue=true",
 							Danger:    counts.OverdueOauthNotices > 0,
 						}); err != nil {
 							return err

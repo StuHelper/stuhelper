@@ -19,6 +19,7 @@ import { adminTokens, sharedTokens } from '@stuhelper/design-tokens'
 import { languageName } from '@stuhelper/i18n'
 import {
   useSession,
+  useCapabilities,
   useNavigation,
   useTheme,
   useRuntime,
@@ -34,6 +35,7 @@ import AdminShell from './shell/AdminShell.vue'
 const { t } = useI18n()
 const { locale, locales, sessionEpoch } = useRuntime()
 const { principal, login, logout, logoutUnconfirmed, loading } = useSession()
+const capabilities = useCapabilities()
 const { menus, current, localAuth, oidc, ready } = useNavigation()
 const { theme, toggle } = useTheme()
 const oidcStart = useOidcLogin()
@@ -130,6 +132,11 @@ watchEffect(() => {
           <img width="52" :src="logo" alt="" />StuHelper · {{ t('common.admin') }}
         </div>
         <h1>{{ t('auth.login') }}</h1>
+        <Alert v-if="!ready && capabilities.error.value" type="error" :message="errorText(capabilities.error.value)">
+          <template #action><Button @click="capabilities.refetch()">{{ t('page.common.retry') }}</Button></template>
+        </Alert>
+        <p v-else-if="!ready" role="status">{{ t('page.common.loading') }}</p>
+        <Alert v-else-if="!oidc && !localAuth" type="warning" :message="t('capability.auth') + ' · ' + t('page.common.empty')" />
         <Alert
           v-if="logoutUnconfirmed"
           type="warning"

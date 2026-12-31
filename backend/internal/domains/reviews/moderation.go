@@ -76,6 +76,9 @@ func (Handler) ApplyDecision(ctx context.Context, tx pgx.Tx, t moderation.Task, 
 		return 0, "", err
 	}
 	if t.ContentKind == "review_append" {
+		if r.State == "deleted" {
+			return 0, "", ErrConflict
+		}
 		state := "removed"
 		switch d.Action {
 		case "approve":

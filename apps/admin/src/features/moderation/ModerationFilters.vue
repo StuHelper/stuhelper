@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CampusSelect from '../../shared/ui/CampusSelect.vue'
 import WikiSectionFilter from '../wiki/WikiSectionFilter.vue'
 import { useSchoolScope } from '@stuhelper/vue-core'
 import { computed } from 'vue'
@@ -61,6 +62,7 @@ const contentKindOptions = computed(() =>
       class="moderation-filters flex flex-wrap gap-y-3"
       @submit.prevent="!locked && emit('submit')"
     >
+      <CampusSelect :campus="campus" :module="mode === 'queue' ? filters.module : adapter.module" :disabled="locked" />
       <FormItem
         v-if="mode === 'queue' && moduleOptions.length > 0"
         :label="t('page.moderation.module')"

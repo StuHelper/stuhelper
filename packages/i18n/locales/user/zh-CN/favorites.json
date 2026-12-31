@@ -11,7 +11,7 @@
   "favorites.name": "收藏夹名称（最多 20 个字）",
   "favorites.migrate": "删除后，内容将移至默认收藏夹。",
   "favorites.newest": "最近收藏",
-  "favorites.unavailable": "内容已不可用",
+  "favorites.unavailable": "收藏的内容已不可用",
   "capability.favorites": "我的收藏",
   "favorites.export": "导出 JSON"
 }

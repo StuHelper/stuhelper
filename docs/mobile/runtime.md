@@ -1,24 +1,24 @@
-# 移动端运行时、缓存安全与原生能力规范
+# 会话恢复、缓存和受保护内容
 
-本文规范公开核心 Flutter 客户端的冷启动路径、四级媒体与缓存信任域、`Cache-Control: no-store` 最高优先级、`401/403` 与 `304 + Cache-Control: no-store` 响应语义、图片降采样与内存控制、长列表及 Wiki 虚拟化，以及跨平台原生系统能力接口。
+排查启动问题，先看凭据何时读写。排查旧内容重现，先核对请求归属、响应头和视图是否还有效。文件能否导出取决于服务端交付用途和用户本次操作。
 
-## 1. 冷启动五阶段并行化与认证原子性
+## 1. 从启动到首屏
 
 Flutter 入口 `apps/native/lib/main.dart` 直接执行 `runApp(createStuHelperApp())`，在 `initState` 中异步触发 `SessionController.start()`。首帧无需等待接口或安全存储。恢复时并行请求能力集和读取安全存储，轮换凭据并复核主体后再按能力集加载学校与未读数。启动行为由 `MOB-START-01` 验证，发行参数和设备基准另行验收。
 
-### 五阶段启动划分（状态：`current`，Phase 1B）
+### 启动顺序
 
 | 阶段 | 允许执行的工作 | 禁止进入该阶段的工作 |
 | --- | --- | --- |
 | `S0` | 原生进程启动、Flutter Engine 初始化、必要平台插件注册 | 推送 SDK 初始化、遥测采集、全量业务配置加载 |
 | `S1` | Flutter 外壳、当前语言、明暗主题、登录与深链回调监听 | 等待用户资料、学校列表、未读数或业务接口 |
-| `S2` | 并行发起 `GET /api/v1/system/capabilities` 与 `SecureVault.read()`（必要时在无个人凭据前提下并行预读公开学校列表；若能力集不含目录则丢弃） | 未完成隐私同意前弹出生物识别或初始化推送；预请求受保护媒体 |
+| `S2` | 并行请求 `GET /api/v1/system/capabilities` 和读取 `SecureVault`，取得能力集后再决定是否加载目录 | 未同意时发起生物识别、初始化推送或提前请求受保护媒体 |
 | `S3` | 恢复并轮换令牌、可靠持久化新刷新令牌、复核 `/api/v1/auth/session`、协议同意状态与有效学校 | 基于未经复核的旧用户本地缓存直接渲染业务内容 |
 | `S4` | 渲染首屏可见区块，按可见性调度非首屏区块与独立未读数查询 | 首屏前预热全部导航分支、全部媒体、PDF 引擎或计算内核 |
 
 ### 并发刷新与会话轮换约束
 
-- 后端 `backend/internal/appcore/sessions.go` 在检测到旧刷新令牌重放时会吊销整个令牌族（`TokenFamilyID`）。启动恢复与 Dio 的 `401` 重试统一调用 `StuHelperApiClient.refreshSession()`，共享正在执行的轮换。若安全存储读取结束后，能力集返回前已完成轮换，启动任务根据 `refreshRevision` 丢弃先前读出的令牌。
+- 启动和收到 401 的请求共用 `StuHelperApiClient.refreshSession()`。例如，启动读到旧刷新令牌，等待能力响应时另一个请求已经轮换。此时 `refreshRevision` 已改变，恢复流程沿用新凭据，丢弃之前的读取结果。重放旧刷新令牌会使整个令牌族失效。
 - 刷新响应必须在新刷新令牌可靠写入 `SecureVault`（保留 `_serial` 串行存储约束）之后，才能对外提交新的访问令牌。
 - 恢复流程与显式登录流程共享 `_authSeq`、`sessionEpoch`、`credentialRevision` 与 `_checkSeq` 有效性检查，确保迟到的旧启动任务无法覆盖新登录会话。
 - OIDC 系统浏览器回调与推送点击监听在 `S1` 建立，并统一经当前会话与路由状态机仲裁。
@@ -26,158 +26,123 @@ Flutter 入口 `apps/native/lib/main.dart` 直接执行 `runApp(createStuHelperA
 ### 惰性时区、词典缓存与原生启动层
 
 - 首页与课表共用 `apps/native/lib/core/class_day.dart` 的 `loadClassDay`。在首个可用课表请求返回后，格式化课程时间的 UI Isolate 惰性初始化 `package:timezone/data/latest_10y.dart`。禁止在 `main()` 或 `Widget.build()` 同步路径初始化时区库。每个 Isolate 独立持有时区数据库。
-- **词典合并缓存与延迟加载边界**：
-  - 默认语言 `zh-CN` 随首帧加载；其余 7 种语言在本地化委托中按 `(locale, extensionSet)` 缓存不可变合并映射，避免每次查询或重建时重复遍历拷贝词典。
-  - 须明确区分**内存词典按需合并缓存**与平台级代码分包（Dart `deferred as`）：Web 可按语言拆分 JS 块，Android 依赖 Play Feature Delivery 延迟组件，而标准 iOS 与 OpenHarmony NEXT 发行包仍将编译后代码随主包分发，因此原生端收益主要来自消除启动期非默认语种的急切初始化与重复合并拷贝。
+- **原生词典**随包静态引入八种语言，默认 `zh-CN`。没有扩展时，`StuHelperLocalizationsDelegate` 直接返回基础词典。有扩展时，包括中文在内的各语言按需合并，当前扩展集合下每种语言缓存一份不可变映射。扩展集合变化时清空合并缓存。Web 将非中文字典拆为异步 JS 资源。
 - **原生启动与发行构建**：
   - Android 已提供 `drawable-night/launch_background.xml` 与 Android 12+ 的 `values-v31/styles.xml`。自动化检查核对启动背景与明暗设计令牌。AndroidX Macrobenchmark、Baseline Profiles 及真实业务旅程的性能验收仍为 `required`。
   - 正式发行构建使用 Release AOT 与 `--split-debug-info`；APK 发行构建启用 `--split-per-abi`（具体启动与体积收益以真机对照基准为准，不预设固定加速比例）。
 
-## 2. 四级媒体与缓存信任域及 `no-store` 最高优先级
+## 2. 什么可以复用
 
-当前 Flutter `StuHelperApiClient` 已维护按主体、学校、语言与 URI 分区的 128 项 JSON ETag 缓存，并在敏感清理时清理临时文件与 `ImageCache`（状态：`current`）。在扩大内存复用能力前，所有资源与媒体必须按四级信任域分类管理，并严格服从以下最高优先级规则（状态：`required`，Phase 1A）：
+`Cache-Control: no-store` 禁止 HTTP 缓存、二进制 LRU 和共享 `ImageCache` 复用，派生结果遵守同一限制。`memory_only` 还禁止明文落盘和外部交付。应用不得接入默认把所有 URL 写入磁盘的全局图片缓存。
 
-### 最高优先级规则（RFC 9111 §5.2.2.5）
+| 类别 | 典型内容 | 处理方式 |
+|---|---|---|
+| Tier 0　当前视图 | 审核附件、匿名反查关联媒体、受限预览、修订图、社区图片及受 `no-store` 或 `memory_only` 约束的内容 | 当前受控视图短暂持有，离页、后台、换校或撤权时取消读取、释放图片和字节。用户主动导出的条件见第 4 节 |
+| Tier 1　会话内存 | 可用强 ETag 再验证的私有目录与课程 JSON | 按主体和资源范围隔离，不新增明文磁盘缓存。私有二进制只有在未来契约明确允许时才可进入有界内存缓存 |
+| Tier 2　公开资源 | 已发布头像和允许缓存的公开资源 | 头像按 `public, max-age=0, must-revalidate` 与强 ETag 再验证。待审图片另走受限接口，公开资源默认也不新增磁盘缓存 |
+| Tier 3　随包资源 | 应用图标、固定插画、测试字体 | 跟随应用构建版本更新 |
 
-1. **服务端 `Cache-Control: no-store` 与交付用途 `memory_only` 永远优先于客户端资源分级**。任何携带 `Cache-Control: no-store` 的 HTTP 响应不得存入任何可复用的 HTTP 缓存、二进制 LRU 或共享 `ImageCache`，也不得用于满足后续其他请求。
-2. **现有社区帖子配图归属说明**：当前社区帖子配图接口在 `backend/internal/domains/community/read.go:413-414` 显式声明 `app.CacheNoStore`，且文件流响应 `backend/internal/attachment/stream.go:48-53` 强制发送 `Cache-Control: no-store`。因此**现有社区帖子配图严禁进入可复用的 Tier 1 二进制 LRU**，必须归入 **Tier 0 易失受控内存态**（仅允许当前活动视图在挂载期间短暂持有，离页、切校、切后台或收到失效信号即同步释放）。
-3. **Tier 1 二进制 LRU 准入前提**：仅适用于未来经服务端 HTTP 契约明确允许私有复用（非 `no-store`、具备强 ETag 或明确私有缓存策略）的二进制资源。
+社区图片路由 `getCommunityImage` 在 `backend/internal/domains/community/images.go` 注册。缓存策略见同目录 `read.go` 中的 `uncached.Cache`，响应头见 `backend/internal/attachment/stream.go`。能公开浏览一篇帖子并不代表其图片允许缓存。
 
-| 信任域级别 | 适用内容 | HTTP 内存缓存 | 已解码图片缓存 | 明文磁盘 | 失效与清理规则 |
-| --- | --- | --- | --- | --- | --- |
-| **Tier 0：易失受保护内存态** | 审核附件与原图、匿名反查关联媒体、受限资料预览、Wiki 修订配图、现有社区帖子配图及所有 `Cache-Control: no-store` / `memory_only` 响应 | **禁止复用** | 仅当前活动受控视图经 `ui.instantiateImageCodec` 获取 `Future<ui.Codec>`、`getNextFrame()` 提取 `FrameInfo.image` 直接持有 `ui.Image`（有界预算，**绝不进入共享 `ImageCache`**） | `memory_only` 与普通预览、缓存、后台预取一律**严格禁止**；仅当服务端显式授权 `explicit_export` 且由用户主动触发本次导出时，才允许受控临时文件交付（详见第 4 节） | 离页、切校、切后台、登出、权限变化、`401/403`、取消或异常时同步中止请求并分别调用 `Codec.dispose()` 与 `ui.Image.dispose()` |
-| **Tier 1：会话隔离内存态** | 私有目录与课程元数据（含强 ETag 且非 `no-store` 的 JSON）；未来经服务端契约明确允许复用的非 `no-store` 私有二进制资源 | JSON 按 `(sessionEpoch, principal, school, locale, canonicalUri)` 分区；非 `no-store` 二进制使用受控有界内存 LRU | 经 `ShScopedImage` + `ResizeImage` 按需解码，严格绑定当前作用域，失效时驱逐最外层 `ImageProvider` 键 | **禁止新增明文磁盘缓存** | `sessionEpoch`、`cacheEpoch`、`schoolEpoch`、`denialEpoch` 递增、应用进入后台或收到内存压力时同步清空 |
-| **Tier 2：可验证公开资源** | 公开头像（后端响应 `public, max-age=0, must-revalidate`）与可验证公开静态资源 | 仅按公开强 ETag 重新验证 | 有界复用，不可视为永不过期副本 | 第一阶段默认关闭，仅公开白名单经隐私验收后评估 | 须支持重新验证与失效淘汰 |
-| **Tier 3：随包不可变静态资源** | 应用随包图标、固定插画、测试专用字体 | 不适用 | 允许 | 随包静态资产 | 随应用构建版本更新 |
+服务端为审核员按页渲染 PDF 时，WASM 沙箱使用空的 `FSConfig`，无法读取宿主机字体。中日韩文字依赖 PDF 内嵌字体，未嵌入所需字体的页面可能出现空白字形。
 
-禁止接入默认将全部 URL 落盘持久化的第三方全局图片缓存插件。
+### 缓存键与写回条件
 
-服务端按页渲染 PDF 时，WASM 沙箱使用空的 `FSConfig`，无法读取宿主机字体。中日韩文字依赖 PDF 内嵌字体，未嵌入所需字体的页面可能出现空白字形。
+`StuHelperApiClient` 的 JSON ETag 缓存最多 128 项。键由主体、学校（账号级请求为空）、语言和 URI 构成。可缓存请求为符合条件的 JSON GET，排除能力、管理和认证接口。切校移除学校级条目，保留账号作用域。
 
-### 作用域代际与不可变读取上下文（状态：`current`，Phase 1A）
-
-保留并明确五类独立失效信号，避免单字段承载多重语义：`sessionEpoch`（会话重建/换号/登出）、`cacheEpoch`（仅使 L1 与可复用缓存失效，不破坏正在进行的合法刷新或挑战）、`schoolEpoch`（切校）、`denialEpoch`（权限变更与业务拒绝）以及 `sensitiveGeneration`（受保护视图清理）。
-
-所有异步媒体与数据消费者在发起读取前捕获不可变上下文：
+清空缓存时用户可能仍在登录。`cacheEpoch` 拒绝旧响应写回，`sessionEpoch` 标识会话重建、换号和登出。`schoolEpoch` 识别学校变化，`denialEpoch` 标识访问失效，`sensitiveGeneration` 用于清理敏感视图。媒体消费者在读取前捕获以下信息，返回后再核对适用的字段。
 
 ```text
 principal, sessionEpoch, cacheEpoch, effectiveSchool, schoolEpoch,
 locale, denialEpoch, sensitiveGeneration, resourceIdentity, resourceRevision
 ```
 
-- `effectiveSchool` 必须取请求实际授权的学校（兼容路由的 `account`、`current`、`resource` 三类学校作用域）。
-- **会话继续有效与禁止旧请求回写分离**：当首个可刷新 `401` 或可处理挑战 `403` 到达响应头时，立即递增 `cacheEpoch` 并清空受影响缓存，同时保持 `sessionEpoch` 与合法会话状态不变；网络返回或解码完成时若捕获的 `cacheEpoch` 已过期，旧请求结果**严禁回写** L1 缓存或共享 `ImageCache`。
-- 任何由 `no-store` 响应派生出的计算或解码结果，同样不得写入可复用缓存。
-- 由于 `ImageCache.clearLiveImages()` 不会释放其他对象持有的图像引用，各页面与媒体控制器在销毁、离页或切后台时必须主动取消请求、移除图片流监听并释放全部 `ui.Image` 与句柄引用。
+学校以该请求真正获准的范围为准，区分账号、当前学校和资源所属学校。请求已取消、语言变化或缓存版本过期时，旧结果不能回写。`ImageCache.clearLiveImages()` 无法释放页面仍持有的引用。视图销毁时还要移除监听、关闭解码任务并释放图片。
 
-## 3. `401/403` 与 `304 + Cache-Control: no-store` 统一响应矩阵
+## 3. 拒绝、刷新和重新验证
 
-Flutter 在响应头到达时处理 `401/403`。可轮换或可挑战的拒绝只使对应缓存代际和媒体读取失效，保留重试所需会话。业务拒绝另行触发主体复核。Flutter 和 TypeScript 均禁止使用 `304 + no-store` 的旧缓存实体。
+Flutter 在响应头到达时区分可恢复请求和终态拒绝。先核对请求所属的会话和学校，旧请求不得清理新身份的凭据。
 
-| 响应或事件 | L1 缓存与敏感视图 | 会话凭据 | 后续动作 |
-| --- | --- | --- | --- |
-| 当前请求收到首个可轮换 `401` | 响应头到达即递增 `cacheEpoch` 并清空受影响条目；旧 `cacheEpoch` 在途请求禁止回写缓存 | 保留单次并发共享刷新所需状态（`sessionEpoch` 不变） | 并发请求共享一次刷新结果，成功后重放请求 |
-| 当前请求收到可处理挑战的 `403` | 响应头到达即递增 `cacheEpoch` 并清理受影响条目；旧 `cacheEpoch` 在途请求禁止回写缓存 | 保留合法会话身份（`sessionEpoch` 不变） | 仅允许当前挑战事务执行，通过后重放请求 |
-| 普通业务 `403` | 立即递增 `denialEpoch`、清理缓存与敏感视图并取消受影响读取 | 保留有效刷新令牌 | 合并主体复核，避免重复触发恢复流程 |
-| `/api/v1/auth/session` 拒绝、刷新失败或终态 `401` | 递增 `sessionEpoch`，清空整个会话缓存与敏感视图 | 清除 `SecureVault` 与设备推送绑定 | 重建根路由树，中止全部在途传输 |
-| 旧账号、旧学校或旧请求的迟到 `401/403` | 禁止污染新会话状态或回写缓存 | 不修改新会话凭据 | 直接丢弃过期响应 |
-| `200 + Cache-Control: no-store` | 删除同键旧缓存条目 | 不变 | 仅当前活动调用方使用，绝不写入复用缓存或生成可复用衍生缓存 |
-| `304 + Cache-Control: no-store` | 删除原条目，**禁止**返回旧实体 | 不变 | 允许的 `GET` 最多无条件重取一次，否则返回明确错误 |
+| 事件 | 当前客户端如何处理 |
+|---|---|
+| 启动恢复时断网或请求异常 | 显示恢复错误。恢复流程遇到 401 或 403 才进入拒绝重置分支 |
+| 普通请求首次收到可轮换的 401 | 使旧缓存失效，保留合法会话。并发请求共享一次轮换，或沿用其他请求刚取得的新令牌。仍无法恢复时按终态 401 处理 |
+| 可处理的挑战 403 | 使旧缓存失效，保留会话，挑战通过后重试。已在处理挑战时避免递归发起挑战 |
+| 被动访问记录或挑战内部的非会话请求收到 403 | 在这次请求内拒绝。例如记录课程浏览失败时，不必销毁仍可阅读的正文 |
+| 普通业务 403 | 清缓存与敏感内容，递增 `denialEpoch`，取消受影响读取并合并主体复核 |
+| 会话复核被拒或终态 401 | 清理本地会话与凭据，取消传输，重建路由。远端撤销状态另查回执 |
+| 200 且含 `no-store` | 淘汰同键旧缓存，只供本次调用使用 |
+| 304 且含 `no-store` | 两端均丢弃旧实体。Flutter 对发过验证请求的 GET 最多无条件重取一次。TS 同时清理查询观察者中的旧值，普通 GET 可无条件重取一次。重复不可用的 304、非 GET 或流式导出与事件请求返回错误 |
 
-## 4. OpenAPI 交付用途契约与明文临时文件管理
+复现时分别检查 `apps/native/lib/core/api_client.dart` 的 `refetched304` 和 `packages/client-core/src/http.ts` 的 `unconditional` 分支。尤其要覆盖重取失败时页面仍不显示旧数据。
 
-当前 Flutter 普通资料下载经 `TemporaryFiles.open` 与 `OpenFilex` 创建临时文件，微信小程序预览文件会取得微信 `tempFilePath`。单纯检查 MIME、文件名或 `Cache-Control: no-store` 响应头不足以证明平台未写入临时明文文件。
+## 4. 预览、下载和导出
 
-Go 与 Flutter 的交付用途契约由 `MOB-MEDIA-01` 验证，状态为 `current`。OpenAPI 的 `x-delivery-purpose` 给出路由授权上限，19 个二进制读取接口在成功响应中发送 `X-StuHelper-Delivery-Purpose`，覆盖 206 分段和 307 签名跳转。Flutter 在创建临时目录前拒绝缺失、重复、未知或越权的导出声明。签名存储响应只可进一步收紧用途。收藏夹 JSON 导出逐页校验 `delivery_purpose`，每页均获准后才交付。
+OpenAPI 的 `x-delivery-purpose` 规定路由允许的上限。成功响应的 `X-StuHelper-Delivery-Purpose` 给出本次实际用途，包括 206 分段和 307 签名跳转。`apps/native/lib/api/binary.gen.dart` 登记 19 个二进制读取操作，另两个分块写入不计在内。
 
-| 交付用途枚举 | 客户端强制行为 | 与 `Cache-Control: no-store` 的关系 |
-| --- | --- | --- |
-| `public_cacheable` | 仅允许在 Tier 2 公开缓存白名单规则内按 ETag 验证复用 | 若响应仍携带 `no-store`，以 `no-store` 为准，一律禁止缓存复用 |
-| `explicit_export` | 仅在已经服务端授权且由用户主动触发本次导出或外部打开时，允许创建受控临时文件交付系统查看器，并在交付结束、切后台、离页或退出登录时清理应用可控临时目录 | `no-store` 一律禁止缓存复用；带 `no-store` 的 `explicit_export` 响应仅允许完成本次用户主动触发的受控文件交付，严禁用于后续请求复用 |
-| `memory_only` | **一律禁止**创建明文临时文件、调用系统外部查看器、分享面板或写入磁盘缓存；仅允许在内存视图内受作用域展示并及时释放 | 强制归入 Tier 0，永不进入共享 `ImageCache`、复用缓存或明文磁盘 |
+| 用途 | 用户操作与文件归属 |
+|---|---|
+| `memory_only` | 只在当前视图预览。禁止临时明文文件、外部查看器、分享和持久缓存 |
+| `explicit_export` | 用户主动选择导出或外部打开，服务端也明确允许时，文件桥才可为本次交付创建受控临时文件。交付结束、离页、后台或退出时清理应用可控副本。外部应用接收的副本由它管理 |
+| `public_cacheable` | 仅按公开资源白名单与响应头再验证 |
 
-边界与优先级补充：
+签名存储响应和扩展只能收紧用途，压缩包等组合交付按成员中最严格的用途处理。Flutter 创建临时目录前拒绝缺失、重复、未知或越权的导出声明。收藏夹 JSON 每页都要检查 `delivery_purpose`。普通预览和后台预取不能借导出授权写盘。`no-store` 在导出后仍禁止复用。
 
-1. **`no-store` 一律禁止缓存复用**：任何携带 `Cache-Control: no-store` 的响应不得写入可复用 HTTP 缓存、二进制 LRU 或共享 `ImageCache`。
-2. **`memory_only` 一律禁止明文临时文件与外部交付**：无论用户交互路径为何，均不得落盘或交由外部应用打开。
-3. **`explicit_export` 仅限已授权且用户主动触发的本次受控文件输出**：并须在交付结束、离页、切后台与退出登录时清理应用可控临时文件。
-4. **普通预览、缓存与后台预取一律不得利用显式导出例外**：所有非用户主动导出的图片预览、附件预览、预取或缓存路径均禁止以 `explicit_export` 为由写入明文磁盘。
-5. 下游扩展只可收紧交付用途，不得将 `memory_only` 放宽为 `explicit_export`；压缩包等复合交付取成员中最严格的用途。对于小程序端，在未通过独立内存字节读取接口并在目标基础库上验证文件系统行为前，不得宣称相应页面达到无明文临时文件等级。
+普通用户下载资料后查看。微信选图可能得到 `tempFilePath`。资料审核预览走独立内存接口，检查 `no-store`、`memory_only` 和格式，读取 `ArrayBuffer`，PDF 按页获取 PNG，处理后清零。Flutter 用户主动打开已下载资料时使用 `TemporaryFiles.open` 与 OpenFilex。两端都要在设备上检查系统组件产生的临时副本。
 
-## 5. 图片降采样、`ImageCache` 配额与内存压力响应
+## 5. 图片解码和内存压力
 
-当前 Flutter `ImageCache` 未覆写默认上限（1,000 项、100 MiB）。经源码核查，公开核心仓存在 **3 处** 缺失解码尺寸限制的图像加载点：
+[入口测试](../../apps/native/test/scoped_image_test.dart)覆盖 `ShScopedImage`。回归入口是 Wiki 修订图、内存预览、目录图片和社区配图。传入逻辑宽高、最大解码宽度与设备像素比，按长边上限限制目标像素。业务访问统一经 `StuHelperApiClient`，禁止用 `Image.network`、`NetworkImage` 或不限尺寸的 `Image.memory`、`MemoryImage` 旁路处理。
 
-| 源码位置 | 当前行为 | Phase 1A 改造归属 |
-| --- | --- | --- |
-| `apps/native/lib/features/wiki/revision_image.dart:92` | 直接 `MemoryImage(data)`，未限解码尺寸 | Tier 0（`no-store`）：经 `ui.instantiateImageCodec` → `getNextFrame()` 有界直接解码，并显式释放 `ui.Codec` 与 `ui.Image` |
-| `apps/native/lib/platform/memory_preview.dart:34` | 直接 `Image.memory(widget.bytes)`，未限解码尺寸 | Tier 0（`no-store` / 审核与受限预览）：经 `ui.instantiateImageCodec` → `getNextFrame()` 有界直接解码，并显式释放 `ui.Codec` 与 `ui.Image` |
-| `apps/native/lib/features/catalog/catalog.dart:307` | `Image.memory` 仅设置逻辑显示尺寸 `width: 120, height: 150`，未设解码尺寸 | 按响应头区分：受控降采样解码并纳入统一生命周期管理 |
+- **受保护图片**直接解码。先建 `ui.ImmutableBuffer`，再通过 `ui.instantiateImageCodecWithSize` 读取原图比例，选择约束较紧的轴等比缩放。`getNextFrame()` 只取首帧，取帧后释放解码器，用 `RawImage` 展示。即使输入为动图，这条路径也只显示首帧。组件失效、异常或迟到返回时释放对应缓冲区、解码器或图片。
+- **允许复用的图片**通过 `ResizeImagePolicy.fit` 限制解码大小。驱逐时使用最外层提供器的键。只驱逐内部 `MemoryImage` 会留下包装后的缓存项。
 
-另有 `apps/native/lib/features/community/posts.dart:262-266` 已指定 `cacheWidth: 720`（不计入缺失降采样位置），但因其后端接口声明 `app.CacheNoStore`，仍须一并迁入统一的 Tier 0 内存生命周期与直接解码管理，避免进入共享 `ImageCache`。
+`main.dart` 启动时调用 `configureStuHelperImageCache()`，默认使用常规档。低内存档需要显式启用。前两项为现有缓存与单图约束，敏感解码总量和并发仍是[设备验收目标](../../spec/mobile/performance.json)。
 
-### 强制约束（状态：`required`，Phase 1A）
+| 档位 | 共享缓存上限 | 缩略图和内联图长边 | 敏感解码总量目标 | 并发目标 |
+|---|---|---|---|---|
+| 常规 | 128 项、32 MiB | 1,024 px、1,600 px | 16 MiB | 2 |
+| 低内存 | 64 项、16 MiB | 720 px、1,200 px | 8 MiB | 1 |
 
-1. **区分「绝不进入共享 `ImageCache`」与「使用后驱逐」**：
-   - 普通 `ResizeImage(MemoryImage(bytes))` 经 `ImageProvider.resolve()` 解析后仍会写入 Flutter 全局 `PaintingBinding.instance.imageCache`。
-   - **Tier 0 易失受保护与 `no-store` 图像**（含审核附件、匿名反查、Wiki 修订配图、当前 `no-store` 社区帖子配图）：必须绕过共享 `ImageCache`，遵守完整的 `dart:ui` 解码器与图像生命周期协议：
-     1. 异步调用 `ui.instantiateImageCodec(bytes, targetWidth: ..., targetHeight: ...)` 创建有界解码器（返回 `Future<ui.Codec>`）；
-     2. 调用 `codec.getNextFrame()` 获取 `FrameInfo`，提取 `FrameInfo.image`（`ui.Image`）交由 `RawImage` 或受控绘制器展示；
-     3. 单帧图像在取帧完成后及时调用 `codec.dispose()` 释放解码器；多帧动画图像须明确当前帧 `ui.Image` 与 `ui.Codec` 的所有权及切换帧释放顺序；
-     4. 组件销毁、离页、切后台、失效信号触发、取消或解码异常时，分别对尚存的 `ui.Codec` 与 `ui.Image` 调用 `dispose()` 并清空字节缓冲；
-     5. 已失效或已取消的异步解码任务即使迟到完成，也必须在 `Future<ui.Codec>` 或 `getNextFrame()` 返回后立即释放所得的 `ui.Codec` 与 `FrameInfo.image`，禁止写入状态或渲染。
-   - **Tier 1 / Tier 2 可复用非 `no-store` 图像**：统一经 `ShScopedImage` 结合 `LayoutBuilder` 逻辑尺寸与 `devicePixelRatio` 使用 `ResizeImage`（`ResizeImagePolicy.fit`）限制解码像素；失效或离页时必须驱逐**最外层包装后的 `ImageProvider` 实例键**，禁止仅驱逐内层 `MemoryImage` 导致缓存残留。
-2. **禁止业务层直接调用与前置尺寸检查**：保留禁止 `Image.network` / `NetworkImage` 的既有架构测试，所有图像字节 100% 经过 `StuHelperApiClient`；禁止业务层直接调用未限制解码尺寸的 `Image.memory` / `MemoryImage`，对极宽图、极长图和动画图像建立前置尺寸检查与像素上限。
-3. **全局缓存与并发预算（目标初值 `metricKind: "target"`，待真机校准，同步记录于 `spec/mobile/performance.json`）**：
-   - 主流设备：`ImageCache` 上限 `32 MiB` / `128` 项，敏感图片同时解码预算 `16 MiB`，图片并发解码数 `2`，普通缩略图长边 `≤ 1,024 px`，正文内联图长边 `≤ 1,600 px`。
-   - 低内存设备：`ImageCache` 上限 `16 MiB` / `64` 项，敏感图片解码预算 `8 MiB`，并发解码数 `1`，普通缩略图长边 `≤ 720 px`，正文内联图长边 `≤ 1,200 px`。
-4. **内存压力回调**：在 `SessionController` 覆写 `didHaveMemoryPressure()`，依次停止预取、取消离屏解码、压缩列表窗口并清空共享内存缓存与 `ImageCache`。
+发生内存压力时，`didHaveMemoryPressure()` 调用 `releaseMemory()`，递增缓存版本、关闭预览、清 HTTP 缓存与敏感内容，并清理图片引用和应用临时文件。用多图、超长图、PDF 和后台恢复组合测量真实峰值。
 
-## 6. 长列表与 Wiki 语义块虚拟化
+## 6. 长列表和 Wiki 定位
 
-- **分页列表禁止 `shrinkWrap`（状态：`current`）**：当前 `apps/native/test/architecture_test.dart:7-19` 已静态检查 Flutter `lib/` 源码禁止出现 `shrinkWrap: true`。
-- **分页列表窗口化与后台分支清理（状态：`required`，Phase 1B）**：为 `Pages<T>` 增加有界分页内存窗口（初始建议 3–5 页可恢复窗口，关闭非必要 `addAutomaticKeepAlives`），在隐藏的 `StatefulShellRoute.indexedStack` 分支中主动释放重型媒体与敏感内容。
+- [Flutter 架构测试](../../apps/native/test/architecture_test.dart)禁止在业务列表中使用 `shrinkWrap: true`。`Pages<T>` 当前通过 `rows.addAll` 追加数据。3 至 5 页的可恢复窗口仍属规划，内存压力回调不会自动将列表压缩到这个范围。隐藏分支应主动释放重型媒体和敏感内容。
 - **Wiki 正文虚拟化与两步锚点定位（状态 `current`，Phase 1B）**
   - `WikiDocument` 每份修订只建立一次 `WikiStructureIndex`。`SliverList.builder` 按视口构建顶层语义块。块内的列表和表格保持完整，超大单块的进一步细分仍需单独评估。
   - 目录、深链和旋转恢复共用 `anchor → node → blockIndex`。离屏跳转先估算滚动距离并从目标块开始布局，再对已挂载标题调用 `Scrollable.ensureVisible` 校正偏移。新跳转或作用域失效会取消旧回调。
   - 节点、深度、表格展开及同校同页同修订的图片清单校验仍适用。
 
-## 7. 原生系统能力接口与 Linux 替身测试策略
+## 7. 原生能力与会话终止
 
-公开核心当前已提供 `SecureVault`（Android AES-GCM Keystore、iOS 非同步本机 Keychain、OHOS `AssetVault` 调用 Asset Store Kit）、`FilePickerPort`、`ExternalAuthLauncher` 与 `DeepLinkReceiver`（状态：`current`）。Phase 2 的桥接协议和推送软件门禁已落地。硬件密钥适配和三端签名真机验收仍为 `required`。
+### 凭据和平台桥
 
-### 三类平台接口
+普通刷新令牌通过 `SecureVault` 读写。Android 与 iOS 使用 `flutter_secure_storage`，分别配置 AES-GCM 和本机非同步 Keychain。鸿蒙的 `AssetVault` 使用单独注册的 `org.stuhelper.app/vault` 通道。按[鸿蒙说明](../../apps/native/docs/openharmony.md)注册 `StuHelperVault`，缺通道时拒绝操作，禁止回退到 preferences。
 
-| 接口 | 核心职责 | 公开核心默认实现 |
-| --- | --- | --- |
-| `PushPort` | 查询平台支持、请求通知授权、获取/监听注册令牌、分发通知点击、停用与清理角标 | 可独立运行的无厂商配置实现 + 内存替身（Fake） |
-| `LocalAuthenticationPort` | 查询生物识别能力与硬件密钥可用性、发起带用途绑定的本地确认、取消确认 | 平台适配器 + 内存替身（Fake） |
-| `SecureVault`（扩展） | 保持现有刷新令牌读写与清理语义，新增可选的受生物识别保护存储模式与密钥失效状态 | 延续现有三端安全存储并扩展硬件认证访问控制 |
+Pigeon 输入定义新增的推送、本地认证和受保护存储接口。`make generate` 生成 Dart、Kotlin、Swift 桥及对应 ArkTS 操作清单。核对错误码和 `StandardMessageCodec` 样本，实际能力由各宿主注册，未实现的操作返回不可用。业务页使用 `PushPort`、`LocalAuthenticationPort`、`SecureVault`、文件选择、外部登录与深链端口，禁止直接调用原生通道或厂商 SDK。
 
-### 跨三端桥接协议（Pigeon + ArkTS 受控操作清单）
+### 推送绑定与撤销
 
-- **Dart / Kotlin / Swift**：采用锁版本的 Pigeon 作为唯一通道接口定义真源，由 `make generate` 确定性生成强类型桥接代码。
-- **OpenHarmony NEXT（ArkTS）**：Pigeon 官方支持列表目前不包含 ArkTS 代码生成，因此不得假设 Pigeon 自动生成三端宿主。公开核心维护与 Pigeon 输入同源的受控操作清单、错误码枚举与 `StandardMessageCodec` 序列化测试向量，用于约束 ArkTS 通道实现并防止漂移。
-- 业务页面禁止直接调用 `MethodChannel`、`EventChannel` 或第三方推送 SDK。
+公开核心默认没有推送厂商。接入时先确认用户已同意协议并开启通知，再初始化 SDK、请求系统许可和取号。保留最终合并 Manifest、同意前初始化与取号次数均为零的运行记录，以及设备投递和点击结果。
 
-### 系统推送强制约束（Phase 2）
+原生令牌会话通过 `PUT /api/v1/auth/sessions/current/push` 绑定设备，通过 `DELETE` 撤回。服务端内部关联令牌族，绑定有效 24 小时，刷新只继承剩余期限。`Config.Push` 提供受保护的路由句柄。禁止把原始注册令牌写入数据库、作业参数或通知信封。
 
-`MOB-PUSH-01` 通过合并 Manifest 审计、Flutter 替身和真实 PostgreSQL 18 + River 测试验证软件行为。公开核心默认没有推送厂商配置。`Config.Push` 必须提供受保护的路由句柄，原始注册令牌不得进入数据库、通知信封或作业参数。`PUT /api/v1/auth/sessions/current/push` 仅接受同意协议后的原生令牌会话，`DELETE` 允许撤回。绑定有效期为 24 小时，刷新只迁移原有有效期。通知作业持有账号锁时复核同意与有效期，事务内的投递回调不得执行网络请求。厂商到达、离线残余和签名设备验收另行记录。
+River 通知作业锁定账号后复核同意与租约。事务内回调不访问网络。信封只携带版本、无业务含义的事件标识与白名单类型。打开通知前复核会话，再拉取可读内容。禁止携带身份、学校、课程、评论、审核正文、令牌或直跳 URL。
 
-1. **零敏感明文载荷**：通知载荷仅允许包含协议版本、无业务含义的 `opaqueEventId` 与白名单事件类型，严禁携带姓名、学号、学校、课程、审核详情、评论原文、令牌或任意服务端直跳 URL。点击后由应用复核会话并拉取可读通知。
-2. **隐私同意后延迟初始化**：在用户完成协议同意（`consentRequired == false`）并开启通知偏好前，禁止初始化任何推送 SDK 或申请系统通知权限；验证须结合**静态合并 `AndroidManifest.xml` 审计**、**运行时 SDK 初始化与取号调用次数计数（同意前均为 `0`）**以及**真机验收**三项证据。
-3. **复用现有通知管线与 `TokenFamilyID` 绑定**：推送事件直接来源于现有 River 站内通知作业，不自建独立消息中继。设备绑定在服务端内部关联稳定的 `TokenFamilyID` 归属语义（不向客户端暴露），随在线登出、`401` 终止、令牌族撤销（`RevokeFamily`）与账号最终注销清理（`CloseAccount`）事务同步失效。
-4. **退订验收标准与离线残余风险边界**：
-   - **在线解绑后**：服务端不再为已撤销绑定新增推送投递（新增投递数为 `0`），客户端停止展示旧会话本地通知并立即清除通知栏条目与未读角标；
-   - **离线登出与厂商在途通知**：已交付给外部推送网关的在途通知及断网状态下发起的本地登出无法由客户端单方保证零到达，须通过较短的设备绑定有效期、零敏感明文信封与点击打开前的会话复核，限制离线登出后仍可能收到通知的时间及其内容。
+| 情况 | 验收方法 |
+|---|---|
+| 主动退出或终态拒绝 | 确认本地停止展示、清理角标并解除旧会话。远端撤销依赖可用凭据和网络。检查 `auth.logoutUnconfirmed`，不要把本地清空当成远端成功回执 |
+| 在线解绑、令牌族撤销或注销完成 | 检查服务端撤销记录及该绑定的新增投递数为零 |
+| 离线退出或通知已交给厂商 | 记录剩余租约和在途投递，核对旧通知打开后无法呈现受限内容 |
 
-### 硬件生物识别强制约束（状态：`required`，Phase 2）
+### 生物识别与受保护存储
 
-`BiometricGuard` 可作为受保护的 `SecureVault` 注入。启动和后台自动读取不会唤起认证。显式解封后仍须轮换凭证并复核会话，密钥失效转入 OIDC。Linux 替身与通道测试验证状态机。默认宿主尚未启用硬件认证，ArkTS 模板对未接入的操作返回不可用。
+`BiometricGuard` 可注入为受保护的 `SecureVault`。默认宿主尚未启用硬件认证。由用户主动触发本地确认，启动和后台恢复不得自动弹窗。解封后仍须轮换凭据并由服务端验证会话。禁止用本地认证结果直接换取服务端令牌。
 
-- **明确定位**：仅用于可选的本地刷新凭证硬件解封，或高敏感操作前的本地二次确认，**绝不**替代服务端鉴权，禁止新增由客户端上报认证布尔值换取服务端令牌的接口。
-- **三端实现**：Android 使用 AndroidX `BiometricPrompt`（`MainActivity` 统一迁移继承 `FlutterFragmentActivity` 并完成回调/文件选择回归）+ Android Keystore + `CryptoObject`；iOS 使用 `LocalAuthentication` + `SecAccessControl(.biometryCurrentSet)` 并补齐 Face ID 用途声明；OpenHarmony NEXT 使用 User Authentication Kit 与 HUKS 用户身份认证访问控制（弥补现有 Asset Store 首次解锁后可读策略无法按次验证的边界）。
-- **状态与安全要求**：不存储任何原始生物特征模板；生物特征集合变更后硬件密钥必须失效并引导重新完成服务端 OIDC 登录；用户启用生物识别保护后禁止静默回退为无认证存储；不在启动阶段未经用户交互自动弹窗；退出登录不得依赖重新通过生物识别才能删除本地凭证（复用服务端支持以 access 或 refresh 撤销会话的能力）。
+各平台的待验方案包括 Android 的 `BiometricPrompt`、`FlutterFragmentActivity`、Keystore 和 `CryptoObject`，iOS 的 LocalAuthentication 与 `biometryCurrentSet`，以及鸿蒙的 User Authentication Kit 和 HUKS。分别验证回调、文件选择、Face ID 用途声明或按次身份验证。
+
+不得保存原始生物特征。生物特征集合改变后要求硬件密钥失效，并引导用户重新登录 OIDC。禁止静默切回无认证存储。退出时应能直接清除凭据，无需再次识别。
 
 ### Linux 测试分层
 

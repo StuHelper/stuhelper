@@ -52,8 +52,8 @@ var Grants = []GrantSpec{
 	{"TABLE", "core.group_invites", "SELECT, INSERT, UPDATE, DELETE"},
 	{"TABLE", "core.group_announcements", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.review_target_stats", "SELECT, INSERT, UPDATE"},
-	{"FUNCTION", "core.init_review_target_stats()", "EXECUTE"},
-	{"FUNCTION", "core.sync_review_target_stats()", "EXECUTE"},
+	{"FUNCTION", "core.init_review_target_stats()", ""},
+	{"FUNCTION", "core.sync_review_target_stats()", ""},
 	{"FUNCTION", "core.community_link_available(uuid,text,uuid,boolean)", "EXECUTE"},
 	{"TABLE", "core.community_posts", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.community_comments", "SELECT, INSERT, UPDATE"},
@@ -102,10 +102,11 @@ var Grants = []GrantSpec{
 	{"TABLE", "core.class_assignments", write},
 	{"TABLE", "core.class_schedules", write},
 	{"TABLE", "core.user_enrollments", write},
+	{"TABLE", "core.enrollment_snapshots", write},
 	{"TABLE", "core.teacher_homepage_sites", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.teacher_homepage_allowlists", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "core.teacher_homepage_profiles", write},
-	{"FUNCTION", "core.check_teacher_homepage_photo_exclusion()", "EXECUTE"},
+	{"FUNCTION", "core.check_teacher_homepage_photo_exclusion()", ""},
 	{"TABLE", "core.teacher_homepage_body_assets", write},
 	{"TABLE", "core.teacher_homepage_match_decisions", write},
 	{"TABLE", "core.teacher_homepage_controls", "SELECT, INSERT, UPDATE"},
@@ -127,7 +128,7 @@ var Grants = []GrantSpec{
 	{"TABLE", "identity.legal_consent_archive", write},
 	{"TABLE", "platform.legal_documents", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "platform.legal_document_versions", write},
-	{"FUNCTION", "platform.protect_legal_document_version()", "EXECUTE"},
+	{"FUNCTION", "platform.protect_legal_document_version()", ""},
 	{"TABLE", "platform.legal_variables", write},
 	{"TABLE", "platform.roles", write},
 	{"TABLE", "platform.role_permissions", "SELECT, INSERT, DELETE"},
@@ -160,11 +161,22 @@ var Grants = []GrantSpec{
 	{"FUNCTION", "platform.river_job_state_in_bitmask(bit,platform.river_job_state)", "EXECUTE"},
 }
 
-// Run as the migration owner. New sensitive relations require explicit classification.
+// PrintExtensionGrants prints the minimal extensions-schema grants for split-owner deployments.
+func PrintExtensionGrants(role string) string {
+	who := pgx.Identifier{role}.Sanitize()
+	return fmt.Sprintf(`BEGIN;
+REVOKE ALL ON SCHEMA extensions FROM PUBLIC, %[1]s;
+GRANT USAGE ON SCHEMA extensions TO %[1]s;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA extensions FROM PUBLIC, %[1]s;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO %[1]s;
+COMMIT;
+`, who)
+}
+
 func PrintGrants(role string, extra ...GrantSpec) string {
 	var b strings.Builder
-	b.WriteString("BEGIN;\n")
 	who := pgx.Identifier{role}.Sanitize()
+	b.WriteString("BEGIN;\n")
 	b.WriteString("ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;\n")
 	fmt.Fprintf(&b, `REVOKE ALL ON SCHEMA extensions FROM PUBLIC, %[1]s;
 GRANT USAGE ON SCHEMA extensions TO %[1]s;
@@ -180,6 +192,9 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA extensions TO %[1]s;
 	}
 	seen := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
+		if g.Kind == "TRIGGER" {
+			continue
+		}
 		k := g.Kind + "\x00" + g.Object
 		if seen[k] {
 			panic("duplicate grant specification: " + g.Kind + " " + g.Object)
@@ -203,7 +218,7 @@ func isColumnPrivilege(right string) bool {
 }
 
 func hasGrantRight(rights, want string) bool {
-	for _, token := range strings.Split(rights, ",") {
+	for token := range strings.SplitSeq(rights, ",") {
 		if strings.TrimSpace(token) == want {
 			return true
 		}
@@ -215,7 +230,8 @@ func hasGrantRight(rights, want string) bool {
 func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extra ...GrantSpec) error {
 	var ok bool
 	err := runtime.QueryRow(ctx, `SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
- AND rolname=$1 AND (SELECT count(*) FROM pg_namespace WHERE nspname=ANY($2))=5
+ AND NOT rolbypassrls AND NOT rolreplication AND rolname=$1
+ AND (SELECT count(*) FROM pg_namespace WHERE nspname=ANY($2))=5
  FROM pg_roles WHERE rolname=current_user`, role, Schemas).Scan(&ok)
 	if err != nil || !ok {
 		return fmt.Errorf("unexpected runtime role %q: %w", role, err)
@@ -247,21 +263,12 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 		return fmt.Errorf("PUBLIC privileges remaining=%d: %w", publicCount, err)
 	}
 
-	rows, err := runtime.Query(ctx, `
- SELECT DISTINCT n.nspname||'.'||c.relname,c.oid,c.relkind::text
- FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
- WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','S')
- UNION ALL
- SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'function'
- FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=ANY($1)`, Schemas)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
 	expected := map[string]GrantSpec{}
 	seenSpec := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
+		if g.Kind == "TRIGGER" {
+			continue
+		}
 		specKey := g.Kind + "\x00" + g.Object
 		if seenSpec[specKey] {
 			return fmt.Errorf("duplicate grant specification for %s %s", g.Kind, g.Object)
@@ -272,41 +279,63 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 		seenSpec[specKey] = true
 		expected[g.Object] = g
 	}
-	seen := map[string]bool{}
+
+	// Materialize catalog rows before checking privileges so a single-connection pool (MaxConns=1) cannot deadlock.
+	type catalogObject struct {
+		name, kind string
+		oid        uint32
+	}
+	rows, err := runtime.Query(ctx, `
+ SELECT DISTINCT n.nspname||'.'||c.relname,c.oid,c.relkind::text
+ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE n.nspname=ANY($1) AND c.relkind IN ('r','p','v','m','f','S')
+ UNION ALL
+ SELECT n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')',p.oid,'function'
+ FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=ANY($1)`, Schemas)
+	if err != nil {
+		return err
+	}
+	var objects []catalogObject
 	for rows.Next() {
-		var name, kind string
-		var oid uint32
-		if err = rows.Scan(&name, &oid, &kind); err != nil {
+		var o catalogObject
+		if err = rows.Scan(&o.name, &o.oid, &o.kind); err != nil {
+			rows.Close()
 			return err
 		}
-		g, known := expected[name]
+		objects = append(objects, o)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+
+	seen := map[string]bool{}
+	for _, o := range objects {
+		g, known := expected[o.name]
 		if !known {
-			return fmt.Errorf("unclassified database object %s (%s)", name, kind)
+			return fmt.Errorf("unclassified database object %s (%s)", o.name, o.kind)
 		}
-		seen[name] = true
+		seen[o.name] = true
 		fn, rights := "has_table_privilege", "SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER MAINTAIN"
-		switch kind {
+		switch o.kind {
 		case "S":
 			fn, rights = "has_sequence_privilege", "USAGE SELECT UPDATE"
 		case "function":
 			fn, rights = "has_function_privilege", "EXECUTE"
 		}
-		for _, right := range strings.Fields(rights) {
+		for right := range strings.FieldsSeq(rights) {
 			want := hasGrantRight(g.Rights, right)
-			if err = runtime.QueryRow(ctx, "SELECT "+fn+"($1::oid,$2)", oid, right).Scan(&ok); err != nil || ok != want {
-				return fmt.Errorf("privilege mismatch on %s %s: got=%t want=%t err=%w", name, right, ok, want, err)
+			if err = runtime.QueryRow(ctx, "SELECT "+fn+"($1::oid,$2)", o.oid, right).Scan(&ok); err != nil || ok != want {
+				return fmt.Errorf("privilege mismatch on %s %s: got=%t want=%t err=%w", o.name, right, ok, want, err)
 			}
 			// PostgreSQL only supports column-level checks for SELECT/INSERT/UPDATE/REFERENCES.
-			if kind != "S" && kind != "function" && !want && isColumnPrivilege(right) {
+			if o.kind != "S" && o.kind != "function" && !want && isColumnPrivilege(right) {
 				var colOK bool
-				if err = runtime.QueryRow(ctx, "SELECT has_any_column_privilege($1::oid,$2)", oid, right).Scan(&colOK); err != nil || colOK {
-					return fmt.Errorf("column privilege leak on %s %s: got=%t err=%w", name, right, colOK, err)
+				if err = runtime.QueryRow(ctx, "SELECT has_any_column_privilege($1::oid,$2)", o.oid, right).Scan(&colOK); err != nil || colOK {
+					return fmt.Errorf("column privilege leak on %s %s: got=%t err=%w", o.name, right, colOK, err)
 				}
 			}
 		}
-	}
-	if err = rows.Err(); err != nil {
-		return err
 	}
 	for name := range expected {
 		if !seen[name] {

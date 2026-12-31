@@ -58,8 +58,8 @@ func TestDelegation(t *testing.T) {
 	}
 	root.do("DELETE", "admin/bindings/"+superBindings[0].ID, "", 409)
 
-	root.do("DELETE", "admin/roles/"+roles[0].ID, "", 403)
-	root.do("PUT", "admin/roles/"+roles[0].ID, `{"code":"other","permissions":["profiles.pii.read"]}`, 403)
+	root.do("DELETE", "admin/roles/"+roles[0].ID, `{"expected_revision":1}`, 403)
+	root.do("PUT", "admin/roles/"+roles[0].ID, `{"expected_revision":1,"code":"other","permissions":["profiles.pii.read"]}`, 403)
 	root.do("POST", "admin/roles", `{"code":"empty","permissions":[]}`, 422)
 	root.do("POST", "admin/roles", `{"code":"empty","permissions":null}`, 422)
 	root.do("POST", "admin/roles", `{"code":"bad","permissions":["unknown"]}`, 422)
@@ -174,9 +174,9 @@ func TestDelegation(t *testing.T) {
 	}
 	root.do("DELETE", "admin/bindings/"+global, "", 204)
 	operator.do("POST", pii, `{"reason":"ticket"}`, 403)
-	root.do("PUT", "admin/roles/"+reviewer, `{"code":"reader","permissions":["platform.roles.read"]}`, 200)
+	root.do("PUT", "admin/roles/"+reviewer, `{"expected_revision":1,"code":"reader","permissions":["platform.roles.read"]}`, 200)
 	operator.do("GET", "admin/roles", "", 403)
-	root.do("DELETE", "admin/roles/"+reviewer, "", 204)
+	root.do("DELETE", "admin/roles/"+reviewer, `{"expected_revision":2}`, 204)
 	if _, err = owner.Exec(t.Context(), "REVOKE INSERT ON platform.audit_logs FROM "+api.Config().RuntimeRole); err != nil {
 		t.Fatal(err)
 	}

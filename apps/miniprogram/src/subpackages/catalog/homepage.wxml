@@ -9,20 +9,20 @@
       <text class="headline">{{msg['teacherHomepage.manageTitle']}}</text>
       <text class="muted">{{msg['teacherHomepage.manageIntro']}}</text>
       <block wx:if="{{!closing}}">
-      <t-radio-group options="{{model.kinds}}" value="{{form.kind}}" data-field="kind" bind:change="change"/>
+      <t-radio-group options="{{model.kinds}}" value="{{form.kind}}" data-field="kind" disabled="{{busy}}" bind:change="change"/>
       <block wx:if="{{form.kind!=='hide'}}">
-        <t-radio-group options="{{model.fields}}" value="{{form.field}}" data-field="field" bind:change="change"/>
-        <t-textarea wx:if="{{form.field==='fields'||form.field==='sections'}}" data-field="label" value="{{form.label}}" placeholder="{{msg['teacherHomepage.fieldTarget']}}" bind:change="change"/>
-        <t-cell title="{{msg['teacherHomepage.fieldHide']}}"><t-switch slot="note" value="{{flags.hidden}}" data-field="hidden" bind:change="change"/></t-cell>
-        <t-textarea wx:if="{{!flags.hidden}}" autosize value="{{form.value}}" placeholder="{{msg['teacherHomepage.fieldOverride']}}" data-field="value" bind:change="change"/>
+        <t-radio-group options="{{model.fields}}" value="{{form.field}}" data-field="field" disabled="{{busy}}" bind:change="change"/>
+        <t-textarea wx:if="{{form.field==='fields'||form.field==='sections'}}" maxlength="160" data-field="label" value="{{form.label}}" placeholder="{{msg['teacherHomepage.fieldTarget']}}" disabled="{{busy}}" bind:change="change"/>
+        <t-cell title="{{msg['teacherHomepage.fieldHide']}}"><t-switch slot="note" value="{{flags.hidden}}" data-field="hidden" disabled="{{busy}}" bind:change="change"/></t-cell>
+        <t-textarea wx:if="{{!flags.hidden}}" autosize value="{{form.value}}" placeholder="{{msg['teacherHomepage.fieldOverride']}}" maxlength="32000" data-field="value" disabled="{{busy}}" bind:change="change"/>
         <t-button data-action="add" bind:tap="act" size="small">{{msg['teacherHomepage.addRule']}}</t-button>
         <t-cell wx:for="{{model.rules}}" wx:key="index" title="{{msg['teacherHomepage.fields.'+item.field.field]}} {{item.field.label}}" description="{{item.hidden?msg['teacherHomepage.fieldHide']:item.override.text}}" note="{{msg['common.remove']}}" data-action="remove" data-index="{{index}}" bind:tap="act"/>
         <t-button wx:if="{{model.uploading}}" size="small" bind:tap="cancelUpload">{{msg['common.cancel']}}</t-button>
         <t-button wx:else data-action="photo" bind:tap="act" size="small"><view class="inline-meta"><sh-icon name="image" size="{{16}}"/>{{msg['teacherHomepage.uploadPhoto']}}</view></t-button>
         <text wx:if="{{model.photo}}">{{msg['teacherHomepage.photoUploaded']}}</text>
       </block>
-      <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['teacherHomepage.reason']}}" data-field="reason" bind:change="change"/>
-      <t-textarea autosize value="{{form.note}}" placeholder="{{msg['teacherHomepage.note']}}" data-field="note" bind:change="change"/>
+      <t-textarea autosize maxlength="500" value="{{form.reason}}" placeholder="{{msg['teacherHomepage.reason']}}" data-field="reason" disabled="{{busy}}" bind:change="change"/>
+      <t-textarea autosize value="{{form.note}}" placeholder="{{msg['teacherHomepage.note']}}" maxlength="1000" data-field="note" disabled="{{busy}}" bind:change="change"/>
       <t-button data-action="apply" bind:tap="act" theme="primary">{{msg['teacherHomepage.submitRequest']}}</t-button>
       </block>
       <text class="title">{{msg['teacherHomepage.myRequests']}}</text>
@@ -31,8 +31,8 @@
     </view>
     <view wx:if="{{model.visible && !closing}}" class="card">
       <text class="title">{{msg['teacherHomepage.complaintTitle']}}</text>
-      <t-radio-group options="{{model.categories}}" value="{{form.category}}" data-field="category" bind:change="change"/>
-      <t-textarea autosize maxlength="500" value="{{form.complaint}}" placeholder="{{msg['academic.review.reason']}}" data-field="complaint" bind:change="change"/>
+      <t-radio-group options="{{model.categories}}" value="{{form.category}}" data-field="category" disabled="{{busy}}" bind:change="change"/>
+      <t-textarea autosize maxlength="500" value="{{form.complaint}}" placeholder="{{msg['academic.review.reason']}}" data-field="complaint" disabled="{{busy}}" bind:change="change"/>
       <t-button data-action="complain" bind:tap="act" size="small">{{msg['teacherHomepage.complaint']}}</t-button>
     </view>
     <text wx:if="{{model.visible===false && !model.manage}}">{{model.stopped?msg['teacherHomepage.stoppedNotice']:msg['teacherHomepage.hiddenNotice']}}</text>

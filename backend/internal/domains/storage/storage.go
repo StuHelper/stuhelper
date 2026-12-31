@@ -389,6 +389,10 @@ func (e *Extension) rewrapKeys(ctx context.Context, a *app.API, in *rewrapKeysIn
 			AfterBlobID: after,
 			BatchLimit:  limit,
 		})
+		if err == nil && len(rows) == 0 && after != "" {
+			// Earlier IDs may have committed since the previous page.
+			rows, err = q.LockEnvelopesForRewrap(ctx, sqlc.LockEnvelopesForRewrapParams{ActiveKeyID: activeKeyID, BatchLimit: limit})
+		}
 		if err != nil {
 			return rewrapKeysResult{}, err
 		}
@@ -432,11 +436,14 @@ func (e *Extension) rewrapKeys(ctx context.Context, a *app.API, in *rewrapKeysIn
 		if err != nil {
 			return rewrapKeysResult{}, err
 		}
+		if remaining > 0 && rewrapped == 0 {
+			return rewrapKeysResult{}, app.Conflict()
+		}
 		res := rewrapKeysResult{
 			ActiveKeyID: activeKeyID,
 			Rewrapped:   rewrapped,
 			Remaining:   remaining,
-			Done:        remaining == 0 || rewrapped == 0,
+			Done:        remaining == 0,
 		}
 		if remaining > 0 && lastBlobID != "" {
 			res.NextAfter = lastBlobID

@@ -221,7 +221,9 @@ export async function article(page: Article, unavailable: string, signal?: Abort
         break
       }
       case 'code_block':
-        blocks.push({ ...base, type: 'code_block', code: node.text, language: node.language })
+        // A code point needs at most six JSON bytes, including escaped controls.
+        for (const [i, code] of (node.text?.match(/[\s\S]{1,20000}/gu) ?? ['']).entries())
+          blocks.push({ ...base, index: i ? -blocks.length - 1 : node.index, type: 'code_block', code, language: node.language })
         break
       case 'rule':
         blocks.push({ ...base, type: 'rule' })

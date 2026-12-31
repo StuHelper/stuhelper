@@ -1,0 +1,3 @@
+"NSCameraUsageDescription" = "يستخدم StuHelper الكاميرا لتصوير مستندات التحقق ومسح رموز QR الخاصة بالحضور.";
+"NSPhotoLibraryUsageDescription" = "يصل StuHelper إلى مكتبة الصور لرفع الصور الشخصية والمرفقات ومستندات التحقق وإثباتات الحضور.";
+"NSFaceIDUsageDescription" = "استخدم Face ID على هذا الجهاز لفتح بيانات تسجيل الدخول المحلية أو تأكيد إجراء حساس.";

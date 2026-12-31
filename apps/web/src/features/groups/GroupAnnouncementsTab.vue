@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { askConfirm } from '../../shared/ui/confirm'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Megaphone, Trash2 } from 'lucide-vue-next'
@@ -28,6 +29,10 @@ const nextCursor = computed(() => {
 
 const announceMut = useCreateAnnouncement()
 const deleteMut = useDeleteAnnouncement()
+async function confirmDelete(id: string, announcementId: string, title: string) {
+  if (await askConfirm(`${t('groups.deleteAction')} · ${title}`, t('groups.deleteAction')))
+    deleteMut.mutate({ id, announcementId })
+}
 
 const open = ref(false)
 const form = ref({ title: '', body: '', pinned: false })
@@ -89,6 +94,7 @@ function retryDelete() {
       :count="rows.length"
       :next="nextCursor"
       :appending="announcements.isFetchingNextPage.value"
+      :append-error="announcements.isFetchNextPageError.value"
       :empty-text="t('groups.emptyAnnouncements')"
       @retry="announcements.refetch()"
       @more="announcements.fetchNextPage()"
@@ -105,7 +111,7 @@ function retryDelete() {
               class="btn btn-sm"
               type="button"
               :disabled="deleteMut.isPending.value"
-              @click="deleteMut.mutate({ id: groupId, announcementId: a.id })"
+              @click="confirmDelete(groupId, a.id, a.title)"
             >
               <Trash2 aria-hidden="true" />{{ t('groups.deleteAction') }}
             </button>

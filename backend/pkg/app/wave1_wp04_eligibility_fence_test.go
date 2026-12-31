@@ -299,7 +299,15 @@ func TestWave1WP04EnrollmentFence(t *testing.T) {
 			}
 			done = requestStatus(m, tc.method, tc.path, tc.body)
 			f.waitBlocked(tx, 1)
-			_, err := tx.Exec(ctx, "DELETE FROM core.user_enrollments WHERE source_id=$1", syncer.result.SourceID)
+			// Revoke the entire generation. Reauthorization may import the same
+			// published revision again, including an empty full snapshot.
+			_, err := tx.Exec(ctx, `WITH revoked AS (
+				DELETE FROM core.enrollment_snapshots
+				WHERE user_id=(SELECT id FROM identity.users WHERE username='member')
+				  AND school_id=$1 AND source_id=$2 RETURNING user_id,school_id,source_id
+			)
+			DELETE FROM core.user_enrollments e USING revoked r
+			WHERE (e.user_id,e.school_id,e.source_id)=(r.user_id,r.school_id,r.source_id) AND e.source='synced'`, f.terms[0].SchoolID, syncer.result.SourceID)
 			return err
 		})
 		if err != nil {
@@ -309,6 +317,7 @@ func TestWave1WP04EnrollmentFence(t *testing.T) {
 			t.Fatalf("%s: status %d, fence checks %d", tc.path, got, checks)
 		}
 		f.count(0, "SELECT count(*) FROM core.user_enrollments WHERE source_id=$1", syncer.result.SourceID)
+		f.count(0, "SELECT count(*) FROM core.enrollment_snapshots WHERE source_id=$1", syncer.result.SourceID)
 		f.count(0, "SELECT count(*) FROM core.reviews WHERE author_id=(SELECT id FROM identity.users WHERE username='member') AND target_id=$1", f.course.ID)
 		m.do("GET", draftList+"/"+draft.ID, "", 200)
 	}

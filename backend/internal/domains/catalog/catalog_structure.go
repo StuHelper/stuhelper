@@ -7,7 +7,7 @@ import (
 )
 
 type createSchoolInput struct {
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body struct {
 		CreateRecord
 		Slug        string `json:"slug" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
@@ -32,7 +32,7 @@ type patchSchoolInput struct {
 
 type createCampusInput struct {
 	SchoolPathInput
-	Key  string `header:"Idempotency-Key" required:"true"`
+	Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 	Body struct {
 		CreateRecord
 		Slug      string `json:"slug" pattern:"^[a-z0-9][a-z0-9-]{0,47}$"`

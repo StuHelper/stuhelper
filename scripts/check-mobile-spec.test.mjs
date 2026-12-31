@@ -53,6 +53,8 @@ function copyRequiredTree(destRoot) {
     'scripts/check-rust-core.mjs',
     'scripts/check-mobile-spec.mjs',
     'scripts/check-mobile-spec.test.mjs',
+    'scripts/open-core.test.mjs',
+    'scripts/wasm-budget.test.mjs',
     'scripts/check-miniprogram.mjs',
     'apps/native/test/rust_core_ffi_test.dart',
     'backend/internal/domains/wiki/kernel_vectors_test.go',

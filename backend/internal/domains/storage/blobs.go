@@ -276,7 +276,7 @@ func (e *Extension) buildReplicaCandidates(db sqlc.DBTX, row sqlc.GetBlobForRead
 			MarkCorrupt: markCorrupt(r.ID),
 		})
 	}
-	if !sawPrimary && len(candidates) == 0 {
+	if !sawPrimary {
 		drv, ok := e.ForDriver(row.StorageDriver)
 		if !ok {
 			missingPrimary = true

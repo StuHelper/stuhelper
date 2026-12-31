@@ -158,13 +158,13 @@ function submit() {
             :disabled="isPending"
           />
         </FormItem>
-        <FormItem :label="t('page.catalog.credits')" :extra="t('page.catalog.creditsHint')">
+        <FormItem :label="t('page.catalog.credits')" class="credits-field">
           <Space wrap>
             <NumericDraft
               :before="course?.credits"
               decimal
               :optional="unknown"
-              id="entry-credits"
+              id="entry-credits" aria-describedby="credits-hint"
               name="credits"
               :aria-label="t('page.catalog.credits')"
               v-model:value="draft.credits"
@@ -176,6 +176,7 @@ function submit() {
               t('page.catalog.creditsUnknown')
             }}</Checkbox>
           </Space>
+          <p id="credits-hint" class="mt-2 mb-0 text-sm text-muted-foreground">{{ t('page.catalog.creditsHint') }}</p>
         </FormItem>
         <FormItem :label="t('catalog.hours')" html-for="entry-hours">
           <InputNumber

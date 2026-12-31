@@ -66,8 +66,8 @@ func TestDeliveryPurposeContract(t *testing.T) {
 			}
 		}
 	}
-	if n != 19 {
-		t.Fatalf("expected 19 binary deliveries, got %d", n)
+	if n != 18 {
+		t.Fatalf("expected 18 binary deliveries, got %d", n)
 	}
 }
 
@@ -79,18 +79,17 @@ func (h purposeHook) TransformFile(context.Context, FileTransferInput, func() (i
 
 func TestDeliveryPurposeCannotLoosen(t *testing.T) {
 	for _, c := range []struct {
-		first, second, want DeliveryPurpose
-		inline              bool
+		first, second, want, initial DeliveryPurpose
 	}{
-		{DeliveryMemoryOnly, DeliveryPublicCacheable, DeliveryMemoryOnly, false},
-		{DeliveryExplicitExport, DeliveryPublicCacheable, DeliveryMemoryOnly, true},
-		{DeliveryPublicCacheable, "", DeliveryExplicitExport, false},
-		{"unknown", DeliveryExplicitExport, DeliveryMemoryOnly, false},
+		{DeliveryMemoryOnly, DeliveryPublicCacheable, DeliveryMemoryOnly, ""},
+		{DeliveryExplicitExport, DeliveryPublicCacheable, DeliveryMemoryOnly, DeliveryMemoryOnly},
+		{DeliveryPublicCacheable, "", DeliveryExplicitExport, ""},
+		{"unknown", DeliveryExplicitExport, DeliveryMemoryOnly, ""},
 	} {
 		a := &API{}
 		a.RegisterFileTransferHook(purposeHook(c.first))
 		a.RegisterFileTransferHook(purposeHook(c.second))
-		res, _, err := a.TransformFile(t.Context(), FileTransferInput{Inline: c.inline}, nil)
+		res, _, err := a.TransformFile(t.Context(), FileTransferInput{DeliveryPurpose: c.initial}, nil)
 		if err != nil || res.DeliveryPurpose != c.want {
 			t.Fatalf("chain %+v = %+v, %v", c, res, err)
 		}

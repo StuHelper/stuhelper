@@ -513,43 +513,33 @@ func TestTransformFileRewindsAfterNonTransformingHook(t *testing.T) {
 	}
 }
 
-type pageHook func(FileTransferInput) *FileTransferResult
+type downloadHook func(FileTransferInput) *FileTransferResult
 
-func (h pageHook) TransformFile(_ context.Context, in FileTransferInput, _ func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
+func (h downloadHook) TransformFile(_ context.Context, in FileTransferInput, _ func() (io.ReadCloser, error)) (*FileTransferResult, bool, error) {
 	return h(in), true, nil
 }
 
-func TestPageHooksPreserveSourceAndOrder(t *testing.T) {
+func TestDownloadHooksPreserveOrder(t *testing.T) {
 	api := NewAPI(Config{})
 	var finished string
-	add := func(tag string, expectedSize int64) {
-		api.RegisterFileTransferHook(pageHook(func(in FileTransferInput) *FileTransferResult {
-			if in.PDFPage != 2 || in.Size != expectedSize || in.DeliveryPurpose != DeliveryMemoryOnly {
-				t.Fatal(in.PDFPage, in.Size, in.DeliveryPurpose)
+	for _, tag := range []string{"a", "b"} {
+		api.RegisterFileTransferHook(downloadHook(func(in FileTransferInput) *FileTransferResult {
+			if in.DeliveryPurpose != DeliveryExplicitExport {
+				t.Fatal(in.DeliveryPurpose)
 			}
 			return &FileTransferResult{
-				TransformPage: func(_ context.Context, png []byte) ([]byte, error) {
-					return append(png, tag...), nil
-				},
+				Body: nopSeekCloser{bytes.NewReader([]byte(tag))}, Size: int64(len(tag)),
 				OnFinish: func(context.Context, FileTransferOutcome) { finished += tag },
 			}
 		}))
 	}
-	add("a", 11)
-	api.RegisterFileTransferHook(&transformHookA{}) // replaces the source with "hello"
-	add("b", 5)
-	api.RegisterFileTransferHook(&transformHookB{}) // reads the source without replacing it
-	in := FileTransferInput{Inline: true, PDFPage: 2, Size: 11}
-	res, ok, err := api.TransformFile(t.Context(), in, nil)
-	if err != nil || !ok || res.Body == nil || res.Size != 5 {
+	res, ok, err := api.TransformFile(t.Context(), FileTransferInput{}, nil)
+	if err != nil || !ok || res.Body == nil {
 		t.Fatal(res, err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	if data, err := io.ReadAll(res.Body); err != nil || string(data) != "hello" {
+	if data, err := io.ReadAll(res.Body); err != nil || string(data) != "b" {
 		t.Fatal(string(data), err)
-	}
-	if png, err := res.TransformPage(t.Context(), []byte("png")); err != nil || string(png) != "pngab" {
-		t.Fatal(string(png), err)
 	}
 	res.OnFinish(t.Context(), FileTransferOutcome{Status: 200})
 	if finished != "ab" {
@@ -557,20 +547,20 @@ func TestPageHooksPreserveSourceAndOrder(t *testing.T) {
 	}
 }
 
-func TestBodylessHookRestrictedToPages(t *testing.T) {
+func TestDownloadHookRequiresBody(t *testing.T) {
 	api := NewAPI(Config{})
 	var statuses []int
-	api.RegisterFileTransferHook(pageHook(func(FileTransferInput) *FileTransferResult {
+	api.RegisterFileTransferHook(downloadHook(func(FileTransferInput) *FileTransferResult {
 		return &FileTransferResult{OnFinish: func(_ context.Context, out FileTransferOutcome) {
 			statuses = append(statuses, out.Status)
 		}}
 	}))
-	for _, in := range []FileTransferInput{{Inline: true}, {}, {InPackage: true}} {
+	for _, in := range []FileTransferInput{{}, {InPackage: true}} {
 		if res, ok, err := api.TransformFile(t.Context(), in, nil); err == nil || ok || res != nil {
 			t.Fatal("accepted missing body on a full transfer")
 		}
 	}
-	if len(statuses) != 3 || statuses[0] != 500 || statuses[1] != 500 || statuses[2] != 500 {
+	if len(statuses) != 2 || statuses[0] != 500 || statuses[1] != 500 {
 		t.Fatal(statuses)
 	}
 }
@@ -707,6 +697,53 @@ func TestSchoolPathNormalizationAndPerAPIHooks(t *testing.T) {
 		a.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/schools/east/probe", nil))
 		if w.Code != tc.expect {
 			t.Fatalf("%s: expected %d, got %d %s", tc.name, tc.expect, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestRecusalErrorAndEligibilityBypass(t *testing.T) {
+	prob := RecusalRequired()
+	if prob.Status != http.StatusForbidden || prob.Code != "moderation_recusal_required" {
+		t.Fatalf("unexpected recusal problem: %+v", prob)
+	}
+	validPolicy := RoutePolicy{
+		Auth:              Member,
+		Cache:             CachePrivateETag,
+		Guard:             Protected,
+		Consent:           Required,
+		EligibilityAction: "content.enter",
+		EligibilityBypass: &EligibilityBypass{Module: "wiki", Permissions: []string{"wiki.moderate", "wiki.manage"}},
+	}
+	if !validPolicy.valid() {
+		t.Fatal("expected valid policy with EligibilityBypass")
+	}
+	for _, bad := range []RoutePolicy{
+		{Auth: Member, Cache: CacheNoStore, Guard: Protected, Consent: Required, EligibilityBypass: &EligibilityBypass{Permissions: []string{"wiki.moderate"}}},
+		{Auth: Member, Cache: CacheNoStore, Guard: Protected, Consent: Required, EligibilityAction: "content.enter", EligibilityBypass: &EligibilityBypass{}},
+		{Auth: Member, Cache: CacheNoStore, Guard: Protected, Consent: Required, EligibilityAction: "content.enter", EligibilityBypass: &EligibilityBypass{Permissions: []string{" "}}},
+	} {
+		if bad.valid() {
+			t.Fatalf("expected invalid policy: %+v", bad)
+		}
+	}
+	bypass := validPolicy.EligibilityBypass
+	cases := []struct {
+		name   string
+		grants []Grant
+		school string
+		want   bool
+	}{
+		{"regular_student", nil, "east", false},
+		{"super_admin_global", []Grant{{Permission: "wiki.moderate", Scope: GlobalScope}}, "east", true},
+		{"east_moderator_on_east", []Grant{{Permission: "wiki.moderate", Scope: Scope{School: "east", Campus: "north", Module: "wiki", GroupID: "wiki.1"}}}, "east", true},
+		{"east_moderator_on_west", []Grant{{Permission: "wiki.moderate", Scope: Scope{School: "east", Campus: "*", Module: "wiki", GroupID: "*"}}}, "west", false},
+		{"east_manager_on_east", []Grant{{Permission: "wiki.manage", Scope: Scope{School: "east", Campus: "*", Module: "wiki", GroupID: "*"}}}, "east", true},
+		{"wrong_permission", []Grant{{Permission: "catalog.manage", Scope: GlobalScope}}, "east", false},
+		{"wrong_module", []Grant{{Permission: "wiki.moderate", Scope: Scope{School: "east", Campus: "*", Module: "groups", GroupID: "*"}}}, "east", false},
+	}
+	for _, tc := range cases {
+		if got := grantsAllowEligibilityBypass(tc.grants, bypass, tc.school); got != tc.want {
+			t.Fatalf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

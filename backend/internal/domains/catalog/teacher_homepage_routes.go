@@ -369,15 +369,6 @@ func (a *routes) teacherHomepageRoutes() {
 				if len(r.Payload) > 0 {
 					_ = json.Unmarshal(r.Payload, &p)
 				}
-				if r.PhotoAssetID != "" {
-					excluded, err := q.TeacherPhotoExcluded(ctx, sqlc.TeacherPhotoExcludedParams{Sid: teacher.SchoolID, Asset: r.PhotoAssetID})
-					if err != nil {
-						return err
-					}
-					if excluded {
-						r.PhotoAssetID = ""
-					}
-				}
 				p.HasPhoto = r.PhotoAssetID != ""
 				item := MyTeacherHomepageRequestItem{
 					ID:             r.ID,
@@ -404,7 +395,7 @@ func (a *routes) teacherHomepageRoutes() {
 	appcore.Register(a.API, op("POST", memberBase+"/requests", "submitTeacherHomepageRequest"), memberProtected, func(ctx context.Context, in *struct {
 		SchoolPathInput
 		ShortCodeInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Kind         string              `json:"kind" enum:"hide,correction,supplement"`
 			Rules        []HomepageFieldRule `json:"rules,omitempty" maxItems:"256"`
@@ -477,6 +468,9 @@ func (a *routes) teacherHomepageRoutes() {
 			if err != nil {
 				return TeacherHomepageSubmissionReceipt{}, err
 			}
+			if _, err := mergeHomepageRules(ctrl.Rules, normRules); err != nil {
+				return TeacherHomepageSubmissionReceipt{}, err
+			}
 			rev := ctrl.Revision
 			if rev < 1 {
 				rev = 1
@@ -528,7 +522,7 @@ func (a *routes) teacherHomepageRoutes() {
 	appcore.Register(a.API, op("POST", memberBase+"/complaints", "submitTeacherHomepageComplaint"), memberProtected, func(ctx context.Context, in *struct {
 		SchoolPathInput
 		ShortCodeInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			Category string `json:"category" minLength:"1" maxLength:"80"`
 			Reason   string `json:"reason" minLength:"1" maxLength:"500"`
@@ -558,16 +552,12 @@ func (a *routes) teacherHomepageRoutes() {
 				return err
 			},
 		}, func(tx pgx.Tx) (TeacherHomepageSubmissionReceipt, error) {
-			_, ctrl, rendered, err := a.loadRenderedTeacherHomepage(ctx, tx, in.School, in.Code, false)
+			_, ctrl, rendered, err := a.loadRenderedTeacherHomepage(ctx, tx, in.School, in.Code, true)
 			if err != nil {
 				return TeacherHomepageSubmissionReceipt{}, err
 			}
 			if ctrl.PageVisibility != "visible" || rendered.Profile == nil {
 				return TeacherHomepageSubmissionReceipt{}, appcore.NotFound()
-			}
-			rev := ctrl.Revision
-			if rev < 1 {
-				rev = 1
 			}
 			taskID, err := moderation.Enqueue(ctx, tx, sqlc.QueueTaskParams{
 				Module:     a.Module(),
@@ -576,7 +566,7 @@ func (a *routes) teacherHomepageRoutes() {
 				Campus:     teacher.CampusID,
 				Target:     teacher.ID,
 				SearchText: teacherHomepageModerationSearch(teacher.Name, teacher.ShortCode, reason),
-				Revision:   rev,
+				Revision:   rendered.DisplayRevision,
 				Reporter:   uid,
 				Category:   cat,
 				Reason:     reason,
@@ -661,7 +651,7 @@ func (a *routes) teacherHomepageRoutes() {
 
 	appcore.Register(a.API, op("POST", adminBase+"/sites", "createAdminTeacherHomepageSite"), adminManage, func(ctx context.Context, in *struct {
 		TeacherHomepageSchoolInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			appcore.ReasonInput
 			Code                  string  `json:"code" pattern:"^[a-z0-9][a-z0-9_-]{1,47}$"`
@@ -914,7 +904,7 @@ func (a *routes) teacherHomepageRoutes() {
 
 	appcore.Register(a.API, op("PUT", adminBase+"/allowlist", "putAdminTeacherHomepageAllowlist"), adminManage, func(ctx context.Context, in *struct {
 		TeacherHomepageSchoolInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			appcore.ReasonInput
 			ExpectedRevision     int32                   `json:"expected_revision" minimum:"0"`
@@ -1074,7 +1064,7 @@ func (a *routes) teacherHomepageRoutes() {
 	appcore.Register(a.API, op("PUT", adminBase+"/matches/{profile_id}/decision", "decideAdminTeacherHomepageMatch"), adminManage, func(ctx context.Context, in *struct {
 		TeacherHomepageSchoolInput
 		ProfileID string `path:"profile_id" format:"uuid"`
-		Key       string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key       string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body      struct {
 			appcore.ReasonInput
 			ExpectedRevision int32  `json:"expected_revision" minimum:"0"`
@@ -1092,6 +1082,8 @@ func (a *routes) teacherHomepageRoutes() {
 		}
 		uid := appcore.Current(ctx).ID
 		var schoolID string
+		var present bool
+		var cur sqlc.LockTeacherHomepageMatchDecisionRow
 		res, err := appcore.RunAuthorized(ctx, appcore.ReplayOptions{
 			Pool:    a.Pool(),
 			Scope:   "thp.match.decide:" + uid + ":" + in.School + ":" + in.ProfileID,
@@ -1103,13 +1095,26 @@ func (a *routes) teacherHomepageRoutes() {
 					return err
 				}
 				schoolID = s.ID
+				q := sqlc.New(tx)
+				profile, err := q.LockTeacherHomepageProfile(ctx, sqlc.LockTeacherHomepageProfileParams{SchoolID: schoolID, ID: in.ProfileID})
+				if err != nil {
+					return err
+				}
+				present = profile.Present
+				cur, err = q.LockTeacherHomepageMatchDecision(ctx, sqlc.LockTeacherHomepageMatchDecisionParams{
+					SchoolID:  schoolID,
+					ProfileID: in.ProfileID,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
 				_, err = appcore.AuthorizeInTx(ctx, tx, teacherHomepageManage, in.AuthorizationScope(), reason)
 				return err
 			},
 		}, func(tx pgx.Tx) (MatchDecisionSummary, error) {
 			q := sqlc.New(tx)
-			if _, err := q.LockTeacherHomepageProfile(ctx, sqlc.LockTeacherHomepageProfileParams{SchoolID: schoolID, ID: in.ProfileID}); err != nil {
-				return MatchDecisionSummary{}, err
+			if !present && b.Action == "bind" {
+				return MatchDecisionSummary{}, ErrConflict
 			}
 			var teacherName, teacherShortCode string
 			if b.TeacherID != "" {
@@ -1123,20 +1128,10 @@ func (a *routes) teacherHomepageRoutes() {
 				teacherName, teacherShortCode = trow.Name, trow.ShortCode
 			}
 			var before any
-			cur, err := q.LockTeacherHomepageMatchDecision(ctx, sqlc.LockTeacherHomepageMatchDecisionParams{
-				SchoolID:  schoolID,
-				ProfileID: in.ProfileID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				if b.ExpectedRevision != 0 {
-					return MatchDecisionSummary{}, ErrConflict
-				}
-			} else if err != nil {
-				return MatchDecisionSummary{}, err
-			} else {
-				if cur.Revision != b.ExpectedRevision {
-					return MatchDecisionSummary{}, ErrConflict
-				}
+			if cur.Revision != b.ExpectedRevision {
+				return MatchDecisionSummary{}, ErrConflict
+			}
+			if cur.Revision != 0 {
 				before = cur
 			}
 			saved, err := q.UpsertTeacherHomepageMatchDecision(ctx, sqlc.UpsertTeacherHomepageMatchDecisionParams{
@@ -1268,7 +1263,7 @@ func (a *routes) teacherHomepageRoutes() {
 	appcore.Register(a.API, op("PUT", controlsPath, "putAdminTeacherHomepageControls"), adminManage, func(ctx context.Context, in *struct {
 		TeacherHomepageSchoolInput
 		TeacherID string `path:"teacher_id" format:"uuid"`
-		Key       string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key       string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body      struct {
 			appcore.ReasonInput
 			ExpectedRevision     int32               `json:"expected_revision" minimum:"0"`
@@ -1293,6 +1288,7 @@ func (a *routes) teacherHomepageRoutes() {
 		}
 		uid := appcore.Current(ctx).ID
 		var teacher sqlc.ResolveTeacherByIDRow
+		var cur sqlc.LockTeacherHomepageControlsRow
 		res, err := appcore.RunAuthorized(ctx, appcore.ReplayOptions{
 			Pool:    a.Pool(),
 			Scope:   "thp.controls.put:" + uid + ":" + in.School + ":" + in.TeacherID,
@@ -1308,39 +1304,38 @@ func (a *routes) teacherHomepageRoutes() {
 				if err != nil {
 					return err
 				}
+				if _, err := q.LockTeacher(ctx, sqlc.LockTeacherParams{SchoolID: teacher.SchoolID, ID: teacher.ID}); err != nil {
+					return err
+				}
+				cur, err = q.LockTeacherHomepageControls(ctx, sqlc.LockTeacherHomepageControlsParams{
+					SchoolID:  teacher.SchoolID,
+					TeacherID: teacher.ID,
+				})
+				if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
 				_, err = appcore.AuthorizeInTx(ctx, tx, teacherHomepageManage, in.AuthorizationScope(), reason)
 				return err
 			},
 		}, func(tx pgx.Tx) (TeacherHomepageControlsState, error) {
 			q := sqlc.New(tx)
 			var before any
-			var curRev int32
+
 			curIndep := false
 			curPhotoID := ""
 			var curPhotoW, curPhotoH pgtype.Int4
 
-			cur, err := q.LockTeacherHomepageControls(ctx, sqlc.LockTeacherHomepageControlsParams{
-				SchoolID:  teacher.SchoolID,
-				TeacherID: teacher.ID,
-			})
-			if errors.Is(err, pgx.ErrNoRows) {
-				if b.ExpectedRevision != 0 {
-					return TeacherHomepageControlsState{}, ErrConflict
-				}
-			} else if err != nil {
-				return TeacherHomepageControlsState{}, err
-			} else {
-				if cur.Revision != b.ExpectedRevision {
-					return TeacherHomepageControlsState{}, ErrConflict
-				}
-				curRev = cur.Revision
+			if cur.Revision != b.ExpectedRevision {
+				return TeacherHomepageControlsState{}, ErrConflict
+			}
+			if cur.Revision != 0 {
+
 				curIndep = cur.Independent
 				curPhotoID = cur.OverridePhotoAssetID
 				curPhotoW = cur.OverridePhotoWidth
 				curPhotoH = cur.OverridePhotoHeight
 				before = cur
 			}
-			_ = curRev
 
 			nextIndep := curIndep
 			if b.Independent != nil {
@@ -1474,7 +1469,7 @@ func (a *routes) teacherHomepageRoutes() {
 
 	appcore.Register(a.API, op("POST", adminBase+"/refresh-runs", "triggerAdminTeacherHomepageRefresh"), adminRefresh, func(ctx context.Context, in *struct {
 		TeacherHomepageSchoolInput
-		Key  string `header:"Idempotency-Key" required:"true" minLength:"1" maxLength:"128"`
+		Key  string `header:"Idempotency-Key" required:"true" minLength:"8" maxLength:"128"`
 		Body struct {
 			appcore.ReasonInput
 			Mode   string `json:"mode" enum:"incremental,full" default:"incremental"`

@@ -77,7 +77,8 @@ func (q *Queries) ExpireRevoked(ctx context.Context) (int64, error) {
 
 const expireSessions = `-- name: ExpireSessions :execrows
 DELETE FROM identity.sessions WHERE ctid=ANY(ARRAY(
- SELECT ctid FROM identity.sessions WHERE coalesce(refresh_expires_at,expires_at)<=now()-interval '7 days' ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED))
+ SELECT ctid FROM identity.sessions WHERE coalesce(refresh_expires_at,expires_at)<=now()-interval '7 days'
+ ORDER BY coalesce(refresh_expires_at,expires_at),id LIMIT 1000 FOR UPDATE SKIP LOCKED))
 `
 
 func (q *Queries) ExpireSessions(ctx context.Context) (int64, error) {

@@ -100,6 +100,7 @@ Widget settings(BuildContext c) {
 
 Widget profile(BuildContext c) => ScopedRouteContent<void>(
   'profile',
+  keepFormWhenCovered: true,
   Load(
     c.session.api.myProfile,
     (p, reload) => _ProfileForm(p, reload, key: ObjectKey(p)),
@@ -137,9 +138,17 @@ class _ProfileFormState extends State<_ProfileForm> {
   late Profile p = widget.initial;
   late final draft = _fields(p);
   bool busy = false, preview = false, closing = false, acknowledge = false;
+  int? coolingDays;
   String phrase = '';
   double? progress;
   PreviewCancellation? uploadRequest;
+
+  Future<void> _loadClosure() async {
+    try {
+      final status = await s.api.getClosure();
+      if (mounted && active) setState(() => coolingDays = status.coolingDays);
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -223,20 +232,26 @@ class _ProfileFormState extends State<_ProfileForm> {
     if (body.username != null || body.displayName != null) await s.recheck();
   }
 
+  String? invalidField;
   Future<void> save() async {
     final edit = changes;
     final avatar = edit['avatar_url'] ?? '';
-    if (!usernamePattern.hasMatch(draft['username']!.trim()) ||
-        draft['display_name']!.trim().isEmpty ||
-        draft['display_name']!.trim().runes.length > 80 ||
-        draft['bio']!.runes.length > 500 ||
-        draft['preferred_school']!.trim().runes.length > 100 ||
-        avatar.isNotEmpty &&
-            (!avatar.startsWith('https://') ||
-                avatar.length > 1024 ||
-                checkedWebUri(avatar) == null)) {
-      throw const FormatException();
-    }
+    final invalid = [
+      if (!usernamePattern.hasMatch(draft['username']!.trim())) 'auth.username',
+      if (draft['display_name']!.trim().isEmpty ||
+          draft['display_name']!.trim().runes.length > 80)
+        'profile.name',
+      if (draft['bio']!.runes.length > 500) 'profile.bio',
+      if (draft['preferred_school']!.trim().runes.length > 100)
+        'profile.otherSchool',
+      if (avatar.isNotEmpty &&
+          (!avatar.startsWith('https://') ||
+              avatar.length > 1024 ||
+              checkedWebUri(avatar) == null))
+        'profile.avatar',
+    ];
+    setState(() => invalidField = invalid.firstOrNull);
+    if (invalid.isNotEmpty) return;
     await patch(
       ProfileInputBody(
         expectedRevision: p.profileRevision,
@@ -257,13 +272,16 @@ class _ProfileFormState extends State<_ProfileForm> {
 
   Future<void> upload() async {
     if (!s.capabilities.contains('media')) return;
-    final file = await s.picker.pick(image: true);
-    if (!mounted || file == null || !active) return;
+    final request = uploadRequest = PreviewCancellation();
+    final file = await s.runSystemPicker(
+      () => s.picker.pick(image: true),
+      cancel: request.cancelToken,
+    );
+    if (!mounted || file == null || !active || !request.active) return;
     if (file.size <= 0 || file.size > 5 << 20) {
       context.toast('error.payload_too_large');
       return;
     }
-    final request = uploadRequest = PreviewCancellation();
     setState(() => progress = 0);
     final id = await s.http.upload(
       file,
@@ -309,6 +327,8 @@ class _ProfileFormState extends State<_ProfileForm> {
 
   Widget toggle(String key, bool value, {bool card = false}) => SwitchListTile(
     value: value,
+    inactiveThumbColor: context.dark ? context.tokens.label2 : null,
+    inactiveTrackColor: context.dark ? context.tokens.fill : null,
     onChanged: busy
         ? null
         : (v) => perform(
@@ -350,13 +370,16 @@ class _ProfileFormState extends State<_ProfileForm> {
       canPop: !dirty && !busy,
       onPopInvokedWithResult: (popped, _) async {
         if (popped || busy || !dirty) return;
-        if (await confirm(c, 'common.leaveUnsaved') &&
-            c.mounted &&
-            c.canPop()) {
-          c.pop();
+        if (await confirm(c, 'common.leaveUnsaved') && c.mounted) {
+          c.finishPage();
         }
       },
       child: StackList([
+        if (invalidField != null)
+          Text(
+            '${c.tr(invalidField!)} · ${c.tr('error.invalid')}',
+            style: TextStyle(color: c.tokens.danger),
+          ),
         if (canEdit) ...[
           Row(
             children: [
@@ -462,10 +485,17 @@ class _ProfileFormState extends State<_ProfileForm> {
           Text(c.tr('profile.visibilityHint')),
           for (final field in p.privacySettings.toJson().entries)
             toggle(field.key, field.value as bool),
-          ShSectionHeader(c.tr('privacy.groupCardTitle')),
-          Text(c.tr('privacy.groupCardHint')),
-          for (final field in p.groupCardConsent.toJson().entries)
-            toggle(field.key, field.value as bool, card: true),
+          if (s.capabilities.contains('ee.qq_groups') ||
+              c.extensions.any(
+                (ext) =>
+                    ext.groupCardCapability != null &&
+                    s.capabilities.contains(ext.groupCardCapability),
+              )) ...[
+            ShSectionHeader(c.tr('privacy.groupCardTitle')),
+            Text(c.tr('privacy.groupCardHint')),
+            for (final field in p.groupCardConsent.toJson().entries)
+              toggle(field.key, field.value as bool, card: true),
+          ],
           const Divider(),
         ] else ...[
           ShSectionHeader(c.tr('security.title')),
@@ -483,11 +513,20 @@ class _ProfileFormState extends State<_ProfileForm> {
           ),
         ] else if (!closing)
           TextButton(
-            onPressed: busy ? null : () => setState(() => closing = true),
+            onPressed: busy
+                ? null
+                : () {
+                    setState(() => closing = true);
+                    unawaited(_loadClosure());
+                  },
             child: Text(c.tr('security.closure.request')),
           )
         else ...[
-          Text(c.tr('profile.grace')),
+          Text(
+            coolingDays != null && coolingDays! > 0
+                ? c.tr('security.closure.coolingDays', {'days': coolingDays})
+                : c.tr('profile.grace'),
+          ),
           CheckboxListTile(
             value: acknowledge,
             onChanged: busy
@@ -498,6 +537,10 @@ class _ProfileFormState extends State<_ProfileForm> {
           Input(
             c.tr('security.closure.typeToConfirm', {'phrase': confirmation}),
             (value) => setState(() => phrase = value),
+          ),
+          Text(
+            c.tr('security.closure.typeHint', {'phrase': confirmation}),
+            style: Theme.of(c).textTheme.bodySmall,
           ),
           Run(
             c.tr('security.closure.submit'),
@@ -515,7 +558,21 @@ class _ProfileFormState extends State<_ProfileForm> {
             child: Text(c.tr('common.cancel')),
           ),
         ],
-        Run(c.tr('auth.logout'), busy ? null : s.logout),
+        Run(
+          c.tr('auth.logout'),
+          busy
+              ? null
+              : () async {
+                  if (await confirm(
+                        c,
+                        'auth.logout',
+                        detail: dirty ? c.tr('common.leaveUnsaved') : null,
+                      ) &&
+                      active) {
+                    await s.logout();
+                  }
+                },
+        ),
       ]),
     );
   }

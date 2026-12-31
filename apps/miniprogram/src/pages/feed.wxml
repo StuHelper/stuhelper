@@ -1,12 +1,12 @@
 <page-meta page-style="background-color: var(--bg)"/>
-<import src="../components/note.wxml"/>
 <view style="direction: {{dir}};" class="sh-page root {{theme}} {{dir}}">
   <include src="../components/root-header.wxml"/>
   <view class="stack stream-page" wx:if="{{active}}">
     <include src="../components/status.wxml"/>
-    <block wx:if="{{ready && !error}}">
+    <block wx:if="{{ready || (error && recoverable)}}">
       <view class="pinned"><t-sticky offset-top="{{navbarHeight}}" z-index="{{12}}">
       <view class="chrome column">
+        <t-search wx:if="{{!guest}}" shape="round" maxlength="{{128}}" value="{{form.q}}" data-field="q" data-submit="browse" bind:change="change" bind:submit="submitSearch" placeholder="{{msg['common.search']}}"/>
         <scroll-view wx:if="{{form.section==='posts'}}" class="strip xhs-subtabs" scroll-x show-scrollbar="{{false}}">
           <view class="strip-row channels">
             <view wx:for="{{model.channels}}" wx:key="value" class="xhs-subtab {{form.channel===item.value?'selected':''}}" data-action="filter" data-channel="{{item.value}}" bindtap="act">{{item.label}}<view wx:if="{{form.channel===item.value}}" class="tab-mark"/></view>
@@ -27,11 +27,14 @@
             <view class="sheet-grip"/>
             <view class="between"><text class="title">{{msg['common.filters']}}</text><text class="link" data-action="closeFilters" bindtap="act">{{msg['common.cancel']}}</text></view>
             <text class="chip {{form.channel==='mine'?'selected':''}}" data-action="filter" data-channel="{{form.channel==='mine'?'all':'mine'}}" bindtap="act">{{msg['community.mine']}}</text>
-            <block wx:if="{{form.channel!=='mine'}}">
               <view class="row">
                 <text class="section-label">{{msg['community.zone']}}</text>
                 <text wx:for="{{model.zones}}" wx:key="value" class="chip {{form.zone===item.value?'selected':''}}" data-action="zone" data-value="{{item.value}}" bindtap="act">{{item.label}}</text>
               </view>
+            <view wx:if="{{form.channel==='mine'}}" class="row">
+              <text wx:for="{{model.channels}}" wx:key="value" class="chip {{form.mineChannel===item.value?'selected':''}}" data-action="mineChannel" data-value="{{item.value}}" bindtap="act">{{item.label}}</text>
+            </view>
+            <block wx:else>
               <view class="row" wx:if="{{model.campuses.length>1}}">
                 <text class="section-label">{{msg['catalog.campus']}}</text>
                 <text wx:for="{{model.campuses}}" wx:key="value" class="chip {{form.campus===item.value?'selected':''}}" data-action="campus" data-value="{{item.value}}" bindtap="act">{{item.label}}</text>
@@ -51,7 +54,7 @@
           <text class="tag">{{msg['groups.tabs.members']}} {{item.member_count}}</text><sh-icon class="arrow" name="chevronRight" size="{{15}}"/>
         </view>
       </view>
-      <view class="empty" wx:if="{{!busy && !guest && !missingSchool && (form.section==='posts' || (form.section==='groups' && caps.groups)) && !model.items.length}}">{{msg['common.empty']}}</view>
+      <view class="empty" wx:if="{{!busy && !error && !guest && !missingSchool && (form.section==='posts' || (form.section==='groups' && caps.groups)) && !model.items.length}}">{{msg['common.empty']}}</view>
     </block>
     <include src="../components/feedback.wxml"/>
   </view>

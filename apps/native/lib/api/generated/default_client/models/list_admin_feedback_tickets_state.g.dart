@@ -11,4 +11,5 @@ const _$ListAdminFeedbackTicketsStateEnumMap = {
   ListAdminFeedbackTicketsState.processing: 'processing',
   ListAdminFeedbackTicketsState.resolved: 'resolved',
   ListAdminFeedbackTicketsState.spam: 'spam',
+  ListAdminFeedbackTicketsState.open: 'open',
 };

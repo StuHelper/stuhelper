@@ -38,7 +38,8 @@ TextSpan legalBody(String html) {
         for (final child in node.children)
           span(child, tag == 'ol' && child is XmlElement ? ++index : null),
         if (link != null && node.innerText != link) TextSpan(text: ' ($link)'),
-        if (tag == 'th' || tag == 'td') const TextSpan(text: '  '),
+        if ((tag == 'th' || tag == 'td') && node.nextElementSibling != null)
+          const TextSpan(text: '  │  '),
         if (const {
           'p',
           'br',
@@ -90,6 +91,8 @@ class _LegalReadingState extends State<LegalReading> {
   List<PublicLegalVersionSummary>? versions;
   TextSpan? body;
   DateTime? deadline;
+  final elapsed = Stopwatch()..start();
+  int targetMicros = 0;
   Timer? timer;
   String? error, notice;
   bool history = false, started = false, visible = false;
@@ -192,7 +195,9 @@ class _LegalReadingState extends State<LegalReading> {
   }
 
   int remaining() {
-    final left = deadline!.difference(now);
+    final left = widget.clock == null
+        ? Duration(microseconds: targetMicros - elapsed.elapsedMicroseconds)
+        : deadline!.difference(now);
     return left.isNegative
         ? 0
         : (left.inMicroseconds / Duration.microsecondsPerSecond).ceil();
@@ -209,12 +214,15 @@ class _LegalReadingState extends State<LegalReading> {
     bool checkStatus = false,
     bool retry = false,
   }) async {
+    final clock = ResponseClock();
     final status = checkStatus
         ? await session.api.getLegalReadingStatus(
+            extra: clock.extra,
             slug: widget.slug,
             locale: locale,
           )
         : await session.api.startLegalReading(
+            extra: clock.extra,
             slug: widget.slug,
             body: StartLegalReadingRequest(locale: locale),
           );
@@ -228,8 +236,17 @@ class _LegalReadingState extends State<LegalReading> {
       if (checkStatus) return sync(doc, id);
       throw const FormatException();
     }
-    final nextTry = now.add(const Duration(seconds: 1));
-    deadline = retry && available.isBefore(nextTry) ? nextTry : available;
+    final currentTime = now;
+    final remainingMicros = available
+        .difference(clock.serverTime ?? currentTime)
+        .inMicroseconds
+        .clamp(
+          retry ? Duration.microsecondsPerSecond : 0,
+          (status.minReadSeconds + 1).clamp(1, 86400) *
+              Duration.microsecondsPerSecond,
+        );
+    deadline = currentTime.add(Duration(microseconds: remainingMicros));
+    targetMicros = elapsed.elapsedMicroseconds + remainingMicros;
     seconds = remaining();
     if (seconds > 0) {
       timer = Timer.periodic(const Duration(seconds: 1), (tick) {

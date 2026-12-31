@@ -45,7 +45,7 @@ export function groupForm(v: View, group?: Schema['Group']) {
     tags: group?.tags.join(', ') ?? '',
     limit: String(group?.member_limit ?? 200),
     kind: group?.kind ?? 'study',
-    mode: group?.join_mode ?? 'open',
+    mode: group?.visibility === 'members_only' ? 'invite_only' : (group?.join_mode ?? 'open'),
     visibility: group?.visibility ?? 'school',
     campusId: '',
   })
@@ -54,8 +54,8 @@ export function groupForm(v: View, group?: Schema['Group']) {
 export function groupBody(v: View, count = 0): Schema['CreateGroupBody'] | undefined {
   const f = v.form
   const kind = groupKind(f.kind)
-  const join_mode = modes.find((k) => k === f.mode)
   const visibility = visibilities.find((k) => k === f.visibility)
+  const join_mode = visibility === 'members_only' ? 'invite_only' : modes.find((k) => k === f.mode)
   const name = f.name.trim(),
     description = f.description.trim()
   const member_limit = numberIn(f.limit, Math.max(count, 2), 2000)

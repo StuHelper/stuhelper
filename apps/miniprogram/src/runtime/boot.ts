@@ -1,7 +1,7 @@
 import { isTerminalDenial, wechatErrorCode } from '@stuhelper/client-core'
 import { api, badgeTicket, recheck, refreshBadges } from './http'
 import { onClear, publishSession, schoolStorageKey, session } from './session'
-import { setLocale, setTheme, syncExtensionPrimaryLocale, t } from './i18n'
+import { setLocale, setTheme, syncExtensionPrimaryLocale, t, updateStatusBar } from './i18n'
 import {
   miniProgramExtensions,
   registerMiniProgramExtensions,
@@ -12,6 +12,7 @@ import { restoreIntent } from './routes'
 
 export let ready = Promise.resolve()
 let failed = false
+let observingTheme = false
 export function retryBoot() {
   if (failed) launch()
 }
@@ -110,6 +111,10 @@ function track(task: Promise<void>) {
 }
 export function launch(extensions?: readonly MiniProgramExtension[]) {
   if (extensions) registerMiniProgramExtensions(extensions)
+  if (!observingTheme && typeof wx.onThemeChange === 'function') {
+    observingTheme = true
+    wx.onThemeChange(({ theme }) => updateStatusBar(theme))
+  }
   syncExtensionPrimaryLocale()
   session.foreground = true
   session.refresh = wx.getStorageSync('refresh') || ''
@@ -121,7 +126,10 @@ export function launch(extensions?: readonly MiniProgramExtension[]) {
   // Start the public directory only after that boundary has settled.
   track(
     Promise.all([
-      locale ? setLocale(locale) : null,
+      locale ? setLocale(locale).catch(async () => {
+        // The primary dictionary is bundled and does not need a subpackage.
+        await setLocale('zh-CN')
+      }) : null,
       session.refresh ? restoreSession() : null,
     ]).then(async () => {
       const [caps, schools] = await Promise.all([

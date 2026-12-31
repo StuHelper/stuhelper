@@ -14,7 +14,7 @@ import './community.css'
 const { t } = useI18n()
 const toast = useToast()
 const editing = ref<Post>()
-const { data, error, isPending, refetch, isFetchingNextPage, fetchNextPage } = useScopedPages<
+const { data, error, isPending, refetch, isFetchNextPageError, isFetchingNextPage, fetchNextPage } = useScopedPages<
   Schema['CommunityPageCommunityPost']
 >({
   name: 'my-posts',
@@ -38,6 +38,7 @@ function saved(result: Receipt) {
       :count="rows.length"
       :next="data?.pages.at(-1)?.next_cursor ?? ''"
       :appending="isFetchingNextPage"
+      :append-error="isFetchNextPageError"
       @more="fetchNextPage()"
       @retry="refetch()"
     >

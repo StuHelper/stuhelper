@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import './generate-icons.mjs'
+import { pathToFileURL } from 'node:url'
+
+export const tokenFiles = new Map()
 
 const file = (path) => new URL(path, import.meta.url)
 const { shared, light, dark, admin, $extensions } = JSON.parse(
@@ -35,7 +37,7 @@ const formats = {
           ' ' +
           color(tint),
       )
-      .join(', '),
+      .join(', ') || 'none',
 }
 const tsFormats = {
   ...formats,
@@ -51,17 +53,16 @@ function toRecord(group) {
     Object.entries(group).map(([name, { $type, $value }]) => [name, tsFormats[$type]($value)]),
   )
 }
-if (Object.keys(light).sort().join() !== Object.keys(dark).sort().join()) {
-  throw new Error('Light and dark tokens must have the same keys')
-}
-for (const [key, token] of Object.entries(light)) {
-  if (token.$type !== dark[key].$type || !['color', 'shadow'].includes(token.$type)) {
-    throw new Error('Incompatible theme token: ' + key)
+function validateThemes(light, dark) {
+  if (Object.keys(light).sort().join() !== Object.keys(dark).sort().join())
+    throw new Error('Light and dark tokens must have the same keys')
+  for (const [key, token] of Object.entries(light)) {
+    if (token.$type !== dark[key].$type || !['color', 'shadow'].includes(token.$type))
+      throw new Error('Incompatible theme token: ' + key)
   }
 }
-if (Object.keys(admin.light).sort().join() !== Object.keys(admin.dark).sort().join()) {
-  throw new Error('Admin light and dark tokens must have the same keys')
-}
+validateThemes(light, dark)
+validateThemes(admin.light, admin.dark)
 const css = {
   ...$extensions['org.stuhelper.css'],
   'glass-filter': `saturate(${shared['glass-saturation'].$value * 100}%) blur(${dimension(shared['glass-blur'].$value)})`,
@@ -88,21 +89,25 @@ for (const [filename, wechat] of [
       .join('\n') +
     '\n}\n'
   const system = '@media (prefers-color-scheme: dark) {\n' + block(root, 'dark', dark) + '}\n'
-  writeFileSync(
-    file('src/' + filename),
+  tokenFiles.set(
+    'src/' + filename,
     header +
       common +
       block(wechat ? root : root + ', ' + explicit('light'), 'light', light) +
       system +
       (wechat ? block(explicit('light'), 'light', light) : '') +
-      block(explicit('dark'), 'dark', dark),
+      block(explicit('dark'), 'dark', dark) +
+      (wechat
+        ? '.badge { --c-red: var(--badge-fill); }\n' +
+          '.micro-tag.strong, .micro-tag.gold { --rating-gold: var(--rating-text); }\n'
+        : ''),
   )
 }
 
 const adminFont = formats.fontFamily(shared.font.$value)
 const adminEase = formats.cubicBezier(shared['ease-out'].$value)
-writeFileSync(
-  file('src/admin.gen.css'),
+tokenFiles.set(
+  'src/admin.gen.css',
   header +
     ':root {\n' +
     variables(admin.shared) +
@@ -119,8 +124,8 @@ writeFileSync(
 )
 
 const tsHeader = '// Generated from tokens.json.\n'
-writeFileSync(
-  file('src/tokens.gen.ts'),
+tokenFiles.set(
+  'src/tokens.gen.ts',
   tsHeader +
     `export const sharedTokens = ${JSON.stringify(toRecord(shared), null, 2)} as const\n` +
     `export const lightTokens = ${JSON.stringify(toRecord(light), null, 2)} as const\n` +
@@ -216,7 +221,7 @@ extension ShTokensContext on BuildContext {
 }
 
 `
-writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
+export const dartTheme = tsHeader +
   "import 'package:material_ui/material_ui.dart';\n\n" +
   dartTokens('Shared', shared) + dartTokens('Light', light) + dartTokens('Dark', dark) + extension +
   `ThemeData buildTheme(Brightness brightness) {
@@ -232,24 +237,24 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
     primaryFixedDim: t.buttonFillHover,
     onPrimaryFixed: t.onAccent,
     onPrimaryFixedVariant: t.onAccent,
-    secondary: t.accent,
-    onSecondary: t.onAccent,
+    secondary: t.accentFill,
+    onSecondary: t.onAccentFill,
     secondaryContainer: t.surfaceSunken,
     onSecondaryContainer: t.label,
     secondaryFixed: t.surfaceSunken,
     secondaryFixedDim: t.surfaceTint,
     onSecondaryFixed: t.label,
     onSecondaryFixedVariant: t.label2,
-    tertiary: t.ratingText,
-    onTertiary: t.onAccent,
+    tertiary: t.ratingFill,
+    onTertiary: t.onRating,
     tertiaryContainer: t.ratingSoft,
     onTertiaryContainer: t.ratingText,
     tertiaryFixed: t.ratingSoft,
     tertiaryFixedDim: t.warningSoft,
     onTertiaryFixed: t.ratingText,
     onTertiaryFixedVariant: t.warning,
-    error: t.danger,
-    onError: t.onBadge,
+    error: t.dangerFill,
+    onError: t.onDanger,
     errorContainer: t.dangerSoft,
     onErrorContainer: t.danger,
     surface: t.surface,
@@ -452,4 +457,11 @@ writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), tsHeader +
     ),
   );
 }
-`)
+`
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const packageOnly = process.argv.includes('--package-only')
+  if (!packageOnly) await import('./generate-icons.mjs')
+  for (const [name, content] of tokenFiles) writeFileSync(file(name), content)
+  if (!packageOnly) writeFileSync(file('../../apps/native/lib/theme/tokens.gen.dart'), dartTheme)
+}

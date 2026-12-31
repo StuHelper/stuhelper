@@ -6,13 +6,20 @@ import { useLeaveGuard } from '../../shared/composables/leave'
 import ConfirmDialog from '../../shared/ui/ConfirmDialog.vue'
 import SheetDialog from '../../shared/ui/SheetDialog.vue'
 import { useToast } from '../../shared/ui/toast'
-import { useClosure } from './api'
+import { useClosure, useClosureStatus } from './api'
 
 const { t } = useI18n()
 const format = useFormat()
 const toast = useToast()
 const { principal } = useRuntime()
+const closureStatus = useClosureStatus()
 const active = computed(() => principal.value?.closure_effective_at)
+const coolingDays = computed(() => closureStatus.data.value?.cooling_days)
+const graceDescription = computed(() =>
+  coolingDays.value
+    ? t('security.closure.coolingDays', { days: format.value.number(coolingDays.value) })
+    : t('profile.grace'),
+)
 const requestOpen = ref(false)
 const acknowledged = ref(false)
 const phrase = ref('')
@@ -80,7 +87,7 @@ const errorText = useErrorText()
   <SheetDialog
     :open="requestOpen"
     :title="t('security.closure.request')"
-    :description="t('profile.grace')"
+    :description="graceDescription"
     @close="close"
   >
     <p v-if="closure.error.value" role="alert">{{ errorText(closure.error.value) }}</p>
@@ -93,6 +100,7 @@ const errorText = useErrorText()
         {{ t('security.closure.typeToConfirm', { phrase: confirmPhrase }) }}
       </span>
       <input v-model="phrase" class="input" autocomplete="off" />
+      <span class="field-hint">{{ t('security.closure.typeHint', { phrase: confirmPhrase }) }}</span>
     </label>
     <div class="form-actions">
       <button

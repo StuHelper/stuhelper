@@ -92,16 +92,20 @@ class _PickerState extends State<_EnrollmentPicker> {
             }
           },
         ),
-        Load(
+        ChoicePages<CourseItem>(
           key: ValueKey(query),
-          () => api.listSchoolCourses(
-            school: widget.school,
-            q: query.isEmpty ? null : query,
-            limit: 15,
-          ),
-          (page, _) => StackList([
-            if (page.items.isEmpty) Text(c.tr('browse.noMatchCourses')),
-            for (final course in page.items)
+          (cursor) async {
+            final page = await api.listSchoolCourses(
+              cursor: cursor,
+              school: widget.school,
+              q: query.isEmpty ? null : query,
+              limit: 15,
+            );
+            return (items: page.items, next: page.nextCursor);
+          },
+          (items) => StackList([
+            if (items.isEmpty) Text(c.tr('browse.noMatchCourses')),
+            for (final course in items)
               Tile(
                 course.name,
                 caption: course.courseCode,
@@ -165,6 +169,11 @@ class _PickerState extends State<_EnrollmentPicker> {
                         : [
                             row.classCode,
                             ...row.teachers.map((t) => t.name),
+                            for (final m in row.schedules)
+                              [
+                                meetingTime(c, m),
+                                m.location,
+                              ].where((v) => v.isNotEmpty).join(' · '),
                           ].where((v) => v.isNotEmpty).join(' · '),
                     icon: active ? ShIconName.check : null,
                     onTap: () {

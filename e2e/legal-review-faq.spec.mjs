@@ -80,6 +80,13 @@ test('R1a • immutable Legal CMS, re-consent gate, review-faq 20s reading gate 
     await expect(member).toHaveURL(web + '/legal/terms/versions')
     await expect(member.locator('main')).toContainText('v2026-01')
 
+    // Sign the old publication and leave the authorized tab open.
+    await member.goto(web + '/courses?school=east')
+    await login(member, 'member')
+    await expect(member.locator('.consent-gate')).toContainText('v2026-01')
+    await acceptTermsIfRequired(member)
+    await expect(member.locator('li.line a.name').first()).toBeVisible()
+
     // 2) Admin creates & atomically publishes terms v2026-02 and review-faq v1 (require_reread).
     await page.goto(admin + '/legal')
     await adminLanguage(page, 'en-US')
@@ -109,16 +116,15 @@ test('R1a • immutable Legal CMS, re-consent gate, review-faq 20s reading gate 
       markdown: longFaq,
     })
 
+    await member.reload()
+    await expect(member.locator('.consent-gate')).toContainText('v2026-02')
+    await acceptTermsIfRequired(member)
+    await expect(member).toHaveURL(web + '/courses?school=east')
+
     // Public versions page now lists both v2026-02 (published) and v2026-01 (archived).
     await member.goto(web + '/legal/terms/versions')
     await expect(member.locator('main')).toContainText('v2026-02')
     await expect(member.locator('main')).toContainText('v2026-01')
-
-    // 3) Member signs in and must accept updated terms v2026-02 + privacy v2026-01.
-    await member.goto(web + '/courses')
-    await login(member, 'member')
-    await expect(member.locator('.consent-gate')).toContainText('v2026-02')
-    await acceptTermsIfRequired(member)
 
     // 4) Member attempts to submit a review -> 403 reading_required opens 20s ReadingGateModal.
     await member.goto(web + '/courses?school=east')
@@ -139,6 +145,7 @@ test('R1a • immutable Legal CMS, re-consent gate, review-faq 20s reading gate 
     await editor.locator('textarea').fill('Detailed review submitted after reading review-faq.')
     await chooseOption(member, editor.locator('.app-select-trigger'), '闭卷考试')
 
+    const started = response(member, 'POST', 'legal/reading/review-faq/start')
     const blocked = response(member, 'POST', 'schools/east/reviews')
     await button(editor, '发布').click()
     const blockedRes = await blocked
@@ -155,6 +162,12 @@ test('R1a • immutable Legal CMS, re-consent gate, review-faq 20s reading gate 
       el.scrollTop = el.scrollHeight
       el.dispatchEvent(new Event('scroll'))
     })
+    const reading = await started
+    expect(reading.status()).toBe(200)
+    const timing = await reading.json()
+    expect(timing.min_read_seconds).toBe(20)
+    expect(Date.parse(timing.available_at) - Date.parse(timing.started_at)).toBe(20000)
+    await expect(confirmBtn).toBeDisabled()
     // Wait for the real server-enforced 20s countdown to finish.
     await expect(confirmBtn).toBeEnabled({ timeout: 28000 })
 

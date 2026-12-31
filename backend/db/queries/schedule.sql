@@ -341,6 +341,10 @@ SET campus_id = nullif(sqlc.arg(campus_id)::text, '')::uuid,
     updated_at = now()
 WHERE school_id = sqlc.arg(school_id)::text::uuid AND id = sqlc.arg(id)::text::uuid;
 
+-- name: AdvanceCourseClassRevision :exec
+UPDATE core.course_classes SET revision = revision + 1, updated_at = now()
+WHERE school_id = sqlc.arg(school_id)::text::uuid AND id = sqlc.arg(id)::text::uuid;
+
 -- name: GetCourseClassDetail :one
 SELECT jsonb_build_object(
     'id', cc.id,
@@ -643,6 +647,10 @@ LEFT JOIN core.course_classes cc ON cc.id = e.class_id AND cc.school_id = e.scho
 LEFT JOIN core.timetables tb ON tb.school_id = e.school_id AND tb.term_id = e.term_id
 WHERE e.user_id = sqlc.arg(uid)::text::uuid
   AND e.active
+  AND (e.class_id IS NULL OR EXISTS (
+      SELECT FROM core.term_courses tc WHERE tc.id=cc.term_course_id AND tc.school_id=e.school_id
+        AND tc.status='active' AND tc.course_id=e.course_id AND tc.term_id=e.term_id
+  ))
   AND (sqlc.arg(school)::text = '' OR s.slug = sqlc.arg(school)::text)
   AND (sqlc.arg(term_id)::text = '' OR e.term_id = nullif(sqlc.arg(term_id)::text, '')::uuid)
 ORDER BY tm.starts_on DESC, c.name ASC, e.id ASC;
@@ -711,6 +719,10 @@ WITH moved AS (
     DELETE FROM core.class_assignments
     WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::text::uuid
     RETURNING school_id, class_id, role, created_at
+), changed_classes AS (
+    UPDATE core.course_classes cc
+    SET revision = cc.revision + 1, updated_at = now()
+    FROM moved m WHERE cc.school_id = m.school_id AND cc.id = m.class_id
 )
 INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role, created_at)
 SELECT school_id, class_id, sqlc.arg(target)::text::uuid, role, created_at
@@ -729,3 +741,34 @@ WHERE e.school_id = sqlc.arg(sid)::text::uuid
 
 -- name: DeleteUserEnrollments :exec
 DELETE FROM core.user_enrollments WHERE user_id = sqlc.arg(uid)::text::uuid;
+
+-- name: LockEnrollmentSnapshot :one
+SELECT source_revision FROM core.enrollment_snapshots
+WHERE user_id=sqlc.arg(uid)::text::uuid AND school_id=sqlc.arg(school_id)::text::uuid
+ AND source_id=sqlc.arg(source_id)::text FOR UPDATE;
+
+-- name: AdvanceEnrollmentSnapshot :exec
+INSERT INTO core.enrollment_snapshots(user_id, school_id, source_id, source_revision)
+VALUES (sqlc.arg(uid)::text::uuid,sqlc.arg(school_id)::text::uuid,sqlc.arg(source_id)::text,sqlc.arg(source_revision)::bigint)
+ON CONFLICT (user_id,school_id,source_id) DO UPDATE
+SET source_revision=excluded.source_revision, updated_at=now()
+WHERE core.enrollment_snapshots.source_revision < excluded.source_revision;
+
+-- name: DeleteEnrollmentSnapshots :exec
+DELETE FROM core.enrollment_snapshots WHERE user_id=sqlc.arg(uid)::text::uuid;
+
+-- name: CombineManualEnrollmentTeachers :one
+WITH locked AS MATERIALIZED (
+    SELECT id,user_id,term_id,class_id,course_id,teacher_ids FROM core.user_enrollments
+    WHERE school_id=sqlc.arg(sid)::text::uuid AND course_id IN (sqlc.arg(source)::text::uuid,sqlc.arg(target)::text::uuid) AND active AND source='manual'
+    ORDER BY id FOR UPDATE
+), merged AS MATERIALIZED (
+    SELECT dst.id,ARRAY(SELECT DISTINCT tid FROM unnest(dst.teacher_ids||src.teacher_ids) AS ids(tid) ORDER BY tid) AS ids
+    FROM locked src JOIN locked dst ON src.user_id=dst.user_id AND src.term_id=dst.term_id
+      AND src.class_id IS NOT DISTINCT FROM dst.class_id
+    WHERE src.course_id=sqlc.arg(source)::text::uuid AND dst.course_id=sqlc.arg(target)::text::uuid
+), updated AS (
+    UPDATE core.user_enrollments e SET teacher_ids=m.ids,updated_at=now()
+    FROM merged m WHERE e.id=m.id AND cardinality(m.ids)<=50
+)
+SELECT EXISTS(SELECT FROM merged WHERE cardinality(ids)>50)::boolean;

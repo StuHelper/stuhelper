@@ -23,19 +23,28 @@ const showTray = computed(
   >
     <div class="row tray-items">
       <Scale :size="16" aria-hidden="true" />
-      <span v-for="entry in compare.entries.value" :key="entry.id" class="tag">
+      <span v-for="entry in compare.entries.value" :key="entry.id" class="tag" :title="entry.name">
         <bdi>{{ entry.name }}</bdi>
         <button
           type="button"
           class="tray-x"
-          :aria-label="t('common.remove')"
+          :aria-label="`${t('common.remove')} · ${entry.name}`"
           @click="compare.remove(entry.kind, entry.short_code)"
         >
           <X :size="12" />
         </button>
       </span>
     </div>
-    <RouterLink class="btn btn-primary btn-sm" to="/compare">
+    <RouterLink
+      class="btn btn-primary btn-sm"
+      :to="{
+        path: '/compare',
+        query: {
+          school: compare.entries.value[0]?.school,
+          kind: compare.entries.value[0]?.kind,
+        },
+      }"
+    >
       {{ t('compare.open') }} ({{ compare.entries.value.length }}/{{ compare.max }})
     </RouterLink>
   </aside>
@@ -43,18 +52,17 @@ const showTray = computed(
 
 <style scoped>
 .compare-tray {
-  position: fixed;
-  inset-block-end: calc(var(--tab-height, 0px) + 1rem);
-  inset-inline-end: 1rem;
-  z-index: 40;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 0.75rem;
-  max-inline-size: min(92vw, 36rem);
-  padding: 0.625rem 0.875rem;
-  box-shadow: var(--shadow-lift);
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block-end: 1rem;
+  padding: .5rem .75rem;
+  min-inline-size: 0;
 }
-.tray-items { flex-wrap: wrap; gap: 0.375rem; }
-.tray-x { border: 0; background: none; color: inherit; padding: 0; margin-inline-start: 0.25rem; cursor: pointer; display: inline-flex; }
+.tray-items { flex: 1 1 10rem; min-inline-size: 0; flex-wrap: nowrap; overflow-x: auto; gap: .375rem; }
+.tray-items > * { flex: none; }
+.tray-items .tag { max-inline-size: min(100%, 13rem); }
+.tray-items bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tray-x { border: 0; background: none; color: inherit; padding: 0; cursor: pointer; display: inline-grid; place-items: center; flex: none; inline-size: 36px; block-size: 36px; }
 </style>

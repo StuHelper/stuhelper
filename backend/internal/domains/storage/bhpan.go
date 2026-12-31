@@ -128,7 +128,18 @@ func (b *bhpan) find(ctx context.Context, k string) (bhpanadapter.Entry, error) 
 		return bhpanadapter.Entry{}, err
 	}
 	v, err := b.client.Lookup(ctx, id, k[9:], false)
-	if err != nil && !errors.Is(err, bhpanadapter.ErrNotFound) {
+	var upstream *bhpanadapter.Error
+	if errors.As(err, &upstream) && upstream.Status == http.StatusNotFound {
+		// A missing directory differs from a successful listing that has
+		// no matching file. Refresh the former just once.
+		b.shards.CompareAndDelete(k[6:8], id)
+		id, err = b.shard(ctx, k, false)
+		if err != nil {
+			return bhpanadapter.Entry{}, err
+		}
+		v, err = b.client.Lookup(ctx, id, k[9:], false)
+	}
+	if err != nil && (!errors.Is(err, bhpanadapter.ErrNotFound) || errors.As(err, &upstream)) {
 		b.shards.CompareAndDelete(k[6:8], id)
 	}
 	return v, mapBHpanError("dir/list", err)

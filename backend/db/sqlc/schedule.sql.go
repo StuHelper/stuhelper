@@ -11,6 +11,76 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const advanceCourseClassRevision = `-- name: AdvanceCourseClassRevision :exec
+UPDATE core.course_classes SET revision = revision + 1, updated_at = now()
+WHERE school_id = $1::text::uuid AND id = $2::text::uuid
+`
+
+type AdvanceCourseClassRevisionParams struct {
+	SchoolID string `json:"school_id"`
+	ID       string `json:"id"`
+}
+
+func (q *Queries) AdvanceCourseClassRevision(ctx context.Context, arg AdvanceCourseClassRevisionParams) error {
+	_, err := q.db.Exec(ctx, advanceCourseClassRevision, arg.SchoolID, arg.ID)
+	return err
+}
+
+const advanceEnrollmentSnapshot = `-- name: AdvanceEnrollmentSnapshot :exec
+INSERT INTO core.enrollment_snapshots(user_id, school_id, source_id, source_revision)
+VALUES ($1::text::uuid,$2::text::uuid,$3::text,$4::bigint)
+ON CONFLICT (user_id,school_id,source_id) DO UPDATE
+SET source_revision=excluded.source_revision, updated_at=now()
+WHERE core.enrollment_snapshots.source_revision < excluded.source_revision
+`
+
+type AdvanceEnrollmentSnapshotParams struct {
+	Uid            string `json:"uid"`
+	SchoolID       string `json:"school_id"`
+	SourceID       string `json:"source_id"`
+	SourceRevision int64  `json:"source_revision"`
+}
+
+func (q *Queries) AdvanceEnrollmentSnapshot(ctx context.Context, arg AdvanceEnrollmentSnapshotParams) error {
+	_, err := q.db.Exec(ctx, advanceEnrollmentSnapshot,
+		arg.Uid,
+		arg.SchoolID,
+		arg.SourceID,
+		arg.SourceRevision,
+	)
+	return err
+}
+
+const combineManualEnrollmentTeachers = `-- name: CombineManualEnrollmentTeachers :one
+WITH locked AS MATERIALIZED (
+    SELECT id,user_id,term_id,class_id,course_id,teacher_ids FROM core.user_enrollments
+    WHERE school_id=$1::text::uuid AND course_id IN ($2::text::uuid,$3::text::uuid) AND active AND source='manual'
+    ORDER BY id FOR UPDATE
+), merged AS MATERIALIZED (
+    SELECT dst.id,ARRAY(SELECT DISTINCT tid FROM unnest(dst.teacher_ids||src.teacher_ids) AS ids(tid) ORDER BY tid) AS ids
+    FROM locked src JOIN locked dst ON src.user_id=dst.user_id AND src.term_id=dst.term_id
+      AND src.class_id IS NOT DISTINCT FROM dst.class_id
+    WHERE src.course_id=$2::text::uuid AND dst.course_id=$3::text::uuid
+), updated AS (
+    UPDATE core.user_enrollments e SET teacher_ids=m.ids,updated_at=now()
+    FROM merged m WHERE e.id=m.id AND cardinality(m.ids)<=50
+)
+SELECT EXISTS(SELECT FROM merged WHERE cardinality(ids)>50)::boolean
+`
+
+type CombineManualEnrollmentTeachersParams struct {
+	Sid    string `json:"sid"`
+	Source string `json:"source"`
+	Target string `json:"target"`
+}
+
+func (q *Queries) CombineManualEnrollmentTeachers(ctx context.Context, arg CombineManualEnrollmentTeachersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, combineManualEnrollmentTeachers, arg.Sid, arg.Source, arg.Target)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createCourseClass = `-- name: CreateCourseClass :one
 INSERT INTO core.course_classes(school_id, term_course_id, campus_id, class_code, name, capacity, external_ref, status)
 VALUES (
@@ -201,6 +271,15 @@ func (q *Queries) DeleteClassSchedules(ctx context.Context, arg DeleteClassSched
 	return err
 }
 
+const deleteEnrollmentSnapshots = `-- name: DeleteEnrollmentSnapshots :exec
+DELETE FROM core.enrollment_snapshots WHERE user_id=$1::text::uuid
+`
+
+func (q *Queries) DeleteEnrollmentSnapshots(ctx context.Context, uid string) error {
+	_, err := q.db.Exec(ctx, deleteEnrollmentSnapshots, uid)
+	return err
+}
+
 const deleteManualEnrollment = `-- name: DeleteManualEnrollment :execrows
 DELETE FROM core.user_enrollments
 WHERE id = $1::text::uuid AND user_id = $2::text::uuid AND source = 'manual'
@@ -359,6 +438,10 @@ LEFT JOIN core.course_classes cc ON cc.id = e.class_id AND cc.school_id = e.scho
 LEFT JOIN core.timetables tb ON tb.school_id = e.school_id AND tb.term_id = e.term_id
 WHERE e.user_id = $1::text::uuid
   AND e.active
+  AND (e.class_id IS NULL OR EXISTS (
+      SELECT FROM core.term_courses tc WHERE tc.id=cc.term_course_id AND tc.school_id=e.school_id
+        AND tc.status='active' AND tc.course_id=e.course_id AND tc.term_id=e.term_id
+  ))
   AND ($2::text = '' OR s.slug = $2::text)
   AND ($3::text = '' OR e.term_id = nullif($3::text, '')::uuid)
 ORDER BY tm.starts_on DESC, c.name ASC, e.id ASC
@@ -964,6 +1047,25 @@ func (q *Queries) LockCourseClass(ctx context.Context, arg LockCourseClassParams
 	return i, err
 }
 
+const lockEnrollmentSnapshot = `-- name: LockEnrollmentSnapshot :one
+SELECT source_revision FROM core.enrollment_snapshots
+WHERE user_id=$1::text::uuid AND school_id=$2::text::uuid
+ AND source_id=$3::text FOR UPDATE
+`
+
+type LockEnrollmentSnapshotParams struct {
+	Uid      string `json:"uid"`
+	SchoolID string `json:"school_id"`
+	SourceID string `json:"source_id"`
+}
+
+func (q *Queries) LockEnrollmentSnapshot(ctx context.Context, arg LockEnrollmentSnapshotParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lockEnrollmentSnapshot, arg.Uid, arg.SchoolID, arg.SourceID)
+	var source_revision int64
+	err := row.Scan(&source_revision)
+	return source_revision, err
+}
+
 const lockTermCourse = `-- name: LockTermCourse :one
 SELECT tc.id::text AS id, tc.school_id::text AS school_id, tc.term_id::text AS term_id, tc.course_id::text AS course_id,
        coalesce(tc.department_id::text, '')::text AS department_id,
@@ -1131,6 +1233,10 @@ WITH moved AS (
     DELETE FROM core.class_assignments
     WHERE school_id = $2::text::uuid AND teacher_id = $3::text::uuid
     RETURNING school_id, class_id, role, created_at
+), changed_classes AS (
+    UPDATE core.course_classes cc
+    SET revision = cc.revision + 1, updated_at = now()
+    FROM moved m WHERE cc.school_id = m.school_id AND cc.id = m.class_id
 )
 INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role, created_at)
 SELECT school_id, class_id, $1::text::uuid, role, created_at

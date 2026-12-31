@@ -433,16 +433,24 @@ it('prevents ticket ownership and school-specific grants from enabling the globa
   })
   await page.perform('download', { attachment: other })
   expect(requests).toHaveLength(1)
+  const upload = page.perform('attach')
+  respond(await next('/media/uploads'), { asset_id: other })
+  await upload
   page.context!.fill({ body: 'reply' })
   const send = page.perform('send')
   const request = await next('/messages')
-  expect(body(request)).toEqual({ body: 'reply', media_asset_ids: [] })
+  expect(body(request)).toEqual({ body: 'reply', media_asset_ids: [other] })
   respond(request, { code: 'conflict' }, 409)
   respond(await next('/tickets/' + id, 1), { ...ticket, state: 'resolved' })
   await send
-  expect(state.model).toMatchObject({ canReply: false })
+  expect(state.model).toMatchObject({ canReply: false, unsent: true })
+  expect(page.context?.form.body).toBe('reply')
   await page.perform('send')
-  expect(requests).toHaveLength(3)
+  expect(requests).toHaveLength(4)
+  expect(state.model).toMatchObject({ attachments: [{ id: other, name: 'demo.txt' }] })
+  await page.perform('newTicket')
+  expect(state.model).toMatchObject({ attachments: [{ id: other, name: 'demo.txt' }] })
+  expect(page.context?.form).toMatchObject({ body: 'reply', subject: ticket.subject })
   page.onUnload()
 })
 
@@ -655,5 +663,73 @@ it('refuses a favorites export with an explicit purpose but no no-store header',
   await result
   expect(state.error).toBeTruthy()
   expect(share).not.toHaveBeenCalled()
+  page.onUnload()
+})
+
+it('E07-071 opens triage for task-only quick links without granting direct moderation', async () => {
+  const { page, state, next } = await mount('quick', { target_id: id, school: 'east' },
+    { ...member, is_super_admin: true })
+  respond(await next('/summary'), { kinds: [], modules: ['community'] })
+  respond(await next('/tasks'), { items: [] })
+  await flush()
+  expect(state.model).toMatchObject({ decide: true, direct: false })
+  await page.perform('triage')
+  expect(wx.navigateTo).toHaveBeenCalledWith({ url: expect.stringContaining('/triage?') })
+  page.onUnload()
+})
+
+it('E07-036 keeps the loaded inbox depth after a read receipt', async () => {
+  const { page, next, reads, state } = await mount('notifications')
+  const row = { id, box: 'system', title_key: 'title', updated_at: ticket.updated_at }
+  const first = { items: [row], next_cursor: 'next' }
+  const second = { items: [{ ...row, id: other }] }
+  respond(await next('/preferences'), pref)
+  respond(await next('/unread-count'), summary)
+  respond(await next('/notifications'), first)
+  await flush()
+  const more = page.perform('more')
+  respond(await next('/notifications', 1), second)
+  await more
+  const read = page.perform('read', { id })
+  respond(await next('/read'), {}, 204)
+  respond(await next('/unread-count', 1), summary)
+  await read
+  expect(reads('/notifications')).toHaveLength(2)
+  expect(state.model).toMatchObject({ items: [{ id, read_at: expect.any(String) }, { id: other }] })
+  page.onUnload()
+})
+it('E07-037 reconciles both boxes if the second read-all fails', async () => {
+  const { page, next, state } = await mount('notifications', { box: 'checks' })
+  respond(await next('/preferences'), pref)
+  respond(await next('/unread-count'), summary)
+  respond(await next('/notifications'), { items: [] })
+  respond(await next('/notifications', 1), { items: [] })
+  await flush()
+  const receipt = page.perform('all')
+  respond(await next('/read-all'), {}, 204)
+  respond(await next('/read-all', 1), { code: 'internal' }, 500)
+  respond(await next('/unread-count', 1), { ...summary, by_box: { ...summary.by_box, verification: 1 } })
+  respond(await next('/notifications', 2), { items: [] })
+  respond(await next('/notifications', 3), { items: [{ id, box: 'verification', updated_at: ticket.updated_at }] })
+  await receipt
+  expect(state.error).toBeTruthy()
+  expect(state.model).toMatchObject({ items: [{ id }], byBox: { checks: 1 } })
+  page.onUnload()
+})
+it('E07-038 retries a failed poll even when the new count stays unchanged', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  const { page, next, state } = await mount('notifications')
+  respond(await next('/preferences'), pref)
+  respond(await next('/unread-count'), summary)
+  respond(await next('/notifications'), { items: [] })
+  await flush()
+  const changed = { count: 5, by_box: { ...summary.by_box, system: 1 } }
+  for (const round of [1, 2]) {
+    await vi.advanceTimersByTimeAsync(60000)
+    respond(await next('/unread-count', round), changed)
+    respond(await next('/notifications', round), { items: [] }, round === 1 ? 500 : 200)
+    await flush()
+    expect(state.model).toMatchObject({ refreshFailed: round === 1 })
+  }
   page.onUnload()
 })

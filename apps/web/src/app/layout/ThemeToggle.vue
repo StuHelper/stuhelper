@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Monitor, Moon, Sun } from 'lucide-vue-next'
-import { computed, nextTick } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useTheme, type ThemeChoice } from '@stuhelper/vue-core'
-const { theme, systemTheme, themeChoice, setThemeChoice } = useTheme()
+import { useThemeTransition } from '../transition'
 import AppTooltip from '../../shared/ui/AppTooltip.vue'
+
+const { theme, systemTheme, themeChoice } = useTheme()
 
 defineOptions({ inheritAttrs: false })
 
@@ -22,31 +24,9 @@ const nextLabel = computed(() =>
     : t(nextChoice.value === 'dark' ? 'shell.themeDark' : 'shell.themeLight'),
 )
 
-// The new appearance spreads from the button. Browsers without the View
-// Transitions API, and people who asked for reduced motion, switch directly.
+const changeTheme = useThemeTransition()
 function toggle(event: MouseEvent) {
-  const next = nextChoice.value
-  const willChangeVisual = (next === 'system' ? systemTheme.value : next) !== theme.value
-  const root = document.documentElement
-  if (
-    !willChangeVisual ||
-    !document.startViewTransition ||
-    window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  ) {
-    setThemeChoice(next)
-    return
-  }
-  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  root.style.setProperty('--theme-x', `${box.left + box.width / 2}px`)
-  root.style.setProperty('--theme-y', `${box.top + box.height / 2}px`)
-  root.classList.add('theme-switching')
-  const transition = document.startViewTransition(async () => {
-    setThemeChoice(next)
-    await nextTick()
-  })
-  // A skipped transition still applies the appearance, so its rejection is not a failure.
-  transition.ready.catch(() => undefined)
-  transition.finished.catch(() => undefined).finally(() => root.classList.remove('theme-switching'))
+  changeTheme(nextChoice.value, (event.currentTarget as HTMLElement).getBoundingClientRect())
 }
 </script>
 

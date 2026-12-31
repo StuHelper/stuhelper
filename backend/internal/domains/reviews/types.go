@@ -124,6 +124,8 @@ type ReviewReply struct {
 	ParentID     string `json:"parent_id,omitempty" format:"uuid"`
 }
 type EditReview struct {
+	ClearGrade       bool               `json:"clear_grade,omitempty"`
+	ClearAssessment  bool               `json:"clear_assessment,omitempty"`
 	Title            *string            `json:"title,omitempty" maxLength:"200"`
 	Body             *string            `json:"body,omitempty" minLength:"1" maxLength:"20000"`
 	Signed           *bool              `json:"signed,omitempty"`
@@ -145,6 +147,8 @@ type ReviewAppend struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 type Review struct {
+	CanAppeal             bool              `json:"can_appeal"`
+	CanRepublish          bool              `json:"can_republish"`
 	TargetShortCode       string            `json:"target_short_code"`
 	TargetName            string            `json:"target_name"`
 	TermName              string            `json:"term_name"`
@@ -239,18 +243,19 @@ type ReviewTeacher struct {
 	ShortCode string `json:"short_code"`
 }
 type Composer struct {
-	TermTeacherIDs       map[string][]string `json:"term_teacher_ids"`
-	Eligible             bool                `json:"eligible"`
-	TargetID             string              `json:"target_id" format:"uuid"`
-	Terms                []academic.Term     `json:"terms" nullable:"false"`
-	Teachers             []ReviewTeacher     `json:"teachers" nullable:"false"`
-	DraftIDs             []string            `json:"draft_ids" nullable:"false"`
-	EntryIDs             []string            `json:"entry_ids" nullable:"false"`
-	EnrolledTermID       string              `json:"enrolled_term_id,omitempty" format:"uuid"`
-	EnrolledTeacherIDs   []string            `json:"enrolled_teacher_ids" nullable:"false"`
-	EnrollmentStatus     string              `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
-	EnrollmentVerified   bool                `json:"enrollment_verified"`
-	EnrollmentSyncActive bool                `json:"enrollment_sync_active"`
+	TeacherReplySignature string              `json:"teacher_reply_signature,omitempty"`
+	TermTeacherIDs        map[string][]string `json:"term_teacher_ids"`
+	Eligible              bool                `json:"eligible"`
+	TargetID              string              `json:"target_id" format:"uuid"`
+	Terms                 []academic.Term     `json:"terms" nullable:"false"`
+	Teachers              []ReviewTeacher     `json:"teachers" nullable:"false"`
+	DraftIDs              []string            `json:"draft_ids" nullable:"false"`
+	EntryIDs              []string            `json:"entry_ids" nullable:"false"`
+	EnrolledTermID        string              `json:"enrolled_term_id,omitempty" format:"uuid"`
+	EnrolledTeacherIDs    []string            `json:"enrolled_teacher_ids" nullable:"false"`
+	EnrollmentStatus      string              `json:"enrollment_status,omitempty" enum:"enrolled,not_enrolled,unknown"`
+	EnrollmentVerified    bool                `json:"enrollment_verified"`
+	EnrollmentSyncActive  bool                `json:"enrollment_sync_active"`
 }
 
 func decode[T any](data []byte, err error) (T, error) {
