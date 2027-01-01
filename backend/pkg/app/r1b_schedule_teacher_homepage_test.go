@@ -29,11 +29,15 @@ type mockEnrollmentSyncerExt struct {
 	cap    string
 	result EnrollmentSyncResult
 	err    error
+	onSync func(context.Context)
 }
 
 func (m *mockEnrollmentSyncerExt) Capability() string { return m.cap }
 func (m *mockEnrollmentSyncerExt) Register(*API)      {}
-func (m *mockEnrollmentSyncerExt) SyncUserEnrollments(_ context.Context, _, _, _ string) (EnrollmentSyncResult, error) {
+func (m *mockEnrollmentSyncerExt) SyncUserEnrollments(ctx context.Context, _, _, _ string) (EnrollmentSyncResult, error) {
+	if m.onSync != nil {
+		m.onSync(ctx)
+	}
 	return m.result, m.err
 }
 
@@ -108,13 +112,23 @@ func TestR1bSPIRegistrationAndPolicyCount(t *testing.T) {
 	}
 }
 
+func enableSchedule(root client) {
+	root.t.Helper()
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":true,"expected_revision":0}`, 200)
+}
+
+func adminOffering(t *testing.T, f reviewFixture) catalog.TermOffering {
+	t.Helper()
+	return decode[catalog.AdminOfferingsPage](t, f.root.do("GET", "admin/schools/east/terms/"+f.terms[0].ID+"/offerings?course_id="+f.course.ID, "", 200)).Items[0]
+}
+
 func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	t.Parallel()
 	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root, memberA := client{t: t, api: api}, client{t: t, api: api}
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
-	memberA.login("member")
+	who := memberA.login("member")
 	memberA.do("POST", "auth/consents", defaultConsentsBody, 200)
 	memberB, _ := addLocalUser(t, owner, api, "student_b", "Student B")
 
@@ -155,14 +169,31 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 		t.Fatalf("expected auto-parsed schedule, got %+v", cls)
 	}
 
-	// Member reads course offerings.
-	offs := decode[[]catalog.TermOffering](t, memberA.do("GET", "schools/east/courses/"+course.ShortCode+"/offerings?term_id="+term.ID, "", 200))
-	if len(offs) != 1 || len(offs[0].Classes) != 1 {
-		t.Fatalf("unexpected offerings: %+v", offs)
+	publicPath := "schools/east/courses/" + course.ShortCode + "/offerings?term_id=" + term.ID
+	memberA.do("GET", publicPath, "", 404)
+	if decode[catalog.Structure](t, memberA.do("GET", "schools/east", "", 200)).MyScheduleEnabled {
+		t.Fatal("schedule on by default")
 	}
-
-	// 3. Member A manually enrolls, duplicate rejected with 409.
-	enrBody := fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q}`, term.ID, course.ID, cls.ID)
+	enrBody := fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q}`, term.ID, course.ID)
+	memberA.do("POST", "me/enrollments", enrBody, 404)
+	icsPath := "me/schedule/terms/" + term.ID + "/calendar.ics"
+	ticket, err := api.MintDownloadTicket(who.ID, "/api/v1/"+icsPath, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticketPath := icsPath + "?ticket=" + url.QueryEscape(ticket)
+	for _, path := range []string{"me/enrollments?school=east", "me/schedule?school=east", nextClassDayPath, icsPath, ticketPath} {
+		memberA.do("GET", path, "", 404)
+	}
+	enableSchedule(root)
+	memberA.do("GET", publicPath, "", 404)
+	for _, path := range []string{"me/enrollments", "me/schedule"} {
+		memberA.do("GET", path, "", 422)
+	}
+	if !decode[catalog.Structure](t, memberA.do("GET", "schools/east", "", 200)).MyScheduleEnabled {
+		t.Fatal("schedule override not visible")
+	}
+	memberA.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q}`, term.ID, course.ID, cls.ID), 422)
 	enr := decode[catalog.UserEnrollment](t, memberA.do("POST", "me/enrollments", enrBody, 200))
 	if enr.Source != "manual" || enr.CourseID != course.ID {
 		t.Fatalf("unexpected enrollment: %+v", enr)
@@ -176,12 +207,31 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 	}
 	memberB.do("DELETE", "me/enrollments/"+enr.ID, "", 404)
 
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":false,"expected_revision":1}`, 200)
+	memberA.do("DELETE", "me/enrollments/"+enr.ID, "", 404)
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":true,"expected_revision":2}`, 200)
+	memberA.do("DELETE", "me/enrollments/"+enr.ID, "", 204)
+	syncer := &mockEnrollmentSyncerExt{result: EnrollmentSyncResult{Authorized: true, Complete: true, SourceID: "private-sis", SourceRevision: 1, FetchedAt: time.Now(), Items: []SyncedEnrollmentItem{{ExternalRef: "private-ref", ClassID: cls.ID, TermID: term.ID, CourseID: course.ID}}}}
+	if err := api.RegisterAcademicEnrollmentSyncer(syncer); err != nil {
+		t.Fatal(err)
+	}
+	checkPrivate := func(body string) {
+		t.Helper()
+		for _, value := range []string{"external_ref", "source_id", "private-ref", "private-sis"} {
+			if strings.Contains(body, value) {
+				t.Fatalf("private field %s escaped", value)
+			}
+		}
+	}
+	checkPrivate(memberA.do("GET", "me/enrollments?school=east", "", 200).Body.String())
+	checkPrivate(memberA.do("GET", "me/schedule?school=east", "", 200).Body.String())
 	// 4. Member A gets personal schedule & exports RFC 5545 .ics (with go-ical decode round-trip).
 	sched := decode[catalog.ScheduleResponse](t, memberA.do("GET", "me/schedule?school=east&term_id="+term.ID, "", 200))
 	if len(sched.Items) != 1 || sched.Timetable == nil {
 		t.Fatalf("unexpected schedule: %+v", sched)
 	}
-	icsResp := memberA.do("GET", "me/schedule/terms/"+term.ID+"/calendar.ics", "", 200)
+	memberA.do("GET", icsPath, "", 200)
+	icsResp := memberA.do("GET", ticketPath, "", 200)
 	if !strings.HasPrefix(icsResp.Header().Get("Content-Type"), "text/calendar") || icsResp.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("bad ICS headers: %+v", icsResp.Header())
 	}
@@ -239,29 +289,52 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 		AccessToken string `json:"access_token"`
 	}
 	_ = json.Unmarshal(tok2Rec.Body.Bytes(), &tok2)
+	syncChecked := false
+	syncer.onSync = func(context.Context) {
+		syncChecked = true
+		if acquired := api.Pool().Stat().AcquiredConns(); acquired != 0 {
+			t.Errorf("open/schedule held %d DB pool connections during SyncUserEnrollments", acquired)
+		}
+	}
 	openSchedRec := bearerRequest(t, api, "open/schedule?school=east&term_id="+term.ID, tok2.AccessToken)
+	syncer.onSync = nil
+	if !syncChecked {
+		t.Fatal("expected open/schedule to invoke enrollment syncer")
+	}
 	if openSchedRec.Code != 200 {
 		t.Fatalf("open schedule failed: %d %s", openSchedRec.Code, openSchedRec.Body.String())
 	}
+	checkPrivate(openSchedRec.Body.String())
 	openSched := decode[catalog.ScheduleResponse](t, openSchedRec)
 	if len(openSched.Items) != 1 || openSched.Items[0].Enrollment.CourseID != course.ID {
 		t.Fatalf("unexpected open schedule: %+v", openSched)
 	}
 
-	// 6. Review Composer prefill & manual enrollment status validation.
+	syncer.result.Authorized = false
+	revoked := bearerRequest(t, api, "open/schedule?school=east", tok2.AccessToken)
+	if revoked.Code != 200 {
+		t.Fatal(revoked.Code, revoked.Body)
+	}
+	if page := decode[catalog.ScheduleResponse](t, revoked); len(page.Items) != 0 || page.Timetable != nil {
+		t.Fatal(page)
+	}
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"value":true,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":false,"expected_revision":3}`, 200)
+	if w := bearerRequest(t, api, "open/schedule?school=east", tok2.AccessToken); w.Code != 404 {
+		t.Fatal(w.Code, w.Body)
+	}
+	root.do("PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":true,"expected_revision":4}`, 200)
+	enr = decode[catalog.UserEnrollment](t, memberA.do("POST", "me/enrollments", enrBody, 200))
 	compA := decode[reviews.Composer](t, memberA.do("GET", "schools/east/reviews/composer?target_kind=course&target_id="+course.ID, "", 200))
-	if compA.EnrolledTermID != term.ID || compA.EnrollmentStatus != "enrolled" || compA.EnrollmentVerified || len(compA.EnrolledTeacherIDs) != 1 {
+	if compA.EnrolledTermID != "" || compA.EnrollmentStatus != "unknown" || compA.EnrollmentVerified || len(compA.EnrolledTeacherIDs) != 0 {
 		t.Fatalf("unexpected composer prefill: %+v", compA)
 	}
 	// Member B has no enrollment -> forging enrollment_status="enrolled" rejected with 422!
 	forgedRev := fmt.Sprintf(`{"kind":"course","target_kind":"course","target_id":%q,"term_id":%q,"teacher_ids":[%q],"enrollment_status":"enrolled","body":"Great course","ratings":{"recommendation":5,"quality":5,"difficulty":3,"workload":3,"grading":5}}`, course.ID, term.ID, teacher.ID)
 	memberB.do("POST", "schools/east/reviews", forgedRev, 422)
-	// Member A has manual enrollment -> succeeds with enrollment_status="enrolled", enrollment_verified=false.
-	revA := decode[reviews.Review](t, memberA.do("POST", "schools/east/reviews", forgedRev, 200))
-	if revA.EnrollmentStatus != "enrolled" || revA.EnrollmentVerified {
-		t.Fatalf("unexpected review enrollment snapshot: %+v", revA)
-	}
-
+	memberA.do("POST", "schools/east/reviews", forgedRev, 422)
+	memberA.do("DELETE", "me/enrollments/"+enr.ID, "", 204)
+	syncer.result.Authorized = true
 	// 7. Unresolved schedule returns 409 schedule_incomplete on .ics export.
 	root.do("PUT", "admin/schools/east/classes/"+cls.ID+"/schedules", fmt.Sprintf(`{"expected_revision":%d,"schedules":[{"time_text":"待定时间","location":"待定"}]}`, cls.Revision), 200)
 	incomp := memberA.do("GET", "me/schedule/terms/"+term.ID+"/calendar.ics", "", 409)
@@ -269,8 +342,8 @@ func TestR1bScheduleOfferingsICSOAuthAndReviewEnrollment(t *testing.T) {
 		t.Fatalf("expected schedule_incomplete, got %s", incomp.Body.String())
 	}
 
-	// 8. Member A deletes manual enrollment cleanly.
-	memberA.do("DELETE", "me/enrollments/"+enr.ID, "", 204)
+	// A revoked snapshot cannot be recovered via the enrollment list.
+	syncer.result.Authorized = false
 	enrAfter := decode[[]catalog.UserEnrollment](t, memberA.do("GET", "me/enrollments?school=east", "", 200))
 	if len(enrAfter) != 0 {
 		t.Fatalf("expected empty enrollments after delete, got %+v", enrAfter)
@@ -319,6 +392,9 @@ func TestR1bAcademicEnrollmentSyncerAndImmutableSyncedEnrollments(t *testing.T) 
 		t.Fatalf("expected verified not_enrolled override, got %+v", rev2)
 	}
 
+	root := client{t: t, api: api}
+	root.login("admin")
+	enableSchedule(root)
 	// User CANNOT delete a synced enrollment (403 forbidden).
 	enrs := decode[[]catalog.UserEnrollment](t, member.do("GET", "me/enrollments?school=east", "", 200))
 	if len(enrs) != 1 || enrs[0].Source != "synced" {
@@ -530,6 +606,7 @@ func TestR1bTeacherHomepageGovernancePrivacyModerationAndClosure(t *testing.T) {
 	// 9. Account closure cleans user_enrollments and pending teacher_homepage_request tasks!
 	terms := decode[[]academic.Term](t, member.do("GET", "schools/east/terms", "", 200))
 	courses := decode[catalog.CoursesPage](t, member.do("GET", "schools/east/courses", "", 200))
+	enableSchedule(root)
 	otherUser.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q}`, terms[0].ID, courses.Items[0].ID), 200)
 	pendAsset := uploadHomepagePhoto(t, &otherUser, "east", portraitBytes, "pending-close.png")
 	pendReq := decode[catalog.TeacherHomepageSubmissionReceipt](t, otherUser.do("POST", "schools/east/teachers/"+teacher.ShortCode+"/homepage/requests", fmt.Sprintf(
@@ -582,7 +659,8 @@ func TestR1bCatalogMergeMigratesScheduleAndHomepageTables(t *testing.T) {
 	}
 	off := decode[catalog.TermOffering](t, root.do("POST", "admin/schools/east/terms/"+term.ID+"/offerings", fmt.Sprintf(`{"course_id":%q}`, srcCourse.ID), 200))
 	cls := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+off.ID+"/classes", fmt.Sprintf(`{"class_code":"M1","name":"Merge Class","assignments":[{"teacher_id":%q,"role":"instructor"}]}`, srcTeacher.ID), 200))
-	member.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"class_id":%q,"teacher_ids":[%q]}`, term.ID, srcCourse.ID, cls.ID, srcTeacher.ID), 200)
+	enableSchedule(root)
+	member.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q,"teacher_ids":[%q]}`, term.ID, srcCourse.ID, srcTeacher.ID), 200)
 
 	// Configure homepage controls on srcTeacher.
 	root.do("PUT", "admin/schools/east/teachers/"+srcTeacher.ID+"/homepage-controls", `{"expected_revision":0,"page_visibility":"hidden","rules":[]}`, 200)

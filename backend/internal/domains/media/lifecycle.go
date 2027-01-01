@@ -238,6 +238,9 @@ func (*Extension) PeriodicJobs() ([]*river.PeriodicJob, map[string]river.QueueCo
 	return jobs, map[string]river.QueueConfig{"media": {MaxWorkers: 2}}
 }
 func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
+	if app.MediaGCPaused(ctx, (expire{}).Kind()) {
+		return nil
+	}
 	// Expire asset references independently of the filesystem. A stuck
 	// staging key must not prevent unrelated blobs from becoming collectible.
 	errs := []error{attachment.ExpireStaging(ctx, p), e.Storage.CleanTemps(ctx), app.PurgeBatches(ctx, sqlc.New(p).ExpireMediaUploads)}
@@ -265,6 +268,9 @@ func (e *Extension) expire(ctx context.Context, p *pgxpool.Pool) error {
 	return errors.Join(errs...)
 }
 func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
+	if app.MediaGCPaused(ctx, (gc{}).Kind()) {
+		return nil
+	}
 	for {
 		var id, key string
 		// One autocommitted claim per object. Scan releases the connection before remote I/O.

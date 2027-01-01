@@ -58,7 +58,11 @@ func TestWave1WP04ContentGates(t *testing.T) {
 	gate := &wp04Gate{}
 	m.api.RegisterGuardHook(gate)
 	m.api.RegisterEligibilityHook(gate)
+	gate.deny = "content.enter"
+	m.do("GET", nextClassDayPath, "", 404)
+	enableSchedule(root)
 	for _, tc := range []struct{ path, action string }{
+		{nextClassDayPath, "content.enter"},
 		{reviewList, "read_full"},
 		{review + "?school=west", "read_full"},
 		{review + "/replies?school=west", "read_full"},
@@ -68,7 +72,6 @@ func TestWave1WP04ContentGates(t *testing.T) {
 		{"schools/east/courses", "content.enter"},
 		{"schools/east/teachers", "content.enter"},
 		{course, "content.enter"},
-		{course + "/offerings", "content.enter"},
 		{course + "/teacher-notes", "content.enter"},
 		{"schools/east/teachers/" + teacher.ShortCode, "content.enter"},
 		{home, "content.enter"},
@@ -265,6 +268,7 @@ func TestWave1WP04EnrollmentFence(t *testing.T) {
 	if ok, err := m.api.Queries().IsPostgres18(ctx); err != nil || !ok {
 		t.Fatalf("expected PostgreSQL 18, got %t, %v", ok, err)
 	}
+	enableSchedule(f.root)
 	syncer := wp04Enrollments(t, f)
 	const schedule = "me/schedule?school=east"
 	draft := decode[reviews.ReviewDraft](t, m.do("POST", draftList, fmt.Sprintf(`{"school":"east","kind":"course","target_kind":"course","target_id":%q,"payload":{"term_id":%q,%s}}`, f.course.ID, f.terms[0].ID, sampleContent), 200))
@@ -327,6 +331,7 @@ func TestWave1WP04EnrollmentEvidence(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	m := f.member
+	enableSchedule(f.root)
 	syncer := wp04Enrollments(t, f)
 	composer := func() reviews.Composer {
 		t.Helper()
@@ -342,8 +347,8 @@ func TestWave1WP04EnrollmentEvidence(t *testing.T) {
 	syncer.err = nil
 	syncer.result.Authorized = false
 	page := decode[catalog.ScheduleResponse](t, m.do("GET", "me/schedule?school=east", "", 200))
-	if len(page.Items) != 1 || page.Items[0].Enrollment.Source != "synced" {
-		t.Fatal("retained schedule missing", page)
+	if len(page.Items) != 0 {
+		t.Fatal("revoked schedule visible", page)
 	}
 	if c := composer(); c.EnrollmentVerified || c.EnrollmentSyncActive || c.EnrollmentStatus != "unknown" || c.EnrolledTermID != "" || len(c.EnrolledTeacherIDs) != 0 {
 		t.Fatalf("retained snapshot used as evidence: %+v", c)
@@ -364,11 +369,11 @@ func TestWave1WP04EnrollmentEvidence(t *testing.T) {
 		t.Fatalf("unauthorized review marked verified: %+v", r)
 	}
 	m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","term_id":%q,"course_id":%q}`, f.terms[1].ID, f.course.ID), 200)
-	if c := composer(); c.EnrollmentVerified || c.EnrollmentStatus != "enrolled" || c.EnrolledTermID != f.terms[1].ID {
-		t.Fatalf("manual schedule shadowed by retained snapshot: %+v", c)
+	if c := composer(); c.EnrollmentVerified || c.EnrollmentStatus != "unknown" || c.EnrolledTermID != "" {
+		t.Fatalf("manual schedule elevated composer: %+v", c)
 	}
 	body := strings.Replace(f.body(), f.terms[0].ID, f.terms[1].ID, 1)
-	if r := decode[reviews.Review](t, m.do("POST", reviewList, body, 200)); r.EnrollmentVerified || r.EnrollmentStatus != "enrolled" {
+	if r := decode[reviews.Review](t, m.do("POST", reviewList, body, 200)); r.EnrollmentVerified || r.EnrollmentStatus != "unknown" {
 		t.Fatalf("manual review should remain unverified: %+v", r)
 	}
 }
@@ -465,7 +470,7 @@ func TestWave1WP04AuthorAppeals(t *testing.T) {
 func TestWave1WP04PartialEnrollment(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	offering := decode[[]catalog.TermOffering](t, f.member.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+f.terms[0].ID, "", 200))[0]
+	offering := adminOffering(t, f)
 	teacher := f.course.TeacherIDs[0]
 	class := decode[catalog.CourseClass](t, f.root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", fmt.Sprintf(`{"class_code":"101","name":"Section","assignments":[{"teacher_id":%q,"role":"instructor"}]}`, teacher), 200))
 	syncer := wp04Enrollments(t, f)

@@ -66,6 +66,7 @@ const base = {
   updated_at: '',
 }
 const structure: Schema['Structure'] = {
+  my_schedule_enabled: false,
   ...base,
   slug: 'east',
   code: 'E',

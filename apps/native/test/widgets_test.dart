@@ -699,14 +699,15 @@ void main() {
       await tester.pumpAndSettle();
       // External avatar input must start empty when a hosted avatar_asset_id is active.
       final avatarField = tester.widget<TextFormField>(
-        find.byType(TextFormField).at(2),
+        find.byType(TextFormField).at(1),
       );
       expect(avatarField.initialValue, '');
-      await tester.enterText(find.byType(TextFormField).at(3), 'Updated bio');
+      await tester.enterText(find.byType(TextFormField).at(2), 'Updated bio');
       final saveBtn = find.byType(FilledButton);
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
       expect(patchBody, isNotNull);
+      expect(patchBody!.containsKey('username'), isFalse);
       expect(patchBody!.containsKey('preferred_school'), isFalse);
       expect(patchBody!['bio'], 'Updated bio');
       expect(patchBody!['expected_revision'], 2);

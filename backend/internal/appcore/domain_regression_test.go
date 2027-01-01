@@ -131,6 +131,7 @@ func TestDomainTransactions(t *testing.T) {
 				t.Fatal(w.Code, w.Body)
 			}
 		}
+		root.check(t, "PUT", "admin/policies/catalog.my_schedule_enabled", `{"school":"east","value":true,"expected_revision":0}`, 200)
 		w := member.check(t, "GET", "me/schedule/terms/"+term+"/calendar.ics", "", 200)
 		if !strings.HasPrefix(w.Header().Get("Content-Type"), "text/calendar") || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get(appcore.DeliveryHeader) != "explicit_export" || !strings.Contains(w.Body.String(), "END:VCALENDAR\r\n") || strings.Contains(w.Body.String(), "VEVENT") {
 			t.Fatal(w.Header(), w.Body)

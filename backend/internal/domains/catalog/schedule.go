@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
-	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -75,8 +74,7 @@ type AdminOfferingsPage struct {
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
-// UserEnrollment.Source records how the row was added. Retained synced rows
-// are schedule snapshots and do not attest to a current authorization.
+// UserEnrollment is the member and open-platform allowlist. Provider identifiers stay internal.
 type UserEnrollment struct {
 	ID              string       `json:"id" format:"uuid"`
 	SchoolID        string       `json:"school_id" format:"uuid"`
@@ -93,7 +91,6 @@ type UserEnrollment struct {
 	TeacherIDs      []string     `json:"teacher_ids" nullable:"false"`
 	Teachers        []TeacherRef `json:"teachers" nullable:"false"`
 	Source          string       `json:"source" enum:"manual,synced"`
-	ExternalRef     string       `json:"external_ref"`
 	FetchedAt       *time.Time   `json:"fetched_at,omitempty"`
 	CreatedAt       time.Time    `json:"created_at"`
 	UpdatedAt       time.Time    `json:"updated_at"`
@@ -223,37 +220,8 @@ func decodeTimetableRow(schoolID, termID string, weekOne pgtype.Date, tz string,
 	}, nil
 }
 
-// An unavailable provider leaves the personal schedule readable. Once a result
-// is supplied, propagate transaction failures, including a rejected VerifyInTx.
-func refreshEnrollments(ctx context.Context, a *appcore.API, uid, schoolSlug, termID string) error {
-	if a.AcademicEnrollmentSyncer() == nil {
-		return nil
-	}
-	schoolID, err := a.Queries().GetActiveSchoolIDBySlug(ctx, schoolSlug)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	res, ok, syncErr := a.FetchAcademicEnrollments(ctx, uid, schoolID, termID)
-	if !ok || syncErr != nil || !res.Authorized {
-		return nil
-	}
-	return pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserAllowClosing); err != nil {
-			return err
-		}
-		if _, err := sqlc.New(tx).LockSchoolShare(ctx, schoolSlug); err != nil {
-			return err
-		}
-		_, err := appcore.SyncUserEnrollments(ctx, tx, uid, schoolID, res)
-		return err
-	})
-}
-
-func loadScheduleForUser(ctx context.Context, q *sqlc.Queries, uid, school, termID string) (ScheduleResponse, error) {
-	rows, err := q.GetMyScheduleItems(ctx, sqlc.GetMyScheduleItemsParams{
+func loadScheduleForUser(ctx context.Context, q *sqlc.Queries, uid, school, termID string, ids []string) (ScheduleResponse, error) {
+	rows, err := q.GetMyScheduleItems(ctx, sqlc.GetMyScheduleItemsParams{Ids: ids,
 		Uid:    uid,
 		School: school,
 		TermID: termID,
@@ -269,9 +237,9 @@ func loadScheduleForUser(ctx context.Context, q *sqlc.Queries, uid, school, term
 		items = []ScheduleItem{}
 	}
 	var tb *Timetable
-	if termID != "" {
+	if termID != "" && len(items) > 0 {
 		trow, terr := q.GetTermTimetableByTermID(ctx, termID)
-		if terr == nil && trow.Revision > 0 && (school == "" || school == trow.School) {
+		if terr == nil && trow.Revision > 0 && school == trow.School {
 			decoded, derr := decodeTimetableRow(trow.SchoolID, trow.TermID, trow.WeekOneStart, trow.Timezone, trow.Periods, trow.Revision, nil)
 			if derr == nil {
 				tb = &decoded

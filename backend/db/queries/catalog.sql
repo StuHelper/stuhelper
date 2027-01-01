@@ -621,17 +621,22 @@ SELECT id FROM core.schools WHERE id IN (
     SELECT school_id FROM core.teachers WHERE id=ANY(sqlc.arg(ids)::text[]::uuid[])
 ) ORDER BY id FOR SHARE;
 
--- name: NextClassEnrollmentIDs :many
+-- name: CurrentEnrollmentIDs :many
 -- A retained snapshot is not proof that the current provider still permits display.
 SELECT e.id::text FROM core.user_enrollments e
 JOIN core.terms t ON t.id=e.term_id AND t.status='active'
 LEFT JOIN core.timetables tb ON tb.term_id=t.id AND tb.school_id=e.school_id
 WHERE e.school_id=sqlc.arg(sid)::text::uuid AND e.user_id=sqlc.arg(uid)::text::uuid AND e.active
- AND t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date
- AND (e.source='manual' OR (e.source_id=sqlc.arg(provider)::text AND e.source_revision=sqlc.arg(revision)::bigint
+ AND (NOT sqlc.arg(upcoming)::bool OR t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date)
+ AND ((e.source='manual' AND e.class_id IS NULL) OR (e.source='synced' AND e.source_id=sqlc.arg(provider)::text AND e.source_revision=sqlc.arg(revision)::bigint
       AND e.external_ref=ANY(sqlc.arg(refs)::text[])))
  AND (e.class_id IS NULL OR EXISTS (
      SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
      WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
        AND tc.course_id=e.course_id AND tc.term_id=e.term_id
  ));
+
+-- name: CatalogPolicyValues :many
+SELECT scope_school, value FROM platform.policies
+WHERE key = @key AND (@school::text='' OR scope_school IN ('', @school::text))
+ORDER BY scope_school;

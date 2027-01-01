@@ -15,6 +15,7 @@ const sampleTime = '2026-06-12T00:00:00Z';
 const sampleId = '01944000-0000-7000-8000-000000000001';
 
 Map<String, Object?> testSchool(String slug) => {
+  'my_schedule_enabled': true,
   'id': slug,
   'slug': slug,
   'name': '${slug.toUpperCase()} University',

@@ -207,8 +207,10 @@ void main() {
       await f.mount(t);
       unawaited(f.router(t).push<void>('/profile'));
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextFormField).at(1), 'Draft Name');
-      await t.enterText(find.byType(TextFormField).at(3), 'Draft bio');
+      expect(find.text('@synthetic'), findsOneWidget);
+      expect(find.text(tr('auth.username')), findsNothing);
+      await t.enterText(find.byType(TextFormField).first, 'Draft Name');
+      await t.enterText(find.byType(TextFormField).at(2), 'Draft bio');
       await Scrollable.ensureVisible(
         t.element(find.text('@synthetic')),
         alignment: .5,
@@ -237,7 +239,7 @@ void main() {
         ..picker = picker
         ..capabilities.add('media');
       await f.visit(t, '/profile');
-      await t.enterText(find.byType(TextFormField).at(3), 'Keep my bio');
+      await t.enterText(find.byType(TextFormField).at(2), 'Keep my bio');
       final avatar = find.text(tr('profile.uploadAvatar'));
       await Scrollable.ensureVisible(t.element(avatar), alignment: .5);
       await t.pumpAndSettle();
@@ -528,7 +530,7 @@ void main() {
       expect(find.text('Queued name'), findsOneWidget);
       expect(find.text(tr('profile.uploadAvatar')), findsOneWidget);
       expect(find.text('Français'), findsOneWidget);
-      await t.enterText(find.byType(TextFormField).at(3), 'My draft');
+      await t.enterText(find.byType(TextFormField).at(2), 'My draft');
       await t.pumpAndSettle();
       await _tap(t, tr('profile.show_bio'));
       await _tap(t, tr('profile.clearAvatar'));

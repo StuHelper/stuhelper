@@ -130,7 +130,6 @@ export function useProfileEditor() {
   type ProfileData = components['schemas']['Profile']
   type Patch = components['schemas']['ProfileInputBody']
   const fields = [
-    'username',
     'display_name',
     'avatar_url',
     'bio',
@@ -157,7 +156,6 @@ export function useProfileEditor() {
     'nickname',
   ] as const
   const draft = reactive<Record<(typeof fields)[number], string>>({
-    username: '',
     display_name: '',
     avatar_url: '',
     bio: '',
@@ -205,7 +203,6 @@ export function useProfileEditor() {
         .map((k) => [k, draft[k]]),
     ),
   )
-  const usernameTaken = ref(false)
   async function patch(http: HttpClient, body: Patch) {
     const epoch = sessionEpoch.value
     const key = queryKey.value
@@ -214,11 +211,7 @@ export function useProfileEditor() {
       updated = (await http.api().PATCH('/api/v1/profile/me', { body })).data!
     } catch (err) {
       if (err instanceof HttpError && err.status === 409 && epoch === sessionEpoch.value) {
-        const latest = await refetch()
-        // Both duplicate names and stale revisions return the same conflict code.
-        if (body.username && epoch === sessionEpoch.value) {
-          usernameTaken.value = !latest.isError && latest.data?.profile_revision === body.expected_revision
-        }
+        await refetch()
       }
       throw err
     }
@@ -226,7 +219,7 @@ export function useProfileEditor() {
     void client.cancelQueries({ queryKey: key })
     client.setQueryData(key, updated)
     client.removeQueries({ queryKey: ['public-profile'] })
-    if (body.username || body.display_name) await refreshSession()
+    if (body.display_name) await refreshSession()
   }
   const save = useScopedMutation<Patch>(patch)
   function patchSetting(http: HttpClient, body: Omit<Patch, 'expected_revision'>) {
@@ -245,7 +238,6 @@ export function useProfileEditor() {
   )
   function submitProfile() {
     if (!activeProfile.value || busy.value || !Object.keys(changes.value).length) return
-    usernameTaken.value = false
     save.mutate({ ...changes.value, expected_revision: activeProfile.value.profile_revision })
   }
   const busy = computed(
@@ -263,7 +255,6 @@ export function useProfileEditor() {
     busy,
     dirty,
     submitProfile,
-    usernameTaken,
     save,
     privacySave,
     groupCardSave,

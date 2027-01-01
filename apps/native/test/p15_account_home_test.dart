@@ -669,7 +669,9 @@ void main() {
           }
           if (path.endsWith('/catalog/teachers/2234567890')) {
             return response({
-              'school': testSchool('west')..remove('campuses'),
+              'school': testSchool('west')
+                ..remove('campuses')
+                ..remove('my_schedule_enabled'),
               'courses': <Object>[],
               'teacher': {
                 'id': sampleId,

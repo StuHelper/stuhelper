@@ -191,3 +191,51 @@ func TestStoragePlacementLeaseAndRecovery(t *testing.T) {
 		t.Fatal("repair after GC", err)
 	}
 }
+
+func TestDrainSkipsDeletingBlobWhenMediaGCPaused(t *testing.T) {
+	ctx := t.Context()
+	e := NewAt(t.TempDir())
+	f := testdb.Open(t, app.New(nil, e), app.Config{}, nil)
+	q := sqlc.New(f.Runtime)
+
+	var blob, key string
+	if err := f.Owner.QueryRow(ctx, `WITH b AS (SELECT uuidv7() AS id)
+ INSERT INTO core.media_blobs(id,storage_driver,object_key,sha256,size_bytes,protection_class,stored_size_bytes,mime_type,state)
+ SELECT id,'local','blobs/bb/'||id::text,repeat('b',64),1,'restricted',65,'text/plain','ready' FROM b
+ RETURNING id::text,object_key`).Scan(&blob, &key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.InsertManagedStorageReplica(ctx, sqlc.InsertManagedStorageReplicaParams{
+		NodeID: "old", DriverKind: "local", RemoteKey: key, BlobID: blob,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.MarkNodeReplicasDraining(ctx, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Owner.Exec(ctx, "UPDATE core.media_blobs SET state='deleting' WHERE id=$1", blob); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := q.ListDrainingReplicas(ctx, sqlc.ListDrainingReplicasParams{NodeID: "old", BatchLimit: 1})
+	if err != nil || len(rows) != 1 {
+		t.Fatal(rows, err)
+	}
+
+	source := &drainSource{}
+	for _, envVal := range []string{"true", "invalid-fail-closed"} {
+		t.Run("paused="+envVal, func(t *testing.T) {
+			t.Setenv("STUHELPER_MEDIA_GC_PAUSED", envVal)
+			if err := e.drainReplica(ctx, f.Runtime, source, q, rows[0]); err != nil {
+				t.Fatal(err)
+			}
+			if source.removed {
+				t.Fatalf("drainReplica deleted replica while STUHELPER_MEDIA_GC_PAUSED=%q", envVal)
+			}
+		})
+	}
+
+	t.Setenv("STUHELPER_MEDIA_GC_PAUSED", "")
+	if err := e.drainReplica(ctx, f.Runtime, source, q, rows[0]); err != nil || !source.removed {
+		t.Fatalf("expected unpaused drainReplica to remove deleting-blob replica, removed=%v err=%v", source.removed, err)
+	}
+}

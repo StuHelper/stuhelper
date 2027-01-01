@@ -31,7 +31,7 @@ import (
 func TestClosureBatchIsolation(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	f.member.do("PATCH", "profile/me", `{"expected_revision":1,"username":"deleted_name"}`, 400)
+	f.member.do("PATCH", "profile/me", `{"expected_revision":1,"username":"deleted_name"}`, 422)
 	f.exec(`INSERT INTO identity.users(id,username,display_name,status,closure_effective_at)
  SELECT ('01999999-9999-7000-8000-00000000000'||i)::uuid,'candidate'||i,'Example','closing',now()
  FROM generate_series(1,3) i;

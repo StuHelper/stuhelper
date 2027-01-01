@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { useRoute } from 'vue-router'
 import { ChevronRight } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
-import { useMeLinks, meGroups } from './links'
+import { useMeLinks, meGroups, useMeDestination } from './links'
 import { useProfile } from './api'
 import ProfileAvatar from './ProfileAvatar.vue'
 import MeLayout from './MeLayout.vue'
@@ -11,7 +10,7 @@ import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import { errorCode, useCapabilities, useFormat, useRuntime, useScopedQuery } from '@stuhelper/vue-core'
 
 const { t } = useI18n()
-const route = useRoute()
+const destination = useMeDestination()
 const { data: profile, error, refetch } = useProfile()
 const { has } = useCapabilities()
 const { extensions } = useRuntime()
@@ -94,14 +93,14 @@ const visibleStats = computed(() =>
               <bdi dir="ltr">@{{ profile.username }}</bdi>
             </RouterLink>
           </div>
-          <RouterLink class="btn btn-sm" to="/me/profile">{{ t('me.profile.edit') }}</RouterLink>
+          <RouterLink class="btn btn-sm" :to="destination('/me/profile')">{{ t('me.profile.edit') }}</RouterLink>
         </div>
       </section>
       <nav v-if="shortcuts.length" class="me-shortcuts" :aria-label="t('browse.shortcuts')">
         <RouterLink
           v-for="link in shortcuts"
           :key="link.to"
-          :to="{ path: link.to, query: { school: route.query.school } }"
+          :to="destination(link.to)"
           :style="{ '--tile': link.tile }"
         >
           <span class="icon-tile"><component :is="link.icon" aria-hidden="true" /></span>
@@ -112,7 +111,7 @@ const visibleStats = computed(() =>
         <RouterLink
           v-for="stat in visibleStats"
           :key="stat.to"
-          :to="stat.to"
+          :to="destination(stat.to)"
           class="card overview-stat"
         >
           <span class="muted small">{{ t(stat.label) }}</span>
@@ -136,7 +135,7 @@ const visibleStats = computed(() =>
         </h2>
         <ul class="group">
           <li v-for="link in group.links" :key="link.to">
-            <RouterLink class="group-row has-icon" :to="route.query.school && ['/me/schedule', '/me/resources'].includes(link.to) ? { path: link.to, query: { school: route.query.school } } : link.to">
+            <RouterLink class="group-row has-icon" :to="destination(link.to)">
               <span class="icon-tile" :style="{ '--tile': link.tile }">
                 <component :is="link.icon" aria-hidden="true" />
               </span>

@@ -33,7 +33,7 @@ test('Web • all languages, RTL layout, strong validators and real 304', async 
   await expect(page.locator('.lp-tile')).toHaveCount(4)
   await expect(page.locator('.lp-tile').first()).toBeVisible()
   await expect(page.locator('.lp-name')).toBeVisible()
-  await expect(page.locator('[aria-labelledby="portal-campus"] .lp-point')).toHaveCount(4)
+  await expect(page.locator('[aria-labelledby="portal-campus"] .lp-point')).toHaveCount(3)
   await expect(page.locator('.nav-tools .bar-setting')).toHaveCount(2)
   await expect(page.locator('.nav-tools .bar-setting:visible')).toHaveCount(0)
   await expect(page.locator('.footer-settings')).toBeVisible()
@@ -174,7 +174,8 @@ touchTest('Web • OIDC code flow, consent, private and public profile, closure'
     username: 'alice_stu',
     consent_required: false,
   })
-  await expect(field(page, 'username')).toHaveValue('alice_stu')
+  await expect(field(page, 'username')).toHaveCount(0)
+  await expect(page.locator('a[href="/@alice_stu"]')).toBeVisible()
   expect(profileRequests).toEqual(['GET'])
   await page.locator('.nav-links a[href="/campus"]').click()
   await expect(page.locator('.hello')).toContainText('Alice Student')
@@ -183,15 +184,16 @@ touchTest('Web • OIDC code flow, consent, private and public profile, closure'
   await page.locator('.menu a[href="/me"]').click()
   await expect(page).toHaveURL(web + '/me')
   await page.locator('.profile-head a[href="/me/profile"]').click()
-  await expect(field(page, 'username')).toHaveValue('alice_stu')
+  await expect(field(page, 'username')).toHaveCount(0)
+  await expect(page.locator('a[href="/@alice_stu"]')).toBeVisible()
   const initial = await (await page.request.get(web + '/api/v1/profile/me')).json()
   expect(initial.profile_revision).toEqual(expect.any(Number))
   const remote = await writeFixture(page, web, 'patch', 'profile/me', {
     expected_revision: initial.profile_revision, bio: 'Changed on another device',
   })
   expect(remote.profile_revision).toBeGreaterThan(initial.profile_revision)
-  // The first name is available. Only the stale revision can cause this conflict.
-  await field(page, 'username').fill('alice_other')
+  // Stale nickname edits must survive the profile refresh.
+  await field(page, 'display_name').fill('Alice draft')
   const stale = response(page, 'PATCH', 'profile/me')
   const reload = response(page, 'GET', 'profile/me')
   await button(page, 'Save').click()
@@ -200,14 +202,10 @@ touchTest('Web • OIDC code flow, consent, private and public profile, closure'
   expect(await (await reload).json()).toMatchObject({ profile_revision: remote.profile_revision })
   await expect(page.getByRole('alert')).toContainText('Data changed')
   await expect(field(page, 'bio')).toHaveValue(remote.bio)
-  await expect(field(page, 'username')).toHaveValue('alice_other')
-  await field(page, 'username').fill('member')
-  const conflict = response(page, 'PATCH', 'profile/me')
-  await button(page, 'Save').click()
-  const duplicate = await conflict
-  expect(duplicate.status()).toBe(409)
-  await expect(page.getByRole('alert')).toContainText('taken')
-  await field(page, 'username').fill('alice_stu')
+  await expect(field(page, 'display_name')).toHaveValue('Alice draft')
+  await writeFixture(page, web, 'patch', 'profile/me', {
+    expected_revision: remote.profile_revision, username: 'alice_other',
+  }, 422)
   await field(page, 'display_name').fill('Alice A.')
   await field(page, 'bio').fill('Field notes')
   await field(page, 'avatar_url').fill('https://example.org/new.png')
@@ -336,15 +334,8 @@ touchTest('Web • OIDC code flow, consent, private and public profile, closure'
   await noOverflow(page)
   await changeLanguage(page, 'en-US')
   await field(page, 'bio').fill('Field notes')
-  // Verify rename cooldown (429) on the synthetic OIDC user without touching seeded admin.
-  await field(page, 'username').fill('alice_next')
-  await button(page, 'Save').click()
-  await expect(page.getByText(/Last username change/)).toBeVisible()
-  await field(page, 'username').fill('alice_third')
-  const limited = response(page, 'PATCH', 'profile/me')
-  await button(page, 'Save').click()
-  expect((await limited).status()).toBe(429)
-  await expect(page.getByRole('alert')).toContainText('You can’t change your username yet')
+  await expect(field(page, 'username')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '@alice_stu' })).toBeVisible()
 })
 
 test('Web • stale profile edits cannot cross accounts in a shared context', async ({ page, context }) => {
@@ -354,7 +345,8 @@ test('Web • stale profile edits cannot cross accounts in a shared context', as
   await login(page, 'member')
   await acceptTermsIfRequired(page)
   await page.goto(web + '/me/profile')
-  await expect(field(page, 'username')).toHaveValue('member')
+  await expect(field(page, 'username')).toHaveCount(0)
+  await expect(page.locator('a[href="/@member"]')).toBeVisible()
   await field(page, 'display_name').fill('Unsaved first account')
   await field(page, 'bio').fill('Private first account draft')
   const writes = []
@@ -375,7 +367,8 @@ test('Web • stale profile edits cannot cross accounts in a shared context', as
   const reconciled = response(page, 'GET', 'auth/session')
   await page.locator('.form-actions.save button[type=submit]').evaluate((button) => button.click())
   expect((await (await reconciled).json()).username).toBe('admin')
-  await expect(field(page, 'username')).toHaveValue('admin')
+  await expect(field(page, 'username')).toHaveCount(0)
+  await expect(page.locator('a[href="/@admin"]')).toBeVisible()
   await expect(field(page, 'display_name')).toHaveValue(before.display_name)
   await expect(field(page, 'bio')).toHaveValue(before.bio)
   expect(writes).toEqual([])
@@ -416,7 +409,8 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
     'href',
     '/moderation/content',
   )
-  await expect(page.getByTestId('profile.username_change_cooldown_days')).toBeVisible()
+  await expect(page.getByTestId('profile.username_change_cooldown_days')).toHaveCount(0)
+  await expect(page.getByTestId('catalog.my_schedule_enabled')).toBeVisible()
   await expect(page.locator('.ant-layout-sider')).toBeVisible()
   await expect(page.locator('.ant-layout-header')).toBeVisible()
   await button(page, 'Toggle sidebar').click()
@@ -433,9 +427,7 @@ test('Admin • scoped roles, four dimensions, policy reasons and immediate revo
   await adminLanguage(page, 'en-US')
   await page.getByTestId('theme').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  const cooldown = page.getByTestId('profile.username_change_cooldown_days')
-  await expect(cooldown.getByRole('spinbutton')).toHaveAttribute('aria-valuemin', '0')
-  await expect(cooldown.getByRole('spinbutton')).toHaveAttribute('aria-valuemax', '365')
+  await expect(page.getByTestId('catalog.my_schedule_enabled')).toContainText('Personal schedule')
   await nav.getByText('Roles').click()
   await expect(page.getByTestId('super_admin').getByRole('button')).toHaveCount(0)
   await expect(page.getByTestId('super_admin')).toBeVisible()

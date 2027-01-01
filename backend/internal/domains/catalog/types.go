@@ -41,7 +41,8 @@ type Taxonomy struct {
 
 type SchoolSummary struct {
 	School
-	Campuses []Campus `json:"campuses" nullable:"false"`
+	MyScheduleEnabled bool     `json:"my_schedule_enabled"`
+	Campuses          []Campus `json:"campuses" nullable:"false"`
 }
 
 type Structure struct {

@@ -268,8 +268,9 @@ it('F07-004 hides global saved status while unsaved profile changes remain', asy
       privacy_settings: { show_bio: req.method === 'GET' }, preferred_school: 'east',
     })
   })
-  await vi.waitFor(() => expect(host.querySelector('input[name=username]')).toBeTruthy())
-  input(host.querySelector('input[name=username]')!, 'changed')
+  await vi.waitFor(() => expect(host.querySelector('input[name=display_name]')).toBeTruthy())
+  expect(host.querySelector('input[name=username]')).toBeNull()
+  input(host.querySelector('input[name=display_name]')!, 'changed')
   host.querySelector<HTMLInputElement>('[data-testid=show_bio]')!.click()
   await vi.waitFor(() => expect(runtime.client.isMutating()).toBe(0))
   await nextTick()

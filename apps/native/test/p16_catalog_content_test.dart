@@ -59,7 +59,6 @@ const _enrollment = {
   'term_name': 'Spring',
   'teachers': <Object>[],
   'teacher_ids': <Object>[],
-  'external_ref': '',
   'source': 'manual',
   'created_at': sampleTime,
   'updated_at': sampleTime,
@@ -143,9 +142,8 @@ class _Content extends MobileFixture {
 
   int sampleCount = 3;
   String draftKind = 'course', target = 'West subject';
-  bool enrolled = false, revokeOnSave = false;
-  bool extraTerm = false, hasClass = false;
-  String? enrolledClass;
+  bool revokeOnSave = false;
+  bool extraTerm = false;
   String? failed;
   int errorStatus = 500;
   Map<String, Object> get draft => {
@@ -211,7 +209,9 @@ class _Content extends MobileFixture {
     if (path.contains('/catalog/')) {
       final teachers = path.contains('/teachers/');
       return ok({
-        'school': testSchool('west')..remove('campuses'),
+        'school': testSchool('west')
+          ..remove('campuses')
+          ..remove('my_schedule_enabled'),
         'campus': {'name': 'West campus', 'slug': 'main', 'id': 'main'},
         if (teachers) ...{
           'courses': <Object>[],
@@ -249,66 +249,6 @@ class _Content extends MobileFixture {
     }
     if (path.endsWith('/teacher-notes')) {
       return ok({'can_edit': false, 'items': <Object>[]});
-    }
-    if (path.endsWith('/offerings')) {
-      return ok([
-        {
-          'id': 'offering',
-          'course_id': 'course-0',
-          'school_id': 'west',
-          'status': 'active',
-          'revision': 1,
-          'external_ref': '',
-          'term_id': 'term',
-          'term_code': '26',
-          'term_name': 'Spring',
-          'term_starts_on': '2026-01-01',
-          'term_ends_on': '2026-06-30',
-          'classes': [
-            if (hasClass)
-              {
-                'id': 'class-A',
-                'class_code': 'A',
-                'name': 'Section A',
-                'revision': 1,
-                'status': 'active',
-                'external_ref': '',
-                'term_course_id': 'offering',
-                'schedules': <Object>[],
-                'teachers': [
-                  {
-                    'name': 'Lin',
-                    'role': 'instructor',
-                    'short_code': '2234567890',
-                    'id': 'teacher',
-                  },
-                ],
-              },
-          ],
-        },
-      ]);
-    }
-    if (path.endsWith('/enrollments/entry') && o.method == 'DELETE') {
-      calls.add(o);
-      enrolled = false;
-      return response(null, status: 204);
-    }
-    if (path.endsWith('/enrollments')) {
-      if (o.method == 'POST') {
-        enrolled = true;
-        enrolledClass = o.data['class_id'] as String?;
-        return ok({
-          ..._enrollment,
-          if (enrolledClass != null) 'class_id': enrolledClass,
-        });
-      }
-      return ok([
-        if (enrolled)
-          {
-            ..._enrollment,
-            if (enrolledClass != null) 'class_id': enrolledClass,
-          },
-      ]);
     }
     if (path.endsWith('/recent-courses')) {
       return ok([
@@ -898,7 +838,7 @@ void main() {
   );
 
   testWidgets(
-    'one offering card, authoritative school, one refresh on enrollment',
+    'course details expose no teaching classes or enrollment actions',
     (t) async {
       final f = _Content();
       await f.open(t, _subject);
@@ -917,31 +857,9 @@ void main() {
         );
       }
       expect(_underProtection(find.byType(SliverAppBar)), findsNothing);
-      await _tap(t, find.text(_text(t, 'schedule.addCourse')));
-      expect(find.byType(BottomSheet), findsNothing);
-      expect(find.text('Spring').hitTestable(), findsOneWidget);
-      expect(f.requests('/offerings'), hasLength(1));
-      expect(f.requests('/enrollments'), hasLength(1));
-      await _tap(
-        t,
-        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
-      );
-      expect(f.requests('/offerings'), hasLength(2));
-      expect(
-        f.requests('/enrollments').where((o) => o.method == 'GET'),
-        hasLength(2),
-      );
-      expect(
-        f
-            .requests('/enrollments')
-            .singleWhere((o) => o.method == 'POST')
-            .data['school'],
-        'west',
-      );
-      expect(
-        find.text(_text(t, 'academic.offerings.inSchedule')),
-        findsOneWidget,
-      );
+      expect(find.text(_text(t, 'schedule.addCourse')), findsNothing);
+      expect(f.requests('/offerings'), isEmpty);
+      expect(f.requests('/enrollments'), isEmpty);
       expect(f.requests('/visit'), hasLength(1));
       expect(
         find.descendant(
@@ -1065,7 +983,7 @@ void main() {
   testWidgets(
     'course errors stay outside successful content and denied content disappears',
     (t) async {
-      final f = _Content()..failed = '/offerings';
+      final f = _Content()..failed = '/teacher-notes';
       await f.open(t, _subject);
       expect(find.byType(ShErrorCard), findsOneWidget);
       expect(_underProtection(find.byType(ShErrorCard)), findsNothing);
@@ -1077,7 +995,7 @@ void main() {
       await _tap(t, find.text(_text(t, 'common.retry')));
       expect(_protected, findsNothing);
       expect(find.textContaining('Linear Algebra'), findsNothing);
-      expect(f.requests('/offerings'), hasLength(2));
+      expect(f.requests('/teacher-notes'), hasLength(2));
     },
   );
 
@@ -1239,7 +1157,7 @@ void main() {
   });
 
   testWidgets(
-    'switching from reviews locates the existing offering without loading a second copy',
+    'switching to reviews never loads classes or personal enrollments',
     (t) async {
       final f = _Content();
       await f.open(t, _subject);
@@ -1255,10 +1173,9 @@ void main() {
         _underProtection(find.textContaining('Review body')),
         findsNothing,
       );
-      await _tap(t, find.text(_text(t, 'schedule.addCourse')));
-      expect(find.text('Spring').hitTestable(), findsOneWidget);
-      expect(f.requests('/offerings'), hasLength(1));
-      expect(f.requests('/enrollments'), hasLength(1));
+      expect(find.text(_text(t, 'schedule.addCourse')), findsNothing);
+      expect(f.requests('/offerings'), isEmpty);
+      expect(f.requests('/enrollments'), isEmpty);
       expect(f.requests('/visit'), hasLength(1));
     },
   );
@@ -1360,58 +1277,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'only the enrolled section is marked and manual removal refreshes home',
-    (t) async {
-      final f = _Content()
-        ..hasClass = true
-        ..enrolled = true
-        ..enrolledClass = 'class-B';
-      await f.open(t, _subject);
-      final before = f.session.homeRefresh.value;
-      expect(
-        find.text(_text(t, 'academic.offerings.inSchedule')),
-        findsNothing,
-      );
-      await _tap(
-        t,
-        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
-      );
-      expect(f.session.homeRefresh.value, before + 1);
-      expect(
-        find.text(_text(t, 'academic.offerings.inSchedule')),
-        findsOneWidget,
-      );
-      await _tap(
-        t,
-        find.text(_text(t, 'academic.offerings.removeFromSchedule')),
-      );
-      expect(f.requests('/enrollments/entry').single.method, 'DELETE');
-      expect(f.session.homeRefresh.value, before + 2);
-      expect(
-        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets(
-    'an offering with a class keeps its class and instructors on enrollment',
-    (t) async {
-      final f = _Content()..hasClass = true;
-      await f.open(t, _subject);
-      await _tap(
-        t,
-        find.text(_text(t, 'academic.offerings.addToSchedule')).last,
-      );
-      final request = f
-          .requests('/enrollments')
-          .singleWhere((o) => o.method == 'POST');
-      expect(request.data['class_id'], 'class-A');
-      expect(request.data['teacher_ids'], ['teacher']);
-      expect(f.requests('/offerings'), hasLength(2));
-    },
-  );
   group('reading and editor goldens', () {
     setUpAll(loadGoldenFonts);
     for (final locale in dictionaries.keys) {

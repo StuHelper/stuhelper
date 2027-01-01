@@ -88,6 +88,7 @@ async function mount(
   const { t } = await import('../runtime/i18n')
   session.principal = principal ?? undefined
   session.school = 'east'
+  session.schools = ['east', 'west'].map(slug => ({ slug, name: slug, status: 'active', my_schedule_enabled: true })) as typeof session.schools
   session.capabilities = capabilities
   const definition = register.mock.calls[0][0]
   const state: Record<string, unknown> = { ...definition.data }

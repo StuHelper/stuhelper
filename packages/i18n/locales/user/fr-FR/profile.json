@@ -1,9 +1,7 @@
 {
   "profile.avatar": "URL de l’avatar",
   "profile.bio": "Présentation",
-  "profile.changed": "Dernier changement d’identifiant · {time}",
-  "profile.cooldown": "Vous ne pouvez pas encore changer d’identifiant. Réessayez plus tard.",
-  "profile.description": "Gérez votre identifiant, votre avatar et votre biographie.",
+  "profile.description": "Modifiez votre nom affiché, votre avatar et votre biographie.",
   "profile.effective": "La fermeture prendra effet le {time}. Vous pouvez l’annuler avant cette date.",
   "profile.grace": "Vous pouvez retirer votre demande pendant le délai de réflexion.",
   "profile.locale": "Langue préférée",
@@ -23,7 +21,6 @@
   "profile.show_avatar": "Afficher l’avatar",
   "profile.show_bio": "Afficher la présentation",
   "profile.show_school": "Afficher l’établissement",
-  "profile.taken": "Cet identifiant est déjà pris. Choisissez-en un autre.",
   "profile.title": "Profil",
   "profile.unsaved": "Modifications non enregistrées",
   "profile.visibilityHint": "Choisissez les informations visibles sur votre profil public.",

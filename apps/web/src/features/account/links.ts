@@ -15,6 +15,7 @@ import {
   UserRound,
   UserRoundCog,
 } from 'lucide-vue-next'
+import { useActiveSchool } from '../../shared/school'
 import type { MeNavItem } from '@stuhelper/client-core'
 import { computed, type Component } from 'vue'
 import { routeAllowed, useCapabilities, useRuntime } from '@stuhelper/vue-core'
@@ -187,8 +188,12 @@ export const meGroups = [
 ] as const
 
 // Both menus use the same destinations and route access decisions.
-export function useMeLinks() {
+export function useMeLinks(memberPage = true) {
   const { extensions, routes, principal } = useRuntime()
+  // Public capture and callback pages must never start an authenticated profile request.
+  const school = memberPage && routes.some(r => r.path === '/me/schedule')
+    ? useActiveSchool().school
+    : undefined
   const { has, data } = useCapabilities()
   const extra = extensions.flatMap((ext) => ext.meNavItems ?? []).map((item) => ({
     ...item,
@@ -199,10 +204,18 @@ export function useMeLinks() {
   return computed(() =>
     [...meLinks, ...extra]
       .filter((link) => {
+        if (link.to === '/me/schedule' && !school?.value?.my_schedule_enabled) return false
         if (link.capability && !has(link.capability)) return false
         const route = routes.find(({ path }) => path === link.to)
         return !route || routeAllowed(route.meta, principal.value, data.value?.enabled ?? [])
       })
       .sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
   )
+}
+
+export function useMeDestination() {
+  const { school, routes } = useRuntime()
+  return (path: string) => school.value && routes.find((r) => r.path === path)?.meta.preserveSchool
+    ? { path, query: { school: school.value } }
+    : path
 }

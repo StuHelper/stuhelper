@@ -2,7 +2,6 @@ package reviews
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -56,15 +55,6 @@ func (w Writer) courseEnrollment(ctx context.Context, target sqlc.ReviewTargetRo
 	if in.EnrollmentStatus == "unknown" || in.EnrollmentStatus == "not_enrolled" {
 		return in.EnrollmentStatus, false, nil
 	}
-	chk, err := w.Q.CheckUserCourseEnrollment(ctx, sqlc.CheckUserCourseEnrollmentParams{
-		Uid: w.UID, Sid: target.SchoolID, CourseID: target.ID, TermID: in.TermID,
-	})
-	if err != nil {
-		return "", false, err
-	}
-	if chk.HasManual {
-		return "enrolled", false, nil
-	}
 	if in.EnrollmentStatus == "enrolled" {
 		return "", false, ErrInvalid
 	}
@@ -113,7 +103,7 @@ func (s Service) composerEnrollment(ctx context.Context, api *appcore.API, schoo
 			return err
 		}
 	}
-	return s.prefillManual(ctx, target, c)
+	return nil
 }
 
 // A sync may identify the class without listing its teachers. Resolve the
@@ -142,18 +132,4 @@ func enrolledTeachers(ctx context.Context, q *sqlc.Queries, schoolID string, ite
 	active, err := q.ListActiveTeachersByIDs(ctx, sqlc.ListActiveTeachersByIDsParams{SchoolID: schoolID, Ids: ids})
 	slices.Sort(active)
 	return active, err
-}
-
-func (s Service) prefillManual(ctx context.Context, target sqlc.ReviewTargetRow, c *Composer) error {
-	latest, err := s.Q.LatestManualReviewEnrollment(ctx, sqlc.LatestManualReviewEnrollmentParams{
-		Uid: s.UID, Sid: target.SchoolID, CourseID: target.ID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	c.EnrolledTermID, c.EnrolledTeacherIDs, c.EnrollmentStatus = latest.TermID, latest.TeacherIds, "enrolled"
-	return nil
 }

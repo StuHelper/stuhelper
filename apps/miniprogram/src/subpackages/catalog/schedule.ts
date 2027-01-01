@@ -19,7 +19,6 @@ const initial = () => ({
     actions: [],
     items: [],
     results: [],
-    classes: [],
     hasTimetable: false,
     adding: false,
     mode: 'grid',
@@ -28,7 +27,6 @@ const initial = () => ({
     dropMessage: '',
     dropId: '',
     weeks: [],
-    choice: '',
     picked: '',
   },
 })
@@ -68,10 +66,8 @@ Page(
       let mode = 'grid'
       let pendingDrop: Schema['ScheduleItem'] | undefined
       let results: Schema['CourseItem'][] = []
-      let classes: Schema['CourseClass'][] = []
       let courseQuery = '', courseCursor: string | undefined
       let picked = ''
-      let choice = ''
       let adding = false
       let loadedTerm = ''
       const activeTerm = () =>
@@ -141,9 +137,8 @@ Page(
       }
 
       function clearChoice() {
-        picked = choice = ''
-        classes = []
-        v.set({ picked, choice, classes })
+        picked = ''
+        v.set({ picked })
       }
       function closeAdd() {
         results = []
@@ -337,37 +332,11 @@ Page(
           clearChoice()
           v.set({ results: [], moreCourses: false })
         },
-        async chooseCourse({ course }) {
+        chooseCourse({ course }) {
           const row = results.find((c) => c.id === course)
           if (!canAdd() || !adding || v.form.q.trim() !== courseQuery || !row?.short_code) return
-          clearChoice()
-          const term_id = v.form.term
-          const { data } = await api().GET(
-            '/api/v1/schools/{school}/courses/{short_code}/offerings',
-            {
-              params: { path: { school, short_code: row.short_code }, query: { term_id } },
-              signal,
-            },
-          )
-          signal.throwIfAborted()
-          classes = (data ?? [])
-            .filter((o) => o.term_id === term_id && o.course_id === course)
-            .flatMap((o) => o.classes)
           picked = course
-          v.set({
-            picked,
-            classes: classes.map((c) => ({
-              id: c.id,
-              name: c.name,
-              code: c.class_code,
-              teachers: c.teachers.map((t) => t.name).join(' · '),
-            })),
-          })
-        },
-        chooseClass({ value }) {
-          if (!picked || (value !== '' && !classes.some((c) => c.id === value))) return
-          choice = value
-          v.set({ choice })
+          v.set({ picked })
         },
         async enroll({ course }) {
           if (
@@ -377,16 +346,12 @@ Page(
             (adding && (v.form.q.trim() !== courseQuery || !results.some((c) => c.id === course) || picked !== course))
           )
             return
-          const cls = classes.find((c) => c.id === choice)
-          if (choice && !cls) return
           await api().POST('/api/v1/me/enrollments', {
             params: mutation(),
             body: {
               school,
               term_id: v.form.term,
               course_id: course,
-              class_id: cls?.id,
-              teacher_ids: cls?.teachers.map((teacher) => teacher.id),
             },
             signal,
           })

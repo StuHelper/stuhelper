@@ -37,7 +37,6 @@ const _enrollment = {
     {'id': 't', 'name': 'Ada', 'short_code': '2234567890'},
   ],
   'teacher_ids': ['t'],
-  'external_ref': '',
   'source': 'manual',
   'created_at': sampleTime,
   'updated_at': sampleTime,
@@ -118,43 +117,6 @@ class _Campus extends MobileFixture {
               },
         ],
       });
-    }
-    if (path.endsWith('/offerings')) {
-      return ok([
-        {
-          'id': 'offering',
-          'course_id': 'course-0',
-          'school_id': 'east',
-          'status': 'active',
-          'revision': 1,
-          'external_ref': '',
-          'term_id': 'a',
-          'term_code': 'A',
-          'term_name': 'Spring',
-          'term_starts_on': '2099-01-05',
-          'term_ends_on': '2099-06-30',
-          'classes': [
-            {
-              'id': 'class-A',
-              'class_code': 'A',
-              'name': 'Lab section',
-              'revision': 1,
-              'status': 'active',
-              'external_ref': '',
-              'term_course_id': 'offering',
-              'schedules': <Object>[],
-              'teachers': [
-                {
-                  'name': 'Ada',
-                  'role': 'instructor',
-                  'short_code': '2234567890',
-                  'id': 't',
-                },
-              ],
-            },
-          ],
-        },
-      ]);
     }
     if (path.endsWith('/enrollments')) return ok(_enrollment);
     if (path.endsWith('/enrollments/manual')) {
@@ -400,30 +362,22 @@ void main() {
     },
   );
 
-  testWidgets(
-    'manual class selection posts the selected offering instructors and reloads the day',
-    (t) async {
-      final f = _Campus();
-      await f.open(t, '/schedule');
-      final before = f.requests('/next-class-day').length;
-      await tap(t, find.text(label(t, 'schedule.addCourse')));
-      await tap(t, find.text(label(t, 'schedule.pickClass')).first);
-      expect(
-        f.requests('/offerings').single.uri.queryParameters['term_id'],
-        'a',
-      );
-      await tap(t, find.text('Lab section'));
-      await tap(t, find.text(label(t, 'schedule.enroll')).first);
-      expect(f.requests('/enrollments').single.data, {
-        'school': 'east',
-        'term_id': 'a',
-        'course_id': 'course-0',
-        'class_id': 'class-A',
-        'teacher_ids': ['t'],
-      });
-      expect(f.requests('/next-class-day').length, greaterThan(before));
-    },
-  );
+  testWidgets('manual enrollment posts only a course and reloads the day', (
+    t,
+  ) async {
+    final f = _Campus();
+    await f.open(t, '/schedule');
+    final before = f.requests('/next-class-day').length;
+    await tap(t, find.text(label(t, 'schedule.addCourse')));
+    expect(f.requests('/offerings'), isEmpty);
+    await tap(t, find.text(label(t, 'schedule.enroll')).first);
+    expect(f.requests('/enrollments').single.data, {
+      'school': 'east',
+      'term_id': 'a',
+      'course_id': 'course-0',
+    });
+    expect(f.requests('/next-class-day').length, greaterThan(before));
+  });
 
   testWidgets(
     'small RTL timetable hides on background and revalidates on resume',

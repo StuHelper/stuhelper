@@ -32,7 +32,6 @@ import {
   downloadScheduleIcs,
   flattenLessons,
   maxScheduleWeek,
-  useCourseOfferings,
   useEnrollmentMutations,
   useMySchedule,
   useSchoolTerms,
@@ -45,7 +44,12 @@ const { http } = useRuntime()
 const { school, schools, profile } = useActiveSchool()
 const route = useRoute()
 const router = useRouter()
-const selectedSchool = computed(() => school.value?.slug ?? '')
+const selectedSchool = computed(() => school.value?.my_schedule_enabled ? school.value.slug : '')
+watch(school, (current) => {
+  if (current && !current.my_schedule_enabled && route.path === '/me/schedule') {
+    void router.replace({ path: '/me', query: { school: current.slug } })
+  }
+}, { immediate: true })
 const now = useNow()
 
 const termsQuery = useSchoolTerms(() => selectedSchool.value || undefined)
@@ -135,7 +139,6 @@ async function onDrop(item: ScheduleItem) {
 const addOpen = ref(false)
 const searchQ = ref('')
 const pickedCourse = ref<{ id: string; short_code: string; name: string }>()
-const pickedClassId = ref('')
 const courseSearch = useScopedQuery(
   'schedule-course-search',
   async (api) => {
@@ -150,36 +153,19 @@ const courseSearch = useScopedQuery(
   },
   () => [addOpen.value, selectedSchool.value, searchQ.value.trim()],
 )
-const pickedOfferings = useCourseOfferings(
-  () => (addOpen.value ? selectedSchool.value : undefined),
-  () => pickedCourse.value?.short_code,
-  () => selectedTermId.value || undefined,
-)
-const availableClasses = computed(() =>
-  (pickedOfferings.data.value ?? []).flatMap((off) => off.classes),
-)
 watch([selectedSchool, selectedTermId], () => {
   exporting.value = false
   addOpen.value = false
   searchQ.value = actionSuccess.value = actionError.value = ''
   pickedCourse.value = undefined
-  pickedClassId.value = ''
 }, { flush: 'sync' })
 watch(searchQ, () => {
   pickedCourse.value = undefined
-  pickedClassId.value = ''
   actionError.value = ''
 }, { flush: 'sync' })
-const canAdd = computed(
-  () =>
-    !!pickedCourse.value &&
-    !add.isPending.value &&
-    !pickedOfferings.isFetching.value &&
-    !pickedOfferings.error.value,
-)
+const canAdd = computed(() => !!pickedCourse.value && !add.isPending.value)
 function openAddDialog() {
   pickedCourse.value = undefined
-  pickedClassId.value = ''
   searchQ.value = ''
   actionError.value = ''
   addOpen.value = true
@@ -190,14 +176,11 @@ async function confirmAdd() {
   const termId = selectedTermId.value
   actionError.value = ''
   actionSuccess.value = ''
-  const cls = availableClasses.value.find((c) => c.id === pickedClassId.value)
   try {
     await add.mutateAsync({
       school,
       term_id: termId,
       course_id: pickedCourse.value.id,
-      class_id: cls?.id,
-      teacher_ids: cls?.teachers.map((item) => item.id),
     })
     if (selectedSchool.value !== school || selectedTermId.value !== termId) return
     addOpen.value = false
@@ -220,7 +203,7 @@ const loadErr = computed(() => errorCode(failed.value?.error.value))
 </script>
 
 <template>
-  <MeLayout :title="t('schedule.title')" :description="t('schedule.description')">
+  <MeLayout v-if="selectedSchool || failed" :title="t('schedule.title')" :description="t('schedule.description')">
     <template #actions>
       <button
         type="button"
@@ -460,8 +443,7 @@ const loadErr = computed(() => errorCode(failed.value?.error.value))
               class="pick-item" :disabled="add.isPending.value"
               :aria-pressed="pickedCourse?.id === c.id"
               @click="
-                pickedCourse = { id: c.id, short_code: c.short_code, name: c.name };
-                pickedClassId = ''
+                pickedCourse = { id: c.id, short_code: c.short_code, name: c.name }
               "
             >
               <strong>{{ c.name }}</strong>
@@ -469,21 +451,6 @@ const loadErr = computed(() => errorCode(failed.value?.error.value))
             </button>
           </li>
         </ul>
-
-        <div v-if="pickedCourse" class="stack-sm">
-          <ErrorNotice v-if="pickedOfferings.error.value" :code="errorCode(pickedOfferings.error.value)" @retry="pickedOfferings.refetch()" />
-          <span class="field-label">{{ t('schedule.pickClass') }}</span>
-          <AppSelect class="select"
-            :model-value="pickedClassId"
-            :aria-label="t('schedule.pickClass')"
-            @update:model-value="pickedClassId = $event"
-          >
-            <option value="">{{ t('schedule.noClass') }}</option>
-            <option v-for="cls in availableClasses" :key="cls.id" :value="cls.id">
-              {{ cls.name }}{{ cls.class_code ? ` (${cls.class_code})` : '' }}
-            </option>
-          </AppSelect>
-        </div>
 
         <MutationNotice :busy="add.isPending.value" :error="actionError" :uncertain="false" />
 

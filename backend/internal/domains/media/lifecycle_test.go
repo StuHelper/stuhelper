@@ -72,6 +72,19 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("paused leaves both ready and deleting blobs untouched", func(t *testing.T) {
+		t.Setenv("STUHELPER_MEDIA_GC_PAUSED", "true")
+		if err := m.gc(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.GCReplicas(ctx, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		var untouched bool
+		if err := p.QueryRow(ctx, "SELECT count(*) FILTER (WHERE state='ready')=1 AND count(*) FILTER (WHERE state='deleting')=1 FROM core.media_blobs").Scan(&untouched); err != nil || !untouched || d.replacement != "" {
+			t.Fatal(untouched, err)
+		}
+	})
 	if err = m.gc(ctx, p); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +105,15 @@ func TestTwoPhaseGCAndExpiry(t *testing.T) {
 	if err = os.WriteFile(path, []byte("123"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("paused preserves expired upload", func(t *testing.T) {
+		t.Setenv("STUHELPER_MEDIA_GC_PAUSED", "true")
+		if err := m.expire(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if err = m.expire(ctx, p); err != nil {
 		t.Fatal(err)
 	}

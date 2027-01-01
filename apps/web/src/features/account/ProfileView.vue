@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Eye, Trash2, Upload } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { languageName } from '@stuhelper/i18n'
-import { useFormat, useErrorText, errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
+import { useErrorText, errorKey, errorCode, useRuntime } from '@stuhelper/vue-core'
 import { useLeaveGuard } from '../../shared/composables/leave'
 import { useUploadSession } from '../../shared/composables/upload'
 import AppSelect from '../../shared/ui/AppSelect.vue'
@@ -17,7 +17,6 @@ import MeLayout from './MeLayout.vue'
 import { useProfileEditor } from './api'
 
 const { t } = useI18n()
-const format = useFormat()
 const { locales } = useRuntime()
 const { data: schools } = useSchools()
 const previewOpen = ref(false)
@@ -28,7 +27,6 @@ const {
   busy,
   dirty,
   submitProfile,
-  usernameTaken,
   save,
   privacySave,
   avatarSave,
@@ -79,10 +77,6 @@ function chooseSchool(slug: string) {
 useLeaveGuard(() => (dirty.value || busy.value ? t('common.leaveUnsaved') : ''))
 const message = computed(() => {
   const key = errorKey(save.error.value)
-  if (save.variables.value?.username) {
-    if (key === 'error.rate_limited') return t('profile.cooldown')
-    if (key === 'error.conflict' && usernameTaken.value) return t('profile.taken')
-  }
   return errorText(key)
 })
 const saveBeforePublishing = computed(() =>
@@ -120,24 +114,6 @@ const errorText = useErrorText()
             <RouterLink :to="'/@' + activeProfile.username">
               <bdi dir="ltr">@{{ activeProfile.username }}</bdi>
             </RouterLink>
-            <label class="field">
-              <span class="field-label">{{ t('auth.username') }}</span>
-              <input
-                class="input"
-                v-model.trim="draft.username"
-                dir="ltr"
-                name="username"
-                required
-                pattern="[a-z][a-z0-9_]{2,31}"
-              />
-            </label>
-            <small v-if="activeProfile.username_changed_at">
-              {{
-                t('profile.changed', {
-                  time: format.dateTime(activeProfile.username_changed_at),
-                })
-              }}
-            </small>
             <label class="field">
               <span class="field-label">{{ t('profile.name') }}</span>
               <input

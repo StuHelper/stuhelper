@@ -91,7 +91,7 @@ function search() {
       :code="errorCode(profile.error.value)"
       @retry="profile.refetch()"
     />
-    <NextClassDay v-if="principal && slug && has('catalog')" :school="slug" />
+    <NextClassDay v-if="principal && slug && school?.my_schedule_enabled && has('catalog')" :school="slug" />
 
     <ErrorNotice
       v-if="blocked || hot.cancellation.value || structure.cancellation.value"

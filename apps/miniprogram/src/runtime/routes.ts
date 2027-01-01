@@ -39,6 +39,7 @@ export const has = (capability: string) => session.capabilities.includes(capabil
 export function enabled(route: string, school = session.school): boolean {
   const info = meta(route)
   if (!info || (info.capability && !has(info.capability))) return false
+  if (route === 'schedule') return session.schools.some((s) => s.slug === school && s.my_schedule_enabled)
   if (route === 'publish' && school === session.school && session.postsEnabled === false) return false
   if (route === 'compare' && !has('catalog')) return false
   if (info.creates && session.principal?.closure_effective_at) return false

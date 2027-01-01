@@ -43,6 +43,7 @@ class AppRouteMeta {
     this.globalScope = false,
     this.capability,
     this.school = false,
+    this.requiresSchedule = false,
     RouteSchoolSource? schoolSource,
     this.currentWhenUntargeted = false,
     this.protectedContent = false,
@@ -60,6 +61,7 @@ class AppRouteMeta {
       member,
       globalScope,
       school,
+      requiresSchedule,
       consentExempt;
   final String? permission, capability;
   final RouteSchoolSource schoolSource;
@@ -103,6 +105,7 @@ class AppRouteMeta {
   }
 
   bool enabled(SessionController s) =>
+      (!requiresSchedule || s.currentSchool?.myScheduleEnabled == true) &&
       (!creates || !s.closing) &&
       (capability == null || s.capabilities.contains(capability));
   bool needsSchool(SessionController s, String? requested) =>
@@ -228,6 +231,7 @@ final routes = <String, AppRouteMeta>{
   ),
   'schedule': const AppRouteMeta(
     titleKey: 'schedule.title',
+    requiresSchedule: true,
     school: true,
     capability: 'catalog',
     view: schedule,

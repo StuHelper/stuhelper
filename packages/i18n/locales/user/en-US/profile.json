@@ -1,9 +1,7 @@
 {
   "profile.avatar": "Avatar URL",
   "profile.bio": "Bio",
-  "profile.changed": "Last username change · {time}",
-  "profile.cooldown": "You can’t change your username yet. Try again later.",
-  "profile.description": "Manage your username, avatar and bio.",
+  "profile.description": "Edit your display name, avatar and bio.",
   "profile.effective": "Closure takes effect on {time}. You can withdraw your request until then.",
   "profile.grace": "You can withdraw your request during the waiting period.",
   "profile.locale": "Preferred language",
@@ -23,7 +21,6 @@
   "profile.show_avatar": "Show avatar",
   "profile.show_bio": "Show bio",
   "profile.show_school": "Show school",
-  "profile.taken": "That username is taken. Try another one.",
   "profile.title": "Profile",
   "profile.unsaved": "You have unsaved changes",
   "profile.visibilityHint": "Choose what appears on your public profile.",

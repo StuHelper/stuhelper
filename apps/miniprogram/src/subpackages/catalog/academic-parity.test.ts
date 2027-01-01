@@ -612,40 +612,16 @@ it('clears votes and stale scope after an authorization failure', async () => {
   expect(requests.filter((r) => r.method === 'PUT')).toHaveLength(1)
 })
 
-it('uses the authorized class instructors and refuses replay after enrollment', async () => {
-  let enrolled = false
+it('never fetches classes or personal enrollments from course details', async () => {
   const { page, requests } = await mount(
     'subject',
-    ({ url, method }) => {
-      if (url.pathname.includes('/catalog/'))
-        return [
-          200,
-          { course: { id: 'c', short_code: '1000000001' }, school: { slug: 'west' }, teachers: [] },
-        ]
-      if (url.pathname.endsWith('/offerings'))
-        return [200, [{ term_id: 'spring', classes: [{ id: 'lab', teachers: [teacher] }, { id: 'other', teachers: [teacher] }] }]]
-      if (url.pathname.endsWith('/enrollments')) {
-        if (method === 'POST') {
-          enrolled = true
-          return [200, {}]
-        }
-        return [200, enrolled ? [{ course_id: 'c', term_id: 'spring', class_id: 'lab' }] : []]
-      }
-      return [200, { items: [] }]
-    },
+    ({ url }) => url.pathname.includes('/catalog/')
+      ? [200, { course: { id: 'c', short_code: '1000000001' }, school: { slug: 'west' }, teachers: [] }]
+      : [200, { items: [] }],
     { kind: 'course', school: 'east', code: '1000000001' },
   )
-  await page.perform('enroll', { term: 'spring', cls: 'foreign' })
-  await page.perform('enroll', { term: 'spring', cls: 'lab' })
-  await page.perform('enroll', { term: 'spring', cls: 'lab' })
-  expect(page.model?.offerings).toMatchObject([{ classes: [{ id: 'lab', enrolled: true }, { id: 'other', enrolled: false }] }])
-  expect(
-    requests
-      .filter((r) => r.url.pathname.endsWith('/enrollments') && r.method === 'POST')
-      .map((r) => r.body),
-  ).toEqual([
-    { school: 'west', course_id: 'c', term_id: 'spring', class_id: 'lab', teacher_ids: ['t'] },
-  ])
+  expect(page.model?.offerings).toBeUndefined()
+  expect(requests.some(r => /\/(offerings|enrollments)$/.test(r.url.pathname))).toBe(false)
 })
 it('can keep an ineligible course draft but cannot publish it', async () => {
   const { page, requests } = await mount(

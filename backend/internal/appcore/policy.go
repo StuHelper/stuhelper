@@ -94,13 +94,11 @@ type Registry struct {
 var (
 	Registration = BoolSpec("site.registration_enabled", false, true)
 	ClosureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
-	RenameDays   = IntSpec("profile.username_change_cooldown_days", false, 30, 0, 365)
 )
 
 func NewRegistry() *Registry {
 	r := &Registry{defs: map[string]Definition{}}
 	r.Add(Registration)
-	r.Add(RenameDays)
 	r.Add(ClosureDays)
 	return r
 }

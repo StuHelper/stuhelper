@@ -32,7 +32,7 @@ it('keeps hosted avatar preview while omitting avatar_url from PATCH unless user
     if (url.pathname === '/api/v1/profile/me') {
       if (request.method === 'PATCH') {
         patchBody = (await request.json()) as Record<string, unknown>
-        if (patchBody.expected_revision !== revision || patchBody.username === 'taken')
+        if (patchBody.expected_revision !== revision)
           return Response.json({ code: 'conflict' }, { status: 409 })
         if (typeof patchBody.bio === 'string') currentBio = patchBody.bio
         revision++
@@ -111,17 +111,16 @@ it('keeps hosted avatar preview while omitting avatar_url from PATCH unless user
     expect(patchBody).toEqual({ expected_revision: 6, clear_avatar: true })
     expect(editor.draft.bio).toBe('Unsaved')
 
-    editor.draft.username = 'taken'
+    expect(editor.draft).not.toHaveProperty('username')
     revision++
     currentBio = 'Remote edit'
     editor.submitProfile()
     await vi.waitFor(() => expect(editor.save.isError.value).toBe(true))
     expect(editor.activeProfile.value).toMatchObject({ profile_revision: 8, bio: currentBio })
-    expect(editor.usernameTaken.value).toBe(false)
     expect(editor.draft.bio).toBe('Unsaved')
     editor.submitProfile()
-    await vi.waitFor(() => expect(editor.usernameTaken.value).toBe(true))
-    expect(patchBody).toMatchObject({ expected_revision: 8, username: 'taken' })
+    await vi.waitFor(() => expect(editor.activeProfile.value?.profile_revision).toBe(9))
+    expect(patchBody).toMatchObject({ expected_revision: 8, bio: 'Unsaved' })
   } finally {
     app.unmount()
     document.cookie = 'stuhelper_csrf=; Max-Age=0; Path=/'

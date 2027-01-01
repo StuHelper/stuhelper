@@ -19,6 +19,7 @@ class Structure {
     required this.description,
     required this.englishName,
     required this.id,
+    required this.myScheduleEnabled,
     required this.name,
     required this.natures,
     required this.revision,
@@ -59,6 +60,9 @@ class Structure {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "my_schedule_enabled", required: true, disallowNullValue: true)
+  final bool myScheduleEnabled;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

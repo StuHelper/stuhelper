@@ -103,6 +103,19 @@ func TestImportBlobLockOrderAndWithdrawnImageLifetime(t *testing.T) {
 	}
 	// Simulate exhaustion of the orphan job. Only the hourly job can
 	// discover the dangling image now that the proposal has disappeared.
+	t.Run("media gc pause skips wiki orphan and expiry cleanup", func(t *testing.T) {
+		t.Setenv("STUHELPER_MEDIA_GC_PAUSED", "true")
+		if err := (&orphanWorker{pool: f.Runtime}).Work(ctx, &river.Job[orphanImages]{Args: orphanImages{pages}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&expiryWorker{pool: f.Runtime}).Work(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		var refs int
+		if err := f.Owner.QueryRow(ctx, "SELECT ref_count FROM core.media_blobs WHERE sha256=$1", a).Scan(&refs); err != nil || refs != 1 {
+			t.Fatalf("expected ref_count=1 while paused, got %d (%v)", refs, err)
+		}
+	})
 	for range 2 {
 		if err := (&expiryWorker{pool: f.Runtime}).Work(ctx, nil); err != nil {
 			t.Fatal(err)

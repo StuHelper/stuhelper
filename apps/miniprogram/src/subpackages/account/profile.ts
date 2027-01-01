@@ -6,7 +6,7 @@ import { allowed, has } from '../../runtime/routes'
 import { miniProgramExtensions } from '../../runtime/extensions'
 import { upload } from '../../runtime/files'
 import { languages, ui, t } from '../../runtime/i18n'
-import { avatarSource, readPublicProfile, usernamePattern } from './profile.shared'
+import { avatarSource, readPublicProfile } from './profile.shared'
 
 const privacyKeys = [
   'show_avatar', 'show_bio', 'show_school', 'show_badge', 'show_department', 'show_grade',
@@ -19,7 +19,6 @@ type Profile = Schema['Profile']
 type Patch = Omit<Schema['ProfileInputBody'], 'expected_revision'>
 function fields(p: Profile) {
   return {
-    username: p.username,
     display_name: p.display_name,
     avatar_url: p.avatar_asset_id || p.avatar_url?.startsWith('/') ? '' : p.avatar_url || '',
     bio: p.bio,
@@ -69,7 +68,6 @@ const profile = screen('profile', (v) => {
     const instant = (date: string) => formatInstant(date, ui.loadedLocale)
     const phrase = t('security.closure.phrase')
     v.set({
-      changed: saved.username_changed_at ? t('profile.changed', { time: instant(saved.username_changed_at) }) : '',
       effective: saved.closure_effective_at ? t('profile.effective', { time: instant(saved.closure_effective_at) }) : '',
       grace: coolingDays
         ? t('security.closure.coolingDays', { days: coolingDays })
@@ -129,19 +127,11 @@ const profile = screen('profile', (v) => {
     } catch (error) {
       if (error instanceof HttpError && error.status === 409) {
         await load(keepDraft)
-        if (changes.username && saved.profile_revision === revision) {
-          v.set({ notice: t('profile.taken') })
-          return
-        }
-      }
-      if (changes.username && error instanceof HttpError && error.status === 429) {
-        v.set({ notice: t('profile.cooldown') })
-        return
       }
       throw error
     }
     v.done('profile.saved')
-    if (changes.username || changes.display_name) await recheck()
+    if (changes.display_name) await recheck()
   }
   async function closure(cancel: boolean) {
     if (!saved || !!saved.closure_effective_at !== cancel) return
@@ -211,8 +201,7 @@ const profile = screen('profile', (v) => {
     async save() {
       if (!saved) return
       const patchBody = changes(saved) as Patch
-      if ((patchBody.username !== undefined && !usernamePattern.test(patchBody.username)) ||
-          (patchBody.display_name !== undefined && (!patchBody.display_name || Array.from(patchBody.display_name).length > 80)) ||
+      if ((patchBody.display_name !== undefined && (!patchBody.display_name || Array.from(patchBody.display_name).length > 80)) ||
           (patchBody.avatar_url && (!patchBody.avatar_url.startsWith('https://') || !avatarSource(saved.username, patchBody.avatar_url))) ||
           (patchBody.preferred_locale !== undefined && !languages.some((l) => l.value === patchBody.preferred_locale)) ||
           Array.from(form.bio).length > 500 || Array.from(form.preferred_school).length > 100)

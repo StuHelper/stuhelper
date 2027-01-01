@@ -521,13 +521,13 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
  EXISTS(SELECT FROM identity.users u
    JOIN identity.user_identities i ON i.user_id=u.id
    JOIN identity.legal_consents c ON c.user_id=u.id
-   WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_next'
+   WHERE i.issuer=$1 AND i.subject='student' AND u.username='alice_stu'
    AND c.document_key='terms' AND c.version='v2026-01'
    AND EXISTS(SELECT FROM identity.legal_consents p WHERE p.user_id=u.id AND p.document_key='privacy' AND p.version='v2026-01')
    AND u.display_name='Alice A.' AND u.bio='Field notes' AND u.preferred_school='East'
    AND u.preferred_locale='fr-FR' AND u.avatar_url='https://example.org/new.png'
    AND u.privacy_settings->>'show_avatar'='false' AND u.status='active'
-   AND u.username_changed_at IS NOT NULL
+   AND u.username_changed_at IS NULL
    AND u.closure_requested_at IS NULL AND u.closure_effective_at IS NULL),
  EXISTS(SELECT FROM platform.policies p JOIN platform.audit_logs a ON a.actor_id=p.updated_by
    WHERE p.key='reviews.default_moderation_mode' AND p.scope_school='east' AND p.value='"pending"'::jsonb
@@ -592,7 +592,7 @@ FROM platform.audit_logs WHERE action IN ('wiki.hide','wiki.restore','wiki.suppr
  EXISTS(SELECT FROM core.timetables tb JOIN core.schools s ON s.id=tb.school_id WHERE s.slug='east' AND jsonb_array_length(tb.periods) >= 2)
  AND EXISTS(SELECT FROM core.term_courses tc JOIN core.course_classes cc ON cc.term_course_id=tc.id WHERE cc.class_code='01' AND cc.name='Section A')
  AND EXISTS(SELECT FROM core.user_enrollments e WHERE e.user_id=$1::uuid AND e.source='manual')
- AND EXISTS(SELECT FROM core.reviews r WHERE r.author_id=$1::uuid AND r.enrollment_status='enrolled' AND r.title='E2E Schedule Review')
+ AND EXISTS(SELECT FROM core.reviews r WHERE r.author_id=$1::uuid AND r.enrollment_status='unknown' AND NOT r.enrollment_verified AND r.title='E2E Schedule Review')
  AND EXISTS(SELECT FROM core.teacher_homepage_match_decisions d WHERE d.action='bind')
  AND EXISTS(SELECT FROM core.teacher_homepage_controls c WHERE c.page_visibility='hidden' AND c.override_photo_asset_id IS NOT NULL)
  AND EXISTS(SELECT FROM platform.audit_logs WHERE action='catalog.timetable.put')

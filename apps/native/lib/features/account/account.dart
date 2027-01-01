@@ -120,7 +120,6 @@ class _ProfileForm extends StatefulWidget {
 }
 
 Map<String, String> _fields(Profile p) => {
-  'username': p.username,
   'display_name': p.displayName,
   'avatar_url':
       (p.avatarAssetId?.isNotEmpty ?? false) || p.avatarUrl.startsWith('/')
@@ -211,25 +210,17 @@ class _ProfileFormState extends State<_ProfileForm> {
       next = await s.api.updateProfile(body: body);
     } catch (error) {
       if (!mounted || !active) return;
-      if (statusOf(error) == 429 && body.username != null) {
-        context.toast('profile.cooldown');
-        return;
-      }
       if (statusOf(error) != 409) rethrow;
       final latest = await s.api.myProfile();
       if (!mounted || !active) return;
       apply(latest, keepDraft: true);
-      context.toast(
-        body.username != null && latest.profileRevision == body.expectedRevision
-            ? 'profile.taken'
-            : 'error.conflict',
-      );
+      context.toast('error.conflict');
       return;
     }
     if (!mounted || !active) return;
     apply(next, keepDraft: keepDraft);
     context.toast('profile.saved');
-    if (body.username != null || body.displayName != null) await s.recheck();
+    if (body.displayName != null) await s.recheck();
   }
 
   String? invalidField;
@@ -237,7 +228,6 @@ class _ProfileFormState extends State<_ProfileForm> {
     final edit = changes;
     final avatar = edit['avatar_url'] ?? '';
     final invalid = [
-      if (!usernamePattern.hasMatch(draft['username']!.trim())) 'auth.username',
       if (draft['display_name']!.trim().isEmpty ||
           draft['display_name']!.trim().runes.length > 80)
         'profile.name',
@@ -255,7 +245,6 @@ class _ProfileFormState extends State<_ProfileForm> {
     await patch(
       ProfileInputBody(
         expectedRevision: p.profileRevision,
-        username: edit['username'],
         displayName: edit['display_name'],
         avatarUrl: edit['avatar_url'],
         bio: edit['bio'],
@@ -416,9 +405,6 @@ class _ProfileFormState extends State<_ProfileForm> {
           AbsorbPointer(
             absorbing: busy,
             child: StackList([
-              input('username', 'auth.username'),
-              if (p.usernameChangedAt case final changed?)
-                Text(c.tr('profile.changed', {'time': c.date(changed)})),
               input('display_name', 'profile.name'),
               if (nameState.isNotEmpty)
                 Text(c.tr('profile.reviewState.$nameState')),

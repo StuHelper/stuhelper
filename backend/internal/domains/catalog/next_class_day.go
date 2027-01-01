@@ -6,17 +6,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/jackc/pgx/v5"
 )
 
 type nextClassDayInput struct {
+	access scheduleAccess
 	School string `query:"school" required:"true" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 }
 
-func (in *nextClassDayInput) EligibilitySchool(context.Context, *appcore.API) (string, error) {
-	return in.School, nil
+func (in *nextClassDayInput) EligibilitySchool(ctx context.Context, a *appcore.API) (string, error) {
+	access, err := prepareScheduleAccess(ctx, a.Queries(), appcore.Current(ctx).ID, in.School, "")
+	in.access = access
+	return in.School, err
 }
 
 type NextLesson struct {
@@ -46,54 +48,19 @@ type NextClassDay struct {
 }
 
 func (a *routes) nextClassDay(ctx context.Context, in *nextClassDayInput) (*output[NextClassDay], error) {
-	uid := appcore.Current(ctx).ID
-	sid, err := a.Queries().GetActiveSchoolIDBySlug(ctx, in.School)
-	if err != nil {
-		return nil, catalogError(err)
-	}
-	res, ok, fetchErr := a.FetchAcademicEnrollments(ctx, uid, sid, "")
-	authorized := ok && fetchErr == nil && res.Authorized
+	access := in.access
+	access.fetch(ctx, a.API)
 	var day NextClassDay
-	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
-		q := sqlc.New(tx)
-		filter := sqlc.NextClassEnrollmentIDsParams{Uid: uid, Sid: sid}
-		if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserAllowClosing); err != nil {
-			return err
-		}
-		if _, err := q.LockSchoolShare(ctx, in.School); err != nil {
-			return err
-		}
-		if authorized {
-			stats, err := appcore.SyncUserEnrollments(ctx, tx, uid, sid, res)
-			if err != nil {
-				return err
-			}
-			if stats.Superseded || stats.Upserted != len(res.Items) {
-				return appcore.Conflict()
-			}
-			filter.Provider, filter.Revision = strings.TrimSpace(res.SourceID), res.SourceRevision
-			for _, item := range res.Items {
-				filter.Refs = append(filter.Refs, strings.TrimSpace(item.ExternalRef))
-			}
-		}
-		ids, err := q.NextClassEnrollmentIDs(ctx, filter)
+	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+		schedule, err := access.schedule(ctx, tx, true)
 		if err != nil {
 			return err
 		}
-		if len(ids) == 0 && !authorized && a.AcademicEnrollmentSyncer() != nil {
+		if len(schedule.Items) == 0 && !access.authorized && a.AcademicEnrollmentSyncer() != nil {
 			day = newNextClassDay("unavailable", "enrollment_unavailable")
 			return nil
 		}
-		allowed := map[string]bool{}
-		for _, id := range ids {
-			allowed[id] = true
-		}
-		schedule, err := loadScheduleForUser(ctx, q, uid, in.School, "")
-		if err != nil {
-			return err
-		}
-		rows := slices.DeleteFunc(schedule.Items, func(row ScheduleItem) bool { return !allowed[row.Enrollment.ID] })
-		day = projectNextClassDay(uid, rows, time.Now())
+		day = projectNextClassDay(access.user, schedule.Items, time.Now())
 		return nil
 	})
 	return catalogOutput(day, err)

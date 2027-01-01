@@ -21,7 +21,6 @@ class ProfileInputBody {
     this.preferredLocale,
     this.preferredSchool,
     this.privacySettings,
-    this.username,
   });
 
   factory ProfileInputBody.fromJson(Map<String, Object?> json) => _$ProfileInputBodyFromJson(json);
@@ -67,9 +66,6 @@ class ProfileInputBody {
 
   @JsonKey(name: "privacy_settings", disallowNullValue: true, includeIfNull: false)
   final PrivacyPatch? privacySettings;
-
-  @JsonKey(disallowNullValue: true, includeIfNull: false)
-  final String? username;
 
   static int _read_expectedRevision(Object? value) => _readJsonInteger(value);
 

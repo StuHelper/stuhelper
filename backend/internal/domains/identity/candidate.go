@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
@@ -32,12 +31,12 @@ func ApplyProfileCandidate(ctx context.Context, tx pgx.Tx, userID string, c Prof
 	if c.DisplayName == nil && c.AvatarAssetID == nil && c.AvatarURL == nil {
 		return 0, appcore.Invalid()
 	}
-	return applyProfileChange(ctx, tx, sqlc.UpdateProfileParams{Uid: userID}, c, false, 0)
+	return applyProfileChange(ctx, tx, sqlc.UpdateProfileParams{Uid: userID}, c, false)
 }
 
 // Registration can discard rejected claims without denying access to the account.
 // An explicit edit or adoption must report the rejection to its caller.
-func applyProfileChange(ctx context.Context, tx pgx.Tx, args sqlc.UpdateProfileParams, c ProfileCandidate, registration bool, renameDays int) (int32, error) {
+func applyProfileChange(ctx context.Context, tx pgx.Tx, args sqlc.UpdateProfileParams, c ProfileCandidate, registration bool) (int32, error) {
 	uid := args.Uid
 	if err := appcore.LockUserInTx(ctx, tx, uid, appcore.UserActiveOnly); err != nil {
 		return 0, err
@@ -49,9 +48,6 @@ func applyProfileChange(ctx context.Context, tx pgx.Tx, args sqlc.UpdateProfileP
 	}
 	if current.ProfileRevision != c.ExpectedRevision {
 		return 0, appcore.Conflict()
-	}
-	if args.Username.Valid && args.Username.String != current.Username && renameDays > 0 && current.UsernameChangedAt.Valid && time.Since(current.UsernameChangedAt.Time) < time.Duration(renameDays)*24*time.Hour {
-		return 0, appcore.NewError(429, "rate_limited", "Username change cooldown active")
 	}
 	args.ExpectedRevision = c.ExpectedRevision
 	rules, err := q.ShareProfileScreeningSettings(ctx)

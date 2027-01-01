@@ -951,6 +951,9 @@ func (w *pruneFeedbackWorker) Work(ctx context.Context, _ *river.Job[pruneFeedba
 	if err := sqlc.New(w.pool).RecoverInterruptedFeedbackDeliveries(ctx); err != nil {
 		return err
 	}
+	if app.MediaGCPaused(ctx, (pruneFeedbackArgs{}).Kind()) {
+		return nil
+	}
 	for {
 		var count int
 		err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {

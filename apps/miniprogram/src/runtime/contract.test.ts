@@ -194,6 +194,7 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     const register = vi.fn<(options: ReturnType<typeof screen>) => void>()
     vi.stubGlobal('Page', register)
     vi.stubGlobal('getCurrentPages', () => [{}, {}])
+    session.schools = (await api().GET('/api/v1/schools')).data!
     session.school = 'east'
     let subjectCode = ''
     for (const load of [

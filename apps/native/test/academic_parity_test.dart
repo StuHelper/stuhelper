@@ -101,7 +101,9 @@ class AcademicFixture extends MobileFixture {
     }
     if (p.endsWith('/catalog/courses/1234567891')) {
       return ok({
-        'school': testSchool('west')..remove('campuses'),
+        'school': testSchool('west')
+          ..remove('campuses')
+          ..remove('my_schedule_enabled'),
         'teachers': <Object>[],
         'course': course(0)
           ..remove('teachers')
@@ -142,7 +144,9 @@ class AcademicFixture extends MobileFixture {
     }
     if (p.contains('/catalog/teachers/')) {
       return ok({
-        'school': testSchool('west')..remove('campuses'),
+        'school': testSchool('west')
+          ..remove('campuses')
+          ..remove('my_schedule_enabled'),
         'teacher': _teacher,
         'courses': [
           course(0)

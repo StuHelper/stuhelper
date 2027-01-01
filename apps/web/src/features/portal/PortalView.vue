@@ -4,7 +4,6 @@ import {
   AppWindow,
   ArrowUpRight,
   BookOpen,
-  CalendarDays,
   ChevronRight,
   Database,
   FileCheck2,
@@ -46,7 +45,6 @@ const allCampus = [
   { key: 'reviews', icon: MessageSquareText },
   { key: 'resources', icon: FolderOpen },
   { key: 'compare', icon: Scale },
-  { key: 'schedule', icon: CalendarDays },
 ] as const
 const api = [
   { key: 'protocols', icon: Waypoints },

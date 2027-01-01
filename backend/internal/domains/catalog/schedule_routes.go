@@ -78,52 +78,34 @@ type createManualEnrollmentBody struct {
 	School     string   `json:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 	TermID     string   `json:"term_id" format:"uuid"`
 	CourseID   string   `json:"course_id" format:"uuid"`
-	ClassID    *string  `json:"class_id,omitempty" format:"uuid"`
 	TeacherIDs []string `json:"teacher_ids,omitempty" maxItems:"50"`
 }
 
 func (a *routes) scheduleRoutes() {
-	memberETag := catalogContent(appcore.CachePrivateETag)
 	memberNoStore := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.None, Consent: appcore.Required}
 	memberProtected := appcore.RoutePolicy{Auth: appcore.Member, Cache: appcore.CacheNoStore, Guard: appcore.Protected, Consent: appcore.Required}
 	adminRead := appcore.AdminPolicy(catalogRead, appcore.ScopeScoped)
 	adminManage := appcore.AdminPolicy(catalogManage, appcore.ScopeScoped)
 
-	// 1. Member read-only course offerings.
-	appcore.Register(a.API, op("GET", schoolPath+"/courses/{short_code}/offerings", "listCourseOfferings"), memberETag, func(ctx context.Context, in *struct {
-		SchoolPathInput
-		ShortCodeInput
-		TermID string `query:"term_id" format:"uuid"`
-	}) (*output[[]TermOffering], error) {
-		if _, err := a.Queries().CourseDetail(ctx, sqlc.CourseDetailParams{School: in.School, ShortCode: in.Code}); err != nil {
-			return nil, catalogError(err)
-		}
-		rows, err := a.Queries().ListCourseOfferings(ctx, sqlc.ListCourseOfferingsParams{
-			School:    in.School,
-			ShortCode: in.Code,
-			TermID:    in.TermID,
-		})
-		items, err := decodeRows[TermOffering](rows, err)
-		if items == nil {
-			items = []TermOffering{}
-		}
-		return catalogOutput(items, err)
-	})
-
-	// 2. Member enrollments CRUD (manual add/delete, synced read-only).
+	// Member enrollments CRUD (manual add/delete, synced read-only).
 	appcore.Register(a.API, op("GET", "/api/v1/me/enrollments", "listMyEnrollments"), memberNoStore, func(ctx context.Context, in *struct {
-		School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		School string `query:"school" required:"true" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 		TermID string `query:"term_id" format:"uuid"`
 	}) (*output[[]UserEnrollment], error) {
-		rows, err := a.Queries().ListMyEnrollments(ctx, sqlc.ListMyEnrollmentsParams{
-			Uid:    appcore.Current(ctx).ID,
-			School: in.School,
-			TermID: in.TermID,
-		})
-		items, err := decodeRows[UserEnrollment](rows, err)
-		if items == nil {
-			items = []UserEnrollment{}
+		access, err := prepareScheduleAccess(ctx, a.Queries(), appcore.Current(ctx).ID, in.School, in.TermID)
+		if err != nil {
+			return nil, catalogError(err)
 		}
+		access.fetch(ctx, a.API)
+		var items []UserEnrollment
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			ids, err := access.currentIDs(ctx, tx, false)
+			if err != nil {
+				return err
+			}
+			items, err = decodeRows[UserEnrollment](sqlc.New(tx).ListMyEnrollments(ctx, sqlc.ListMyEnrollmentsParams{Uid: access.user, School: in.School, TermID: in.TermID, Ids: ids}))
+			return err
+		})
 		return catalogOutput(items, err)
 	})
 
@@ -132,6 +114,9 @@ func (a *routes) scheduleRoutes() {
 		Body createManualEnrollmentBody
 	}) (*output[UserEnrollment], error) {
 		uid := appcore.Current(ctx).ID
+		if err := requireSchedule(ctx, a.Queries(), in.Body.School); err != nil {
+			return nil, catalogError(err)
+		}
 		if prob := a.CheckGuardScope(ctx, "createMyEnrollment", in.Body.School); prob != nil {
 			return nil, prob
 		}
@@ -147,19 +132,14 @@ func (a *routes) scheduleRoutes() {
 				if _, err := sqlc.New(tx).LockSchoolShare(ctx, in.Body.School); err != nil {
 					return err
 				}
-				return nil
+				return requireSchedule(ctx, sqlc.New(tx), in.Body.School)
 			},
 		}, func(tx pgx.Tx) (UserEnrollment, error) {
 			q := sqlc.New(tx)
-			classID := ""
-			if in.Body.ClassID != nil {
-				classID = *in.Body.ClassID
-			}
 			ref, err := q.ValidateManualEnrollmentTarget(ctx, sqlc.ValidateManualEnrollmentTargetParams{
 				School:   in.Body.School,
 				TermID:   in.Body.TermID,
 				CourseID: in.Body.CourseID,
-				ClassID:  classID,
 			})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return UserEnrollment{}, ErrInvalid
@@ -191,7 +171,6 @@ func (a *routes) scheduleRoutes() {
 				SchoolID:   ref.SchoolID,
 				TermID:     ref.TermID,
 				CourseID:   ref.CourseID,
-				ClassID:    ref.ClassID,
 				TeacherIds: teachers,
 			})
 			var pgErr *pgconn.PgError
@@ -202,12 +181,15 @@ func (a *routes) scheduleRoutes() {
 				return UserEnrollment{}, err
 			}
 			rows, err := q.ListMyEnrollments(ctx, sqlc.ListMyEnrollmentsParams{
-				Uid:          uid,
-				EnrollmentID: id,
+				Uid:    uid,
+				School: in.Body.School, Ids: []string{id},
 			})
 			items, err := decodeRows[UserEnrollment](rows, err)
-			if err != nil || len(items) == 0 {
+			if err != nil {
 				return UserEnrollment{}, err
+			}
+			if len(items) == 0 {
+				return UserEnrollment{}, pgx.ErrNoRows
 			}
 			return items[0], nil
 		})
@@ -223,6 +205,9 @@ func (a *routes) scheduleRoutes() {
 			q := sqlc.New(tx)
 			row, err := q.LockUserEnrollment(ctx, sqlc.LockUserEnrollmentParams{ID: in.ID, Uid: uid})
 			if err != nil {
+				return err
+			}
+			if err := requireSchedule(ctx, q, row.School); err != nil {
 				return err
 			}
 			if prob := a.CheckGuardScope(ctx, "deleteMyEnrollment", row.School); prob != nil {
@@ -245,22 +230,12 @@ func (a *routes) scheduleRoutes() {
 
 	appcore.Register(a.API, op("GET", "/api/v1/me/next-class-day", "getMyNextClassDay"), catalogContent(appcore.CacheNoStore), a.nextClassDay)
 
-	// 3. Personal weekly schedule & RFC 5545 .ics export.
+	// Personal weekly schedule & RFC 5545 .ics export.
 	appcore.Register(a.API, op("GET", "/api/v1/me/schedule", "getMySchedule"), memberProtected, func(ctx context.Context, in *struct {
-		School string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		School string `query:"school" required:"true" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 		TermID string `query:"term_id" format:"uuid"`
 	}) (*output[ScheduleResponse], error) {
-		uid := appcore.Current(ctx).ID
-		if in.School != "" {
-			if prob := a.CheckGuardScope(ctx, "getMySchedule", in.School); prob != nil {
-				return nil, prob
-			}
-			if err := refreshEnrollments(ctx, a.API, uid, in.School, in.TermID); err != nil {
-				return nil, catalogError(err)
-			}
-		}
-		resp, err := loadScheduleForUser(ctx, a.Queries(), uid, in.School, in.TermID)
-		return catalogOutput(resp, err)
+		return catalogOutput(a.memberSchedule(ctx, in.School, in.TermID, "getMySchedule"))
 	})
 
 	icsOp := huma.Operation{
@@ -294,10 +269,8 @@ func (a *routes) scheduleRoutes() {
 		if err != nil {
 			return nil, catalogError(err)
 		}
-		if prob := a.CheckGuardScope(ctx, "exportMyScheduleIcs", trow.School); prob != nil {
-			return nil, prob
-		}
-		if err := refreshEnrollments(ctx, a.API, uid, trow.School, in.TermID); err != nil {
+		sched, err := a.memberSchedule(ctx, trow.School, in.TermID, "exportMyScheduleIcs")
+		if err != nil {
 			return nil, catalogError(err)
 		}
 		if trow.Revision == 0 {
@@ -306,10 +279,6 @@ func (a *routes) scheduleRoutes() {
 		tb, err := decodeTimetableRow(trow.SchoolID, trow.TermID, trow.WeekOneStart, trow.Timezone, trow.Periods, trow.Revision, nil)
 		if err != nil {
 			return nil, appcore.NewError(409, "schedule_incomplete", "Term timetable is incomplete")
-		}
-		sched, err := loadScheduleForUser(ctx, a.Queries(), uid, trow.School, in.TermID)
-		if err != nil {
-			return nil, catalogError(err)
 		}
 		data, err := BuildScheduleICS(uid, sched.Items, &tb, time.Now().UTC())
 		if errors.Is(err, ErrScheduleIncomplete) {
@@ -324,7 +293,7 @@ func (a *routes) scheduleRoutes() {
 		}), nil
 	})
 
-	// 4. Admin timetable management.
+	// Admin timetable management.
 	const adminTermPath = adminSchoolPath + "/terms/{term_id}"
 	appcore.Register(a.API, op("GET", adminTermPath+"/timetable", "getAdminTimetable"), adminRead, func(ctx context.Context, in *SchoolTermInput) (*output[Timetable], error) {
 		termRow, err := a.Queries().ResolveSchoolTerm(ctx, sqlc.ResolveSchoolTermParams{
@@ -930,10 +899,10 @@ func (*Extension) RegisterOpenRoutes(a *appcore.API, requireBearer func(ctx cont
 	}
 	appcore.Register(a, op("GET", "/api/v1/open/schedule", "openMySchedule"), openPolicy, func(ctx context.Context, in *struct {
 		Authorization string `header:"Authorization"`
-		School        string `query:"school" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
+		School        string `query:"school" required:"true" pattern:"^[a-z0-9][a-z0-9-]{1,47}$"`
 		TermID        string `query:"term_id" format:"uuid"`
 	}) (*output[ScheduleResponse], error) {
-		var resp ScheduleResponse
+		var access scheduleAccess
 		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 			bearer, err := requireBearer(ctx, tx, in.Authorization, "schedule:read")
 			if err != nil {
@@ -942,7 +911,17 @@ func (*Extension) RegisterOpenRoutes(a *appcore.API, requireBearer func(ctx cont
 			if bearer.SubjectUserID == "" {
 				return appcore.Forbidden()
 			}
-			resp, err = loadScheduleForUser(ctx, sqlc.New(tx), bearer.SubjectUserID, in.School, in.TermID)
+			access, err = prepareScheduleAccess(ctx, sqlc.New(tx), bearer.SubjectUserID, in.School, in.TermID)
+			return err
+		})
+		if err != nil {
+			return catalogOutput(ScheduleResponse{}, err)
+		}
+		access.fetch(ctx, a)
+		var resp ScheduleResponse
+		err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			var err error
+			resp, err = access.schedule(ctx, tx, false)
 			return err
 		})
 		return catalogOutput(resp, err)

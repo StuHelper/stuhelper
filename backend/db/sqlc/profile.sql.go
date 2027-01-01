@@ -925,32 +925,29 @@ func (q *Queries) ShareProfileScreeningSettings(ctx context.Context) (ShareProfi
 
 const updateProfile = `-- name: UpdateProfile :one
 UPDATE identity.users SET
-    username_changed_at=CASE WHEN $1::text IS NOT NULL AND $1::text <> username THEN now() ELSE username_changed_at END,
-    username=coalesce($1,username),
-    display_name=coalesce($2,display_name),
-    avatar_url=CASE WHEN $3::boolean THEN '' ELSE coalesce($4,avatar_url) END,
+    display_name=coalesce($1,display_name),
+    avatar_url=CASE WHEN $2::boolean THEN '' ELSE coalesce($3,avatar_url) END,
     avatar_asset_id=CASE
-        WHEN $3::boolean THEN NULL
-        WHEN $5::boolean THEN nullif($6::text,'')::uuid
+        WHEN $2::boolean THEN NULL
+        WHEN $4::boolean THEN nullif($5::text,'')::uuid
         ELSE avatar_asset_id
     END,
-    avatar_review_state=CASE WHEN $7::text IS NOT NULL THEN 'pending' WHEN $3::boolean OR $5::boolean THEN '' ELSE avatar_review_state END,
-    pending_avatar_asset_id=CASE WHEN $7::text IS NOT NULL THEN $7::text::uuid WHEN $3::boolean OR $5::boolean THEN NULL ELSE pending_avatar_asset_id END,
-    display_name_review_state=CASE WHEN $8::text IS NOT NULL THEN 'pending' WHEN $2::text IS NOT NULL THEN '' ELSE display_name_review_state END,
-    pending_display_name=CASE WHEN $8::text IS NOT NULL THEN $8::text WHEN $2::text IS NOT NULL THEN NULL ELSE pending_display_name END,
-    bio=coalesce($9,bio),
-    preferred_school=coalesce($10,preferred_school),
-    preferred_locale=coalesce($11,preferred_locale),
-    privacy_settings=CASE WHEN $12::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $12::jsonb END,
-    group_card_consent=CASE WHEN $13::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || $13::jsonb END,
+    avatar_review_state=CASE WHEN $6::text IS NOT NULL THEN 'pending' WHEN $2::boolean OR $4::boolean THEN '' ELSE avatar_review_state END,
+    pending_avatar_asset_id=CASE WHEN $6::text IS NOT NULL THEN $6::text::uuid WHEN $2::boolean OR $4::boolean THEN NULL ELSE pending_avatar_asset_id END,
+    display_name_review_state=CASE WHEN $7::text IS NOT NULL THEN 'pending' WHEN $1::text IS NOT NULL THEN '' ELSE display_name_review_state END,
+    pending_display_name=CASE WHEN $7::text IS NOT NULL THEN $7::text WHEN $1::text IS NOT NULL THEN NULL ELSE pending_display_name END,
+    bio=coalesce($8,bio),
+    preferred_school=coalesce($9,preferred_school),
+    preferred_locale=coalesce($10,preferred_locale),
+    privacy_settings=CASE WHEN $11::jsonb IS NULL THEN privacy_settings ELSE privacy_settings || $11::jsonb END,
+    group_card_consent=CASE WHEN $12::jsonb IS NULL THEN group_card_consent ELSE group_card_consent || $12::jsonb END,
     profile_revision=profile_revision+1,
     updated_at=now()
-WHERE id=$14::text::uuid AND profile_revision=$15::int
+WHERE id=$13::text::uuid AND profile_revision=$14::int
 RETURNING profile_revision, username
 `
 
 type UpdateProfileParams struct {
-	Username         pgtype.Text `json:"username"`
 	DisplayName      pgtype.Text `json:"display_name"`
 	ClearAvatar      bool        `json:"clear_avatar"`
 	AvatarUrl        pgtype.Text `json:"avatar_url"`
@@ -974,7 +971,6 @@ type UpdateProfileRow struct {
 
 func (q *Queries) UpdateProfile(ctx context.Context, arg UpdateProfileParams) (UpdateProfileRow, error) {
 	row := q.db.QueryRow(ctx, updateProfile,
-		arg.Username,
 		arg.DisplayName,
 		arg.ClearAvatar,
 		arg.AvatarUrl,

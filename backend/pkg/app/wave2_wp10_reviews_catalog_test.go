@@ -435,6 +435,7 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
+	enableSchedule(root)
 	const recent = "me/recent-courses"
 	for _, c := range []client{m, root} {
 		c.do("POST", "schools/east/courses/"+f.course.ShortCode+"/visit", "", 200)
@@ -458,9 +459,10 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	term := f.terms[0].ID
 	f.exec("UPDATE core.terms SET starts_on=$2::text::date,ends_on=$2::text::date+100 WHERE id=$1", term, monday.Format(time.DateOnly))
 	root.do("PUT", "admin/schools/east/terms/"+term+"/timetable", fmt.Sprintf(`{"expected_revision":0,"week_one_start":%q,"timezone":"Asia/Shanghai","periods":[{"number":1,"start":"08:00","end":"08:45"},{"number":2,"start":"09:00","end":"09:45"}]}`, monday.Format(time.DateOnly)), 200)
-	offering := decode[[]catalog.TermOffering](t, m.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+term, "", 200))[0]
+	offering := adminOffering(t, f)
 	class := offering.Classes[0]
-	m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","course_id":%q,"term_id":%q,"class_id":%q}`, f.course.ID, term, class.ID), 200)
+	syncer := wp04Enrollments(t, f)
+	syncer.result.Items[0].ClassID = class.ID
 	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
 		t.Fatal(d)
 	}
@@ -473,7 +475,8 @@ func TestWave2WP10RecentAndNextClassDay(t *testing.T) {
 	if first.CourseID != f.course.ID || first.CourseShortCode != f.course.ShortCode || first.CourseName != f.course.Name || first.Location != "A" || first.StartsAt.In(loc).Hour() != 8 || first.EndsAt.In(loc).Minute() != 45 || first.StartPeriod != 1 || len(first.Teachers) != 1 || first.Teachers[0].ID != f.course.TeacherIDs[0] || d.Items[1].Location != "B" {
 		t.Fatal(d)
 	}
-	if other := readNextClassDay(t, root); other.State != "empty" {
+	syncer.result.Authorized = false
+	if other := readNextClassDay(t, root); other.State != "unavailable" {
 		t.Fatal(other)
 	}
 }
@@ -482,6 +485,7 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
+	enableSchedule(root)
 	if ok, err := m.api.Queries().IsPostgres18(t.Context()); err != nil || !ok {
 		t.Fatalf("expected PostgreSQL 18, got %t, %v", ok, err)
 	}
@@ -501,18 +505,21 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 	monday := today.AddDate(0, 0, 1-weekday).Format(time.DateOnly)
 	term := f.terms[0].ID
 	f.exec("UPDATE core.terms SET starts_on=$2::text::date,ends_on=$2::text::date+14 WHERE id=$1", term, monday)
-	offering := decode[[]catalog.TermOffering](t, m.do("GET", "schools/east/courses/"+f.course.ShortCode+"/offerings?term_id="+term, "", 200))[0]
+	offering := adminOffering(t, f)
 	manual := offering.Classes[0].ID
 	schedules := "admin/schools/east/classes/" + manual + "/schedules"
 	updated := decode[catalog.CourseClass](t, root.do("PUT", schedules, fmt.Sprintf(`{"expected_revision":%[2]d,"schedules":[{"weekday":%[1]d,"weeks":[1],"start_period":3,"end_period":3},{"weekday":%[1]d,"weeks":[1],"start_period":1,"end_period":1}]}`, weekday, offering.Classes[0].Revision), 200))
-	enrolled := decode[catalog.UserEnrollment](t, m.do("POST", "me/enrollments", fmt.Sprintf(`{"school":"east","course_id":%q,"term_id":%q,"class_id":%q}`, f.course.ID, term, manual), 200))
+	syncer := wp04Enrollments(t, f)
+	syncer.result.Items[0].ClassID = manual
 	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "schedule_incomplete" {
 		t.Fatal(d)
 	}
 	root.do("PUT", "admin/schools/east/terms/"+term+"/timetable", fmt.Sprintf(`{"expected_revision":0,"week_one_start":%q,"timezone":%q,"periods":[{"number":1,"start":"01:00","end":"02:00"},{"number":2,"start":"03:00","end":"19:00"},{"number":3,"start":"20:00","end":"21:00"}]}`, monday, zone), 200)
 	synced := decode[catalog.CourseClass](t, root.do("POST", "admin/schools/east/offerings/"+offering.ID+"/classes", fmt.Sprintf(`{"name":"Synced","schedules":[{"weekday":%d,"weeks":[1],"start_period":2,"end_period":2},{"weekday":%d,"weeks":[%d],"start_period":1,"end_period":1}]}`, weekday, weekday%7+1, weekday/7+1), 200))
-	syncer := wp04Enrollments(t, f)
-	syncer.result.Items[0].ClassID = synced.ID
+	second := syncer.result.Items[0]
+	second.ClassID = synced.ID
+	second.ExternalRef = "second"
+	syncer.result.Items = append(syncer.result.Items, second)
 	checks := 0
 	syncer.result.VerifyInTx = func(context.Context, Tx) error {
 		checks++
@@ -534,7 +541,9 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 	}
 	syncer.result.VerifyInTx = func(context.Context, Tx) error { return Conflict() }
 	m.do("GET", nextClassDayPath, "", 409)
-	syncer.result.Authorized = false
+	syncer.result.VerifyInTx = nil
+	syncer.result.Complete = false
+	syncer.result.Items = syncer.result.Items[:1]
 	if d := readNextClassDay(t, m); len(d.TodayItems) != 2 || len(d.TomorrowItems) != 0 || len(d.Items) != 1 || d.Items[0].StartPeriod != 3 {
 		t.Fatal(d)
 	}
@@ -545,12 +554,12 @@ func TestNextClassDayCurrentEnrollments(t *testing.T) {
 		d.TomorrowDate != today.AddDate(0, 0, 1).Format(time.DateOnly) || len(d.TomorrowItems) != 0 {
 		t.Fatal(d)
 	}
-	m.do("DELETE", "me/enrollments/"+enrolled.ID, "", 204)
+	syncer.result.Authorized = false
 	if d := readNextClassDay(t, m); d.State != "unavailable" || d.Reason != "enrollment_unavailable" || len(d.TodayItems)+len(d.TomorrowItems)+len(d.Items) != 0 {
 		t.Fatal(d)
 	}
 	history := decode[catalog.ScheduleResponse](t, m.do("GET", "me/schedule?school=east", "", 200))
-	if len(history.Items) != 1 || history.Items[0].Enrollment.Source != "synced" || len(history.Items[0].Meetings) != 2 {
+	if len(history.Items) != 0 {
 		t.Fatal(history)
 	}
 }

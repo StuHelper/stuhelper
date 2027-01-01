@@ -4,8 +4,6 @@ import { useRuntime, useScopedMutation, useScopedQuery } from '@stuhelper/vue-co
 import type { Schema } from '../../shared/school'
 
 export type Timetable = Schema['Timetable']
-export type TermOffering = Schema['TermOffering']
-export type CourseClass = Schema['CourseClass']
 export type ClassSchedule = Schema['ClassSchedule']
 export type UserEnrollment = Schema['UserEnrollment']
 export type ScheduleItem = Schema['ScheduleItem']
@@ -146,53 +144,6 @@ export function useSchoolTerms(school: () => string | undefined) {
   )
 }
 
-export function useCourseOfferings(
-  school: () => string | undefined,
-  shortCode: () => string | undefined,
-  termId: () => string | undefined = () => undefined,
-) {
-  return useScopedQuery(
-    'course-offerings',
-    async (api) => {
-      const s = school()
-      const c = shortCode()
-      if (!s || !c) return []
-      return (
-        (
-          await api().GET('/api/v1/schools/{school}/courses/{short_code}/offerings', {
-            params: {
-              path: { school: s, short_code: c },
-              query: termId() ? { term_id: termId() } : {},
-            },
-          })
-        ).data ?? []
-      )
-    },
-    () => [school(), shortCode(), termId()],
-  )
-}
-
-export function useMyEnrollments(
-  school: () => string | undefined,
-  termId: () => string | undefined = () => undefined,
-) {
-  return useScopedQuery(
-    'my-enrollments',
-    async (api) => {
-      const s = school()
-      if (!s) return []
-      return (
-        (
-          await api().GET('/api/v1/me/enrollments', {
-            params: { query: { school: s, term_id: termId() || undefined } },
-          })
-        ).data ?? []
-      )
-    },
-    () => [school(), termId()],
-  )
-}
-
 export function useMySchedule(
   school: () => string | undefined,
   termId: () => string | undefined,
@@ -219,10 +170,8 @@ export function useEnrollmentMutations() {
   const { client } = useRuntime()
   const invalidate = () =>
     Promise.all([
-      client.invalidateQueries({ queryKey: ['my-enrollments'] }),
       client.invalidateQueries({ queryKey: ['my-schedule'] }),
       client.invalidateQueries({ queryKey: ['next-class-day'] }),
-      client.invalidateQueries({ queryKey: ['review-composer'] }),
     ])
 
   const add = useScopedMutation<Schema['CreateManualEnrollmentBody'], UserEnrollment>(

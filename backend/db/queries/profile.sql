@@ -30,8 +30,6 @@ FROM identity.users WHERE username=$1 AND status <> 'disabled'
 
 -- name: UpdateProfile :one
 UPDATE identity.users SET
-    username_changed_at=CASE WHEN sqlc.narg(username)::text IS NOT NULL AND sqlc.narg(username)::text <> username THEN now() ELSE username_changed_at END,
-    username=coalesce(sqlc.narg(username),username),
     display_name=coalesce(sqlc.narg(display_name),display_name),
     avatar_url=CASE WHEN sqlc.arg(clear_avatar)::boolean THEN '' ELSE coalesce(sqlc.narg(avatar_url),avatar_url) END,
     avatar_asset_id=CASE

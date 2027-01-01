@@ -1,9 +1,7 @@
 {
   "profile.avatar": "URL del avatar",
   "profile.bio": "Biografía",
-  "profile.changed": "Último cambio de usuario · {time}",
-  "profile.cooldown": "Aún no puedes cambiar el usuario. Inténtalo más tarde.",
-  "profile.description": "Gestiona tu nombre de usuario, avatar y biografía.",
+  "profile.description": "Edita tu nombre visible, avatar y biografía.",
   "profile.effective": "El cierre se hará efectivo el {time}. Hasta entonces puedes cancelar la solicitud.",
   "profile.grace": "Puedes retirar la solicitud durante el periodo de espera.",
   "profile.locale": "Idioma preferido",
@@ -23,7 +21,6 @@
   "profile.show_avatar": "Mostrar avatar",
   "profile.show_bio": "Mostrar biografía",
   "profile.show_school": "Mostrar centro",
-  "profile.taken": "Ese nombre de usuario ya está en uso. Elige otro.",
   "profile.title": "Perfil",
   "profile.unsaved": "Tienes cambios sin guardar",
   "profile.visibilityHint": "Elige qué información aparece en tu perfil público.",

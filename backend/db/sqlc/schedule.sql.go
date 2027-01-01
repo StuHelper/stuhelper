@@ -124,14 +124,13 @@ func (q *Queries) CreateCourseClass(ctx context.Context, arg CreateCourseClassPa
 }
 
 const createManualEnrollment = `-- name: CreateManualEnrollment :one
-INSERT INTO core.user_enrollments(user_id, school_id, term_id, course_id, class_id, teacher_ids, source)
+INSERT INTO core.user_enrollments(user_id, school_id, term_id, course_id, teacher_ids, source)
 VALUES (
     $1::text::uuid,
     $2::text::uuid,
     $3::text::uuid,
     $4::text::uuid,
-    nullif($5::text, '')::uuid,
-    $6::text[]::uuid[],
+    $5::text[]::uuid[],
     'manual'
 )
 RETURNING id::text AS id
@@ -142,7 +141,6 @@ type CreateManualEnrollmentParams struct {
 	SchoolID   string   `json:"school_id"`
 	TermID     string   `json:"term_id"`
 	CourseID   string   `json:"course_id"`
-	ClassID    string   `json:"class_id"`
 	TeacherIds []string `json:"teacher_ids"`
 }
 
@@ -152,7 +150,6 @@ func (q *Queries) CreateManualEnrollment(ctx context.Context, arg CreateManualEn
 		arg.SchoolID,
 		arg.TermID,
 		arg.CourseID,
-		arg.ClassID,
 		arg.TeacherIds,
 	)
 	var id string
@@ -398,7 +395,6 @@ SELECT jsonb_build_object(
               AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
         ), '[]'::jsonb),
         'source', e.source,
-        'external_ref', e.external_ref,
         'fetched_at', e.fetched_at,
         'created_at', e.created_at,
         'updated_at', e.updated_at
@@ -442,19 +438,25 @@ WHERE e.user_id = $1::text::uuid
       SELECT FROM core.term_courses tc WHERE tc.id=cc.term_course_id AND tc.school_id=e.school_id
         AND tc.status='active' AND tc.course_id=e.course_id AND tc.term_id=e.term_id
   ))
-  AND ($2::text = '' OR s.slug = $2::text)
-  AND ($3::text = '' OR e.term_id = nullif($3::text, '')::uuid)
+  AND s.slug = $2::text AND e.id=ANY($3::text[]::uuid[])
+  AND ($4::text = '' OR e.term_id = nullif($4::text, '')::uuid)
 ORDER BY tm.starts_on DESC, c.name ASC, e.id ASC
 `
 
 type GetMyScheduleItemsParams struct {
-	Uid    string `json:"uid"`
-	School string `json:"school"`
-	TermID string `json:"term_id"`
+	Uid    string   `json:"uid"`
+	School string   `json:"school"`
+	Ids    []string `json:"ids"`
+	TermID string   `json:"term_id"`
 }
 
 func (q *Queries) GetMyScheduleItems(ctx context.Context, arg GetMyScheduleItemsParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, getMyScheduleItems, arg.Uid, arg.School, arg.TermID)
+	rows, err := q.db.Query(ctx, getMyScheduleItems,
+		arg.Uid,
+		arg.School,
+		arg.Ids,
+		arg.TermID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -815,108 +817,6 @@ func (q *Queries) ListAdminTermOfferings(ctx context.Context, arg ListAdminTermO
 	return items, nil
 }
 
-const listCourseOfferings = `-- name: ListCourseOfferings :many
-WITH target AS (
-    SELECT c.id AS course_id, c.school_id, s.slug AS school_slug
-    FROM core.courses original
-    JOIN core.courses c ON c.id = coalesce(original.canonical_id, original.id)
-    JOIN core.schools s ON s.id = c.school_id
-    WHERE s.slug = $2::text
-      AND original.short_code = $3::text
-      AND s.status = 'active' AND c.status = 'active'
-)
-SELECT jsonb_build_object(
-    'id', tc.id,
-    'school_id', tc.school_id,
-    'term_id', tc.term_id,
-    'term_code', tm.code,
-    'term_name', tm.name,
-    'term_starts_on', tm.starts_on,
-    'term_ends_on', tm.ends_on,
-    'course_id', tc.course_id,
-    'department_id', tc.department_id,
-    'category_id', tc.category_id,
-    'nature_id', tc.nature_id,
-    'external_ref', tc.external_ref,
-    'status', tc.status,
-    'revision', tc.revision,
-    'classes', coalesce((
-        SELECT jsonb_agg(jsonb_build_object(
-            'id', cc.id,
-            'term_course_id', cc.term_course_id,
-            'campus_id', cc.campus_id,
-            'campus_name', coalesce(cp.name, ''),
-            'class_code', cc.class_code,
-            'name', cc.name,
-            'capacity', cc.capacity,
-            'external_ref', cc.external_ref,
-            'status', cc.status,
-            'revision', cc.revision,
-            'teachers', coalesce((
-                SELECT jsonb_agg(jsonb_build_object(
-                    'id', t.id,
-                    'short_code', t.short_code,
-                    'name', t.name,
-                    'title', t.title,
-                    'role', ca.role
-                ) ORDER BY ca.role, t.name, t.id)
-                FROM core.class_assignments ca
-                JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id AND t.status = 'active'
-                WHERE ca.class_id = cc.id
-            ), '[]'::jsonb),
-            'schedules', coalesce((
-                SELECT jsonb_agg(jsonb_build_object(
-                    'id', cs.id,
-                    'weekday', cs.weekday,
-                    'start_period', cs.start_period,
-                    'end_period', cs.end_period,
-                    'weeks', cs.weeks,
-                    'location', cs.location,
-                    'time_text', cs.time_text,
-                    'revision', cs.revision
-                ) ORDER BY cs.weekday NULLS LAST, cs.start_period NULLS LAST, cs.id)
-                FROM core.class_schedules cs
-                WHERE cs.class_id = cc.id
-            ), '[]'::jsonb)
-        ) ORDER BY cc.class_code, cc.name, cc.id)
-        FROM core.course_classes cc
-        LEFT JOIN core.campuses cp ON cp.id = cc.campus_id AND cp.school_id = cc.school_id
-        WHERE cc.term_course_id = tc.id AND cc.status = 'active'
-    ), '[]'::jsonb)
-)::jsonb AS item
-FROM target tg
-JOIN core.term_courses tc ON tc.school_id = tg.school_id AND tc.course_id = tg.course_id AND tc.status = 'active'
-JOIN core.terms tm ON tm.id = tc.term_id AND tm.school_id = tc.school_id AND tm.status = 'active'
-WHERE $1::text = '' OR tc.term_id = nullif($1::text, '')::uuid
-ORDER BY tm.starts_on DESC, tc.id ASC
-`
-
-type ListCourseOfferingsParams struct {
-	TermID    string `json:"term_id"`
-	School    string `json:"school"`
-	ShortCode string `json:"short_code"`
-}
-
-func (q *Queries) ListCourseOfferings(ctx context.Context, arg ListCourseOfferingsParams) ([][]byte, error) {
-	rows, err := q.db.Query(ctx, listCourseOfferings, arg.TermID, arg.School, arg.ShortCode)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items [][]byte
-	for rows.Next() {
-		var item []byte
-		if err := rows.Scan(&item); err != nil {
-			return nil, err
-		}
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listMyEnrollments = `-- name: ListMyEnrollments :many
 SELECT jsonb_build_object(
     'id', e.id,
@@ -951,7 +851,6 @@ SELECT jsonb_build_object(
           AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
     ), '[]'::jsonb),
     'source', e.source,
-    'external_ref', e.external_ref,
     'fetched_at', e.fetched_at,
     'created_at', e.created_at,
     'updated_at', e.updated_at
@@ -963,25 +862,24 @@ JOIN core.courses c ON c.id = e.course_id AND c.school_id = e.school_id AND c.st
 LEFT JOIN core.course_classes cc ON cc.id = e.class_id AND cc.school_id = e.school_id
 WHERE e.user_id = $1::text::uuid
   AND e.active
-  AND ($2::text = '' OR s.slug = $2::text)
-  AND ($3::text = '' OR e.term_id = nullif($3::text, '')::uuid)
-  AND ($4::text = '' OR e.id = nullif($4::text, '')::uuid)
+  AND s.slug = $2::text AND e.id=ANY($3::text[]::uuid[])
+  AND ($4::text = '' OR e.term_id = nullif($4::text, '')::uuid)
 ORDER BY tm.starts_on DESC, e.created_at DESC, e.id DESC
 `
 
 type ListMyEnrollmentsParams struct {
-	Uid          string `json:"uid"`
-	School       string `json:"school"`
-	TermID       string `json:"term_id"`
-	EnrollmentID string `json:"enrollment_id"`
+	Uid    string   `json:"uid"`
+	School string   `json:"school"`
+	Ids    []string `json:"ids"`
+	TermID string   `json:"term_id"`
 }
 
 func (q *Queries) ListMyEnrollments(ctx context.Context, arg ListMyEnrollmentsParams) ([][]byte, error) {
 	rows, err := q.db.Query(ctx, listMyEnrollments,
 		arg.Uid,
 		arg.School,
+		arg.Ids,
 		arg.TermID,
-		arg.EnrollmentID,
 	)
 	if err != nil {
 		return nil, err
@@ -1598,21 +1496,16 @@ SELECT
     s.id::text AS school_id,
     s.slug AS school,
     tm.id::text AS term_id,
-    c.id::text AS course_id,
-    coalesce(cc.id::text, '')::text AS class_id
+    c.id::text AS course_id
 FROM core.schools s
 JOIN core.terms tm ON tm.school_id = s.id AND tm.id = $1::text::uuid AND tm.status = 'active'
 JOIN core.courses c ON c.school_id = s.id AND c.id = $2::text::uuid AND c.status = 'active'
-LEFT JOIN core.term_courses tc ON tc.school_id = s.id AND tc.term_id = tm.id AND tc.course_id = c.id AND tc.status = 'active'
-LEFT JOIN core.course_classes cc ON cc.school_id = s.id AND cc.term_course_id = tc.id AND cc.id = nullif($3::text, '')::uuid AND cc.status = 'active'
-WHERE s.slug = $4::text AND s.status = 'active'
-  AND ($3::text = '' OR cc.id IS NOT NULL)
+WHERE s.slug = $3::text AND s.status = 'active'
 `
 
 type ValidateManualEnrollmentTargetParams struct {
 	TermID   string `json:"term_id"`
 	CourseID string `json:"course_id"`
-	ClassID  string `json:"class_id"`
 	School   string `json:"school"`
 }
 
@@ -1621,23 +1514,16 @@ type ValidateManualEnrollmentTargetRow struct {
 	School   string `json:"school"`
 	TermID   string `json:"term_id"`
 	CourseID string `json:"course_id"`
-	ClassID  string `json:"class_id"`
 }
 
 func (q *Queries) ValidateManualEnrollmentTarget(ctx context.Context, arg ValidateManualEnrollmentTargetParams) (ValidateManualEnrollmentTargetRow, error) {
-	row := q.db.QueryRow(ctx, validateManualEnrollmentTarget,
-		arg.TermID,
-		arg.CourseID,
-		arg.ClassID,
-		arg.School,
-	)
+	row := q.db.QueryRow(ctx, validateManualEnrollmentTarget, arg.TermID, arg.CourseID, arg.School)
 	var i ValidateManualEnrollmentTargetRow
 	err := row.Scan(
 		&i.SchoolID,
 		&i.School,
 		&i.TermID,
 		&i.CourseID,
-		&i.ClassID,
 	)
 	return i, err
 }

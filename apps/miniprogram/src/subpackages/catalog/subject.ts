@@ -35,7 +35,6 @@ const initial = () => ({
     termStats: '',
     section: '',
     links: [],
-    offerings: [],
     bars: [],
     radar: [],
     samples: '',
@@ -49,20 +48,6 @@ const initial = () => ({
     editable: false,
   },
 })
-
-// A terminal denial can cancel the other reads before its response body settles.
-async function loadSections<T extends readonly unknown[]>(tasks: T) {
-  try {
-    return await Promise.all(tasks)
-  } catch (error) {
-    if (isTerminalDenial(error)) throw error
-    const results = await Promise.allSettled(tasks)
-    for (const result of results) {
-      if (result.status === 'rejected' && isTerminalDenial(result.reason)) throw result.reason
-    }
-    throw error
-  }
-}
 
 Page(
   screen('subject', (v) => {
@@ -279,9 +264,6 @@ Page(
       })
       await showPhoto()
     }
-    let offerings: (Omit<Schema['TermOffering'], 'classes'> & {
-      enrolled: boolean; classes: (Schema['CourseClass'] & { enrolled: boolean })[]
-    })[] = []
     let taught: Schema['CourseItem'][] = []
     let nextTaught: string | undefined
     async function taughtCourses(more = false) {
@@ -312,25 +294,6 @@ Page(
         })),
         more: !!nextTaught,
       })
-    }
-    async function loadOfferings() {
-      if (kind !== 'course' || !school || !shortCode) return
-      const [offRes, enrRes] = await loadSections([
-        api().GET('/api/v1/schools/{school}/courses/{short_code}/offerings', {
-          params: { path: { school, short_code: shortCode } },
-          signal: v.signal,
-        }),
-        api().GET('/api/v1/me/enrollments', { params: { query: { school } }, signal: v.signal }),
-      ] as const)
-      const enrolled = (enrRes.data ?? []).filter((e) => e.course_id === id)
-      const joined = (term: string, cls = '') => enrolled.some((e) =>
-        e.term_id === term && (e.class_id ?? '') === cls)
-      offerings = (offRes.data ?? []).map((o: Schema['TermOffering']) => ({
-        ...o,
-        enrolled: joined(o.term_id),
-        classes: o.classes.map((cls) => ({ ...cls, enrolled: joined(o.term_id, cls.id) })),
-      }))
-      v.set({ offerings })
     }
     async function loadStats() {
       const { data } = await api().GET('/api/v1/schools/{school}/reviews/summaries', {
@@ -454,10 +417,6 @@ Page(
           }
         }
       },
-      offerings() {
-        section = 'overview'
-        v.set({ section, more: false }, () => v.scroll.revealAnchor('offerings', -110, 200))
-      },
       async note() {
         if (!editable) return
         if (![v.form.assessment, v.form.references, v.form.hours].some((value) => value?.trim()))
@@ -487,7 +446,6 @@ Page(
         if (v.query.kind && v.query.kind !== 'course' && v.query.kind !== 'teacher')
           throw new HttpError(422, 'invalid')
         section = 'overview'
-        offerings = []
         taught = []
         nextTaught = undefined
         editable = false
@@ -576,7 +534,6 @@ Page(
           methods: [],
           subject,
           school: data.school,
-          offerings: [],
           homepage: null,
           homepagePhoto: '',
           taught: false,
@@ -584,7 +541,7 @@ Page(
         })
         recordCampusVisit({ school, kind, code: shortCode, title: subject.name })
         await supplemental([
-          loadOfferings, loadHomepage,
+          loadHomepage,
           ...(has('reviews') ? [loadStats] : []),
           ...(kind === 'course' && has('reviews') ? [() => loadNotes()] : []),
         ])
@@ -598,34 +555,6 @@ Page(
         if (revealContacts) v.set({ homepage: null, revealContacts: false })
         revealContacts = !revealContacts
         await loadHomepage()
-      },
-      async enroll({ term, cls }) {
-        if (
-          kind !== 'course' ||
-          !school ||
-          !term ||
-          !id ||
-          session.principal?.closure_effective_at
-        )
-          return
-        const offering = offerings.find((row) => row.term_id === term && (cls ? row.classes.some((c) => c.id === cls) : !row.enrolled))
-        const section = offering?.classes.find((item) => item.id === cls)
-        if (!offering || section?.enrolled || (!section && (cls || offering.classes.length))) return
-        await api().POST('/api/v1/me/enrollments', {
-          params: mutation(),
-          signal: v.signal,
-          body: {
-            school,
-            term_id: term,
-            course_id: id,
-            class_id: section?.id,
-            teacher_ids: section?.teachers.map((t) => t.id),
-          },
-        })
-        if (section) section.enrolled = true
-        else offering.enrolled = true
-        v.done('academic.offerings.added')
-        await loadOfferings()
       },
       async save() {
         if (!id || !has('favorites') || session.principal?.closure_effective_at) return

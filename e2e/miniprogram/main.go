@@ -56,6 +56,9 @@ func serve() error {
 	if _, err = owner.Exec(ctx, b.PrintGrants(c)); err != nil {
 		return err
 	}
+	if _, err = owner.Exec(ctx, `INSERT INTO platform.policies(scope_school,key,value,revision,updated_by) SELECT 'east','catalog.my_schedule_enabled','true',1,id FROM identity.users WHERE username='admin'`); err != nil {
+		return err
+	}
 	c.DatabaseURL, c.DevSeed = db.Runtime, false
 	runtime, err := app.Open(ctx, db.Runtime)
 	if err != nil {

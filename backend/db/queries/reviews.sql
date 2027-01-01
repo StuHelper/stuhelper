@@ -255,25 +255,6 @@ WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uui
 -- name: GetActiveSchoolIDBySlug :one
 SELECT id::text AS id FROM core.schools WHERE slug = sqlc.arg(school)::text AND status = 'active';
 
--- name: CheckUserCourseEnrollment :one
-SELECT
-    EXISTS(
-        SELECT 1 FROM core.user_enrollments e
-        WHERE e.user_id = sqlc.arg(uid)::text::uuid
-          AND e.school_id = sqlc.arg(sid)::text::uuid
-          AND e.course_id = sqlc.arg(course_id)::text::uuid
-          AND e.term_id = sqlc.arg(term_id)::text::uuid
-          AND e.active AND e.source = 'synced'
-    )::bool AS has_synced,
-    EXISTS(
-        SELECT 1 FROM core.user_enrollments e
-        WHERE e.user_id = sqlc.arg(uid)::text::uuid
-          AND e.school_id = sqlc.arg(sid)::text::uuid
-          AND e.course_id = sqlc.arg(course_id)::text::uuid
-          AND e.term_id = sqlc.arg(term_id)::text::uuid
-          AND e.active AND e.source = 'manual'
-    )::bool AS has_manual;
-
 -- name: LatestUserCourseEnrollment :one
 SELECT
     e.term_id::text AS term_id,
@@ -690,23 +671,3 @@ WITH locked AS MATERIALIZED (
 )
 UPDATE core.review_drafts d SET target_id=sqlc.arg(target)::text::uuid,revision=d.revision+1,updated_at=now()
 FROM locked l WHERE d.id=l.id;
-
--- name: LatestManualReviewEnrollment :one
-SELECT e.term_id::text AS term_id,
-       coalesce((
-           SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
-           FROM (
-               SELECT unnest(e.teacher_ids) AS tid
-               UNION SELECT ca.teacher_id FROM core.class_assignments ca WHERE ca.class_id=e.class_id
-           ) x
-           JOIN core.teachers teacher ON teacher.id=x.tid AND teacher.school_id=e.school_id AND teacher.status='active'
-       ),'{}'::text[])::text[] AS teacher_ids
-FROM core.user_enrollments e JOIN core.terms t ON t.id=e.term_id AND t.status='active'
-WHERE e.user_id=sqlc.arg(uid)::text::uuid AND e.school_id=sqlc.arg(sid)::text::uuid
-  AND e.course_id=sqlc.arg(course_id)::text::uuid AND e.active AND e.source='manual'
-  AND (e.class_id IS NULL OR EXISTS (
-      SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
-      WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
-        AND tc.term_id=e.term_id AND tc.course_id=e.course_id
-  ))
-ORDER BY t.starts_on DESC,e.updated_at DESC,e.id DESC LIMIT 1;

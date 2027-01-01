@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
+	app "github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -25,6 +26,9 @@ type imageReaper struct {
 }
 
 func (w *imageReaper) Work(ctx context.Context, _ *river.Job[PruneCommunityImages]) error {
+	if app.MediaGCPaused(ctx, (PruneCommunityImages{}).Kind()) {
+		return nil
+	}
 	const batchSize = 100
 	for {
 		var count int

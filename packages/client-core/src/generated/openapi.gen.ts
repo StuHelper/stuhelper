@@ -2893,17 +2893,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/schools/{school}/courses/{short_code}/offerings": {
-        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
-        get: operations["listCourseOfferings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/schools/{school}/courses/{short_code}/teacher-notes": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listCourseTeacherNotes"];
@@ -3630,7 +3619,7 @@ export interface components {
         CreateFeedbackTicketRequest: { body: string; category: "general" | "bug" | "suggestion" | "appeal" | "abuse" | "other"; media_asset_ids?: string[] | null; subject: string; };
         CreateGroupBody: { campus_id?: string; description?: string; join_mode: "open" | "approval" | "invite_only"; kind: "study" | "club" | "course" | "project" | "interest"; member_limit?: number; name: string; tags?: string[] | null; visibility: "school" | "members_only"; };
         CreateInviteBody: { expires_days?: number; max_uses?: number; };
-        CreateManualEnrollmentBody: { class_id?: string; course_id: string; school: string; teacher_ids?: string[] | null; term_id: string; };
+        CreateManualEnrollmentBody: { course_id: string; school: string; teacher_ids?: string[] | null; term_id: string; };
         CreateOAuthAppBody: { allowed_scopes: string[] | null; client_type: "confidential" | "public"; description?: string; grant_types?: string[]; homepage_url?: string; name: string; redirect_uris?: string[] | null; };
         CreatePageInputBody: { campus_id?: string; markdown?: string; parent_id?: string; section_id: string; slug?: string; summary?: string; title?: string; };
         CreateSchoolInputBody: { code?: string; description?: string; english_name?: string; name: string; reason?: string; short_name?: string; slug: string; status: "active" | "inactive"; };
@@ -3869,7 +3858,7 @@ export interface components {
         PrivacyPatch: { show_avatar?: boolean; show_badge?: boolean; show_bio?: boolean; show_department?: boolean; show_grade?: boolean; show_resources?: boolean; show_reviews?: boolean; show_school?: boolean; };
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_asset_id?: string; avatar_review_state: "" | "pending" | "rejected"; avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; display_name_review_state: "" | "pending" | "rejected"; group_card_consent: components["schemas"]["GroupCardConsent"]; pending_avatar_asset_id?: string; pending_display_name?: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; profile_revision: number; username: string; username_changed_at: string | null; };
-        ProfileInputBody: { avatar_asset_id?: string; avatar_url?: string; bio?: string; clear_avatar?: boolean; display_name?: string; expected_revision: number; group_card_consent?: components["schemas"]["GroupCardConsentPatch"]; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; username?: string; };
+        ProfileInputBody: { avatar_asset_id?: string; avatar_url?: string; bio?: string; clear_avatar?: boolean; display_name?: string; expected_revision: number; group_card_consent?: components["schemas"]["GroupCardConsentPatch"]; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; };
         ProfileScreeningSettings: { avatar_enabled: boolean; avatar_rule: "pass" | "reject" | "refer"; nickname_enabled: boolean; nickname_rule: "pass" | "reject" | "refer"; revision: number; updated_at: string; };
         ProtectionInputBody: { expected_page_revision: number; protection: "open" | "trusted" | "reviewers"; reason?: string; };
         PublicAuthor: { avatar_url: string; display_name: string; username: string; };
@@ -3942,7 +3931,7 @@ export interface components {
         ScheduleItem: { class_name: string; course_code: string; course_name: string; course_short_code: string; enrollment: components["schemas"]["UserEnrollment"]; meetings: components["schemas"]["ClassSchedule"][]; timetable?: components["schemas"]["Timetable"]; };
         ScheduleResponse: { items: components["schemas"]["ScheduleItem"][]; timetable?: components["schemas"]["Timetable"]; };
         School: { code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
-        SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        SchoolSummary: { campuses: components["schemas"]["Campus"][]; code: string; created_at: string; description: string; english_name: string; id: string; my_schedule_enabled: boolean; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SearchHeatSettings: { favorite_weight: number; interaction_weight: number; min_samples: number; review_weight: number; revision: number; updated_at: string; view_weight: number; window_days: number; };
         SearchHit: { category?: string; category_id?: string; code?: string; credits?: number; department?: string; id: string; kind: "school" | "course" | "teacher" | "resource" | "post" | "review" | "wiki"; name: string; school: string; short_code?: string; title?: string; };
         SearchPage: { items: components["schemas"]["SearchHit"][]; next_cursor: string; };
@@ -3950,7 +3939,7 @@ export interface components {
         StartLegalReadingRequest: { locale?: string; };
         StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
         StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; under_replicated_blobs: number; };
-        Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
+        Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; my_schedule_enabled: boolean; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SubmitInputBody: { base_revision_id: string | null; draft_id?: string; expected_draft_revision?: number; expected_page_revision: number; markdown?: string; request_review?: boolean; slug?: string; summary?: string; title?: string; };
         SubmitTeacherHomepageComplaintRequest: { category: string; reason: string; };
         SubmitTeacherHomepageRequestRequest: { kind: "hide" | "correction" | "supplement"; note?: string; photo_asset_id?: string; reason: string; rules?: components["schemas"]["HomepageFieldRule"][] | null; };
@@ -4083,7 +4072,7 @@ export interface components {
         UpdateWebhookBody: { description?: string; enabled?: boolean; events?: string[]; expected_revision: number; };
         Upload: { asset_id?: string; declared_size: number; detected_mime?: string; filename: string; id: string; sha256?: string; state: string; uploaded_bytes: number; };
         UploadLicense: { digest: string; effective_date: string; path: string; reread_version?: string; slug: string; version: string; };
-        UserEnrollment: { class_code: string; class_id?: string; class_name: string; course_code: string; course_id: string; course_name: string; course_short_code: string; created_at: string; external_ref: string; fetched_at?: string; id: string; school: string; school_id: string; source: "manual" | "synced"; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; term_id: string; term_name: string; updated_at: string; };
+        UserEnrollment: { class_code: string; class_id?: string; class_name: string; course_code: string; course_id: string; course_name: string; course_short_code: string; created_at: string; fetched_at?: string; id: string; school: string; school_id: string; source: "manual" | "synced"; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; term_id: string; term_name: string; updated_at: string; };
         ValidationIssue: { code: string; locale?: string; message: string; };
         Version: {
             access: "public" | "restricted";
@@ -8917,7 +8906,7 @@ export interface operations {
     };
     listMyEnrollments: {
         parameters: {
-            query?: { school?: string; term_id?: string; };
+            query: { school: string; term_id?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9373,7 +9362,7 @@ export interface operations {
     };
     getMySchedule: {
         parameters: {
-            query?: { school?: string; term_id?: string; };
+            query: { school: string; term_id?: string; };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9872,7 +9861,7 @@ export interface operations {
     };
     openMySchedule: {
         parameters: {
-            query?: { school?: string; term_id?: string; };
+            query: { school: string; term_id?: string; };
             header?: { Authorization?: string; };
             path?: never;
             cookie?: never;
@@ -10513,25 +10502,6 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["CourseDetail"]; };
-            };
-            default: {
-                headers: { [name: string]: unknown; };
-                content: { "application/problem+json": components["schemas"]["Problem"]; };
-            };
-        };
-    };
-    listCourseOfferings: {
-        parameters: {
-            query?: { term_id?: string; };
-            header?: never;
-            path: { school: string; short_code: string; };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: { [name: string]: unknown; };
-                content: { "application/json": components["schemas"]["TermOffering"][] | null; };
             };
             default: {
                 headers: { [name: string]: unknown; };

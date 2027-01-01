@@ -56,10 +56,18 @@ const personal = {
   '/me/feedback': () => import('./features/feedback/FeedbackView.vue'),
 }
 
+const redirects = [
+  ['/me/courses', '/me'],
+  ['/offerings/:id', '/courses'],
+  ['/classes/:id', '/courses'],
+  ['/me/developer', '/developers'],
+].map(([path, redirect]) => ({ path, redirect, component: NotFoundView, meta: { title: 'brand.title' } }))
+
 export function createWebApp(options: AppOptions = {}) {
   return createShell(
     App,
     [
+      ...redirects,
       {
         path: '/',
         component: PortalView,
@@ -345,6 +353,7 @@ export function createWebApp(options: AppOptions = {}) {
         component: personal[link.to],
         meta: {
           title: link.label,
+          preserveSchool: true,
           capability: link.capability,
           section: 'me',
           member: true,

@@ -155,7 +155,7 @@ async function mount(
     school: 'east',
     principal: guest ? undefined : member,
     capabilities: caps,
-    schools: ['east', 'west'].map((slug) => ({ slug, name: slug, status: 'active' })),
+    schools: ['east', 'west'].map((slug) => ({ slug, name: slug, status: 'active', my_schedule_enabled: true })),
   })
   await loaders[name]()
   const state: Record<string, unknown> = {}
@@ -262,18 +262,16 @@ it('projects ISO weeks, conflicts, missing times and the weekday filter without 
   expect(calls).toHaveLength(before)
 })
 
-it('chooses a term offering, sends its instructors once and refreshes both schedule views', async () => {
+it('adds a course without loading or claiming a class and refreshes both schedule views', async () => {
   const { page, calls, model, holds } = await mount('schedule', { hold: '/enrollments' })
   await page.perform('openAdd')
   await page.perform('chooseCourse', { course: 'c' })
-  expect(model().classes).toMatchObject([{ id: 'cls' }])
-  expect(calls.at(-1)!.url.searchParams.get('term_id')).toBe('a')
-  await page.perform('chooseClass', { value: 'cls' })
+  expect(calls.some(r => r.url.pathname.endsWith('/offerings'))).toBe(false)
   const pending = page.perform('enroll', { course: 'c' })
   await page.perform('enroll', { course: 'c' })
   await vi.waitFor(() => expect(holds).toHaveLength(1), { interval: 5 })
   expect(calls.filter((r) => r.method === 'POST').map((r) => r.body)).toEqual([
-    { school: 'west', term_id: 'a', course_id: 'c', class_id: 'cls', teacher_ids: ['t'] },
+    { school: 'west', term_id: 'a', course_id: 'c' },
   ])
   holds[0]()
   await pending
@@ -301,7 +299,7 @@ it('only drops a confirmed manual row, and hands off the selected calendar with 
   expect(fs.unlink).toHaveBeenCalledOnce()
 })
 
-it('keeps disabled and denied pages inert and clears late class choices in the background', async () => {
+it('keeps disabled and denied pages inert and clears late course choices in the background', async () => {
   const disabled = await mount('schedule', { caps: [] })
   expect(disabled.calls).toHaveLength(0)
   disabled.page.onUnload()
@@ -311,9 +309,8 @@ it('keeps disabled and denied pages inert and clears late class choices in the b
   expect(denied.model().items).toBeUndefined()
   denied.page.onUnload()
   vi.resetModules()
-  const { page, holds, clearViews, model } = await mount('schedule', { hold: '/offerings' })
-  await page.perform('openAdd')
-  const pending = page.perform('chooseCourse', { course: 'c' })
+  const { page, holds, clearViews, model } = await mount('schedule', { hold: '/courses' })
+  const pending = page.perform('openAdd')
   await vi.waitFor(() => expect(holds).toHaveLength(1), { interval: 5 })
   clearViews('background')
   holds[0]()

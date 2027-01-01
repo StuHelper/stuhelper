@@ -245,50 +245,6 @@ func (q *Queries) CanonicalDraftTeachers(ctx context.Context, arg CanonicalDraft
 	return items, nil
 }
 
-const checkUserCourseEnrollment = `-- name: CheckUserCourseEnrollment :one
-SELECT
-    EXISTS(
-        SELECT 1 FROM core.user_enrollments e
-        WHERE e.user_id = $1::text::uuid
-          AND e.school_id = $2::text::uuid
-          AND e.course_id = $3::text::uuid
-          AND e.term_id = $4::text::uuid
-          AND e.active AND e.source = 'synced'
-    )::bool AS has_synced,
-    EXISTS(
-        SELECT 1 FROM core.user_enrollments e
-        WHERE e.user_id = $1::text::uuid
-          AND e.school_id = $2::text::uuid
-          AND e.course_id = $3::text::uuid
-          AND e.term_id = $4::text::uuid
-          AND e.active AND e.source = 'manual'
-    )::bool AS has_manual
-`
-
-type CheckUserCourseEnrollmentParams struct {
-	Uid      string `json:"uid"`
-	Sid      string `json:"sid"`
-	CourseID string `json:"course_id"`
-	TermID   string `json:"term_id"`
-}
-
-type CheckUserCourseEnrollmentRow struct {
-	HasSynced bool `json:"has_synced"`
-	HasManual bool `json:"has_manual"`
-}
-
-func (q *Queries) CheckUserCourseEnrollment(ctx context.Context, arg CheckUserCourseEnrollmentParams) (CheckUserCourseEnrollmentRow, error) {
-	row := q.db.QueryRow(ctx, checkUserCourseEnrollment,
-		arg.Uid,
-		arg.Sid,
-		arg.CourseID,
-		arg.TermID,
-	)
-	var i CheckUserCourseEnrollmentRow
-	err := row.Scan(&i.HasSynced, &i.HasManual)
-	return i, err
-}
-
 const closeReviewTasks = `-- name: CloseReviewTasks :exec
 UPDATE platform.moderation_tasks t SET state='failed',revision=t.revision+1,updated_at=now()
  FROM core.reviews r WHERE t.target_id=r.id AND r.author_id=$1::text::uuid AND t.module='reviews' AND t.state='waiting'
@@ -749,45 +705,6 @@ type InsertReviewHistoryParams struct {
 func (q *Queries) InsertReviewHistory(ctx context.Context, arg InsertReviewHistoryParams) error {
 	_, err := q.db.Exec(ctx, insertReviewHistory, arg.Origin, arg.ReviewID)
 	return err
-}
-
-const latestManualReviewEnrollment = `-- name: LatestManualReviewEnrollment :one
-SELECT e.term_id::text AS term_id,
-       coalesce((
-           SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
-           FROM (
-               SELECT unnest(e.teacher_ids) AS tid
-               UNION SELECT ca.teacher_id FROM core.class_assignments ca WHERE ca.class_id=e.class_id
-           ) x
-           JOIN core.teachers teacher ON teacher.id=x.tid AND teacher.school_id=e.school_id AND teacher.status='active'
-       ),'{}'::text[])::text[] AS teacher_ids
-FROM core.user_enrollments e JOIN core.terms t ON t.id=e.term_id AND t.status='active'
-WHERE e.user_id=$1::text::uuid AND e.school_id=$2::text::uuid
-  AND e.course_id=$3::text::uuid AND e.active AND e.source='manual'
-  AND (e.class_id IS NULL OR EXISTS (
-      SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
-      WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
-        AND tc.term_id=e.term_id AND tc.course_id=e.course_id
-  ))
-ORDER BY t.starts_on DESC,e.updated_at DESC,e.id DESC LIMIT 1
-`
-
-type LatestManualReviewEnrollmentParams struct {
-	Uid      string `json:"uid"`
-	Sid      string `json:"sid"`
-	CourseID string `json:"course_id"`
-}
-
-type LatestManualReviewEnrollmentRow struct {
-	TermID     string   `json:"term_id"`
-	TeacherIds []string `json:"teacher_ids"`
-}
-
-func (q *Queries) LatestManualReviewEnrollment(ctx context.Context, arg LatestManualReviewEnrollmentParams) (LatestManualReviewEnrollmentRow, error) {
-	row := q.db.QueryRow(ctx, latestManualReviewEnrollment, arg.Uid, arg.Sid, arg.CourseID)
-	var i LatestManualReviewEnrollmentRow
-	err := row.Scan(&i.TermID, &i.TeacherIds)
-	return i, err
 }
 
 const latestUserCourseEnrollment = `-- name: LatestUserCourseEnrollment :one

@@ -91,8 +91,8 @@ async function mount(
     school: 'east',
     principal: member,
     schools: [
-      { slug: 'west', name: 'West' },
-      { slug: 'east', name: 'East' },
+      { slug: 'west', name: 'West', my_schedule_enabled: true },
+      { slug: 'east', name: 'East', my_schedule_enabled: true },
     ],
     capabilities: ['catalog', 'community', 'reviews', 'resources', 'groups'],
   })

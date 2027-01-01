@@ -13,6 +13,8 @@
 
 按[开发环境清单](../README.md#开发与测试)准备 Go、Node、pnpm、Flutter、rustup、libclang 和隔离 PG18。Linux 安装脚本会校验 cbindgen、sqlc、actionlint、golangci-lint 和 gitleaks 的版本及摘要。安装目录可用 `STUHELPER_TOOLS_DIR` 指定。安装完成后运行 `make setup`。
 
+`STUHELPER_MEDIA_GC_PAUSED` 默认关闭。历史保留记录尚未迁移时，在所有执行清理作业的进程中设为 `true`，暂停媒体过期清理、未使用的媒体与存储副本回收（含退网节点的待删副本）、社区图片、维基孤立图片与过期内容以及过期反馈附件清理。作业在领取待删除记录前写入日志并返回，已排队的重试也会检查此开关。确认保留记录已生效后再恢复清理。无效的非空值会暂停清理并记录警告。
+
 | 工作流 | 何时查，查什么 |
 |---|---|
 | [CI](../.github/workflows/ci.yml) | `develop`、`main` 的推送和目标 PR 忽略纯 Markdown 或 LICENSE 变更。`verify` 负责生成漂移、前端与原生端验证和构建，`backend` 并行跑 Go 竞态与真实权限检查。`e2e` 下载 `verify` 提供的 `e2e-build`（保留 1 天），恢复服务端执行权限后执行 `go run ./e2e`。只有手动触发时 `verify` 才额外跑 `make check-mobile-spec` |

@@ -20,7 +20,6 @@ ProfileInputBody _$ProfileInputBodyFromJson(Map<String, dynamic> json) {
       'preferred_locale',
       'preferred_school',
       'privacy_settings',
-      'username',
     ],
     requiredKeys: const ['expected_revision'],
     disallowNullValues: const [
@@ -34,7 +33,6 @@ ProfileInputBody _$ProfileInputBodyFromJson(Map<String, dynamic> json) {
       'preferred_locale',
       'preferred_school',
       'privacy_settings',
-      'username',
     ],
   );
   return ProfileInputBody(
@@ -60,7 +58,6 @@ ProfileInputBody _$ProfileInputBodyFromJson(Map<String, dynamic> json) {
         : PrivacyPatch.fromJson(
             json['privacy_settings'] as Map<String, dynamic>,
           ),
-    username: json['username'] as String?,
   );
 }
 
@@ -80,5 +77,4 @@ Map<String, dynamic> _$ProfileInputBodyToJson(ProfileInputBody instance) =>
       ),
       'preferred_school': ?instance.preferredSchool,
       'privacy_settings': ?instance.privacySettings?.toJson(),
-      'username': ?instance.username,
     };

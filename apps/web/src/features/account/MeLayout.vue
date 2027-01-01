@@ -4,12 +4,12 @@ import { ChevronDown, ChevronUp } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import PageHeader from '../../shared/ui/PageHeader.vue'
-import { meGroups, useMeLinks } from './links'
+import { meGroups, useMeLinks, useMeDestination } from './links'
 import RequireSignIn from './RequireSignIn.vue'
 
 // Shared frame of the personal center: one heading, section links and the
 // sign-in boundary for private pages.
-withDefaults(
+const props = withDefaults(
   defineProps<{
     title: string
     description?: string
@@ -21,7 +21,8 @@ withDefaults(
 )
 const { t } = useI18n()
 const route = useRoute()
-const links = useMeLinks()
+const destination = useMeDestination()
+const links = useMeLinks(props.requireSignIn)
 const parent = computed(() => links.value.find((link) => link.to === route.meta.meParent))
 // An explicit parent also covers pages whose URLs are outside its path.
 const current = computed(() => {
@@ -77,7 +78,7 @@ watch(
           <RouterLink
             v-for="link in section.links"
             :key="link.to"
-            :to="route.query.school && ['/me/schedule', '/me/resources'].includes(link.to) ? { path: link.to, query: { school: route.query.school } } : link.to"
+            :to="destination(link.to)"
             :aria-current="current === link.to ? 'page' : undefined"
             @focus="reveal($event.target)"
           >

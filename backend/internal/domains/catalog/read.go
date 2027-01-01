@@ -39,7 +39,18 @@ func decodeRows[T any](data [][]byte, err error) ([]T, error) {
 }
 
 func (r Reader) Schools(ctx context.Context) ([]SchoolSummary, error) {
-	return decodeRows[SchoolSummary](r.Q.CatalogSchools(ctx))
+	schools, err := decodeRows[SchoolSummary](r.Q.CatalogSchools(ctx))
+	if err != nil {
+		return nil, err
+	}
+	values, err := schedulePolicies(ctx, r.Q, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range schools {
+		schools[i].MyScheduleEnabled = values.enabled(schools[i].Slug)
+	}
+	return schools, nil
 }
 
 func (r Reader) AdminSchools(ctx context.Context, slugs []string) ([]School, error) {
@@ -47,7 +58,13 @@ func (r Reader) AdminSchools(ctx context.Context, slugs []string) ([]School, err
 }
 
 func (r Reader) Structure(ctx context.Context, school string, admin bool) (Structure, error) {
-	return decode[Structure](r.Q.SchoolStructure(ctx, sqlc.SchoolStructureParams{School: school, Admin: admin}))
+	st, err := decode[Structure](r.Q.SchoolStructure(ctx, sqlc.SchoolStructureParams{School: school, Admin: admin}))
+	if err != nil {
+		return st, err
+	}
+	values, err := schedulePolicies(ctx, r.Q, school)
+	st.MyScheduleEnabled = values.enabled(school)
+	return st, err
 }
 
 func (r Reader) Course(ctx context.Context, school, code string) (CourseDetail, error) {

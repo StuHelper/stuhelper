@@ -8,8 +8,7 @@ Future<void> _addCourse(
 ) {
   final session = c.session;
   final opened = session.sensitive.value;
-  // The sheet lives above the page. Discard the search results and the
-  // selected class on the same school/session boundary as the timetable.
+  // The sheet lives above the page. Discard the search results on the same school/session boundary as the timetable.
   return panel(
     c,
     c.tr('schedule.addTitle'),
@@ -43,11 +42,9 @@ class _EnrollmentPicker extends StatefulWidget {
 
 class _PickerState extends State<_EnrollmentPicker> {
   String query = '';
-  CourseItem? picked;
-  CourseClass? choice;
   bool writing = false;
 
-  Future<void> enroll(CourseItem course, [CourseClass? section]) async {
+  Future<void> enroll(CourseItem course) async {
     final s = context.session;
     bool current() =>
         mounted &&
@@ -65,8 +62,6 @@ class _PickerState extends State<_EnrollmentPicker> {
           school: widget.school,
           termId: widget.term,
           courseId: course.id,
-          classId: section?.id,
-          teacherIds: section?.teachers.map((t) => t.id).toList(),
         ),
       );
       if (!mounted || !current()) return;
@@ -79,125 +74,44 @@ class _PickerState extends State<_EnrollmentPicker> {
 
   @override
   Widget build(BuildContext c) {
-    final selected = picked;
     final api = c.session.api;
     return StackList([
-      if (selected == null) ...[
-        ShSearchField(
-          hint: c.tr('schedule.searchCourse'),
-          initial: query,
-          onSubmit: (v) {
-            if (!writing) {
-              setState(() => query = String.fromCharCodes(v.runes.take(128)));
-            }
-          },
-        ),
-        ChoicePages<CourseItem>(
-          key: ValueKey(query),
-          (cursor) async {
-            final page = await api.listSchoolCourses(
-              cursor: cursor,
-              school: widget.school,
-              q: query.isEmpty ? null : query,
-              limit: 15,
-            );
-            return (items: page.items, next: page.nextCursor);
-          },
-          (items) => StackList([
-            if (items.isEmpty) Text(c.tr('browse.noMatchCourses')),
-            for (final course in items)
-              Tile(
-                course.name,
-                caption: course.courseCode,
-                actions: [
-                  TextButton(
-                    onPressed: () {
-                      if (!writing) setState(() => picked = course);
-                    },
-                    child: Text(c.tr('schedule.pickClass')),
-                  ),
-                  Run(
-                    c.tr('schedule.enroll'),
-                    () => enroll(course),
-                    filled: true,
-                  ),
-                ],
-              ),
-          ]),
-        ),
-      ] else ...[
-        Tile(
-          selected.name,
-          caption: selected.courseCode,
-          actions: [
-            TextButton(
-              onPressed: () {
-                if (writing) return;
-                setState(() {
-                  picked = null;
-                  choice = null;
-                });
-              },
-              child: Text(c.tr('common.back')),
-            ),
-          ],
-        ),
-        Text(c.tr('schedule.pickClass')),
-        Load(
-          () => api.listCourseOfferings(
+      ShSearchField(
+        hint: c.tr('schedule.searchCourse'),
+        initial: query,
+        onSubmit: (v) {
+          if (!writing) {
+            setState(() => query = String.fromCharCodes(v.runes.take(128)));
+          }
+        },
+      ),
+      ChoicePages<CourseItem>(
+        key: ValueKey(query),
+        (cursor) async {
+          final page = await api.listSchoolCourses(
+            cursor: cursor,
             school: widget.school,
-            shortCode: selected.shortCode,
-            termId: widget.term,
-          ),
-          (offerings, _) {
-            final classes = [
-              for (final offering in offerings ?? const <TermOffering>[])
-                if (offering.termId == widget.term &&
-                    offering.courseId == selected.id)
-                  ...offering.classes,
-            ];
-            Widget option(CourseClass? row) {
-              final active = choice == row;
-              return Semantics(
-                selected: active,
-                button: true,
-                child: ShCard(
-                  ShCompactRow(
-                    row?.name ?? c.tr('schedule.noClass'),
-                    caption: row == null
-                        ? ''
-                        : [
-                            row.classCode,
-                            ...row.teachers.map((t) => t.name),
-                            for (final m in row.schedules)
-                              [
-                                meetingTime(c, m),
-                                m.location,
-                              ].where((v) => v.isNotEmpty).join(' · '),
-                          ].where((v) => v.isNotEmpty).join(' · '),
-                    icon: active ? ShIconName.check : null,
-                    onTap: () {
-                      if (!writing) setState(() => choice = row);
-                    },
-                  ),
-                  inset: 0,
-                  color: active ? c.soft : null,
+            q: query.isEmpty ? null : query,
+            limit: 15,
+          );
+          return (items: page.items, next: page.nextCursor);
+        },
+        (items) => StackList([
+          if (items.isEmpty) Text(c.tr('browse.noMatchCourses')),
+          for (final course in items)
+            Tile(
+              course.name,
+              caption: course.courseCode,
+              actions: [
+                Run(
+                  c.tr('schedule.enroll'),
+                  () => enroll(course),
+                  filled: true,
                 ),
-              );
-            }
-
-            return StackList([
-              option(null),
-              for (final row in classes) option(row),
-              Run(
-                c.tr('schedule.enroll'),
-                () => enroll(selected, choice),
-                filled: true,
-              ),
-            ]);
-          },
-        ),
-      ],
+              ],
+            ),
+        ]),
+      ),
       TextButton(
         onPressed: () => Navigator.pop(c),
         child: Text(c.tr('common.cancel')),

@@ -18,7 +18,6 @@ class UserEnrollment {
     required this.courseName,
     required this.courseShortCode,
     required this.createdAt,
-    required this.externalRef,
     this.fetchedAt,
     required this.id,
     required this.school,
@@ -62,9 +61,6 @@ class UserEnrollment {
     toJson: UserEnrollment._write_createdAt,
   )
   final DateTime createdAt;
-
-  @JsonKey(name: "external_ref", required: true, disallowNullValue: true)
-  final String externalRef;
 
   @JsonKey(
     name: "fetched_at",

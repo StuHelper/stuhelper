@@ -60,6 +60,7 @@ async function mount(
     'search',
   ]
   session.school = 'east'
+  session.schools = ['east', 'west'].map(slug => ({ slug, name: slug, status: 'active', my_schedule_enabled: true })) as typeof session.schools
   if (code || options.query) {
     session.principal = {
       id: 'member',
@@ -1442,7 +1443,7 @@ it('E06-002 E06-004 keeps the protected destination on mandatory consent and reb
   clearViews('access')
   await vi.waitFor(() => expect(state).toMatchObject({ active: true, ready: true, consentRequired: true }))
   expect(pendingIntent()?.route).toBe('schedule')
-  session.schools = [{ slug: 'east', name: 'East', status: 'active' } as typeof session.schools[number]]
+  session.schools = [{ slug: 'east', name: 'East', status: 'active', my_schedule_enabled: true } as typeof session.schools[number]]
   session.principal!.consent_required = false
   clearViews('access')
   await vi.waitFor(() => expect(wx.reLaunch).toHaveBeenCalledWith({ url: expect.stringContaining('/schedule?') }))

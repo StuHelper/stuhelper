@@ -8406,7 +8406,7 @@ class _ApiClient extends ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) async {
     final _extra = <String, dynamic>{};
@@ -8937,7 +8937,7 @@ class _ApiClient extends ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) async {
     final _extra = <String, dynamic>{};

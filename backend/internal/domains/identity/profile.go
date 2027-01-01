@@ -96,7 +96,6 @@ type Profile struct {
 type profileInput struct {
 	Body struct {
 		appcore.ExpectedRevision
-		Username         *string                `json:"username,omitempty" pattern:"^[a-z][a-z0-9_]{2,31}$"`
 		DisplayName      *string                `json:"display_name,omitempty" minLength:"1" maxLength:"80"`
 		AvatarURL        *string                `json:"avatar_url,omitempty" maxLength:"1024" pattern:"^(https://[^[:space:]]+)?$"`
 		AvatarAssetID    *string                `json:"avatar_asset_id,omitempty" format:"uuid"`
@@ -159,13 +158,9 @@ func reservedUsername(name string) bool {
 
 func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[Profile], error) {
 	v := in.Body
-	if v.Username != nil && reservedUsername(*v.Username) {
-		return nil, appcore.NewError(400, "invalid", "Reserved username")
-	}
 	uid := appcore.Current(ctx).ID
 	args := sqlc.UpdateProfileParams{
 		Uid:             uid,
-		Username:        optionalText(v.Username),
 		Bio:             optionalText(v.Bio),
 		PreferredSchool: optionalText(v.PreferredSchool),
 		PreferredLocale: optionalText(v.PreferredLocale),
@@ -185,14 +180,10 @@ func (a *routes) updateProfile(ctx context.Context, in *profileInput) (*output[P
 		}
 		args.GroupCardConsent = data
 	}
-	days, err := appcore.GlobalPolicy(ctx, a.Store(), appcore.RenameDays)
-	if err != nil {
-		return nil, err
-	}
 	var result *output[Profile]
-	err = pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
-		_, err := applyProfileChange(ctx, tx, args, ProfileCandidate{ExpectedRevision: v.Expected, DisplayName: v.DisplayName, AvatarAssetID: v.AvatarAssetID, AvatarURL: v.AvatarURL}, false, days)
+		_, err := applyProfileChange(ctx, tx, args, ProfileCandidate{ExpectedRevision: v.Expected, DisplayName: v.DisplayName, AvatarAssetID: v.AvatarAssetID, AvatarURL: v.AvatarURL}, false)
 		if err != nil {
 			return err
 		}

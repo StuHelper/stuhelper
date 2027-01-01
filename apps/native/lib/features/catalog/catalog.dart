@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import '../../core/ui.dart';
-import '../../core/class_day.dart';
 import '../../api/binary.gen.dart';
 import '../legal/reading.dart' show legalBody;
 import '../campus/visits.dart';
@@ -659,97 +658,6 @@ Widget _homepageLink(BuildContext c, String url, String title) {
   return Run(title, () => c.session.browser.open(uri));
 }
 
-Widget _courseOfferingsCard(
-  BuildContext c,
-  String school,
-  String courseId,
-  String shortCode,
-) {
-  final api = c.session.api;
-  return Load(
-    () async {
-      final offerings =
-          await api.listCourseOfferings(school: school, shortCode: shortCode) ??
-          const <TermOffering>[];
-      final enrollments =
-          await api.listMyEnrollments(school: school) ??
-          const <UserEnrollment>[];
-      return (offerings: offerings, enrollments: enrollments);
-    },
-    (data, reload) {
-      if (data.offerings.isEmpty) return Text(c.tr('academic.offerings.empty'));
-      void changed(String key) {
-        if (!c.mounted) return;
-        c.session.homeRefresh.value++;
-        c.toast(key);
-        reload();
-      }
-
-      List<Widget> actions(TermOffering offering, [CourseClass? section]) {
-        final enrollment = data.enrollments
-            .where(
-              (e) =>
-                  e.courseId == courseId &&
-                  e.termId == offering.termId &&
-                  e.classId == section?.id,
-            )
-            .firstOrNull;
-        if (enrollment != null) {
-          return [
-            Text(c.tr('academic.offerings.inSchedule')),
-            if (!c.session.closing &&
-                enrollment.source == UserEnrollmentSource.manual)
-              Run(c.tr('academic.offerings.removeFromSchedule'), () async {
-                await api.deleteMyEnrollment(id: enrollment.id);
-                changed('academic.offerings.removed');
-              }),
-          ];
-        }
-        if (c.session.closing) return const [];
-        return [
-          Run(c.tr('academic.offerings.addToSchedule'), () async {
-            await api.createMyEnrollment(
-              idempotencyKey: nonce(),
-              body: CreateManualEnrollmentBody(
-                school: school,
-                termId: offering.termId,
-                courseId: courseId,
-                classId: section?.id,
-                teacherIds: section?.teachers.map((t) => t.id).toList(),
-              ),
-            );
-            changed('academic.offerings.added');
-          }, filled: true),
-        ];
-      }
-
-      return StackList([
-        Text(
-          c.tr('academic.offerings.title'),
-          style: Theme.of(c).textTheme.titleMedium,
-        ),
-        for (final off in data.offerings)
-          if (off.classes.isEmpty)
-            Tile(off.termName, actions: actions(off))
-          else
-            for (final cls in off.classes)
-              Tile(
-                '${off.termName} · ${cls.name}',
-                caption: [
-                  cls.teachers.map((t) => t.name).join(' · '),
-                  for (final sc in cls.schedules)
-                    [
-                      meetingTime(c, sc),
-                      sc.location,
-                    ].where((s) => s.isNotEmpty).join(' · '),
-                ].where((s) => s.isNotEmpty).join('\n'),
-                actions: actions(off, cls),
-              ),
-      ]);
-    },
-  );
-}
-
 Widget subject(BuildContext c) {
   final kind = c.param('kind'), code = c.param('code'), api = c.session.api;
   if (kind != 'course' && kind != 'teacher') {
@@ -912,23 +820,6 @@ class _SubjectState extends State<_Subject> {
   String tab = 'overview';
   bool taught = false;
   bool courseFilters = false;
-  final offerings = GlobalKey();
-
-  Future<void> locateOfferings() async {
-    if (tab != 'overview') {
-      setState(() => tab = 'overview');
-      await WidgetsBinding.instance.endOfFrame;
-    }
-    final anchor = offerings.currentContext;
-    if (anchor != null && anchor.mounted) {
-      await Scrollable.ensureVisible(
-        anchor,
-        duration: const Duration(milliseconds: 250),
-        curve: ShSharedTokens.easeOut,
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext c) {
     final course = widget.course,
@@ -992,14 +883,10 @@ class _SubjectState extends State<_Subject> {
                     ],
                   ),
                 ),
-                if (!c.session.closing && (course || c.allowed('editor')))
+                if (!c.session.closing && !course && c.allowed('editor'))
                   Run(
-                    c.tr(
-                      course
-                          ? 'schedule.addCourse'
-                          : 'academic.subject.writeMentor',
-                    ),
-                    course ? locateOfferings : writeReview,
+                    c.tr('academic.subject.writeMentor'),
+                    writeReview,
                     filled: true,
                   ),
                 Wrap(
@@ -1046,17 +933,6 @@ class _SubjectState extends State<_Subject> {
             ),
           ),
         ),
-        if (course)
-          SliverVisibility(
-            visible: tab == 'overview',
-            maintainState: true,
-            sliver: box(
-              KeyedSubtree(
-                key: offerings,
-                child: _courseOfferingsCard(c, school, id, code),
-              ),
-            ),
-          ),
         if (tab == 'overview') ...[
           if (widget.homepage case final homepage?) box(homepage),
           if (course && c.allowed('reviews'))

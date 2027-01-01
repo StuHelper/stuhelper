@@ -15,6 +15,7 @@ class SchoolSummary {
     required this.description,
     required this.englishName,
     required this.id,
+    required this.myScheduleEnabled,
     required this.name,
     required this.revision,
     required this.shortName,
@@ -48,6 +49,9 @@ class SchoolSummary {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "my_schedule_enabled", required: true, disallowNullValue: true)
+  final bool myScheduleEnabled;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

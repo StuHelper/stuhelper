@@ -53,6 +53,9 @@ func (e *Extension) enqueueCleanup(ctx context.Context, tx pgx.Tx, pages []strin
 	return nil
 }
 func (w *orphanWorker) Work(ctx context.Context, j *river.Job[orphanImages]) error {
+	if app.MediaGCPaused(ctx, (orphanImages{}).Kind()) {
+		return nil
+	}
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
 		pages := j.Args.Pages
@@ -75,6 +78,9 @@ func (w *orphanWorker) Work(ctx context.Context, j *river.Job[orphanImages]) err
 	})
 }
 func (w *expiryWorker) Work(ctx context.Context, _ *river.Job[expireWiki]) error {
+	if app.MediaGCPaused(ctx, (expireWiki{}).Kind()) {
+		return nil
+	}
 	for {
 		var more bool
 		err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {

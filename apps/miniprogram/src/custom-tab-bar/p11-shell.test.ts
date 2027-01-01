@@ -409,6 +409,11 @@ it('builds the sidebar on open from permitted slots, with no remote summary fetc
   const { session } = await import('../runtime/session')
   const { registerMiniProgramExtensions } = await import('../runtime/extensions')
   session.capabilities = ['catalog', 'favorites', 'feedback']
+  session.school = 'east'
+  session.schools = [{ slug: 'east', my_schedule_enabled: false }] as typeof session.schools
+  const { enabled } = await import('../runtime/routes')
+  expect(enabled('schedule')).toBe(false)
+  session.schools[0].my_schedule_enabled = true
   registerMiniProgramExtensions([{
     id: 'test',
     routes: {

@@ -351,6 +351,42 @@ func (q *Queries) BrowseTeachers(ctx context.Context, arg BrowseTeachersParams) 
 	return result, err
 }
 
+const catalogPolicyValues = `-- name: CatalogPolicyValues :many
+SELECT scope_school, value FROM platform.policies
+WHERE key = $1 AND ($2::text='' OR scope_school IN ('', $2::text))
+ORDER BY scope_school
+`
+
+type CatalogPolicyValuesParams struct {
+	Key    string `json:"key"`
+	School string `json:"school"`
+}
+
+type CatalogPolicyValuesRow struct {
+	ScopeSchool string `json:"scope_school"`
+	Value       []byte `json:"value"`
+}
+
+func (q *Queries) CatalogPolicyValues(ctx context.Context, arg CatalogPolicyValuesParams) ([]CatalogPolicyValuesRow, error) {
+	rows, err := q.db.Query(ctx, catalogPolicyValues, arg.Key, arg.School)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogPolicyValuesRow
+	for rows.Next() {
+		var i CatalogPolicyValuesRow
+		if err := rows.Scan(&i.ScopeSchool, &i.Value); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const catalogSchools = `-- name: CatalogSchools :many
 SELECT (to_jsonb(s) || jsonb_build_object('campuses', ARRAY(
     SELECT to_jsonb(c) FROM core.campuses c
@@ -412,6 +448,58 @@ func (q *Queries) CourseDetail(ctx context.Context, arg CourseDetailParams) ([]b
 	var detail []byte
 	err := row.Scan(&detail)
 	return detail, err
+}
+
+const currentEnrollmentIDs = `-- name: CurrentEnrollmentIDs :many
+SELECT e.id::text FROM core.user_enrollments e
+JOIN core.terms t ON t.id=e.term_id AND t.status='active'
+LEFT JOIN core.timetables tb ON tb.term_id=t.id AND tb.school_id=e.school_id
+WHERE e.school_id=$1::text::uuid AND e.user_id=$2::text::uuid AND e.active
+ AND (NOT $3::bool OR t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date)
+ AND ((e.source='manual' AND e.class_id IS NULL) OR (e.source='synced' AND e.source_id=$4::text AND e.source_revision=$5::bigint
+      AND e.external_ref=ANY($6::text[])))
+ AND (e.class_id IS NULL OR EXISTS (
+     SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+     WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
+       AND tc.course_id=e.course_id AND tc.term_id=e.term_id
+ ))
+`
+
+type CurrentEnrollmentIDsParams struct {
+	Sid      string   `json:"sid"`
+	Uid      string   `json:"uid"`
+	Upcoming bool     `json:"upcoming"`
+	Provider string   `json:"provider"`
+	Revision int64    `json:"revision"`
+	Refs     []string `json:"refs"`
+}
+
+// A retained snapshot is not proof that the current provider still permits display.
+func (q *Queries) CurrentEnrollmentIDs(ctx context.Context, arg CurrentEnrollmentIDsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, currentEnrollmentIDs,
+		arg.Sid,
+		arg.Uid,
+		arg.Upcoming,
+		arg.Provider,
+		arg.Revision,
+		arg.Refs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var e_id string
+		if err := rows.Scan(&e_id); err != nil {
+			return nil, err
+		}
+		items = append(items, e_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteUserRecentCourses = `-- name: DeleteUserRecentCourses :exec
@@ -831,56 +919,6 @@ type MoveRecentCoursesOnMergeParams struct {
 func (q *Queries) MoveRecentCoursesOnMerge(ctx context.Context, arg MoveRecentCoursesOnMergeParams) error {
 	_, err := q.db.Exec(ctx, moveRecentCoursesOnMerge, arg.Sid, arg.Target, arg.Source)
 	return err
-}
-
-const nextClassEnrollmentIDs = `-- name: NextClassEnrollmentIDs :many
-SELECT e.id::text FROM core.user_enrollments e
-JOIN core.terms t ON t.id=e.term_id AND t.status='active'
-LEFT JOIN core.timetables tb ON tb.term_id=t.id AND tb.school_id=e.school_id
-WHERE e.school_id=$1::text::uuid AND e.user_id=$2::text::uuid AND e.active
- AND t.ends_on >= (now() AT TIME ZONE coalesce(tb.timezone,'UTC'))::date
- AND (e.source='manual' OR (e.source_id=$3::text AND e.source_revision=$4::bigint
-      AND e.external_ref=ANY($5::text[])))
- AND (e.class_id IS NULL OR EXISTS (
-     SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
-     WHERE cc.id=e.class_id AND cc.status='active' AND tc.status='active'
-       AND tc.course_id=e.course_id AND tc.term_id=e.term_id
- ))
-`
-
-type NextClassEnrollmentIDsParams struct {
-	Sid      string   `json:"sid"`
-	Uid      string   `json:"uid"`
-	Provider string   `json:"provider"`
-	Revision int64    `json:"revision"`
-	Refs     []string `json:"refs"`
-}
-
-// A retained snapshot is not proof that the current provider still permits display.
-func (q *Queries) NextClassEnrollmentIDs(ctx context.Context, arg NextClassEnrollmentIDsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, nextClassEnrollmentIDs,
-		arg.Sid,
-		arg.Uid,
-		arg.Provider,
-		arg.Revision,
-		arg.Refs,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var e_id string
-		if err := rows.Scan(&e_id); err != nil {
-			return nil, err
-		}
-		items = append(items, e_id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const pruneOldDailyActivity = `-- name: PruneOldDailyActivity :execrows

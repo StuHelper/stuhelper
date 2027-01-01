@@ -87,11 +87,11 @@ func TestRoleRevisionConcurrentUpdateAndDelete(t *testing.T) {
 func TestClassRevisionConcurrentReplacements(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	f.root.grant("member", f.root.createRole("class_manager", "catalog.manage"), "")
+	f.root.grant("member", f.root.createRole("class_manager", "catalog.manage", "catalog.read"), "")
 	read := func(c client) catalog.CourseClass {
 		t.Helper()
-		path := "schools/east/courses/" + f.course.ShortCode + "/offerings?term_id=" + f.terms[0].ID
-		return decode[[]catalog.TermOffering](t, c.do("GET", path, "", 200))[0].Classes[0]
+		path := "admin/schools/east/terms/" + f.terms[0].ID + "/offerings?course_id=" + f.course.ID
+		return decode[catalog.AdminOfferingsPage](t, c.do("GET", path, "", 200)).Items[0].Classes[0]
 	}
 	class := read(f.root)
 	if class.Revision < 1 || read(f.member).Revision != class.Revision {

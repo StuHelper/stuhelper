@@ -582,6 +582,9 @@ func (e *Extension) verifyRetained(ctx context.Context, src io.ReadCloser, env o
 
 func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provider app.StorageReplicaProvider, q *sqlc.Queries, r sqlc.ListDrainingReplicasRow) error {
 	if r.BlobState == "deleting" || r.BlobState == "deleted" {
+		if app.MediaGCPaused(ctx, (DrainNodeArgs{}).Kind()) {
+			return nil
+		}
 		return deleteManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
 	}
 	if len(r.NoncePrefix) != 8 || len(r.WrappedDek) != objectstore.SHCEWrappedDEKSize || r.KeyID == "" {
@@ -755,6 +758,9 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 // GCReplicas sweeps non-deleted replicas belonging to deleting/deleted blobs,
 // removing managed replicas first and primary replicas second.
 func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID string) error {
+	if app.MediaGCPaused(ctx, (GCReplicasArgs{}).Kind()) {
+		return nil
+	}
 	q := sqlc.New(pool)
 	rows, err := q.ListOrphanReplicasForGC(ctx, sqlc.ListOrphanReplicasForGCParams{
 		BlobID:     blobID,

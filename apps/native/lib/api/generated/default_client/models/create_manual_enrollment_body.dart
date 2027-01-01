@@ -7,7 +7,6 @@ part 'create_manual_enrollment_body.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class CreateManualEnrollmentBody {
   const CreateManualEnrollmentBody({
-    this.classId,
     required this.courseId,
     required this.school,
     this.teacherIds,
@@ -16,9 +15,6 @@ class CreateManualEnrollmentBody {
 
   factory CreateManualEnrollmentBody.fromJson(Map<String, Object?> json) =>
       _$CreateManualEnrollmentBodyFromJson(json);
-
-  @JsonKey(name: "class_id", disallowNullValue: true, includeIfNull: false)
-  final String? classId;
 
   @JsonKey(name: "course_id", required: true, disallowNullValue: true)
   final String courseId;

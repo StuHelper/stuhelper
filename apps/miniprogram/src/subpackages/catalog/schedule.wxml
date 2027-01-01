@@ -61,11 +61,6 @@
         <text wx:elif="{{!busy}}" class="muted">{{msg['browse.noMatchCourses']}}</text>
         <t-button wx:if="{{model.moreCourses}}" data-action="moreCourses" size="small" bind:tap="act">{{msg['common.loadMore']}}</t-button>
         <block wx:if="{{model.picked}}">
-          <text class="strong">{{msg['schedule.pickClass']}}</text>
-          <view class="list-row {{!model.choice?'chosen':''}}" aria-role="button" aria-pressed="{{!model.choice}}" data-action="chooseClass" data-value="" bindtap="act">{{msg['schedule.noClass']}}</view>
-          <view wx:for="{{model.classes}}" wx:key="id" class="list-row {{model.choice===item.id?'chosen':''}}" aria-role="button" aria-pressed="{{model.choice===item.id}}" data-action="chooseClass" data-value="{{item.id}}" bindtap="act">
-            <view class="column grow"><text class="strong">{{item.name}} {{item.code}}</text><text wx:if="{{item.teachers}}" class="caption">{{item.teachers}}</text></view>
-          </view>
           <t-button data-action="enroll" data-course="{{model.picked}}" bind:tap="act" theme="primary" disabled="{{busy}}">{{msg['schedule.enroll']}}</t-button>
         </block>
       </view>

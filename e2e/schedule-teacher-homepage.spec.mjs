@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
 import {
   acceptTermsIfRequired,
@@ -59,7 +58,8 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
       (r) => r.request().method() === 'PUT' && r.url().includes('/timetable'),
     )
     await button(page, 'Save timetable').click()
-    expect((await savedTimetable).status()).toBe(200)
+    const timetable = await (await savedTimetable).json()
+    expect(timetable.term_id).toBeTruthy()
     await expect(page.locator('.ant-alert-success')).toContainText('Timetable saved.')
 
     // Switch to Offerings & classes tab.
@@ -92,7 +92,9 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     expect((await createdClass).status()).toBe(200)
     await expect(page.locator('main')).toContainText('Section A')
 
-    // 2) Member adds course from course page -> views /me/schedule -> switches weeks & view -> exports .ics!
+    const requested = []
+    member.on('request', r => requested.push(new URL(r.url()).pathname))
+    // The default denies all schedule reads, including direct calendar exports.
     await member.goto(web + '/courses')
     await login(member, 'member')
     await acceptTermsIfRequired(member)
@@ -101,43 +103,34 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     await expect(mathLink).toBeVisible()
     await mathLink.click()
 
-    const offeringsPanel = member.locator('.offerings-panel')
-    await expect(offeringsPanel).toContainText('Section A')
+    await expect(member.locator('.subject-head .write')).toBeVisible()
+    await expect(member.locator('.offerings-panel')).toHaveCount(0)
+    expect(requested.some(p => /\/(offerings|enrollments)$/.test(p))).toBe(false)
+    const calendar = web + '/api/v1/me/schedule/terms/' + timetable.term_id + '/calendar.ics'
+    expect((await member.request.get(calendar)).status()).toBe(404)
+    await member.goto(web + '/me/courses?school=east')
+    await expect(member).toHaveURL(web + '/me?school=east')
+    await expect(member.locator('a[href^="/me/schedule"]')).toHaveCount(0)
+    await writeFixture(page, admin, 'put', 'admin/policies/catalog.my_schedule_enabled', {
+      school: 'east', value: true, expected_revision: 0,
+    })
+    const emptyCalendar = await member.request.get(calendar)
+    expect(emptyCalendar.status()).toBe(200)
+    expect(await emptyCalendar.text()).toContain('BEGIN:VCALENDAR')
+    expect(await emptyCalendar.text()).not.toContain('VEVENT')
+    await member.goto(web + '/me/schedule?school=east')
+    await button(member, '添加课程').click()
+    await member.locator('.pick-item').filter({ hasText: '高等数学' }).first().click()
     const enrolledReq = response(member, 'POST', 'me/enrollments')
-    const section = offeringsPanel.locator('.class-item').filter({ hasText: 'Section A' })
-    await button(section, '加入我的课表').click()
-    expect((await enrolledReq).status()).toBe(200)
-    await expect(offeringsPanel).toContainText('已在课表中')
-
-    // Open /me/schedule and verify week grid, week switch, list view, and real .ics download.
-    await member.goto(web + '/me/schedule')
-    await expect(member.locator('.week-card')).toContainText('高等数学')
-    await expect(member.locator('.week-card')).toContainText('Main-101')
-
-    // Odd-week schedule: week 2 should show no lessons, returning to week 1 restores it.
-    await member.getByRole('button', { name: '下一周' }).click()
-    await expect(member.locator('.week-card')).toContainText('本周暂无已排节次的课程。')
-    await member.getByRole('button', { name: '上一周' }).click()
-    await expect(member.locator('.week-card')).toContainText('高等数学')
-
-    // Switch to list view and verify manual source tag.
+    await button(member, '加入课表').click()
+    const enrollment = await (await enrolledReq).json()
+    expect(enrollment.source).toBe('manual')
+    expect(enrollment).not.toHaveProperty('external_ref')
+    expect(enrollment).not.toHaveProperty('class_id')
     await button(member, '列表视图').click()
     await expect(member.locator('.enrollment-list')).toContainText('手动添加')
-    await button(member, '周视图').click()
-
-    // Download .ics and inspect RFC 5545 content directly from disk!
-    const [icsDownload] = await Promise.all([
-      member.waitForEvent('download'),
-      button(member, '导出 .ics').click(),
-    ])
-    const icsPath = await icsDownload.path()
-    expect(icsPath).toBeTruthy()
-    const icsText = readFileSync(icsPath, 'utf8')
-    expect(icsText).toContain('BEGIN:VCALENDAR')
-    expect(icsText).toContain('VERSION:2.0')
-    expect(icsText).toContain('BEGIN:VEVENT')
-    expect(icsText).toContain('SUMMARY:高等数学')
-    expect(icsText).toContain('LOCATION:Main-101')
+    await expect(member.locator('main')).not.toContainText('Main-101')
+    expect(requested.some(p => p.endsWith('/offerings'))).toBe(false)
 
     // Verify Arabic RTL layout on /me/schedule has zero horizontal overflow!
     await member.setViewportSize({ width: 390, height: 844 })
@@ -147,12 +140,14 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     await changeLanguage(member, 'zh-CN')
     await member.setViewportSize({ width: 1280, height: 800 })
 
-    // 3) Member writes course review -> verifies Composer auto-prefill and enrollment badge!
+    // Manual entries grant no evidence for the review composer.
     await member.goto(web + '/courses?school=east')
     await member.locator('li.line').filter({ hasText: '高等数学' }).locator('a.name').click()
     await member.locator('.subject-head .write').click()
     const editor = member.locator('form.editor.card')
-    await expect(editor).toContainText('已根据个人课表自动预填开课学期与授课教师。')
+    await expect(editor).not.toContainText('已根据个人课表自动预填开课学期与授课教师。')
+    await editor.getByRole('group', { name: '评课学期' }).locator('.choice').first().click()
+    await editor.getByRole('group', { name: '任课教师' }).locator('.choice').first().click()
     for (const [i, value] of [5, 5, 3, 3, 5].entries()) {
       await editor
         .locator('.rating-group')
@@ -166,9 +161,11 @@ test('R1b • timetable, offerings, personal schedule, .ics export, review badge
     const createdReview = response(member, 'POST', 'schools/east/reviews')
     await button(editor, '发布').click()
     const revJson = await (await createdReview).json()
-    expect(revJson.enrollment_status).toBe('enrolled')
+    expect(revJson.enrollment_status).toBe('unknown')
+    expect(revJson.enrollment_verified).toBe(false)
     const revCard = member.locator('article.review').filter({ hasText: 'E2E Schedule Review' })
-    await expect(revCard).toContainText('自填已修读')
+    await expect(revCard).toBeVisible()
+    await expect(revCard).not.toContainText('自填已修读')
 
     // 4) Admin binds scraped teacher homepage profile, hides research field, and uploads override portrait!
     await page.goto(admin + '/teacher-homepage?school=east')

@@ -845,7 +845,9 @@ void main() {
             requests.add(o.uri);
             if (o.path.endsWith('/catalog/teachers/$code')) {
               return response({
-                'school': testSchool('west')..remove('campuses'),
+                'school': testSchool('west')
+                  ..remove('campuses')
+                  ..remove('my_schedule_enabled'),
                 'courses': <Object>[],
                 'teacher': {
                   'id': id,

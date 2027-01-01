@@ -8697,7 +8697,7 @@ abstract class ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -8710,10 +8710,7 @@ abstract class ApiClient {
     final response = await _transport.request<dynamic>(
       "/api/v1/me/enrollments",
       options: _options,
-      queryParameters: <String, Object?>{
-        if (school != null) "school": school,
-        if (termId != null) "term_id": termId,
-      },
+      queryParameters: <String, Object?>{"school": school, if (termId != null) "term_id": termId},
       cancelToken: cancelToken,
     );
     return response.data == null
@@ -9457,7 +9454,7 @@ abstract class ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -9469,10 +9466,7 @@ abstract class ApiClient {
     final response = await _transport.request<dynamic>(
       "/api/v1/me/schedule",
       options: _options,
-      queryParameters: <String, Object?>{
-        if (school != null) "school": school,
-        if (termId != null) "term_id": termId,
-      },
+      queryParameters: <String, Object?>{"school": school, if (termId != null) "term_id": termId},
       cancelToken: cancelToken,
     );
     return ScheduleResponse.fromJson(response.data as Map<String, Object?>);
@@ -9483,7 +9477,7 @@ abstract class ApiClient {
     @Extras() Map<String, Object?> extra = const {},
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
-    @Query('school') String? school,
+    @Query('school') required String school,
     @Query('term_id') String? termId,
   });
   Future<String> exportMyScheduleIcs({
@@ -10158,7 +10152,7 @@ abstract class ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -10170,10 +10164,7 @@ abstract class ApiClient {
     final response = await _transport.request<dynamic>(
       "/api/v1/open/schedule",
       options: _options,
-      queryParameters: <String, Object?>{
-        if (school != null) "school": school,
-        if (termId != null) "term_id": termId,
-      },
+      queryParameters: <String, Object?>{"school": school, if (termId != null) "term_id": termId},
       cancelToken: cancelToken,
     );
     return ScheduleResponse.fromJson(response.data as Map<String, Object?>);
@@ -10184,7 +10175,7 @@ abstract class ApiClient {
     @Extras() Map<String, Object?> extra = const {},
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
-    @Query('school') String? school,
+    @Query('school') required String school,
     @Query('term_id') String? termId,
   });
   Future<OpenCoursePage> _openSchoolCoursesWithOptions({
@@ -11273,44 +11264,6 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Path('short_code') required String shortCode,
   });
-  Future<List<TermOffering>?> listCourseOfferings({
-    Map<String, Object?> extra = const {},
-    CancelToken? cancelToken,
-    Options? options,
-    required String school,
-    required String shortCode,
-    String? termId,
-  }) async {
-    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
-      throw ArgumentError('Invalid path segment.');
-    }
-    if (const {'', '.', '..'}.contains(Uri.encodeComponent(shortCode))) {
-      throw ArgumentError('Invalid path segment.');
-    }
-    final _options = (options ?? Options()).copyWith(
-      method: "GET",
-      responseType: ResponseType.json,
-      extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
-      validateStatus: (status) => status != null && (status == 200),
-    );
-    final response = await _transport.request<dynamic>(
-      "/api/v1/schools/" +
-          Uri.encodeComponent(school) +
-          "/courses/" +
-          Uri.encodeComponent(shortCode) +
-          "/offerings",
-      options: _options,
-      queryParameters: <String, Object?>{if (termId != null) "term_id": termId},
-      cancelToken: cancelToken,
-    );
-    return response.data == null
-        ? null
-        : (response.data as List<Object?>)
-              .map((item) => TermOffering.fromJson(item as Map<String, Object?>))
-              .toList();
-  }
-
   Future<TeacherNotesResponse> _listCourseTeacherNotesWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -18328,7 +18281,7 @@ class _ApiClientWithOptions extends _ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) {
     return options == null
@@ -18601,7 +18554,7 @@ class _ApiClientWithOptions extends _ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
-    String? school,
+    required String school,
     String? termId,
   }) {
     return options == null

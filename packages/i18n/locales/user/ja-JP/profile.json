@@ -1,9 +1,7 @@
 {
   "profile.avatar": "アバターの URL",
   "profile.bio": "自己紹介",
-  "profile.changed": "ユーザー名の最終変更 · {time}",
-  "profile.cooldown": "まだユーザー名を変更できません。後でもう一度お試しください。",
-  "profile.description": "ユーザー名、アバター、自己紹介を編集できます。",
+  "profile.description": "表示名、アバター、自己紹介を編集できます。",
   "profile.effective": "{time} に削除されます。それまでは申請を取り消せます。",
   "profile.grace": "申請後の猶予期間内は取り消すことができます。",
   "profile.locale": "優先言語",
@@ -23,7 +21,6 @@
   "profile.show_avatar": "アバターを公開",
   "profile.show_bio": "自己紹介を公開",
   "profile.show_school": "学校を公開",
-  "profile.taken": "このユーザー名は使用中です。別の名前をお選びください。",
   "profile.title": "プロフィール",
   "profile.unsaved": "未保存の変更があります",
   "profile.visibilityHint": "公開プロフィールに表示する情報を選択してください。",

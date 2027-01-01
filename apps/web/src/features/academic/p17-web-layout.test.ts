@@ -8,7 +8,7 @@ import { createWebApp } from '../../index'
 import { meLinks } from '../account/links'
 import nextClassSource from './NextClassDay.vue?raw'
 
-const schools = [{ slug: 'east', name: 'East Campus' }, { slug: 'west', name: 'West Campus' }]
+const schools = [{ slug: 'east', name: 'East Campus', my_schedule_enabled: true }, { slug: 'west', name: 'West Campus', my_schedule_enabled: true }]
 const user = { id: 'member', username: 'member', display_name: 'Student', permissions: [], grants: [] }
 const capabilities = ['catalog', 'reviews', 'resources']
 const extra = Array.from({ length: 10 }, (_, i) => ({
@@ -45,7 +45,7 @@ async function mountWeb(path: string, respond?: (endpoint: string, url: URL, req
     if (endpoint === 'schools') return Response.json(schools)
     if (/^schools\/\w+$/.test(endpoint)) return Response.json({ departments: [] })
     if (endpoint === 'me/next-class-day') return Response.json({ state: 'empty', date: null })
-    if (endpoint === 'me/enrollments' || endpoint.endsWith('/offerings')) return Response.json([])
+    if (endpoint === 'me/enrollments') return Response.json([])
     if (endpoint.endsWith('/reviews/summary'))
       return Response.json({ review_count: 0, recommendation: 'unrated', averages: {}, terms: [] })
     if (endpoint.endsWith('/reviews/composer'))
@@ -309,26 +309,28 @@ const courseFixture = {
 }
 const coursePath = '/courses/' + catalogCode + '?school=west'
 
-it.each([false, true])('F02-001 targets only the unscheduled enrollment, reverse=%s', async (reverse) => {
-  const rows = [
-    { course_id: 'c1', id: 'without', term_id: 'term', course_name: 'Systems', source: 'manual' },
-    { course_id: 'c1', id: 'scheduled', term_id: 'term', course_name: 'Systems', class_id: 'class', source: 'manual' },
-  ]
+it('never requests teaching classes or enrollments from the course page', async () => {
   const { host, requests } = await mountWeb(coursePath, (endpoint) => {
     if (endpoint === 'catalog/courses/' + catalogCode) return Response.json(courseFixture)
-    if (endpoint === 'me/enrollments') return Response.json(reverse ? [...rows].reverse() : rows)
-    if (endpoint.endsWith('/offerings')) return Response.json([{
-      id: 'offer', term_id: 'term', term_name: 'Spring',
-      classes: [{ id: 'class', name: 'Monday', teachers: [], schedules: [] }],
-    }])
   })
-  await vi.waitFor(() => expect(host.querySelectorAll('.offerings-panel .btn-ghost')).toHaveLength(2))
-  expect(host.querySelector('.offerings-panel a')?.getAttribute('href')).toContain('school=west')
-  host.querySelector<HTMLButtonElement>('.offering-term-head button')!.click()
-  await vi.waitFor(() => expect(document.querySelector('.confirm-sheet')?.textContent).toContain(zh['schedule.noClass']))
-  chooseButton(document, 'common.confirm').click()
-  await vi.waitFor(() => expect(requests.some((u) => u.pathname.endsWith('/enrollments/without'))).toBe(true))
-  expect(requests.some((u) => u.pathname.endsWith('/enrollments/scheduled'))).toBe(false)
+  await vi.waitFor(() => expect(host.textContent).toContain(courseFixture.course.name))
+  expect(host.querySelector('.offerings-panel')).toBeNull()
+  expect(requests.some((u) => /\/(offerings|enrollments)$/.test(u.pathname))).toBe(false)
+})
+
+it.each([['/me/courses', '/me'], ['/classes/x', '/courses'], ['/offerings/x', '/courses'], ['/me/developer', '/developers']])('redirects %s directly and keeps school', async (from, to) => {
+  const { runtime } = await mountWeb(from + '?school=west')
+  await vi.waitFor(() => expect(runtime.router.currentRoute.value.fullPath).toBe(to + '?school=west'))
+  expect(runtime.router.currentRoute.value.redirectedFrom?.path).toBe(from)
+})
+
+it('hides disabled schedules and preserves the school on personal links', async () => {
+  const { host, requests } = await mountWeb('/me?school=west', (endpoint) =>
+    endpoint === 'schools' ? Response.json(schools.map(s => ({ ...s, my_schedule_enabled: s.slug === 'east' }))) : undefined,
+  )
+  await vi.waitFor(() => expect(host.querySelector('a[href="/me/resources?school=west"]')).toBeTruthy())
+  expect(host.querySelector('a[href^="/me/schedule"]')).toBeNull()
+  expect(requests.some(r => r.pathname.includes('schedule') || r.pathname.endsWith('next-class-day'))).toBe(false)
 })
 
 it('F02-003 E01-031 retries the failed term request, not a schedule for an empty term', async () => {
@@ -543,4 +545,10 @@ it('shows one explanation in place of empty rating bars', async () => {
   await vi.waitFor(() => expect(host.querySelector('.stats')?.textContent).toContain(zh['academic.stats.fewData']))
   expect(host.querySelectorAll('.band-bar')).toHaveLength(0)
   expect(host.querySelector('.stats')?.textContent).not.toContain(zh['academic.ratings.insufficient'])
+})
+
+it('preserves the selected school on the account overview edit profile link', async () => {
+  const { host } = await mountWeb('/me?school=west')
+  await vi.waitFor(() => expect(host.querySelector('.profile-head a.btn')).toBeTruthy())
+  expect(host.querySelector<HTMLAnchorElement>('.profile-head a.btn')?.getAttribute('href')).toBe('/me/profile?school=west')
 })

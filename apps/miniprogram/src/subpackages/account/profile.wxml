@@ -38,8 +38,6 @@
         </view>
         <view class="card">
           <t-form required-mark="{{false}}" data="{{form}}" label-align="top" label-width="100%" content-align="{{dir==='rtl'?'right':'left'}}">
-            <t-form-item name="username" label="{{msg['auth.username']}}"><t-input value="{{form.username}}" data-field="username" maxlength="{{32}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
-            <text wx:if="{{model.changed}}" class="muted">{{model.changed}}</text>
             <t-form-item name="display_name" label="{{msg['profile.name']}}"><t-input value="{{form.display_name}}" data-field="display_name" maxlength="{{80}}" data-edit="1" bind:change="change" disabled="{{busy}}"/></t-form-item>
             <text wx:if="{{model.display_name_review_state}}" class="muted">{{msg['profile.reviewState.'+model.display_name_review_state]}} {{model.pending_display_name}}</text>
             <view class="row">

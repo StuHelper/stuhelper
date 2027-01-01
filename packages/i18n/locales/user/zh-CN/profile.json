@@ -1,9 +1,7 @@
 {
   "profile.avatar": "头像网址",
   "profile.bio": "个人简介",
-  "profile.changed": "上次修改用户名的时间为 {time}。",
-  "profile.cooldown": "暂时还不能修改用户名，请稍后再试。",
-  "profile.description": "管理用户名、头像和个人简介。",
+  "profile.description": "管理昵称、头像和个人简介。",
   "profile.effective": "注销将于 {time} 生效，此前可撤销。",
   "profile.grace": "提交后进入冷静期，生效前可撤销申请。",
   "profile.locale": "首选语言",
@@ -23,7 +21,6 @@
   "profile.show_avatar": "公开头像",
   "profile.show_bio": "公开简介",
   "profile.show_school": "公开学校",
-  "profile.taken": "该用户名已被使用，请换一个。",
   "profile.title": "个人资料",
   "profile.unsaved": "有未保存的修改",
   "profile.visibilityHint": "选择在公开主页上展示的信息。",
