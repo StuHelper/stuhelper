@@ -90,13 +90,13 @@ func TestExpireNotifications(t *testing.T) {
 
 func TestNotificationCatalog(t *testing.T) {
 	titles := app.NotificationTitle("").Schema(nil).Enum
-	if len(titles) != 40 {
+	if len(titles) != 41 {
 		t.Fatalf("unexpected catalog: %v", titles)
 	}
 	for _, title := range titles {
 		ev := app.NotificationEvent{ActorID: "anonymous", TitleKey: title.(string), TargetKind: "community_post", TargetID: "01999999-9999-7000-8000-000000000001", SourceModule: "community", ReasonCode: "SECRET-CATEGORY", Params: app.NotificationParams{School: "private text"}}
 		switch {
-		case strings.HasPrefix(ev.TitleKey, "account."):
+		case ev.TitleKey == "system.account", strings.HasPrefix(ev.TitleKey, "account."):
 			ev.TargetKind, ev.TargetID, ev.SourceModule = "account", "", "identity"
 		case strings.HasPrefix(ev.TitleKey, "profile."):
 			ev.TargetKind, ev.SourceModule = "profile", "identity"
@@ -118,6 +118,9 @@ func TestNotificationCatalog(t *testing.T) {
 		}
 		if err := ev.Normalize(); err != nil || ev.ActorID != "" || ev.ReasonCode != "" || ev.Params != (app.NotificationParams{}) || ev.Box == "" || ev.Kind == "" {
 			t.Fatal(ev, err)
+		}
+		if ev.TitleKey == "system.account" && (ev.Box != "system" || ev.Kind != "account") {
+			t.Fatalf("unexpected account notice classification: %+v", ev)
 		}
 	}
 	ev := app.NotificationEvent{TitleKey: "unknown", TargetKind: "account", SourceModule: "identity"}

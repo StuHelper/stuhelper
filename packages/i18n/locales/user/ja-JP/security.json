@@ -1,7 +1,7 @@
 {
   "security.closure.cancel": "削除申請を取り消す",
   "security.closure.cancelled": "削除申請を取り消しました",
-  "security.closure.hint": "削除の対象は StuHelper のアカウントだけです。共通ログインのアカウントと他のアプリは引き続き利用できます。",
+  "security.closure.hint": "申請するとアカウント削除手続きが開始され、関連データは規定に従い消去され復元できなくなります。",
   "security.closure.phrase": "アカウントを削除",
   "security.closure.request": "削除を申請",
   "security.closure.requested": "削除を申請しました",
@@ -9,6 +9,9 @@
   "security.closure.submit": "削除を申請する",
   "security.closure.title": "アカウントの削除",
   "security.closure.typeToConfirm": "続けるには「{phrase}」と入力してください",
+  "security.accountLabel": "アカウント",
+  "security.loginBinding": "ログインと連携",
+  "security.records": "セキュリティ記録",
   "security.title": "アカウントとセキュリティ",
   "devices.title": "ログイン中の端末",
   "devices.current": "この端末",

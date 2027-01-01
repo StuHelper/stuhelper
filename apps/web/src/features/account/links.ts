@@ -7,6 +7,7 @@ import {
   KeyRound,
   MessagesSquare,
   FileText,
+  FolderOpen,
   ThumbsUp,
   FileCheck2,
   LockKeyhole,
@@ -14,13 +15,14 @@ import {
   UserRound,
   UserRoundCog,
 } from 'lucide-vue-next'
+import type { MeNavItem } from '@stuhelper/client-core'
 import { computed, type Component } from 'vue'
 import { routeAllowed, useCapabilities, useRuntime } from '@stuhelper/vue-core'
 
 /**
- * Every page of the personal center, listed once. The desktop side navigation shows
+ * Top-level personal-center destinations, listed once. The desktop side navigation shows
  * them in this order; phones have no side navigation, so the overview page shows the
- * same entries grouped like a settings menu. A page missing here is unreachable on phones.
+ * same entries grouped like a settings menu. Child pages link from their parent.
  */
 export interface MeLink {
   to:
@@ -51,19 +53,22 @@ export interface MeLink {
   icon: Component
   tile: string
   /** Section of the phone menu. The overview itself is the menu, so it has none. */
-  group?: 'account' | 'content'
+  group?: MeNavItem['group']
+  /** Display order within its group. Lower numbers appear first. */
+  order?: number
   /** One line under the title in the phone menu. */
   detail?: string
 }
 
 export const meLinks: MeLink[] = [
-  { to: '/me', label: 'me.overview', icon: UserRound, tile: 'var(--c-gray)' },
+  { to: '/me', label: 'me.overview', icon: UserRound, tile: 'var(--c-gray)', order: 0 },
   {
     to: '/me/schedule',
     label: 'schedule.title',
     icon: CalendarDays,
     tile: 'var(--c-cyan)',
     group: 'content',
+    order: 10,
     capability: 'catalog',
   },
   {
@@ -72,6 +77,7 @@ export const meLinks: MeLink[] = [
     icon: Bell,
     tile: 'var(--c-indigo)',
     group: 'content',
+    order: 20,
     capability: 'notifications',
   },
   {
@@ -80,6 +86,7 @@ export const meLinks: MeLink[] = [
     icon: FileText,
     tile: 'var(--c-blue)',
     group: 'content',
+    order: 30,
     capability: 'reviews',
   },
   {
@@ -88,6 +95,7 @@ export const meLinks: MeLink[] = [
     icon: MessagesSquare,
     tile: 'var(--c-green)',
     group: 'content',
+    order: 40,
     capability: 'community',
   },
   {
@@ -96,14 +104,16 @@ export const meLinks: MeLink[] = [
     icon: Bookmark,
     tile: 'var(--c-orange)',
     group: 'content',
+    order: 50,
     capability: 'favorites',
   },
   {
     to: '/me/resources',
     label: 'resources.mine',
-    icon: FileText,
-    tile: 'var(--c-blue)',
+    icon: FolderOpen,
+    tile: 'var(--c-orange)',
     group: 'content',
+    order: 60,
     capability: 'resources',
   },
   {
@@ -112,7 +122,17 @@ export const meLinks: MeLink[] = [
     icon: ThumbsUp,
     tile: 'var(--c-blue)',
     group: 'content',
+    order: 70,
     capability: 'reviews',
+  },
+  {
+    to: '/developers',
+    label: 'openPlatform.developers.title',
+    icon: Code2,
+    tile: 'var(--c-green)',
+    group: 'services',
+    order: 50,
+    capability: 'open_platform',
   },
   {
     to: '/me/profile',
@@ -120,6 +140,7 @@ export const meLinks: MeLink[] = [
     icon: UserRoundCog,
     tile: 'var(--c-pink)',
     group: 'account',
+    order: 10,
   },
   {
     to: '/me/account',
@@ -127,6 +148,7 @@ export const meLinks: MeLink[] = [
     icon: LockKeyhole,
     tile: 'var(--c-gray)',
     group: 'account',
+    order: 30,
   },
   {
     to: '/me/privacy',
@@ -134,6 +156,7 @@ export const meLinks: MeLink[] = [
     icon: FileCheck2,
     tile: 'var(--c-indigo)',
     group: 'account',
+    order: 40,
     detail: 'me.links.privacy',
   },
   {
@@ -142,22 +165,16 @@ export const meLinks: MeLink[] = [
     icon: KeyRound,
     tile: 'var(--c-blue)',
     group: 'account',
-    capability: 'open_platform',
-  },
-  {
-    to: '/developers',
-    label: 'openPlatform.developers.title',
-    icon: Code2,
-    tile: 'var(--c-green)',
-    group: 'account',
+    order: 50,
     capability: 'open_platform',
   },
   {
     to: '/me/feedback',
-    label: 'feedback.title',
+    label: 'me.helpFeedback',
     icon: MessageSquarePlus,
     tile: 'var(--c-orange)',
     group: 'account',
+    order: 90,
     capability: 'feedback',
   },
 ]
@@ -165,6 +182,7 @@ export const meLinks: MeLink[] = [
 /** Phone menu sections in display order, with the message key of each heading. */
 export const meGroups = [
   { id: 'content', title: 'me.content' },
+  { id: 'services', title: 'me.groups.services' },
   { id: 'account', title: 'me.groups.account' },
 ] as const
 
@@ -179,10 +197,12 @@ export function useMeLinks() {
     group: item.group ?? 'account',
   }))
   return computed(() =>
-    [...meLinks, ...extra].filter((link) => {
-      if (link.capability && !has(link.capability)) return false
-      const route = routes.find(({ path }) => path === link.to)
-      return !route || routeAllowed(route.meta, principal.value, data.value?.enabled ?? [])
-    }),
+    [...meLinks, ...extra]
+      .filter((link) => {
+        if (link.capability && !has(link.capability)) return false
+        const route = routes.find(({ path }) => path === link.to)
+        return !route || routeAllowed(route.meta, principal.value, data.value?.enabled ?? [])
+      })
+      .sort((a, b) => (a.order ?? 100) - (b.order ?? 100)),
   )
 }

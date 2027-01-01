@@ -75,6 +75,7 @@ var (
 		"profile.nickname_approved":         {"review", "business"},
 		"profile.nickname_rejected":         {"review", "business"},
 		"feedback.replied":                  {"system", "business"},
+		"system.account":                    {"system", "account"},
 		"system.role_granted":               {"system", "security"},
 		"system.role_revoked":               {"system", "security"},
 		"account.closure_requested":         {"system", "account"},

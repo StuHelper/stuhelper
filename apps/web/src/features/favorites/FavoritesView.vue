@@ -9,7 +9,7 @@ import {
   errorCode,
 } from '@stuhelper/vue-core'
 import { usePageFilters } from '../../shared/pageFilters'
-import PageHeader from '../../shared/ui/PageHeader.vue'
+import MeLayout from '../account/MeLayout.vue'
 import ChipScroller from '../../shared/ui/ChipScroller.vue'
 import SearchField from '../../shared/ui/SearchField.vue'
 import AppSelect from '../../shared/ui/AppSelect.vue'
@@ -185,215 +185,215 @@ function confirmRemoval() {
 }
 </script>
 <template>
-  <div class="favorites stack-lg appear">
-    <PageHeader :title="t('favorites.title')" back="/me" :back-label="t('me.title')">
-      <template #actions>
-        <button
-          class="btn"
-          type="button"
-          data-testid="favorites-export-btn"
-          :disabled="exporting.isPending.value"
-          @click="exporting.mutate()"
-        >
-          <Download aria-hidden="true" />{{ t('favorites.export') }}
-        </button>
-        <button class="btn btn-primary" @click="start({ action: 'create' })">
-          <FolderPlus />{{ t('favorites.create') }}
-        </button>
-      </template>
-    </PageHeader>
-    <ErrorNotice v-if="exporting.error.value" :code="errorCode(exporting.error.value)" @retry="exporting.mutate()" />
-    <div class="layout">
-      <aside class="card stack">
-        <PagedState
-          :status="folders.error.value ? 'error' : folders.isPending.value ? 'loading' : 'ready'"
-          :error="errorCode(folders.error.value)"
-          :count="folders.folders.value.length"
-          :next="folders.data.value?.pages.at(-1)?.next_cursor ?? ''"
-          :appending="folders.isFetchingNextPage.value"
-          :append-error="folders.isFetchNextPageError.value"
-          @more="folders.fetchNextPage()"
-          @retry="folders.refetch()"
-        >
-          <div class="folders">
-            <button class="btn" :aria-pressed="!f.folder_id" @click="replace({ folder_id: '' })">
-              <Bookmark />{{ t('common.all') }}
+  <MeLayout :title="t('favorites.title')">
+    <template #actions>
+      <button
+        class="btn"
+        type="button"
+        data-testid="favorites-export-btn"
+        :disabled="exporting.isPending.value"
+        @click="exporting.mutate()"
+      >
+        <Download aria-hidden="true" />{{ t('favorites.export') }}
+      </button>
+      <button class="btn btn-primary" @click="start({ action: 'create' })">
+        <FolderPlus />{{ t('favorites.create') }}
+      </button>
+    </template>
+    <div class="favorites stack-lg appear">
+      <ErrorNotice v-if="exporting.error.value" :code="errorCode(exporting.error.value)" @retry="exporting.mutate()" />
+      <div class="layout">
+        <aside class="card stack">
+          <PagedState
+            :status="folders.error.value ? 'error' : folders.isPending.value ? 'loading' : 'ready'"
+            :error="errorCode(folders.error.value)"
+            :count="folders.folders.value.length"
+            :next="folders.data.value?.pages.at(-1)?.next_cursor ?? ''"
+            :appending="folders.isFetchingNextPage.value"
+            :append-error="folders.isFetchNextPageError.value"
+            @more="folders.fetchNextPage()"
+            @retry="folders.refetch()"
+          >
+            <div class="folders">
+              <button class="btn" :aria-pressed="!f.folder_id" @click="replace({ folder_id: '' })">
+                <Bookmark />{{ t('common.all') }}
+              </button>
+              <button
+                v-for="row in folders.folders.value"
+                :key="row.id"
+                class="btn"
+                :aria-pressed="f.folder_id === row.id"
+                @click="replace({ folder_id: row.id })"
+              >
+                <Folder />{{ row.is_default ? t('favorites.default') : row.name }}
+              </button>
+            </div>
+          </PagedState>
+          <div v-if="folder && !folder.is_default" class="tools">
+            <button class="btn btn-sm" @click="start({ action: 'rename', folder })">
+              {{ t('favorites.rename') }}
             </button>
-            <button
-              v-for="row in folders.folders.value"
-              :key="row.id"
-              class="btn"
-              :aria-pressed="f.folder_id === row.id"
-              @click="replace({ folder_id: row.id })"
-            >
-              <Folder />{{ row.is_default ? t('favorites.default') : row.name }}
+            <button class="btn btn-sm btn-danger" @click="start({ action: 'delete', folder })">
+              {{ t('favorites.delete') }}
             </button>
           </div>
-        </PagedState>
-        <div v-if="folder && !folder.is_default" class="tools">
-          <button class="btn btn-sm" @click="start({ action: 'rename', folder })">
-            {{ t('favorites.rename') }}
-          </button>
-          <button class="btn btn-sm btn-danger" @click="start({ action: 'delete', folder })">
-            {{ t('favorites.delete') }}
-          </button>
-        </div>
-      </aside>
-      <section class="stack">
-        <ChipScroller :label="t('common.filters')" :active="f.kind">
-          <button class="d-chip" :aria-pressed="!f.kind" @click="replace({ kind: '' })">
-            {{ t('common.all') }}
-          </button>
-          <button
-            v-for="kind in kinds"
-            :key="kind"
-            class="d-chip"
-            :aria-pressed="f.kind === kind"
-            @click="replace({ kind })"
-          >
-            {{ kindName(kind) }}
-          </button>
-        </ChipScroller>
-        <div class="tools">
-          <SearchField
-            :model-value="f.q"
-            :aria-label="t('common.search')"
-            :placeholder="t('common.search')"
-            maxlength="150"
-            @update:model-value="replace({ q: $event })"
+        </aside>
+        <section class="stack">
+          <ChipScroller :label="t('common.filters')" :active="f.kind">
+            <button class="d-chip" :aria-pressed="!f.kind" @click="replace({ kind: '' })">
+              {{ t('common.all') }}
+            </button>
+            <button
+              v-for="kind in kinds"
+              :key="kind"
+              class="d-chip"
+              :aria-pressed="f.kind === kind"
+              @click="replace({ kind })"
+            >
+              {{ kindName(kind) }}
+            </button>
+          </ChipScroller>
+          <div class="tools">
+            <SearchField
+              :model-value="f.q"
+              :aria-label="t('common.search')"
+              :placeholder="t('common.search')"
+              maxlength="150"
+              @update:model-value="replace({ q: $event })"
+            />
+            <AppSelect
+              class="select"
+              :aria-label="t('browse.sort')"
+              :model-value="f.sort"
+              @update:model-value="replace({ sort: $event })"
+            >
+              <option value="newest">{{ t('favorites.newest') }}</option>
+              <option value="name">{{ t('resources.name') }}</option>
+            </AppSelect>
+          </div>
+          <div v-if="selected.length" class="tools">
+            {{ selected.length }} / 100
+            <button class="btn" @click="moveSelected">
+              {{ t('favorites.move') }}
+            </button>
+            <button class="btn btn-danger" @click="confirmRemoval">
+              {{ t('favorites.remove') }}
+            </button>
+          </div>
+          <ErrorNotice
+            v-if="change.error.value && !removing"
+            :code="errorCode(change.error.value)"
+            :retryable="false"
           />
-          <AppSelect
-            class="select"
-            :aria-label="t('browse.sort')"
-            :model-value="f.sort"
-            @update:model-value="replace({ sort: $event })"
+          <PagedState
+            :status="error ? 'error' : isPending ? 'loading' : 'ready'"
+            :count="rows.length"
+            :error="errorCode(error)"
+            :next="data?.pages.at(-1)?.next_cursor ?? ''"
+            :appending="isFetchingNextPage"
+            :append-error="isFetchNextPageError"
+            @more="fetchNextPage()"
+            @retry="refetch()"
           >
-            <option value="newest">{{ t('favorites.newest') }}</option>
-            <option value="name">{{ t('resources.name') }}</option>
-          </AppSelect>
-        </div>
-        <div v-if="selected.length" class="tools">
-          {{ selected.length }} / 100
-          <button class="btn" @click="moveSelected">
-            {{ t('favorites.move') }}
+            <article v-for="row in rows" :key="row.id" class="card stack">
+              <div class="tools">
+                <input
+                  v-model="selected"
+                  type="checkbox"
+                  :aria-label="itemTitle(row) || t('favorites.unavailable')"
+                  :value="row.id"
+                  :disabled="!selected.includes(row.id) && selected.length >= 100"
+                />
+                <StatusTag>{{ kindName(row.target_kind) }}</StatusTag>
+                <RouterLink
+                  v-if="readable(row)"
+                  class="card-title"
+                  :to="row.target_kind === 'wiki'
+                    ? wikiPath(row.school_slug, row.target_code)
+                    : paths[row.target_kind] + row.target_code"
+                  >{{ row.title_snapshot }}</RouterLink
+                >
+                <span v-else-if="row.target_kind === 'wiki' && isRefetching" class="subtle">{{ t('common.loading') }}</span>
+                <template v-else>
+                  <strong v-if="itemTitle(row)">{{ itemTitle(row) }}</strong>
+                  <StatusTag tone="warning">{{ t('favorites.unavailable') }}</StatusTag>
+                </template>
+              </div>
+              <div class="tools">
+                <button
+                  class="btn btn-sm"
+                  :disabled="change.isPending.value"
+                  @click="change.mutate({ action: 'refresh', id: row.id })"
+                >
+                  {{ t('common.refresh') }}
+                </button>
+                <button
+                  class="btn btn-sm"
+                  @click="
+                    move = row.available
+                      ? { target: target(row), folder: row.folder_id }
+                      : { ids: [row.id] }
+                  "
+                >
+                  {{ t('favorites.move') }}
+                </button>
+                <button
+                  class="btn btn-sm btn-danger"
+                  :disabled="change.isPending.value"
+                  @click="change.mutate({ action: 'remove', target: target(row) })"
+                >
+                  {{ t('favorites.remove') }}
+                </button>
+              </div>
+            </article>
+          </PagedState>
+        </section>
+      </div>
+      <SheetDialog
+        v-if="edit && edit.action !== 'delete'"
+        open
+        :title="t('favorites.' + edit.action)"
+        @close="!save.isPending.value && (edit = undefined)"
+      >
+        <form class="stack" @submit.prevent="submit">
+          <label class="field"
+            >{{ t('favorites.name')
+            }}<input v-model="name" name="folder-name" class="input" required maxlength="80"
+          /></label>
+          <ErrorNotice
+            v-if="save.error.value"
+            :code="errorCode(save.error.value)"
+            :retryable="false"
+          />
+          <button
+            class="btn btn-primary"
+            :disabled="!normalized || [...normalized].length > 20 || save.isPending.value"
+          >
+            {{ t('common.confirm') }}
           </button>
-          <button class="btn btn-danger" @click="confirmRemoval">
-            {{ t('favorites.remove') }}
-          </button>
-        </div>
-        <ErrorNotice
-          v-if="change.error.value && !removing"
-          :code="errorCode(change.error.value)"
-          :retryable="false"
-        />
-        <PagedState
-          :status="error ? 'error' : isPending ? 'loading' : 'ready'"
-          :count="rows.length"
-          :error="errorCode(error)"
-          :next="data?.pages.at(-1)?.next_cursor ?? ''"
-          :appending="isFetchingNextPage"
-          :append-error="isFetchNextPageError"
-          @more="fetchNextPage()"
-          @retry="refetch()"
-        >
-          <article v-for="row in rows" :key="row.id" class="card stack">
-            <div class="tools">
-              <input
-                v-model="selected"
-                type="checkbox"
-                :aria-label="itemTitle(row) || t('favorites.unavailable')"
-                :value="row.id"
-                :disabled="!selected.includes(row.id) && selected.length >= 100"
-              />
-              <StatusTag>{{ kindName(row.target_kind) }}</StatusTag>
-              <RouterLink
-                v-if="readable(row)"
-                class="card-title"
-                :to="row.target_kind === 'wiki'
-                  ? wikiPath(row.school_slug, row.target_code)
-                  : paths[row.target_kind] + row.target_code"
-                >{{ row.title_snapshot }}</RouterLink
-              >
-              <span v-else-if="row.target_kind === 'wiki' && isRefetching" class="subtle">{{ t('common.loading') }}</span>
-              <template v-else>
-                <strong v-if="itemTitle(row)">{{ itemTitle(row) }}</strong>
-                <StatusTag tone="warning">{{ t('favorites.unavailable') }}</StatusTag>
-              </template>
-            </div>
-            <div class="tools">
-              <button
-                class="btn btn-sm"
-                :disabled="change.isPending.value"
-                @click="change.mutate({ action: 'refresh', id: row.id })"
-              >
-                {{ t('common.refresh') }}
-              </button>
-              <button
-                class="btn btn-sm"
-                @click="
-                  move = row.available
-                    ? { target: target(row), folder: row.folder_id }
-                    : { ids: [row.id] }
-                "
-              >
-                {{ t('favorites.move') }}
-              </button>
-              <button
-                class="btn btn-sm btn-danger"
-                :disabled="change.isPending.value"
-                @click="change.mutate({ action: 'remove', target: target(row) })"
-              >
-                {{ t('favorites.remove') }}
-              </button>
-            </div>
-          </article>
-        </PagedState>
-      </section>
+        </form>
+      </SheetDialog>
+      <ConfirmDialog
+        :open="edit?.action === 'delete'"
+        danger
+        :title="t('favorites.delete')"
+        :message="t('favorites.migrate')"
+        :busy="save.isPending.value"
+        :error="save.error.value ? errorCode(save.error.value) : ''"
+        @confirm="submit"
+        @cancel="edit = undefined"
+      />
+      <ConfirmDialog
+        :open="removing"
+        danger
+        :title="t('favorites.remove') + ' (' + selected.length + ')'"
+        :busy="change.isPending.value"
+        :error="change.error.value ? errorCode(change.error.value) : ''"
+        @confirm="removeSelected"
+        @cancel="removing = false"
+      />
     </div>
-    <SheetDialog
-      v-if="edit && edit.action !== 'delete'"
-      open
-      :title="t('favorites.' + edit.action)"
-      @close="!save.isPending.value && (edit = undefined)"
-    >
-      <form class="stack" @submit.prevent="submit">
-        <label class="field"
-          >{{ t('favorites.name')
-          }}<input v-model="name" name="folder-name" class="input" required maxlength="80"
-        /></label>
-        <ErrorNotice
-          v-if="save.error.value"
-          :code="errorCode(save.error.value)"
-          :retryable="false"
-        />
-        <button
-          class="btn btn-primary"
-          :disabled="!normalized || [...normalized].length > 20 || save.isPending.value"
-        >
-          {{ t('common.confirm') }}
-        </button>
-      </form>
-    </SheetDialog>
-    <ConfirmDialog
-      :open="edit?.action === 'delete'"
-      danger
-      :title="t('favorites.delete')"
-      :message="t('favorites.migrate')"
-      :busy="save.isPending.value"
-      :error="save.error.value ? errorCode(save.error.value) : ''"
-      @confirm="submit"
-      @cancel="edit = undefined"
-    />
-    <ConfirmDialog
-      :open="removing"
-      danger
-      :title="t('favorites.remove') + ' (' + selected.length + ')'"
-      :busy="change.isPending.value"
-      :error="change.error.value ? errorCode(change.error.value) : ''"
-      @confirm="removeSelected"
-      @cancel="removing = false"
-    />
-  </div>
+  </MeLayout>
 </template>
 <style scoped>
 .favorites,

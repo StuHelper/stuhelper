@@ -1,7 +1,7 @@
 {
   "security.closure.cancel": "Cancelar la solicitud de cierre",
   "security.closure.cancelled": "Solicitud de cierre cancelada",
-  "security.closure.hint": "El cierre solo afecta a la cuenta de StuHelper. Tu cuenta de inicio de sesión único y otras aplicaciones siguen funcionando.",
+  "security.closure.hint": "Al enviarla se iniciará el cierre de la cuenta; los datos asociados se eliminarán según la política y no podrán recuperarse.",
   "security.closure.phrase": "cerrar mi cuenta",
   "security.closure.request": "Solicitar el cierre",
   "security.closure.requested": "Solicitud de cierre enviada",
@@ -9,6 +9,9 @@
   "security.closure.submit": "Enviar solicitud de cierre",
   "security.closure.title": "Cerrar la cuenta",
   "security.closure.typeToConfirm": "Escribe «{phrase}» para continuar",
+  "security.accountLabel": "Cuenta",
+  "security.loginBinding": "Inicio de sesión y vínculos",
+  "security.records": "Registros de seguridad",
   "security.title": "Cuenta y seguridad",
   "devices.title": "Dispositivos con sesión iniciada",
   "devices.current": "Este dispositivo",

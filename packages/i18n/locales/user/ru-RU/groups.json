@@ -1,10 +1,5 @@
 {
   "capability.groups": "Группы кампуса",
-  "notifications.groups.announcement": "В вашей группе опубликовано новое объявление",
-  "notifications.groups.join_approved": "Ваша заявка на вступление одобрена",
-  "notifications.groups.join_rejected": "Ваша заявка на вступление отклонена",
-  "notifications.groups.join_request": "Получена новая заявка на вступление",
-  "notifications.groups.role_changed": "Ваша роль в группе изменилась",
   "groups.title": "Группы",
   "groups.viewAll": "Показать все",
   "groups.new": "Создать группу",

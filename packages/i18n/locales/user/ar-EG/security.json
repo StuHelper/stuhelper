@@ -1,7 +1,7 @@
 {
   "security.closure.cancel": "إلغاء طلب الإغلاق",
   "security.closure.cancelled": "تم إلغاء طلب الإغلاق",
-  "security.closure.hint": "يقتصر الإغلاق على حساب StuHelper، ويستمر حساب الدخول الموحد والتطبيقات الأخرى في العمل.",
+  "security.closure.hint": "يبدأ الإرسال إجراءات إغلاق الحساب، وستُحذف البيانات المرتبطة وفق السياسة ولا يمكن استعادتها.",
   "security.closure.phrase": "إغلاق حسابي",
   "security.closure.request": "طلب الإغلاق",
   "security.closure.requested": "تم إرسال طلب الإغلاق",
@@ -9,6 +9,9 @@
   "security.closure.submit": "إرسال طلب الإغلاق",
   "security.closure.title": "إغلاق الحساب",
   "security.closure.typeToConfirm": "اكتب «{phrase}» للمتابعة",
+  "security.accountLabel": "الحساب",
+  "security.loginBinding": "تسجيل الدخول والحسابات المرتبطة",
+  "security.records": "سجلات الأمان",
   "security.title": "الحساب والأمان",
   "devices.title": "الأجهزة المسجّل دخولك عليها",
   "devices.current": "هذا الجهاز",

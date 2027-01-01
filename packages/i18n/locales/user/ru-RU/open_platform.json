@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "Открытая платформа",
-  "notifications.open_platform.app_approved": "Ваше приложение открытой платформы одобрено",
-  "notifications.open_platform.app_suspended": "Ваше приложение открытой платформы приостановлено",
-  "notifications.open_platform.app_restored": "Ваше приложение открытой платформы восстановлено",
-  "notifications.open_platform.app_revoked": "Ваше приложение открытой платформы окончательно отозвано",
   "openPlatform.common.copy": "Копировать",
   "openPlatform.common.copied": "Скопировано в буфер обмена",
   "openPlatform.common.copyFailed": "Не удалось скопировать, скопируйте вручную",

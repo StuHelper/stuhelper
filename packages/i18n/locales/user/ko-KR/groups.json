@@ -1,10 +1,5 @@
 {
   "capability.groups": "캠퍼스 그룹",
-  "notifications.groups.announcement": "그룹에 새 공지가 등록되었습니다",
-  "notifications.groups.join_approved": "그룹 가입 신청이 승인되었습니다",
-  "notifications.groups.join_rejected": "그룹 가입 신청이 거절되었습니다",
-  "notifications.groups.join_request": "새 그룹 가입 신청이 도착했습니다",
-  "notifications.groups.role_changed": "그룹 내 역할이 변경되었습니다",
   "groups.title": "그룹",
   "groups.viewAll": "모두 보기",
   "groups.new": "그룹 만들기",

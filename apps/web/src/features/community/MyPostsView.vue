@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useScopedPages, errorCode } from '@stuhelper/vue-core'
-import PageHeader from '../../shared/ui/PageHeader.vue'
+import MeLayout from '../account/MeLayout.vue'
 import PagedState from '../../shared/ui/PagedState.vue'
 import StatusTag from '../../shared/ui/StatusTag.vue'
 import { useToast } from '../../shared/ui/toast'
@@ -30,53 +30,54 @@ function saved(result: Receipt) {
 }
 </script>
 <template>
-  <div class="community appear">
-    <PageHeader :title="t('community.mine')" back="/community" :back-label="t('community.title')" />
-    <PagedState
-      :status="error ? 'error' : isPending ? 'loading' : 'ready'"
-      :error="errorCode(error)"
-      :count="rows.length"
-      :next="data?.pages.at(-1)?.next_cursor ?? ''"
-      :appending="isFetchingNextPage"
-      :append-error="isFetchNextPageError"
-      @more="fetchNextPage()"
-      @retry="refetch()"
-    >
-      <article v-for="p in rows" :key="p.id" class="card stack">
-        <p v-if="isStub(p)">{{ t('community.unavailable') }}</p>
-        <template v-else>
-          <RouterLink
-            v-if="p.state === 'published'"
-            class="card-title"
-            :to="postPath(p.short_code)"
-            >{{ p.title }}</RouterLink
-          >
-          <h2 v-else>{{ p.title }}</h2>
-          <div class="tools">
-            <StatusTag :tone="p.state === 'published' ? 'success' : 'warning'">{{
-              t('resources.' + p.state)
-            }}</StatusTag>
-            <StatusTag v-if="p.unavailable_reason" tone="warning">{{
-              t('community.unavailable')
-            }}</StatusTag>
-            <button
-              v-if="!p.locked && ['pending', 'published'].includes(p.state)"
-              class="btn btn-sm"
-              @click="editing = p"
+  <MeLayout :title="t('community.mine')">
+    <div class="community appear">
+      <PagedState
+        :status="error ? 'error' : isPending ? 'loading' : 'ready'"
+        :error="errorCode(error)"
+        :count="rows.length"
+        :next="data?.pages.at(-1)?.next_cursor ?? ''"
+        :appending="isFetchingNextPage"
+        :append-error="isFetchNextPageError"
+        @more="fetchNextPage()"
+        @retry="refetch()"
+      >
+        <article v-for="p in rows" :key="p.id" class="card stack">
+          <p v-if="isStub(p)">{{ t('community.unavailable') }}</p>
+          <template v-else>
+            <RouterLink
+              v-if="p.state === 'published'"
+              class="card-title"
+              :to="postPath(p.short_code)"
+              >{{ p.title }}</RouterLink
             >
-              {{ t('community.edit') }}
-            </button>
-            <EntryActions :entry="p" @withdrawn="refetch()" />
-          </div>
-        </template>
-      </article>
-    </PagedState>
-    <Composer
-      v-if="editing"
-      :school="editing.school"
-      :post="editing"
-      @close="editing = undefined"
-      @saved="saved"
-    />
-  </div>
+            <h2 v-else>{{ p.title }}</h2>
+            <div class="tools">
+              <StatusTag :tone="p.state === 'published' ? 'success' : 'warning'">{{
+                t('resources.' + p.state)
+              }}</StatusTag>
+              <StatusTag v-if="p.unavailable_reason" tone="warning">{{
+                t('community.unavailable')
+              }}</StatusTag>
+              <button
+                v-if="!p.locked && ['pending', 'published'].includes(p.state)"
+                class="btn btn-sm"
+                @click="editing = p"
+              >
+                {{ t('community.edit') }}
+              </button>
+              <EntryActions :entry="p" @withdrawn="refetch()" />
+            </div>
+          </template>
+        </article>
+      </PagedState>
+      <Composer
+        v-if="editing"
+        :school="editing.school"
+        :post="editing"
+        @close="editing = undefined"
+        @saved="saved"
+      />
+    </div>
+  </MeLayout>
 </template>

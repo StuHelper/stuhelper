@@ -1,10 +1,5 @@
 {
   "capability.groups": "Groupes du campus",
-  "notifications.groups.announcement": "Une nouvelle annonce a été publiée dans votre groupe",
-  "notifications.groups.join_approved": "Votre demande d'adhésion au groupe a été approuvée",
-  "notifications.groups.join_rejected": "Votre demande d'adhésion au groupe a été refusée",
-  "notifications.groups.join_request": "Nouvelle demande d'adhésion au groupe reçue",
-  "notifications.groups.role_changed": "Votre rôle dans le groupe a changé",
   "groups.title": "Groupes",
   "groups.viewAll": "Tout afficher",
   "groups.new": "Créer un groupe",

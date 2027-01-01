@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "المنصة المفتوحة",
-  "notifications.open_platform.app_approved": "تمت الموافقة على تطبيقك في المنصة المفتوحة",
-  "notifications.open_platform.app_suspended": "تم تعليق تطبيقك في المنصة المفتوحة",
-  "notifications.open_platform.app_restored": "تمت استعادة تطبيقك في المنصة المفتوحة",
-  "notifications.open_platform.app_revoked": "تم إلغاء تطبيقك في المنصة المفتوحة نهائياً",
   "openPlatform.common.copy": "نسخ",
   "openPlatform.common.copied": "تم النسخ إلى الحافظة",
   "openPlatform.common.copyFailed": "فشل النسخ، يرجى النسخ يدوياً",

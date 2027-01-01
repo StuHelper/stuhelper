@@ -1,7 +1,7 @@
 {
   "security.closure.cancel": "撤销注销申请",
   "security.closure.cancelled": "注销申请已撤销",
-  "security.closure.hint": "注销只处理 StuHelper 业务账号，统一身份账号和其他应用照常使用。",
+  "security.closure.hint": "提交后账号将进入注销流程，相关数据将按规则清理且无法恢复。",
   "security.closure.phrase": "确认注销",
   "security.closure.request": "申请注销",
   "security.closure.requested": "注销申请已提交",
@@ -9,6 +9,9 @@
   "security.closure.submit": "提交注销申请",
   "security.closure.title": "注销账号",
   "security.closure.typeToConfirm": "输入“{phrase}”继续",
+  "security.accountLabel": "账号",
+  "security.loginBinding": "登录与绑定",
+  "security.records": "安全记录",
   "security.title": "账号与安全",
   "devices.title": "登录设备",
   "devices.current": "当前设备",

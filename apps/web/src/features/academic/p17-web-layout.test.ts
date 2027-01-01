@@ -246,6 +246,23 @@ it('shows draft origins, preserves unavailable text and opens only the original 
     .toEqual([['/api/v1/schools/west/reviews/composer', 'teacher', 'teacher-1']]))
 })
 
+it.each(['/me/posts', '/me/favorites', '/me/resources', '/me/apps', '/developers'])(
+  'renders a single personal frame and selected destination at %s',
+  async (path) => {
+    const { host } = await mountWeb(path, (endpoint) => {
+      if (endpoint === 'system/capabilities')
+        return Response.json({ enabled: [...capabilities, 'community', 'favorites', 'open_platform'] })
+      if (endpoint.includes('open-platform')) return Response.json([])
+    })
+    await vi.waitFor(() => {
+      expect(host.querySelectorAll('nav.me-nav')).toHaveLength(1)
+      expect(host.querySelectorAll('main h1')).toHaveLength(1)
+      expect(host.querySelector('.me-nav [aria-current="page"]')?.getAttribute('href')).toBe(path)
+    })
+    if (path === '/me/favorites') expect(host.querySelector('.page-actions [data-testid="favorites-export-btn"]')).toBeTruthy()
+  },
+)
+
 it('keeps every allowed phone and sidebar link, scrolls focused and active links and signals overflow', async () => {
   const { host, runtime } = await mountWeb('/me')
   const allowed = [...meLinks.filter((link) => !link.capability || capabilities.includes(link.capability)), ...extra]

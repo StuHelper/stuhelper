@@ -21,12 +21,15 @@ withDefaults(
 )
 const { t } = useI18n()
 const route = useRoute()
-const covers = (to: string) => route.path === to || (to !== '/me' && route.path.startsWith(`${to}/`))
-// The most specific link wins.
-const current = (to: string) =>
-  covers(to) &&
-  !links.value.some((link) => link.to !== to && link.to.startsWith(`${to}/`) && covers(link.to))
 const links = useMeLinks()
+const parent = computed(() => links.value.find((link) => link.to === route.meta.meParent))
+// An explicit parent also covers pages whose URLs are outside its path.
+const current = computed(() => {
+  if (parent.value) return parent.value.to
+  return links.value
+    .filter(({ to }) => route.path === to || (to !== '/me' && route.path.startsWith(`${to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0]?.to
+})
 const sections = computed(() => [{ id: undefined, title: 'me.title' }, ...meGroups]
   .map(({ id, title }) => ({ title, links: links.value.filter((link) => link.group === id) }))
   .filter((section) => section.links.length))
@@ -75,7 +78,7 @@ watch(
             v-for="link in section.links"
             :key="link.to"
             :to="route.query.school && ['/me/schedule', '/me/resources'].includes(link.to) ? { path: link.to, query: { school: route.query.school } } : link.to"
-            :aria-current="current(link.to) ? 'page' : undefined"
+            :aria-current="current === link.to ? 'page' : undefined"
             @focus="reveal($event.target)"
           >
             <span class="icon-tile" :style="{ '--tile': link.tile }">
@@ -91,8 +94,8 @@ watch(
       <PageHeader
         :title="title"
         :description="description"
-        :back="back ?? (route.path === '/me' ? undefined : '/me')"
-        :back-label="backLabel ?? t('me.title')"
+        :back="back ?? parent?.to ?? (route.path === '/me' ? undefined : '/me')"
+        :back-label="backLabel ?? t(parent?.label ?? 'me.title')"
       >
         <template v-if="$slots.actions" #actions>
           <slot name="actions" />
@@ -113,15 +116,15 @@ watch(
 .me-scroll-up { inset-block-end: 100%; }
 .me-scroll-down { inset-block-start: 100%; }
 .me-nav { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-block-size: calc(100dvh - var(--nav-height) - 3.5rem); overflow-y: auto; scrollbar-width: thin; padding-block-end: 1rem; scroll-padding-block-end: 1rem; }
-.me-nav-title:not(:first-child) { margin-block-start: .625rem; border-block-start: 1px solid var(--separator); padding-block-start: .75rem; }
-.me-nav-title { padding: 0 .625rem .375rem; color: var(--label-3); font-size: .8125rem; font-weight: 550; }
+.me-nav-title:not(:first-child) { margin-block-start: .875rem; }
+.me-nav-title { padding: 0 .625rem .25rem; color: var(--label-2); font-size: .8125rem; font-weight: 600; }
 .me-nav a { display: flex; align-items: center; gap: .625rem; min-height: 42px; padding: .375rem .625rem; border-radius: var(--pill); color: var(--label); font-size: .9375rem; transition: background-color .15s; }
 .me-nav .nav-label { overflow-wrap: anywhere; }
 .me-nav a:hover { background: var(--fill); text-decoration: none; }
 .me-nav a:focus-visible { outline-offset: -3px; }
 /* Navigation items share one selected style across the site: the soft accent wash with accent text. */
 .me-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.me-nav .icon-tile { width: 26px; height: 26px; border-radius: 7px; }
+.me-nav .icon-tile { width: 26px; height: 26px; border-radius: 7px; box-shadow: var(--control-edge); }
 .me-nav .icon-tile svg { width: 16px; height: 16px; }
 @media (min-width: 761px) and (max-width: 960px) {
   .me { grid-template-columns: minmax(0, 1fr); gap: 1rem; }

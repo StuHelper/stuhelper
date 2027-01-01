@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "Open Platform",
-  "notifications.open_platform.app_approved": "Your Open Platform app has been approved",
-  "notifications.open_platform.app_suspended": "Your Open Platform app has been suspended",
-  "notifications.open_platform.app_restored": "Your Open Platform app has been restored",
-  "notifications.open_platform.app_revoked": "Your Open Platform app has been permanently revoked",
   "openPlatform.common.copy": "Copy",
   "openPlatform.common.copied": "Copied to clipboard",
   "openPlatform.common.copyFailed": "Copy failed, please copy manually",

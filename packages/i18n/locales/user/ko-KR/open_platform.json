@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "오픈 플랫폼",
-  "notifications.open_platform.app_approved": "오픈 플랫폼 앱이 승인되었습니다",
-  "notifications.open_platform.app_suspended": "오픈 플랫폼 앱이 일시 중지되었습니다",
-  "notifications.open_platform.app_restored": "오픈 플랫폼 앱이 복구되었습니다",
-  "notifications.open_platform.app_revoked": "오픈 플랫폼 앱이 영구 취소되었습니다",
   "openPlatform.common.copy": "복사",
   "openPlatform.common.copied": "클립보드에 복사되었습니다",
   "openPlatform.common.copyFailed": "복사에 실패했습니다. 직접 복사해 주세요",

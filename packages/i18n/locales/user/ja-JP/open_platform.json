@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "オープンプラットフォーム",
-  "notifications.open_platform.app_approved": "オープンプラットフォームアプリが承認されました",
-  "notifications.open_platform.app_suspended": "オープンプラットフォームアプリが一時停止されました",
-  "notifications.open_platform.app_restored": "オープンプラットフォームアプリが再開されました",
-  "notifications.open_platform.app_revoked": "オープンプラットフォームアプリが永久に取り消されました",
   "openPlatform.common.copy": "コピー",
   "openPlatform.common.copied": "クリップボードにコピーしました",
   "openPlatform.common.copyFailed": "コピーに失敗しました。手動でコピーしてください",

@@ -118,7 +118,7 @@ function submitReply() {
 </script>
 
 <template>
-  <MeLayout :title="t('feedback.title')" :description="t('feedback.description')">
+  <MeLayout :title="t('me.helpFeedback')" :description="t('feedback.description')">
     <template #actions>
       <button class="btn btn-primary btn-sm" type="button" @click="creating = true">
         <MessageSquarePlus aria-hidden="true" />

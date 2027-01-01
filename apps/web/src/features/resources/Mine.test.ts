@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
-import { RouterView } from 'vue-router'
-import { createShell } from '@stuhelper/vue-core'
+import { createWebApp } from '../../index'
 import messages from '@stuhelper/i18n/user'
-import Mine from './Mine.vue'
 
 let stop: (() => void) | undefined
 afterEach(() => {
@@ -92,6 +89,10 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
 
   vi.stubGlobal('fetch', async (r: Request) => {
     const url = new URL(r.url)
+    if (url.pathname.endsWith('/auth/session'))
+      return Response.json({ id: 'member', username: 'member', permissions: [], grants: [] })
+    if (url.pathname.endsWith('/system/capabilities')) return Response.json({ enabled: ['resources'] })
+    if (url.pathname.endsWith('/schools')) return Response.json([])
     if (url.pathname.endsWith('/me/resources')) {
       return Response.json({ items: pages[phase], next_cursor: '' })
     }
@@ -106,12 +107,10 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
 
   const host = document.createElement('div')
   document.body.append(host)
-  const app = createShell(
-    defineComponent(() => () => h(RouterView)),
-    [{ path: '/:pathMatch(.*)*', component: Mine, meta: { title: 'resources.mine' } }],
-    { 'zh-CN': zh },
-    {},
-  )
+  history.replaceState({}, '', '/me/resources?school=east')
+  document.cookie = 'stuhelper_csrf=test; Path=/'
+  vi.stubGlobal('scrollTo', vi.fn())
+  const app = createWebApp({})
   stop = () => {
     app.unmount()
     host.remove()
@@ -119,6 +118,10 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
   app.mount(host)
 
   await vi.waitFor(() => expect(host.querySelectorAll('article')).toHaveLength(4))
+  expect(host.querySelectorAll('nav.me-nav')).toHaveLength(1)
+  expect(host.querySelectorAll('main h1')).toHaveLength(1)
+  expect(host.querySelector('.me-nav [aria-current="page"]')?.getAttribute('href')).toBe('/me/resources?school=east')
+  expect(host.querySelector('.page-actions a')?.getAttribute('href')).toBe('/resources/new?school=east')
   const [editCard, firstCard, pubCard, rejCard] = [...host.querySelectorAll('article')]
   expect(editCard.textContent).toContain(zh['resources.pending'])
   expect(editCard.textContent).not.toContain(zh['resources.published'])
@@ -139,12 +142,12 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
   const dialog = () => document.body.querySelector('[role="alertdialog"], [role="dialog"]')
   findButton(firstCard!, zh['resources.withdraw'])!.click()
   await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawSubmission']))
-  findButton(document.body, zh['common.cancel'])!.click()
+  findButton(dialog()!, zh['common.cancel'])!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 
   findButton(pubCard!, zh['resources.withdrawPublication'])!.click()
   await vi.waitFor(() => expect(dialog()?.textContent).toContain(zh['resources.confirmWithdraw']))
-  findButton(document.body, zh['common.cancel'])!.click()
+  findButton(dialog()!, zh['common.cancel'])!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 
   findButton(rejCard!, zh['resources.withdrawPublication'])!.click()
@@ -154,7 +157,7 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
     expect(text).toContain(zh['resources.confirmWithdrawRejectedEditDetail'])
     expect(text).not.toContain('Rejected Edit V2')
   })
-  findButton(document.body, zh['common.cancel'])!.click()
+  findButton(dialog()!, zh['common.cancel'])!.click()
   await vi.waitFor(() => expect(dialog()).toBeNull())
 
   // Consecutive step 1: cancel pending edit V2 (keeps V1 published).
@@ -165,7 +168,7 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
     expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawEdit'])
     expect(dialog()?.textContent).toContain('Pending Edit V2')
   })
-  findButton(document.body, zh['common.confirm'])!.click()
+  findButton(dialog()!, zh['common.confirm'])!.click()
   await vi.waitFor(() => expect(withdrawnRevisions).toEqual([5]))
 
   // Consecutive step 2: button changes to explicit destructive warning for published + unsent draft V2.
@@ -178,6 +181,6 @@ it('distinguishes edit withdrawal from destructive published+draft withdrawal ac
     expect(dialog()?.textContent).toContain(zh['resources.confirmWithdrawWithDraft'])
     expect(dialog()?.textContent).toContain('Unsent Draft V2')
   })
-  findButton(document.body, zh['common.confirm'])!.click()
+  findButton(dialog()!, zh['common.confirm'])!.click()
   await vi.waitFor(() => expect(withdrawnRevisions).toEqual([5, 6]))
 })

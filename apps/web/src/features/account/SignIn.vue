@@ -24,7 +24,7 @@ const oidcStart = useOidcLogin()
 <template>
   <a
     v-if="oidc"
-    class="btn btn-primary"
+    class="btn btn-primary oidc-login"
     :href="oidcLoginUrl(returnTo)"
     :aria-busy="oidcStart.isPending.value || undefined"
     @click="oidcStart.handleClick($event, returnTo)"
@@ -52,3 +52,6 @@ const oidcStart = useOidcLogin()
     @clear-error="login.reset()"
   />
 </template>
+<style scoped>
+.oidc-login { justify-self: center; max-inline-size: 100%; padding-inline: 1.5rem; overflow-wrap: anywhere; }
+</style>

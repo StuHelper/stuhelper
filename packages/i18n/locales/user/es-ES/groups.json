@@ -1,10 +1,5 @@
 {
   "capability.groups": "Grupos del campus",
-  "notifications.groups.announcement": "Se publicó un nuevo anuncio en tu grupo",
-  "notifications.groups.join_approved": "Tu solicitud para unirte al grupo fue aprobada",
-  "notifications.groups.join_rejected": "Tu solicitud para unirte al grupo fue rechazada",
-  "notifications.groups.join_request": "Nueva solicitud para unirte al grupo",
-  "notifications.groups.role_changed": "Tu rol en el grupo ha cambiado",
   "groups.title": "Grupos",
   "groups.viewAll": "Ver todos",
   "groups.new": "Crear grupo",

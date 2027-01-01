@@ -1,7 +1,7 @@
 {
   "security.closure.cancel": "Annuler la demande de fermeture",
   "security.closure.cancelled": "Demande de fermeture annulée",
-  "security.closure.hint": "La fermeture ne concerne que le compte StuHelper. Votre compte d’authentification unique et les autres applications continuent de fonctionner.",
+  "security.closure.hint": "L’envoi lance la fermeture du compte ; les données associées seront effacées selon la politique en vigueur et ne pourront pas être récupérées.",
   "security.closure.phrase": "fermer mon compte",
   "security.closure.request": "Demander la fermeture",
   "security.closure.requested": "Demande de fermeture envoyée",
@@ -9,6 +9,9 @@
   "security.closure.submit": "Envoyer la demande de fermeture",
   "security.closure.title": "Fermer le compte",
   "security.closure.typeToConfirm": "Saisissez « {phrase} » pour continuer",
+  "security.accountLabel": "Compte",
+  "security.loginBinding": "Connexion et comptes associés",
+  "security.records": "Journaux de sécurité",
   "security.title": "Compte et sécurité",
   "devices.title": "Appareils connectés",
   "devices.current": "Cet appareil",

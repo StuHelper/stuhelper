@@ -1,10 +1,5 @@
 {
   "capability.groups": "مجموعات الحرم الجامعي",
-  "notifications.groups.announcement": "تم نشر إعلان جديد في مجموعتك",
-  "notifications.groups.join_approved": "تمت الموافقة على طلب انضمامك إلى المجموعة",
-  "notifications.groups.join_rejected": "تم رفض طلب انضمامك إلى المجموعة",
-  "notifications.groups.join_request": "تم استلام طلب انضمام جديد للمجموعة",
-  "notifications.groups.role_changed": "تغيّر دورك في المجموعة",
   "groups.title": "المجموعات",
   "groups.viewAll": "عرض الكل",
   "groups.new": "إنشاء مجموعة",

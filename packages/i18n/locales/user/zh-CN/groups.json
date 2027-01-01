@@ -1,10 +1,5 @@
 {
   "capability.groups": "校园群组",
-  "notifications.groups.announcement": "群组发布了新公告",
-  "notifications.groups.join_approved": "你的入群申请已通过",
-  "notifications.groups.join_rejected": "你的入群申请未通过",
-  "notifications.groups.join_request": "收到新的入群申请",
-  "notifications.groups.role_changed": "你在群组中的角色已变更",
   "groups.title": "校园群组",
   "groups.viewAll": "查看全部",
   "groups.new": "创建群组",

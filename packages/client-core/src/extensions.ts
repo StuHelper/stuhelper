@@ -8,6 +8,8 @@ export interface RouteMeta extends Record<PropertyKey, unknown> {
   protectedContent?: boolean
   hasLocalComposeAction?: boolean
   layout?: 'me'
+  /** Parent personal-center destination for highlighting and back navigation. */
+  meParent?: string
   group?: string
   desktopOnly?: boolean
   preserveSchool?: boolean
@@ -37,8 +39,16 @@ export interface MeNavItem {
   capability?: string
   icon?: object
   tile?: string
-  group?: 'account' | 'content'
+  group?: 'content' | 'account' | 'services'
+  /** Display order within its group. Lower numbers appear first. */
+  order?: number
   detail?: string
+}
+export interface SecuritySectionItem extends Pick<MeNavItem, 'to' | 'icon' | 'tile' | 'detail'> {
+  /** Optional label key override; defaults to the registered route's meta.title. */
+  label?: string
+  /** Section on the security page. Defaults to 'login'. */
+  group?: 'login' | 'records'
 }
 export interface ProfileSectionSlot {
   id: string
@@ -56,6 +66,8 @@ export interface ClientExtension {
   signIn?: { component: object; capability?: string }
   routes?: ClientRoute[]
   meNavItems?: MeNavItem[]
+  /** Linked rows on the security page. Titles and access come from the registered routes. */
+  securitySections?: SecuritySectionItem[]
   profileSections?: ProfileSectionSlot[]
   groupCardCapability?: string
   teacherDisclosures?: (

@@ -19,14 +19,15 @@ const { principal, loading, ready, signInOptions, localAuth, oidc, login, return
     <span class="sign-in-icon" aria-hidden="true"><LockKeyhole /></span>
     <h2>{{ t('account.signInRequired') }}</h2>
     <p class="muted">{{ t('account.signInHint') }}</p>
-    <div v-if="localAuth || oidc || signInOptions.length" class="stack sign-in-body">
+    <div v-if="localAuth || oidc || signInOptions.length" class="stack sign-in-body" :class="{ 'with-form': localAuth }">
       <SignIn :local-auth="localAuth" :oidc="oidc" :login="login" :return-to="returnTo" />
     </div>
     <p v-else role="alert">{{ t('error.unauthorized') }}</p>
   </section>
 </template>
 <style scoped>
-.sign-in-body { width: min(100%, 22rem); text-align: start; }
+.sign-in-body { max-inline-size: 100%; margin-block-start: .375rem; }
+.sign-in-body.with-form { inline-size: min(100%, 22rem); text-align: start; }
 .sign-in { display: grid; justify-items: center; gap: .75rem; padding-block: clamp(2rem, 6vw, 3.5rem); text-align: center; }
 .sign-in-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); }
 .sign-in-icon svg { width: 28px; height: 28px; }

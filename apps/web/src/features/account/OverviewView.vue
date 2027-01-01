@@ -155,13 +155,14 @@ const visibleStats = computed(() =>
   </MeLayout>
 </template>
 <style scoped>
-.me-shortcuts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .625rem; }
-.me-shortcuts a { display: grid; align-content: start; justify-items: center; text-align: center; gap: .5rem; padding: .875rem .375rem; color: var(--label); font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; border-radius: var(--radius); background: color-mix(in srgb, var(--tile) 10%, var(--surface)); }
+.me-shortcuts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: clamp(.5rem, 1.5vw, 1rem); }
+.me-shortcuts a { display: grid; align-content: start; justify-items: center; text-align: center; gap: .625rem; padding: 1rem .5rem; color: var(--label); font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-card); }
 .me-shortcuts a:hover { background: color-mix(in srgb, var(--tile) 17%, var(--surface)); text-decoration: none; }
-.me-shortcuts .icon-tile { background: var(--tile); }
+.me-shortcuts .icon-tile { width: 36px; height: 36px; border-radius: 10px; box-shadow: var(--control-edge); }
+.me-shortcuts .icon-tile svg { width: 21px; height: 21px; }
 .overview-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 1rem; }
-.overview-stat { display: grid; gap: .375rem; color: var(--label); }
-.overview-stat strong { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.overview-stat { display: grid; gap: .375rem; color: var(--label); text-align: center; }
+.overview-stat strong { font-size: clamp(1.5rem, 2vw, 1.875rem); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .overview-stat:hover { color: var(--accent); text-decoration: none; }
 @media (min-width: 761px) { .phone-menu { display: none; } }
 @media (max-width: 760px) { .overview-stats { display: none; } }

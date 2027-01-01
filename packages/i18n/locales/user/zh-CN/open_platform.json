@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "开放平台",
-  "notifications.open_platform.app_approved": "你的开放平台应用已获批准启用",
-  "notifications.open_platform.app_suspended": "你的开放平台应用已被暂停",
-  "notifications.open_platform.app_restored": "你的开放平台应用已恢复启用",
-  "notifications.open_platform.app_revoked": "你的开放平台应用已被永久吊销",
   "openPlatform.common.copy": "复制",
   "openPlatform.common.copied": "已复制到剪贴板",
   "openPlatform.common.copyFailed": "复制失败，请手动复制",

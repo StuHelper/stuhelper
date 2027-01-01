@@ -1,9 +1,5 @@
 {
   "capability.open_platform": "Plateforme ouverte",
-  "notifications.open_platform.app_approved": "Votre application de la plateforme ouverte a été approuvée",
-  "notifications.open_platform.app_suspended": "Votre application de la plateforme ouverte a été suspendue",
-  "notifications.open_platform.app_restored": "Votre application de la plateforme ouverte a été réactivée",
-  "notifications.open_platform.app_revoked": "Votre application de la plateforme ouverte a été révoquée définitivement",
   "openPlatform.common.copy": "Copier",
   "openPlatform.common.copied": "Copié dans le presse-papiers",
   "openPlatform.common.copyFailed": "Échec de la copie, veuillez copier manuellement",

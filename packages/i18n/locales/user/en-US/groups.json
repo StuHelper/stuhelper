@@ -1,10 +1,5 @@
 {
   "capability.groups": "Campus Groups",
-  "notifications.groups.announcement": "A new announcement was posted in your group",
-  "notifications.groups.join_approved": "Your group join request was approved",
-  "notifications.groups.join_rejected": "Your group join request was declined",
-  "notifications.groups.join_request": "New group join request received",
-  "notifications.groups.role_changed": "Your group role changed",
   "groups.title": "Groups",
   "groups.viewAll": "View all",
   "groups.new": "Create Group",

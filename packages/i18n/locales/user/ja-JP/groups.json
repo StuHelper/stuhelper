@@ -1,10 +1,5 @@
 {
   "capability.groups": "キャンパスグループ",
-  "notifications.groups.announcement": "グループに新しいお知らせが投稿されました",
-  "notifications.groups.join_approved": "グループへの参加申請が承認されました",
-  "notifications.groups.join_rejected": "グループへの参加申請が却下されました",
-  "notifications.groups.join_request": "新しいグループ参加申請が届きました",
-  "notifications.groups.role_changed": "グループ内の役割が変更されました",
   "groups.title": "グループ",
   "groups.viewAll": "すべて見る",
   "groups.new": "グループを作成",
