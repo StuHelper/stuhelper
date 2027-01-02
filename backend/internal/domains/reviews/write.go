@@ -30,6 +30,9 @@ func (w Writer) Lock(ctx context.Context, id, code string, admin bool) (Review, 
 }
 
 func (w Writer) visible(ctx context.Context, r Review) error {
+	if _, err := w.Target(ctx, r.School, r.TargetKind, r.TargetID, ""); err != nil {
+		return err
+	}
 	if r.State != "published" {
 		return pgx.ErrNoRows
 	}
@@ -106,6 +109,16 @@ func (w Writer) prepareRoot(ctx context.Context, school string, in NewReview, sy
 	if in.Kind == "course" {
 		if err := w.validateOffering(ctx, target.SchoolID, target.ID, in.TermID, in.TeacherIDs); err != nil {
 			return Review{}, err
+		}
+		if len(in.TeacherIDs) == 0 {
+			rows, e := w.Q.CourseReviewOptions(ctx, sqlc.CourseReviewOptionsParams{Sid: target.SchoolID, Course: target.ID, Term: in.TermID})
+			if e != nil {
+				return Review{}, e
+			}
+			if len(rows) != 1 {
+				return Review{}, ErrInvalid
+			}
+			in.TeacherIDs = rows[0].Teachers
 		}
 	}
 	var enrollStatus string

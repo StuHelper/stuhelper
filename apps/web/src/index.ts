@@ -61,13 +61,30 @@ const redirects = [
   ['/offerings/:id', '/courses'],
   ['/classes/:id', '/courses'],
   ['/me/developer', '/developers'],
+
 ].map(([path, redirect]) => ({ path, redirect, component: NotFoundView, meta: { title: 'brand.title' } }))
+
+const communityRedirect = {
+  path: '/community/boya/:id',
+  redirect: (to: { params: { id: string }; query: Record<string, unknown> }) => ({
+    path: '/boya/' + encodeURIComponent(to.params.id), query: to.query,
+  }),
+  component: NotFoundView,
+  meta: { title: 'brand.title' },
+}
 
 export function createWebApp(options: AppOptions = {}) {
   return createShell(
     App,
     [
       ...redirects,
+      communityRedirect,
+      {
+        path: '/popular',
+        component: () => import('./features/search/SearchView.vue'),
+        meta: { title: 'search.popular.title', section: 'search', product: 'home', member: true,
+          capability: 'search', preserveSchool: true, icon: Flame },
+      },
       {
         path: '/',
         component: PortalView,
@@ -408,6 +425,16 @@ export function createWebApp(options: AppOptions = {}) {
         component: () => import('./features/account/PublicProfileView.vue'),
         meta: { title: 'profile.public', section: 'public' },
       },
+      ...['/courses/id/:address', '/teachers/id/:address', '/courses/:address', '/teachers/:address', '/resources/items/:address', '/profiles/:address'].map((path) => ({
+        path,
+        component: () => import('./features/academic/AddressView.vue'),
+        meta: {
+          title: 'brand.title',
+          member: !path.startsWith('/profiles/'),
+          protectedContent: !path.startsWith('/profiles/'),
+          ...(path.startsWith('/resources/') ? { capability: 'resources' } : path.startsWith('/profiles/') ? {} : { capability: 'catalog' }),
+        },
+      })),
       {
         path: '/:pathMatch(.*)*',
         component: NotFoundView,

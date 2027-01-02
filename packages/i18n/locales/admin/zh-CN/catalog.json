@@ -1,4 +1,13 @@
 {
+  "catalog.directory.title": "目录发布",
+  "catalog.directory.active": "当前版本",
+  "catalog.directory.prior": "上一版本",
+  "catalog.directory.policy": "目录策略（JSON）",
+  "catalog.directory.publish": "保存并发布",
+  "catalog.directory.rebuild": "重新生成",
+  "catalog.directory.rollback": "切回上一版本",
+  "catalog.directory.stats": "{courses} 门课程（含 {sports} 个体育项目），{teachers} 名教师，{variants} 条变体",
+  "catalog.directory.invalid": "请检查策略 JSON 格式。",
   "catalog.schools": "学校与组织结构",
   "catalog.catalog": "目录维护",
   "catalog.list": "学校",

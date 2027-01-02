@@ -8,7 +8,10 @@ part 'taxonomy.g.dart';
 class Taxonomy {
   const Taxonomy({
     required this.createdAt,
+    this.filterCategoryId,
+    this.filterHidden,
     required this.id,
+    this.localizedNames,
     required this.name,
     required this.revision,
     required this.sortOrder,
@@ -27,8 +30,17 @@ class Taxonomy {
   )
   final DateTime createdAt;
 
+  @JsonKey(name: "filter_category_id", disallowNullValue: true, includeIfNull: false)
+  final String? filterCategoryId;
+
+  @JsonKey(name: "filter_hidden", disallowNullValue: true, includeIfNull: false)
+  final bool? filterHidden;
+
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "localized_names", disallowNullValue: true, includeIfNull: false)
+  final Map<String, String>? localizedNames;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

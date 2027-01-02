@@ -269,8 +269,8 @@ func runSpec(template testpg.Database, source, spec, grep string, assigned *sync
 	}
 	if spec == "schedule-teacher-homepage.spec.mjs" {
 		// All demo terms already have offerings. Create an empty current term for the UI flow.
-		if _, err = p.Exec(ctx, `INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
- SELECT id,'e2e-current','Current semester',current_date-7,current_date+90 FROM core.schools WHERE slug='east'`); err != nil {
+		if _, err = p.Exec(ctx, `INSERT INTO core.terms(school_id,code,name,starts_on,ends_on,order_key)
+ SELECT id,'e2e-current','Current semester',current_date-7,current_date+90,20263 FROM core.schools WHERE slug='east'`); err != nil {
 			return err
 		}
 		// Seed a scraped ambiguous teacher homepage profile on an allowlisted domain so the browser E2E can exercise match binding, field hiding, override portrait, reveal contacts, and complaint moderation end-to-end.

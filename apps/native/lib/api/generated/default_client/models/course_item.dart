@@ -15,6 +15,7 @@ class CourseItem {
     required this.canonicalId,
     required this.categoryId,
     required this.courseCode,
+    this.courseKind,
     required this.createdAt,
     required this.credits,
     required this.departmentId,
@@ -24,6 +25,7 @@ class CourseItem {
     required this.formerNames,
     required this.hours,
     required this.id,
+    this.localizedNames,
     required this.name,
     required this.natureId,
     required this.recommendation,
@@ -52,6 +54,9 @@ class CourseItem {
 
   @JsonKey(name: "course_code", required: true, disallowNullValue: true)
   final String courseCode;
+
+  @JsonKey(name: "course_kind", disallowNullValue: true, includeIfNull: false)
+  final String? courseKind;
 
   @JsonKey(
     name: "created_at",
@@ -85,6 +90,9 @@ class CourseItem {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "localized_names", disallowNullValue: true, includeIfNull: false)
+  final Map<String, String>? localizedNames;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

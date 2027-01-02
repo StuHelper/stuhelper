@@ -547,6 +547,7 @@ const messagesfrFR = <String, String>{
   "error.conflict": "Vérifiez les dernières informations. Cette action peut ne plus être disponible.",
   "error.consent_required": "Veuillez accepter les conditions d’utilisation en vigueur",
   "error.csrf": "Vérification impossible. Actualisez la page et réessayez.",
+  "error.directory_cursor_stale": "Le répertoire a changé. Rechargement en cours…",
   "error.eligibility_required": "Consultez l’état de votre compte et les conditions à remplir.",
   "error.encryption_unavailable": "Chiffrement indisponible. Réessayez plus tard ou contactez l’assistance.",
   "error.entitlement_required": "Une autorisation est nécessaire pour voir ce contenu.",

@@ -9,6 +9,7 @@ import FavoriteMoveDialog from './features/favorites/FavoriteMoveDialog.vue'
 import { provideCompare } from './features/compare/state'
 import AppLayout from './app/layout/AppLayout.vue'
 import { installPageTransition } from './app/transition'
+import { useDirectorySession } from './shared/directoryFilters'
 import { provideAccess } from './features/account/access'
 import ConsentGate from './features/account/ConsentGate.vue'
 import MeLayout from './features/account/MeLayout.vue'
@@ -23,6 +24,7 @@ const { sessionEpoch } = useRuntime()
 const { principal, current, ready, loading, logout } = provideAccess()
 const {move}=provideFavorites()
 provideCompare()
+useDirectorySession()
 installPageTransition(useRouter())
 </script>
 

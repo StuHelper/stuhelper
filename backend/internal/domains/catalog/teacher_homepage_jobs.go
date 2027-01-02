@@ -69,6 +69,7 @@ func (w *pruneTeacherHomepageRefreshRunsWorker) Work(ctx context.Context, _ *riv
 }
 
 func (e *Extension) RegisterWorkers(w *river.Workers, pool *pgxpool.Pool) error {
+	river.AddWorker(w, &directoryWorker{pool: pool})
 	river.AddWorker(w, &runTeacherHomepageRefreshWorker{ext: e, pool: pool})
 	river.AddWorker(w, &tickTeacherHomepageRefreshWorker{ext: e, pool: pool})
 	river.AddWorker(w, &pruneTeacherHomepageRefreshRunsWorker{pool: pool})

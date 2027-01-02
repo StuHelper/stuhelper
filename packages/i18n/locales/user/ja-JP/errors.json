@@ -1,4 +1,5 @@
 {
+  "error.directory_cursor_stale": "一覧が更新されました。再読み込みしています。",
   "error.conflict": "最新の状態を確認してください。この操作は現在利用できない可能性があります。",
   "error.consent_required": "現在の利用規約に同意してください",
   "error.csrf": "ページの検証に失敗しました。再読み込みしてお試しください。",

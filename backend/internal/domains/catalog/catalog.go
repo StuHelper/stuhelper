@@ -237,6 +237,7 @@ func (a *routes) catalogRoutes() {
 	appcore.Register(a.API, op("GET", "/api/v1/catalog/teachers/{short_code}", "getTeacherByShortCode"), member, func(ctx context.Context, in *teacherLookup) (*output[TeacherDetail], error) {
 		return catalogOutput(in.detail, nil)
 	})
+	a.directoryRoutes(member)
 	a.termRoutes(member)
 	read := appcore.AdminPolicy(catalogRead, appcore.ScopeScoped)
 	a.browseRoutes(r, read, adminSchoolPath)

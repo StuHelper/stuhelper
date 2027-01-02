@@ -82,7 +82,7 @@ SELECT tc.id::text AS id, jsonb_build_object(
                     'title', t.title,
                     'role', ca.role
                 ) ORDER BY ca.role, t.name, t.id)
-                FROM core.class_assignments ca
+                FROM core.effective_class_assignments ca
                 JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
                 WHERE ca.class_id = cc.id
             ), '[]'::jsonb),
@@ -202,7 +202,7 @@ SELECT jsonb_build_object(
                     'title', t.title,
                     'role', ca.role
                 ) ORDER BY ca.role, t.name, t.id)
-                FROM core.class_assignments ca
+                FROM core.effective_class_assignments ca
                 JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
                 WHERE ca.class_id = cc.id
             ), '[]'::jsonb),
@@ -290,7 +290,7 @@ SELECT jsonb_build_object(
             'title', t.title,
             'role', ca.role
         ) ORDER BY ca.role, t.name, t.id)
-        FROM core.class_assignments ca
+        FROM core.effective_class_assignments ca
         JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
         WHERE ca.class_id = cc.id
     ), '[]'::jsonb),
@@ -314,17 +314,19 @@ LEFT JOIN core.campuses cp ON cp.id = cc.campus_id AND cp.school_id = cc.school_
 WHERE cc.school_id = sqlc.arg(school_id)::text::uuid AND cc.id = sqlc.arg(id)::text::uuid;
 
 -- name: DeleteClassAssignments :exec
-DELETE FROM core.class_assignments
-WHERE school_id = sqlc.arg(school_id)::text::uuid AND class_id = sqlc.arg(class_id)::text::uuid;
+WITH cleared AS (
+ DELETE FROM core.class_assignments WHERE school_id=sqlc.arg(school_id)::text::uuid AND class_id=sqlc.arg(class_id)::text::uuid AND sync_role IS NULL
+)
+UPDATE core.class_assignments SET manual_role='exclude' WHERE school_id=sqlc.arg(school_id)::text::uuid AND class_id=sqlc.arg(class_id)::text::uuid AND sync_role IS NOT NULL;
 
 -- name: InsertClassAssignment :exec
-INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role)
+INSERT INTO core.class_assignments(school_id, class_id, teacher_id, sync_role, manual_role)
 VALUES (
     sqlc.arg(school_id)::text::uuid,
     sqlc.arg(class_id)::text::uuid,
     sqlc.arg(teacher_id)::text::uuid,
-    sqlc.arg(role)::text
-);
+    NULL,sqlc.arg(role)::text
+) ON CONFLICT(class_id,teacher_id) DO UPDATE SET manual_role=excluded.manual_role;
 
 -- name: DeleteClassSchedules :exec
 DELETE FROM core.class_schedules
@@ -352,7 +354,7 @@ SELECT
     c.id::text AS course_id
 FROM core.schools s
 JOIN core.terms tm ON tm.school_id = s.id AND tm.id = sqlc.arg(term_id)::text::uuid AND tm.status = 'active'
-JOIN core.courses c ON c.school_id = s.id AND c.id = sqlc.arg(course_id)::text::uuid AND c.status = 'active'
+JOIN core.visible_courses c ON c.school_id = s.id AND c.id = sqlc.arg(course_id)::text::uuid AND c.status = 'active'
 WHERE s.slug = sqlc.arg(school)::text AND s.status = 'active';
 
 -- name: ValidateSchoolActiveTeachers :one
@@ -361,6 +363,13 @@ SELECT (
      WHERE t.school_id = sqlc.arg(school_id)::text::uuid
        AND t.id = ANY(sqlc.arg(teacher_ids)::text[]::uuid[])
        AND t.status <> 'merged') = cardinality(sqlc.arg(teacher_ids)::text[])
+)::bool AS valid;
+
+-- name: ValidateVisibleSchoolTeachers :one
+SELECT (
+    (SELECT count(*) FROM core.visible_teachers t
+     WHERE t.school_id = sqlc.arg(school_id)::text::uuid
+       AND t.id = ANY(sqlc.arg(teacher_ids)::text[]::uuid[])) = cardinality(sqlc.arg(teacher_ids)::text[])
 )::bool AS valid;
 
 -- name: CreateManualEnrollment :one
@@ -394,7 +403,7 @@ SELECT jsonb_build_object(
         FROM (
             SELECT DISTINCT unnest(e.teacher_ids) AS tid
             UNION
-            SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
+            SELECT ca.teacher_id AS tid FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id
         ) x
     ), '{}'::text[]),
     'teachers', coalesce((
@@ -406,7 +415,7 @@ SELECT jsonb_build_object(
         ) ORDER BY t.name, t.id)
         FROM core.teachers t
         WHERE t.school_id = e.school_id AND t.status = 'active'
-          AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
+          AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
     ), '[]'::jsonb),
     'source', e.source,
     'fetched_at', e.fetched_at,
@@ -422,7 +431,7 @@ WHERE e.user_id = sqlc.arg(uid)::text::uuid
   AND e.active
   AND s.slug = sqlc.arg(school)::text AND e.id=ANY(sqlc.arg(ids)::text[]::uuid[])
   AND (sqlc.arg(term_id)::text = '' OR e.term_id = nullif(sqlc.arg(term_id)::text, '')::uuid)
-ORDER BY tm.starts_on DESC, e.created_at DESC, e.id DESC;
+ORDER BY tm.order_key DESC,tm.starts_on DESC, e.created_at DESC, e.id DESC;
 
 -- name: LockUserEnrollment :one
 SELECT e.id::text AS id, e.source, s.slug AS school
@@ -510,7 +519,7 @@ SELECT jsonb_build_object(
             FROM (
                 SELECT DISTINCT unnest(e.teacher_ids) AS tid
                 UNION
-                SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
+                SELECT ca.teacher_id AS tid FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id
             ) x
         ), '{}'::text[]),
         'teachers', coalesce((
@@ -522,7 +531,7 @@ SELECT jsonb_build_object(
             ) ORDER BY t.name, t.id)
             FROM core.teachers t
             WHERE t.school_id = e.school_id AND t.status = 'active'
-              AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
+              AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
         ), '[]'::jsonb),
         'source', e.source,
         'fetched_at', e.fetched_at,
@@ -570,7 +579,7 @@ WHERE e.user_id = sqlc.arg(uid)::text::uuid
   ))
   AND s.slug = sqlc.arg(school)::text AND e.id=ANY(sqlc.arg(ids)::text[]::uuid[])
   AND (sqlc.arg(term_id)::text = '' OR e.term_id = nullif(sqlc.arg(term_id)::text, '')::uuid)
-ORDER BY tm.starts_on DESC, c.name ASC, e.id ASC;
+ORDER BY tm.order_key DESC,tm.starts_on DESC, c.name ASC, e.id ASC;
 
 -- name: GetTermTimetableByTermID :one
 SELECT s.id::text AS school_id, s.slug AS school, tm.id::text AS term_id, tm.name AS term_name,
@@ -635,16 +644,17 @@ WHERE school_id = sqlc.arg(sid)::text::uuid
 WITH moved AS (
     DELETE FROM core.class_assignments
     WHERE school_id = sqlc.arg(sid)::text::uuid AND teacher_id = sqlc.arg(source)::text::uuid
-    RETURNING school_id, class_id, role, created_at
+    RETURNING school_id, class_id, sync_role, manual_role, created_at
 ), changed_classes AS (
     UPDATE core.course_classes cc
     SET revision = cc.revision + 1, updated_at = now()
     FROM moved m WHERE cc.school_id = m.school_id AND cc.id = m.class_id
 )
-INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role, created_at)
-SELECT school_id, class_id, sqlc.arg(target)::text::uuid, role, created_at
+INSERT INTO core.class_assignments(school_id, class_id, teacher_id, sync_role, manual_role, created_at)
+SELECT school_id, class_id, sqlc.arg(target)::text::uuid, sync_role, manual_role, created_at
 FROM moved
-ON CONFLICT (class_id, teacher_id) DO NOTHING;
+ON CONFLICT (class_id, teacher_id) DO UPDATE SET
+sync_role=coalesce(class_assignments.sync_role,excluded.sync_role),manual_role=coalesce(class_assignments.manual_role,excluded.manual_role);
 
 -- name: MoveUserEnrollmentTeachersOnTeacherMerge :exec
 UPDATE core.user_enrollments e

@@ -547,6 +547,7 @@ const messagesarEG = <String, String>{
   "error.conflict": "راجع أحدث البيانات. قد لا يكون هذا الإجراء متاحًا الآن.",
   "error.consent_required": "يرجى الموافقة على شروط الاستخدام الحالية للمتابعة",
   "error.csrf": "تعذّر التحقق من الصفحة. حدّثها وأعد المحاولة.",
+  "error.directory_cursor_stale": "تم تحديث الدليل. جارٍ إعادة التحميل…",
   "error.eligibility_required": "راجع حالة حسابك لمعرفة الشروط المطلوبة.",
   "error.encryption_unavailable": "خدمة تشفير التخزين غير متاحة. حاول لاحقًا أو تواصل مع الدعم.",
   "error.entitlement_required": "تحتاج إلى إذن لعرض هذا المحتوى.",

@@ -547,6 +547,7 @@ const messageszhCN = <String, String>{
   "error.conflict": "当前状态已变化或不支持此操作，请先核对最新内容。",
   "error.consent_required": "请先同意当前版本的《服务条款》",
   "error.csrf": "页面验证失败，请刷新后重试。",
+  "error.directory_cursor_stale": "目录已更新，正在重新加载。",
   "error.eligibility_required": "当前账号还不符合使用条件，请查看账号状态。",
   "error.encryption_unavailable": "存储加密服务暂不可用。请稍后重试，仍有问题请联系管理员。",
   "error.entitlement_required": "这份内容需要查看权限。",

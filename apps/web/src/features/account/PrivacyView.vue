@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import { computed } from 'vue'
 import { FileCheck2 } from 'lucide-vue-next'
 import { useI18n } from 'vue-i18n'
@@ -7,6 +8,7 @@ import ErrorNotice from '../../shared/ui/ErrorNotice.vue'
 import MeLayout from './MeLayout.vue'
 import { useProfileEditor, useTerms } from './api'
 
+const route = useRoute()
 const { t, te } = useI18n()
 const errorText = useErrorText()
 const { extensions } = useRuntime()
@@ -143,8 +145,8 @@ function toggleGroupCard(key: (typeof groupCardFields)[number], event: Event) {
     </section>
 
     <p class="row subtle small">
-      <RouterLink to="/me/profile#privacy">{{ t('profile.privacy') }}</RouterLink>
-      <RouterLink to="/me/account#security-closure">
+      <RouterLink :to="{ path: '/me/profile', query: { school: route.query.school }, hash: '#privacy' }">{{ t('profile.privacy') }}</RouterLink>
+      <RouterLink :to="{ path: '/me/account', query: { school: route.query.school }, hash: '#security-closure' }">
         {{ t('privacy.closure') }}
       </RouterLink>
     </p>

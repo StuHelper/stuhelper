@@ -48,7 +48,8 @@ const icons: Record<SearchKind, Component> = {
 }
 const { activeSchool } = useRuntime()
 const { data: schools, error: schoolError, refetch } = useSchools()
-const q = computed(() => searchText(page.values.value.q))
+const ranking = useRoute().path === '/popular'
+const q = computed(() => ranking ? '' : searchText(page.values.value.q))
 const kind = computed(() => kinds.find((k) => k === page.values.value.kind))
 const school = computed(() => page.values.value.school)
 const campus = computed(() => page.values.value.campus)
@@ -60,9 +61,9 @@ const effectiveSchool = computed(
 )
 // A kept-alive search must not send the old filters in a new school's scope.
 const route = useRoute()
-const suggestionsSchool = () => route.path === '/search' && !q.value ? effectiveSchool.value : ''
+const suggestionsSchool = () => route.path === (ranking ? '/popular' : '/search') && !q.value ? effectiveSchool.value : ''
 const popular = usePopularSearch(suggestionsSchool, () => popularKind.value)
-const recentCourses = useRecentCourses(suggestionsSchool)
+const recentCourses = useRecentCourses(() => ranking ? '' : suggestionsSchool())
 const suggestionFailure = computed(() => [popular, recentCourses].find((item) => item.error.value))
 function popularRoute(item: { kind: PopularKind; short_code: string }) {
   if (item.kind === 'resource') return '/resources/' + item.short_code
@@ -112,8 +113,8 @@ function clear() {
 
 <template>
   <div class="stack-lg">
-    <PageHeader :title="t('search.title')" />
-    <form class="search-row" role="search" @submit.prevent="submit">
+    <PageHeader :title="ranking ? t('search.popular.title') : t('search.title')" />
+    <form v-if="!ranking" class="search-row" role="search" @submit.prevent="submit">
       <label class="field">
         <Search aria-hidden="true" />
         <input
@@ -136,7 +137,7 @@ function clear() {
         <X aria-hidden="true" />
       </button>
     </form>
-    <div class="search-filters">
+    <div v-if="!ranking" class="search-filters">
       <div class="filter-row">
         <TabBar v-model="filter" :tabs="tabs" :label="t('search.filter')" id-prefix="search-kind" />
         <button
@@ -180,7 +181,7 @@ function clear() {
     </div>
     <div id="search-kind-panel" role="tabpanel" :aria-labelledby="`search-kind-tab-${filter}`">
       <div v-if="!q" class="stack-lg">
-        <p class="muted">
+        <p v-if="!ranking" class="muted">
           {{ t('search.typeToSearch') }}
         </p>
         <section v-if="effectiveSchool" class="stack-sm">

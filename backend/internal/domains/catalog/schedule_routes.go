@@ -155,7 +155,7 @@ func (a *routes) scheduleRoutes() {
 				}
 			}
 			if len(teachers) > 0 {
-				valid, err := q.ValidateSchoolActiveTeachers(ctx, sqlc.ValidateSchoolActiveTeachersParams{
+				valid, err := q.ValidateVisibleSchoolTeachers(ctx, sqlc.ValidateVisibleSchoolTeachersParams{
 					SchoolID:   ref.SchoolID,
 					TeacherIds: teachers,
 				})
@@ -534,6 +534,9 @@ func (a *routes) scheduleRoutes() {
 			if err != nil {
 				return TermOffering{}, err
 			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return out, qerr
+			}
 			return out, appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{
 				Action: "catalog.offering.create",
 				Kind:   "term_course",
@@ -611,6 +614,9 @@ func (a *routes) scheduleRoutes() {
 				return appcore.AuditEvent{}, err
 			}
 			out, err = decode[TermOffering](q.GetTermCourseDetail(ctx, sqlc.GetTermCourseDetailParams{SchoolID: cur.SchoolID, ID: cur.ID}))
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{
 				Action: "catalog.offering.update",
 				Kind:   "term_course",
@@ -707,6 +713,9 @@ func (a *routes) scheduleRoutes() {
 			if err != nil {
 				return CourseClass{}, err
 			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return out, qerr
+			}
 			return out, appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{
 				Action: "catalog.class.create",
 				Kind:   "course_class",
@@ -789,6 +798,9 @@ func (a *routes) scheduleRoutes() {
 				return appcore.AuditEvent{}, err
 			}
 			out, err = decode[CourseClass](q.GetCourseClassDetail(ctx, sqlc.GetCourseClassDetailParams{SchoolID: cur.SchoolID, ID: cur.ID}))
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{
 				Action: "catalog.class.update",
 				Kind:   "course_class",
@@ -830,6 +842,9 @@ func (a *routes) scheduleRoutes() {
 				return appcore.AuditEvent{}, err
 			}
 			out, err = advanceClassRevision(ctx, q, cur)
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{
 				Action: "catalog.class.assignments.replace",
 				Kind:   "course_class",
@@ -870,6 +885,9 @@ func (a *routes) scheduleRoutes() {
 				return appcore.AuditEvent{}, err
 			}
 			out, err = advanceClassRevision(ctx, q, cur)
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{
 				Action: "catalog.class.schedules.replace",
 				Kind:   "course_class",

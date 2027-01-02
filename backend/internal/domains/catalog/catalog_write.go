@@ -124,6 +124,11 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 				return result, err
 			}
 		}
+		if opt.kind != "directory" && opt.school != "" {
+			if err = requestDirectory(ctx, opt.api.API, tx, opt.school); err != nil {
+				return result, err
+			}
+		}
 		if state.after == nil {
 			state.after = result
 		}

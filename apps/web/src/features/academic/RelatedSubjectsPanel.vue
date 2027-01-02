@@ -6,7 +6,7 @@ import { subjectPath } from './paths'
 import type { Kind, Schema } from './api'
 
 defineProps<{ kind: Kind; items: (Schema['Course'] | Schema['Teacher'])[] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const format = useFormat()
 </script>
 
@@ -25,7 +25,7 @@ const format = useFormat()
       </div>
       <template v-else>
         <RouterLink class="card-title" :to="subjectPath('course', item)">
-          {{ item.name }}
+          {{ ('localized_names' in item && item.localized_names?.[locale]) || item.name }}
         </RouterLink>
         <span v-if="'credits' in item" class="small muted">
           {{

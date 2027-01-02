@@ -239,8 +239,10 @@ func (q *Queries) DeactivateMissingSyncedEnrollments(ctx context.Context, arg De
 }
 
 const deleteClassAssignments = `-- name: DeleteClassAssignments :exec
-DELETE FROM core.class_assignments
-WHERE school_id = $1::text::uuid AND class_id = $2::text::uuid
+WITH cleared AS (
+ DELETE FROM core.class_assignments WHERE school_id=$1::text::uuid AND class_id=$2::text::uuid AND sync_role IS NULL
+)
+UPDATE core.class_assignments SET manual_role='exclude' WHERE school_id=$1::text::uuid AND class_id=$2::text::uuid AND sync_role IS NOT NULL
 `
 
 type DeleteClassAssignmentsParams struct {
@@ -324,7 +326,7 @@ SELECT jsonb_build_object(
             'title', t.title,
             'role', ca.role
         ) ORDER BY ca.role, t.name, t.id)
-        FROM core.class_assignments ca
+        FROM core.effective_class_assignments ca
         JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
         WHERE ca.class_id = cc.id
     ), '[]'::jsonb),
@@ -380,7 +382,7 @@ SELECT jsonb_build_object(
             FROM (
                 SELECT DISTINCT unnest(e.teacher_ids) AS tid
                 UNION
-                SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
+                SELECT ca.teacher_id AS tid FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id
             ) x
         ), '{}'::text[]),
         'teachers', coalesce((
@@ -392,7 +394,7 @@ SELECT jsonb_build_object(
             ) ORDER BY t.name, t.id)
             FROM core.teachers t
             WHERE t.school_id = e.school_id AND t.status = 'active'
-              AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
+              AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
         ), '[]'::jsonb),
         'source', e.source,
         'fetched_at', e.fetched_at,
@@ -440,7 +442,7 @@ WHERE e.user_id = $1::text::uuid
   ))
   AND s.slug = $2::text AND e.id=ANY($3::text[]::uuid[])
   AND ($4::text = '' OR e.term_id = nullif($4::text, '')::uuid)
-ORDER BY tm.starts_on DESC, c.name ASC, e.id ASC
+ORDER BY tm.order_key DESC,tm.starts_on DESC, c.name ASC, e.id ASC
 `
 
 type GetMyScheduleItemsParams struct {
@@ -514,7 +516,7 @@ SELECT jsonb_build_object(
                     'title', t.title,
                     'role', ca.role
                 ) ORDER BY ca.role, t.name, t.id)
-                FROM core.class_assignments ca
+                FROM core.effective_class_assignments ca
                 JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
                 WHERE ca.class_id = cc.id
             ), '[]'::jsonb),
@@ -632,13 +634,13 @@ func (q *Queries) GetTimetable(ctx context.Context, arg GetTimetableParams) (Get
 }
 
 const insertClassAssignment = `-- name: InsertClassAssignment :exec
-INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role)
+INSERT INTO core.class_assignments(school_id, class_id, teacher_id, sync_role, manual_role)
 VALUES (
     $1::text::uuid,
     $2::text::uuid,
     $3::text::uuid,
-    $4::text
-)
+    NULL,$4::text
+) ON CONFLICT(class_id,teacher_id) DO UPDATE SET manual_role=excluded.manual_role
 `
 
 type InsertClassAssignmentParams struct {
@@ -739,7 +741,7 @@ SELECT tc.id::text AS id, jsonb_build_object(
                     'title', t.title,
                     'role', ca.role
                 ) ORDER BY ca.role, t.name, t.id)
-                FROM core.class_assignments ca
+                FROM core.effective_class_assignments ca
                 JOIN core.teachers t ON t.id = ca.teacher_id AND t.school_id = cc.school_id
                 WHERE ca.class_id = cc.id
             ), '[]'::jsonb),
@@ -836,7 +838,7 @@ SELECT jsonb_build_object(
         FROM (
             SELECT DISTINCT unnest(e.teacher_ids) AS tid
             UNION
-            SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
+            SELECT ca.teacher_id AS tid FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id
         ) x
     ), '{}'::text[]),
     'teachers', coalesce((
@@ -848,7 +850,7 @@ SELECT jsonb_build_object(
         ) ORDER BY t.name, t.id)
         FROM core.teachers t
         WHERE t.school_id = e.school_id AND t.status = 'active'
-          AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
+          AND (t.id = ANY(e.teacher_ids) OR EXISTS(SELECT 1 FROM core.effective_class_assignments ca WHERE ca.class_id = e.class_id AND ca.teacher_id = t.id))
     ), '[]'::jsonb),
     'source', e.source,
     'fetched_at', e.fetched_at,
@@ -864,7 +866,7 @@ WHERE e.user_id = $1::text::uuid
   AND e.active
   AND s.slug = $2::text AND e.id=ANY($3::text[]::uuid[])
   AND ($4::text = '' OR e.term_id = nullif($4::text, '')::uuid)
-ORDER BY tm.starts_on DESC, e.created_at DESC, e.id DESC
+ORDER BY tm.order_key DESC,tm.starts_on DESC, e.created_at DESC, e.id DESC
 `
 
 type ListMyEnrollmentsParams struct {
@@ -1130,16 +1132,17 @@ const moveClassAssignmentsOnTeacherMerge = `-- name: MoveClassAssignmentsOnTeach
 WITH moved AS (
     DELETE FROM core.class_assignments
     WHERE school_id = $2::text::uuid AND teacher_id = $3::text::uuid
-    RETURNING school_id, class_id, role, created_at
+    RETURNING school_id, class_id, sync_role, manual_role, created_at
 ), changed_classes AS (
     UPDATE core.course_classes cc
     SET revision = cc.revision + 1, updated_at = now()
     FROM moved m WHERE cc.school_id = m.school_id AND cc.id = m.class_id
 )
-INSERT INTO core.class_assignments(school_id, class_id, teacher_id, role, created_at)
-SELECT school_id, class_id, $1::text::uuid, role, created_at
+INSERT INTO core.class_assignments(school_id, class_id, teacher_id, sync_role, manual_role, created_at)
+SELECT school_id, class_id, $1::text::uuid, sync_role, manual_role, created_at
 FROM moved
-ON CONFLICT (class_id, teacher_id) DO NOTHING
+ON CONFLICT (class_id, teacher_id) DO UPDATE SET
+sync_role=coalesce(class_assignments.sync_role,excluded.sync_role),manual_role=coalesce(class_assignments.manual_role,excluded.manual_role)
 `
 
 type MoveClassAssignmentsOnTeacherMergeParams struct {
@@ -1499,7 +1502,7 @@ SELECT
     c.id::text AS course_id
 FROM core.schools s
 JOIN core.terms tm ON tm.school_id = s.id AND tm.id = $1::text::uuid AND tm.status = 'active'
-JOIN core.courses c ON c.school_id = s.id AND c.id = $2::text::uuid AND c.status = 'active'
+JOIN core.visible_courses c ON c.school_id = s.id AND c.id = $2::text::uuid AND c.status = 'active'
 WHERE s.slug = $3::text AND s.status = 'active'
 `
 
@@ -1577,6 +1580,26 @@ func (q *Queries) ValidateTermCourseRefs(ctx context.Context, arg ValidateTermCo
 		arg.CategoryID,
 		arg.NatureID,
 	)
+	var valid bool
+	err := row.Scan(&valid)
+	return valid, err
+}
+
+const validateVisibleSchoolTeachers = `-- name: ValidateVisibleSchoolTeachers :one
+SELECT (
+    (SELECT count(*) FROM core.visible_teachers t
+     WHERE t.school_id = $1::text::uuid
+       AND t.id = ANY($2::text[]::uuid[])) = cardinality($2::text[])
+)::bool AS valid
+`
+
+type ValidateVisibleSchoolTeachersParams struct {
+	SchoolID   string   `json:"school_id"`
+	TeacherIds []string `json:"teacher_ids"`
+}
+
+func (q *Queries) ValidateVisibleSchoolTeachers(ctx context.Context, arg ValidateVisibleSchoolTeachersParams) (bool, error) {
+	row := q.db.QueryRow(ctx, validateVisibleSchoolTeachers, arg.SchoolID, arg.TeacherIds)
 	var valid bool
 	err := row.Scan(&valid)
 	return valid, err

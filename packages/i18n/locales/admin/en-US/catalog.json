@@ -1,4 +1,13 @@
 {
+  "catalog.directory.title": "Directory publication",
+  "catalog.directory.active": "Active edition",
+  "catalog.directory.prior": "Previous edition",
+  "catalog.directory.policy": "Directory policy (JSON)",
+  "catalog.directory.publish": "Save and publish",
+  "catalog.directory.rebuild": "Rebuild",
+  "catalog.directory.rollback": "Restore previous edition",
+  "catalog.directory.stats": "{courses} courses ({sports} sports projects), {teachers} teachers, {variants} variants",
+  "catalog.directory.invalid": "Check the policy JSON syntax.",
   "catalog.schools": "Schools and structure",
   "catalog.catalog": "Catalog maintenance",
   "catalog.list": "Schools",

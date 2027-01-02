@@ -93,7 +93,12 @@ export function useReviewDraft(
     const allowed = new Set(composer?.term_teacher_ids[term.value])
     return composer?.teachers
       .filter((item) => allowed.has(item.id))
-      .map((item) => ({ value: item.id, label: item.name })) ?? []
+      .map((item) => ({
+        value: item.id,
+        label: composer.enrolled_term_id === term.value && composer.enrolled_teacher_ids?.includes(item.id)
+          ? item.name + ' · ' + t('academic.enrollment.badge.verified')
+          : item.name,
+      })) ?? []
   })
   const teacherPlaceholder = computed(() => {
     if (!term.value) return 'academic.editor.teachersPending'

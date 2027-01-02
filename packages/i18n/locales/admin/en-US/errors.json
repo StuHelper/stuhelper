@@ -1,4 +1,5 @@
 {
+  "error.directory_cursor_stale": "The directory has changed. Reloading…",
   "error.unauthorized": "Check your sign-in details. If your session expired, sign in again.",
   "error.forbidden": "Access denied. Check your account and permissions.",
   "error.csrf": "Request verification failed. Refresh the page.",

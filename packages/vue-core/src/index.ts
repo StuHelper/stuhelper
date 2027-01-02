@@ -893,6 +893,7 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
   enabled?: () => boolean
   load: (api: ReturnType<HttpClient['forQuery']>, cursor?: string) => Promise<T>
 }) {
+  const { client } = useRuntime()
   const { http, queryKey, updateDenial } = useQueryScope(options.name, options.args)
   const query = useInfiniteQuery(() => ({
     queryKey,
@@ -902,6 +903,10 @@ export function useScopedPages<T extends { next_cursor?: string }>(options: {
     queryFn: (ctx) => options.load(http.forQuery(ctx), ctx.pageParam || undefined),
     getNextPageParam: (page) => page.next_cursor || undefined,
   }))
+  watch(query.error, (error) => {
+    if (error instanceof HttpError && error.code === 'directory_cursor_stale')
+      void client.resetQueries({ queryKey: queryKey.value, exact: true })
+  })
   return { ...query, queryKey, ...queryFailure(query) }
 }
 export { useScopedPages as useScopedInfiniteQuery }

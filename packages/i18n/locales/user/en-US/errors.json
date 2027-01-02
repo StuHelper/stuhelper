@@ -1,4 +1,5 @@
 {
+  "error.directory_cursor_stale": "The directory has changed. Reloading…",
   "error.conflict": "Data changed. Refresh and try again.",
   "error.consent_required": "Accept the current terms of use to continue",
   "error.csrf": "Page verification failed. Refresh and try again.",

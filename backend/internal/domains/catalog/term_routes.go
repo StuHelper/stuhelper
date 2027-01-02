@@ -50,6 +50,9 @@ func (a *routes) termRoutes(read appcore.RoutePolicy) {
 			if err != nil {
 				return t, err
 			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return t, qerr
+			}
 			return t, appcore.InsertAudit(ctx, tx, appcore.Current(ctx).ID, appcore.AuditEvent{Action: "catalog.term.create", Kind: "term", Target: t.ID, Reason: reason, After: t, Scope: in.AuthorizationScope()})
 		}))
 	})
@@ -75,6 +78,9 @@ func (a *routes) termRoutes(read appcore.RoutePolicy) {
 			assign(&t.StartsOn, b.StartsOn)
 			assign(&t.EndsOn, b.EndsOn)
 			result, e = s.UpdateTerm(ctx, t)
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{Action: "catalog.term.update", Kind: "term", Target: t.ID, Before: before, After: result, Scope: in.AuthorizationScope()}, e
 		})
 		return catalogOutput(result, err)

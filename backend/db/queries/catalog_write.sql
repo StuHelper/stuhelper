@@ -99,12 +99,12 @@ SELECT (to_jsonb(r) || jsonb_build_object(
     'score',CASE WHEN stats.review_count > 0 AND stats.review_count >= @minimum_reviews::int
                 THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END,
     'teacher_ids', ARRAY(
-        SELECT teacher_id FROM core.course_teachers WHERE course_id=r.id ORDER BY teacher_id
+        SELECT teacher_id FROM core.course_teachers WHERE manual AND course_id=r.id ORDER BY teacher_id
     ),
     'teachers', ARRAY(
         SELECT jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title)
         FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
-        WHERE ct.course_id=r.id AND t.school_id=r.school_id
+        WHERE ct.manual AND ct.course_id=r.id AND t.school_id=r.school_id
         ORDER BY t.name, t.id
     )
 ))::jsonb AS data
@@ -148,11 +148,11 @@ WHERE school_id = sqlc.arg(school_id)::text::uuid
 -- name: MoveCourseLinks :exec
 WITH moved AS (
     DELETE FROM core.course_teachers WHERE course_id = sqlc.arg(source)::text::uuid
-    RETURNING teacher_id,created_at
+    RETURNING teacher_id,created_at,manual,projected
 )
-INSERT INTO core.course_teachers (course_id,teacher_id,created_at)
-SELECT sqlc.arg(target)::text::uuid,teacher_id,created_at FROM moved
-ON CONFLICT DO NOTHING;
+INSERT INTO core.course_teachers (course_id,teacher_id,created_at,manual,projected)
+SELECT sqlc.arg(target)::text::uuid,teacher_id,created_at,manual,projected FROM moved
+ON CONFLICT (course_id,teacher_id) DO UPDATE SET manual=course_teachers.manual OR excluded.manual,projected=course_teachers.projected OR excluded.projected;
 
 -- name: LockTeacher :one
 SELECT (to_jsonb(r))::jsonb AS data
@@ -187,11 +187,11 @@ WHERE school_id = sqlc.arg(school_id)::text::uuid
 -- name: MoveTeacherLinks :exec
 WITH moved AS (
     DELETE FROM core.course_teachers WHERE teacher_id = sqlc.arg(source)::text::uuid
-    RETURNING course_id,created_at
+    RETURNING course_id,created_at,manual,projected
 )
-INSERT INTO core.course_teachers (teacher_id,course_id,created_at)
-SELECT sqlc.arg(target)::text::uuid,course_id,created_at FROM moved
-ON CONFLICT DO NOTHING;
+INSERT INTO core.course_teachers (teacher_id,course_id,created_at,manual,projected)
+SELECT sqlc.arg(target)::text::uuid,course_id,created_at,manual,projected FROM moved
+ON CONFLICT (course_id,teacher_id) DO UPDATE SET manual=course_teachers.manual OR excluded.manual,projected=course_teachers.projected OR excluded.projected;
 
 -- name: CatalogReferences :one
 SELECT
@@ -210,13 +210,15 @@ SELECT
     ))::bool AS valid;
 
 -- name: ReplaceCourseTeachers :exec
-WITH removed AS (
+WITH demoted AS (
+    UPDATE core.course_teachers SET manual=false WHERE course_id=sqlc.arg(course_id)::text::uuid AND projected AND NOT (teacher_id=ANY(sqlc.arg(teachers)::text[]::uuid[]))
+), removed AS (
     DELETE FROM core.course_teachers
-    WHERE course_id = sqlc.arg(course_id)::text::uuid AND NOT (teacher_id = ANY(sqlc.arg(teachers)::text[]::uuid[]))
+    WHERE NOT projected AND course_id = sqlc.arg(course_id)::text::uuid AND NOT (teacher_id = ANY(sqlc.arg(teachers)::text[]::uuid[]))
 )
 INSERT INTO core.course_teachers (course_id,teacher_id)
 SELECT sqlc.arg(course_id)::text::uuid,unnest(sqlc.arg(teachers)::text[]::uuid[])
-ON CONFLICT DO NOTHING;
+ON CONFLICT(course_id,teacher_id) DO UPDATE SET manual=true;
 
 -- name: LockCatalogReviews :exec
 -- A teacher merge also inserts review_teachers links, whose FK checks lock
@@ -289,6 +291,6 @@ WHERE d.school_id = sqlc.arg(sid)::text::uuid AND EXISTS (
 );
 
 -- name: SeedCatalogTerms :exec
-INSERT INTO core.terms(school_id,code,name,starts_on,ends_on)
- VALUES (sqlc.arg(school_id)::text::uuid,'2025-fall','Fall 2025','2025-09-01','2026-01-31'),
-(sqlc.arg(school_id)::text::uuid,'2026-spring','Spring 2026','2026-02-01','2026-07-31');
+INSERT INTO core.terms(school_id,code,name,starts_on,ends_on,order_key)
+ VALUES (sqlc.arg(school_id)::text::uuid,'2025-fall','Fall 2025','2025-09-01','2026-01-31',20253),
+(sqlc.arg(school_id)::text::uuid,'2026-spring','Spring 2026','2026-02-01','2026-07-31',20261);

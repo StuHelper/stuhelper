@@ -1,11 +1,11 @@
 -- name: Terms :one
-SELECT coalesce(jsonb_agg(t ORDER BY t.starts_on DESC,t.id) FILTER (WHERE t.id IS NOT NULL),'[]')::jsonb
+SELECT coalesce(jsonb_agg(t ORDER BY t.order_key DESC,t.starts_on DESC,t.id) FILTER (WHERE t.id IS NOT NULL),'[]')::jsonb
 FROM core.schools s LEFT JOIN core.terms t ON t.school_id=s.id AND (sqlc.arg(admin)::bool OR t.status='active')
 WHERE s.slug = sqlc.arg(school) AND (sqlc.arg(admin)::bool OR s.status='active') GROUP BY s.id;
 
 -- name: CreateTerm :one
-INSERT INTO core.terms (school_id,code,name,starts_on,ends_on,status)
-SELECT s.id,sqlc.arg(code),sqlc.arg(name),sqlc.arg(starts)::text::date,sqlc.arg(ends)::text::date,sqlc.arg(status) FROM core.schools s WHERE s.slug = sqlc.arg(school)
+INSERT INTO core.terms (school_id,code,name,starts_on,ends_on,status,order_key)
+SELECT s.id,sqlc.arg(code),sqlc.arg(name),sqlc.arg(starts)::text::date,sqlc.arg(ends)::text::date,sqlc.arg(status),core.term_order(sqlc.arg(code)) FROM core.schools s WHERE s.slug = sqlc.arg(school)
 RETURNING to_jsonb(terms.*)::jsonb;
 
 -- name: LockTerm :one
@@ -13,51 +13,74 @@ SELECT to_jsonb(t)::jsonb FROM core.terms t JOIN core.schools s ON s.id=t.school
 WHERE s.slug = sqlc.arg(school) AND t.id = sqlc.arg(id)::text::uuid FOR UPDATE OF t;
 
 -- name: UpdateTerm :one
-UPDATE core.terms SET code = sqlc.arg(code),name = sqlc.arg(name),starts_on = sqlc.arg(starts)::text::date,ends_on = sqlc.arg(ends)::text::date,
+UPDATE core.terms SET order_key=CASE WHEN code=sqlc.arg(code) THEN order_key ELSE core.term_order(sqlc.arg(code)) END,code = sqlc.arg(code),name = sqlc.arg(name),starts_on = sqlc.arg(starts)::text::date,ends_on = sqlc.arg(ends)::text::date,
  status = sqlc.arg(status),revision=revision+1,updated_at=now() WHERE id = sqlc.arg(id)::text::uuid RETURNING to_jsonb(terms.*)::jsonb;
 
 -- name: ReviewTarget :one
 WITH targets AS (
-    SELECT c.id,c.school_id,c.campus_id,c.short_code FROM core.courses c
+    SELECT c.id,c.school_id,c.campus_id,c.short_code,(SELECT x.course_kind FROM core.courses x WHERE x.id=c.id) AS course_kind FROM core.visible_courses c
     WHERE sqlc.arg(kind)::text='course' AND c.status='active'
     UNION ALL
-    SELECT t.id,t.school_id,t.campus_id,t.short_code FROM core.teachers t
+    SELECT t.id,t.school_id,t.campus_id,t.short_code,'teacher'::text AS course_kind FROM core.visible_teachers t
     WHERE sqlc.arg(kind)::text='teacher' AND t.status='active'
 )
-SELECT t.id::text AS id,s.id::text AS school_id,coalesce(t.campus_id::text,'')::text AS campus_id,
+SELECT t.course_kind::text AS course_kind,t.id::text AS id,s.id::text AS school_id,coalesce(t.campus_id::text,'')::text AS campus_id,
  coalesce(cp.slug,'')::text AS campus
 FROM targets t JOIN core.schools s ON s.id=t.school_id LEFT JOIN core.campuses cp ON cp.id=t.campus_id
 WHERE s.slug = sqlc.arg(school) AND s.status='active'
 AND (sqlc.arg(id)::text='' OR t.id=nullif(sqlc.arg(id),'')::uuid) AND (sqlc.arg(code)::text='' OR t.short_code = sqlc.arg(code));
 
 -- name: CourseReviewOptions :many
--- Catalog assignments are term-specific. A general course-teacher link alone
--- does not establish that an instructor taught this offering.
+WITH eligible AS (
+ SELECT unnest(v.term_ids) AS term_id,v.teacher_id FROM core.directory_variants v
+ JOIN core.catalog_directory_policies p ON p.school_id=v.school_id AND p.active_edition_id=v.edition_id AND p.mode='governed'
+ WHERE v.school_id=sqlc.arg(sid)::text::uuid AND v.course_id=sqlc.arg(course)::text::uuid
+ UNION ALL
+ SELECT tc.term_id,ca.teacher_id FROM core.term_courses tc
+ LEFT JOIN core.course_classes cc ON cc.term_course_id=tc.id AND cc.status='active'
+ LEFT JOIN core.effective_class_assignments ca ON ca.class_id=cc.id AND ca.role='instructor'
+ WHERE tc.school_id=sqlc.arg(sid)::text::uuid AND tc.course_id=sqlc.arg(course)::text::uuid AND tc.status='active'
+ AND NOT EXISTS(SELECT FROM core.catalog_directory_policies p WHERE p.school_id=tc.school_id AND p.mode='governed')
+)
 SELECT to_jsonb(tm)::jsonb AS term,
-    ARRAY(SELECT DISTINCT t.id::text FROM core.course_classes cc
-          JOIN core.class_assignments ca ON ca.class_id=cc.id AND ca.role='instructor'
-          JOIN core.teachers t ON t.id=ca.teacher_id AND t.school_id=tc.school_id AND t.status='active'
-          WHERE cc.term_course_id=tc.id AND cc.status='active' ORDER BY t.id::text)::text[] AS teachers
-FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id AND tm.school_id=tc.school_id
-WHERE tc.school_id = sqlc.arg(sid)::text::uuid AND tc.course_id = sqlc.arg(course)::text::uuid
-  AND tc.status='active' AND tm.status='active' AND tm.starts_on<=CURRENT_DATE
-  AND (sqlc.arg(term)::text='' OR tm.id=nullif(sqlc.arg(term),'')::uuid)
-ORDER BY tm.starts_on DESC,tm.id;
+ coalesce(array_agg(DISTINCT t.id::text ORDER BY t.id::text) FILTER(WHERE t.id IS NOT NULL),'{}')::text[] AS teachers
+FROM eligible e JOIN core.terms tm ON tm.id=e.term_id AND tm.school_id=sqlc.arg(sid)::text::uuid
+LEFT JOIN core.visible_teachers t ON t.id=e.teacher_id AND t.school_id=tm.school_id
+WHERE tm.status='active' AND tm.starts_on<=CURRENT_DATE
+ AND (sqlc.arg(term)::text='' OR tm.id=nullif(sqlc.arg(term),'')::uuid)
+GROUP BY tm.id ORDER BY tm.order_key DESC,tm.starts_on DESC,tm.id;
+
+-- name: MatchesSportsEnrollment :one
+SELECT EXISTS(SELECT FROM core.course_classes cc JOIN core.term_courses tc ON tc.id=cc.term_course_id
+ JOIN core.catalog_sports_codes sc ON sc.school_id=cc.school_id AND sc.source_code=cc.sports_project_code
+ JOIN core.catalog_directory_policies p ON p.school_id=sc.school_id AND p.mode='governed'
+ JOIN core.directory_variants v ON v.school_id=p.school_id AND v.edition_id=p.active_edition_id AND v.course_id=sc.project_id
+ WHERE cc.school_id=sqlc.arg(sid)::text::uuid AND cc.id=sqlc.arg(class_id)::text::uuid AND cc.status='active'
+ AND tc.course_id=sqlc.arg(source)::text::uuid AND tc.term_id=sqlc.arg(term)::text::uuid AND tc.status='active'
+ AND sc.project_id=sqlc.arg(project)::text::uuid AND cc.id=ANY(v.class_ids) AND v.teacher_id IS NOT NULL)::bool;
+
+-- name: EnrolledInstructors :many
+SELECT t.id::text FROM core.effective_class_assignments a JOIN core.visible_teachers t ON t.id=a.teacher_id
+WHERE a.school_id=sqlc.arg(sid)::text::uuid AND a.class_id=sqlc.arg(class_id)::text::uuid AND a.role='instructor' ORDER BY t.id;
 
 -- name: LockReviewOffering :exec
 WITH offering AS MATERIALIZED (
-    SELECT tc.id FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id
-    WHERE tc.school_id = sqlc.arg(sid)::text::uuid AND tc.course_id = sqlc.arg(course)::text::uuid AND tc.term_id = sqlc.arg(term)::text::uuid
-    FOR SHARE OF tc,tm
+ SELECT tc.id FROM core.term_courses tc JOIN core.terms tm ON tm.id=tc.term_id
+ WHERE tc.school_id=sqlc.arg(sid)::text::uuid AND tc.term_id=sqlc.arg(term)::text::uuid
+ AND (tc.course_id=sqlc.arg(course)::text::uuid OR EXISTS (
+ SELECT FROM core.course_classes cl JOIN core.catalog_sports_codes sc ON sc.school_id=cl.school_id AND sc.source_code=cl.sports_project_code
+ WHERE cl.term_course_id=tc.id AND sc.project_id=sqlc.arg(course)::text::uuid))
+ ORDER BY tc.id FOR SHARE OF tc,tm
 )
 SELECT ca.teacher_id FROM offering o JOIN core.course_classes cc ON cc.term_course_id=o.id
 JOIN core.class_assignments ca ON ca.class_id=cc.id JOIN core.teachers t ON t.id=ca.teacher_id
-WHERE t.id=ANY(sqlc.arg(teachers)::text[]::uuid[]) ORDER BY cc.id,t.id FOR SHARE OF cc,ca,t;
+WHERE (coalesce(cardinality(sqlc.arg(teachers)::text[]),0)=0 OR t.id=ANY(sqlc.arg(teachers)::text[]::uuid[]))
+ORDER BY cc.id,t.id FOR SHARE OF cc,ca,t;
 
 -- name: ComposerInfo :one
 SELECT jsonb_build_object(
     'teachers',ARRAY(SELECT jsonb_build_object('id',t.id,'name',t.name,'short_code',t.short_code)
-        FROM core.teachers t WHERE t.school_id = sqlc.arg(sid)::text::uuid AND t.status='active'
+        FROM core.visible_teachers t WHERE t.school_id = sqlc.arg(sid)::text::uuid AND t.status='active'
         AND t.id=ANY(sqlc.arg(teachers)::text[]::uuid[]) ORDER BY t.name,t.id),
     'draft_ids',ARRAY(SELECT id FROM core.review_drafts d WHERE school_id = sqlc.arg(sid)::text::uuid AND author_id = sqlc.arg(uid)::text::uuid
         AND d.target_kind = sqlc.arg(kind) AND d.target_id = sqlc.arg(target)::text::uuid AND expires_at>now() ORDER BY id DESC),
@@ -90,7 +113,8 @@ WITH audience_reviews AS (
       AND (sqlc.arg(term)::text='' OR r.term_id=nullif(sqlc.arg(term),'')::uuid)
       AND (sqlc.arg(kind)::text='' OR r.kind = sqlc.arg(kind) OR (sqlc.arg(kind)='roots' AND r.kind<>'reply'))
       AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt
-           WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
+           WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid
+             AND (sqlc.arg(audience)::text<>'member' OR EXISTS(SELECT FROM core.visible_teachers vy WHERE vy.id=rt.teacher_id))))
 ), page AS (
     SELECT m.* FROM matches m
     WHERE sqlc.arg(last_id)::text='' OR (m.score,m.id)<(sqlc.arg(last_score)::int,nullif(sqlc.arg(last_id),'')::uuid)
@@ -103,11 +127,13 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'term_name',term.name,
     'root_short_code',root.short_code,
     'my_vote',coalesce(v.vote,0),
-    'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.teachers t ON t.id=rt.teacher_id
+    'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.visible_teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
     'author',CASE WHEN p.signed AND u.id IS NOT NULL THEN jsonb_build_object('username',u.username,'display_name',u.display_name,
        'avatar_url',CASE WHEN u.privacy_settings->>'show_avatar'='true' THEN CASE WHEN u.avatar_asset_id IS NOT NULL THEN '/api/v1/users/' || u.username || '/avatar' ELSE u.avatar_url END ELSE '' END) END,
-    'teacher_ids',ARRAY(SELECT teacher_id FROM core.review_teachers WHERE review_id=p.id ORDER BY teacher_id),
+    'teacher_ids',ARRAY(SELECT rt.teacher_id FROM core.review_teachers rt WHERE rt.review_id=p.id
+        AND (sqlc.arg(audience)::text<>'member' OR EXISTS(SELECT FROM core.visible_teachers vy WHERE vy.id=rt.teacher_id))
+        ORDER BY rt.teacher_id),
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
 ))::jsonb AS item,coalesce(p.score,0)::int AS score,
@@ -127,14 +153,14 @@ WITH contributions AS (
     WHERE r.school_slug = sqlc.arg(school) AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND r.kind<>'reply'
     UNION ALL
     SELECT rt.teacher_id,r.id,r.term_id,r.assessment_method,r.ratings
-    FROM core.visible_reviews r JOIN core.review_teachers rt ON rt.review_id=r.id
+    FROM core.visible_reviews r JOIN core.review_teachers rt ON rt.review_id=r.id JOIN core.visible_teachers vt ON vt.id=rt.teacher_id
     WHERE sqlc.arg(kind)::text='teacher' AND r.school_slug = sqlc.arg(school) AND r.kind='course' AND rt.teacher_id=ANY(sqlc.arg(ids)::text[]::uuid[])
 )
 SELECT r.target_id::text AS target_id,coalesce(t.id::text,'')::text AS term_id,
  coalesce(t.name,'')::text AS term_name,r.assessment_method,r.ratings,count(*) AS samples
 FROM contributions r LEFT JOIN core.terms t ON t.id=r.term_id
 WHERE (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
- AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
+ AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt JOIN core.visible_teachers vt ON vt.id=rt.teacher_id WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
 GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id;
 
 -- name: RevealReviewAuthor :one
@@ -255,28 +281,6 @@ WHERE d.id = sqlc.arg(id)::text::uuid AND d.author_id = sqlc.arg(uid)::text::uui
 -- name: GetActiveSchoolIDBySlug :one
 SELECT id::text AS id FROM core.schools WHERE slug = sqlc.arg(school)::text AND status = 'active';
 
--- name: LatestUserCourseEnrollment :one
-SELECT
-    e.term_id::text AS term_id,
-    e.source,
-    coalesce((
-        SELECT array_agg(DISTINCT x.tid::text ORDER BY x.tid::text)
-        FROM (
-            SELECT unnest(e.teacher_ids) AS tid
-            UNION
-            SELECT ca.teacher_id AS tid FROM core.class_assignments ca WHERE ca.class_id = e.class_id
-        ) x
-        JOIN core.teachers t ON t.id = x.tid AND t.school_id = e.school_id AND t.status = 'active'
-    ), '{}'::text[])::text[] AS teacher_ids
-FROM core.user_enrollments e
-JOIN core.terms tm ON tm.id = e.term_id AND tm.school_id = e.school_id AND tm.status = 'active'
-WHERE e.user_id = sqlc.arg(uid)::text::uuid
-  AND e.school_id = sqlc.arg(sid)::text::uuid
-  AND e.course_id = sqlc.arg(course_id)::text::uuid
-  AND e.active
-ORDER BY (e.source = 'synced') DESC, tm.starts_on DESC, e.updated_at DESC, e.id DESC
-LIMIT 1;
-
 -- name: LockDraft :one
 SELECT (to_jsonb(d)-'author_id'||jsonb_build_object('school',s.slug,'target_name',coalesce(c.name,t.name,'')))::jsonb
 FROM core.review_drafts d JOIN core.schools s ON s.id=d.school_id
@@ -321,7 +325,7 @@ ORDER BY target_kind,target_id FOR UPDATE;
 SELECT coalesce(dest.id::text,'')::text AS teacher_id
 FROM unnest(sqlc.arg(teacher_ids)::text[]::uuid[]) WITH ORDINALITY AS req(id,pos)
 LEFT JOIN core.teachers src ON src.school_id=sqlc.arg(school_id)::text::uuid AND src.id=req.id
-LEFT JOIN core.teachers dest ON dest.school_id=src.school_id AND dest.id=coalesce(src.canonical_id,src.id) AND dest.status='active'
+LEFT JOIN core.visible_teachers dest ON dest.school_id=src.school_id AND dest.id=coalesce(src.canonical_id,src.id) AND dest.status='active'
 GROUP BY dest.id ORDER BY min(req.pos);
 
 -- name: ShareDraftSchool :one
@@ -485,10 +489,10 @@ SELECT
     (n.owner_id = nullif(sqlc.arg(uid)::text, '')::uuid)::boolean AS mine,
     n.created_at, n.updated_at
 FROM core.review_teacher_notes n
-JOIN core.courses c ON c.id = n.course_id AND c.school_id = n.school_id AND c.status = 'active'
+JOIN core.visible_courses c ON c.id = n.course_id AND c.school_id = n.school_id AND c.status = 'active'
 JOIN core.schools s ON s.id = n.school_id AND s.status = 'active'
-JOIN core.teachers t ON t.id = n.teacher_id AND t.school_id = n.school_id AND t.status = 'active'
-JOIN core.course_teachers ct ON ct.course_id = n.course_id AND ct.teacher_id = n.teacher_id
+JOIN core.visible_teachers t ON t.id = n.teacher_id AND t.school_id = n.school_id AND t.status = 'active'
+JOIN core.directory_links ct ON ct.course_id = n.course_id AND ct.teacher_id = n.teacher_id
 WHERE s.slug = sqlc.arg(school)::text
   AND c.short_code = sqlc.arg(short_code)::text
   AND NOT n.deleted
@@ -499,20 +503,20 @@ SELECT c.id::text AS course_id, s.id::text AS school_id
 FROM core.courses c
 JOIN core.schools s ON s.id = c.school_id
 WHERE s.slug = sqlc.arg(school)::text AND c.short_code = sqlc.arg(short_code)::text
-  AND s.status = 'active' AND c.status = 'active';
+  AND s.status = 'active' AND EXISTS (SELECT FROM core.visible_courses vc WHERE vc.id=c.id);
 
 -- name: LockCourseForTeacherNote :one
 SELECT c.id::text AS course_id, s.id::text AS school_id
 FROM core.courses c
 JOIN core.schools s ON s.id = c.school_id
 WHERE s.slug = sqlc.arg(school)::text AND c.short_code = sqlc.arg(short_code)::text
-  AND s.status = 'active' AND c.status = 'active'
+  AND s.status = 'active' AND EXISTS (SELECT FROM core.visible_courses vc WHERE vc.id=c.id)
 FOR SHARE OF c;
 
 -- name: FindVerifiedCourseTeacher :one
 SELECT t.id::text AS teacher_id
-FROM core.course_teachers ct
-JOIN core.teachers t ON t.id = ct.teacher_id
+FROM core.directory_links ct
+JOIN core.visible_teachers t ON t.id = ct.teacher_id
 WHERE ct.course_id = sqlc.arg(course_id)::text::uuid
   AND t.school_id = sqlc.arg(school_id)::text::uuid
   AND t.status = 'active'

@@ -279,7 +279,14 @@ class _CatalogDirectoryState extends State<CatalogDirectory> {
                       nextCategory,
                       {
                         '': c.tr('common.all'),
-                        for (final item in data.categories) item.id: item.name,
+                        for (final item in data.categories)
+                          if (item.filterHidden != true &&
+                              (item.filterCategoryId == null ||
+                                  item.id == item.filterCategoryId))
+                            item.id:
+                                item.localizedNames?[Localizations.localeOf(c)
+                                    .toLanguageTag()] ??
+                                item.name,
                       },
                       (v) => set(() => nextCategory = v),
                     ),

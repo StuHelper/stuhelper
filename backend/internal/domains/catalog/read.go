@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper/backend/internal/appcore"
 	"strings"
 	"time"
 
@@ -87,6 +88,7 @@ type Filter struct {
 
 // Position is the last emitted sort tuple. The HTTP layer signs it with the full filter.
 type Position struct {
+	Epoch           int64
 	Metric          float64
 	Label, ID, Kind string
 	Updated         time.Time
@@ -106,6 +108,7 @@ func metric(sort string, count int64, score float64) float64 {
 func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPage, *Position, error) {
 	result, err := decode[struct {
 		CoursesPage
+		Epoch  int64              `json:"epoch"`
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
 		CourseID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
@@ -115,6 +118,9 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
 	}))
 	page := result.CoursesPage
+	if err == nil && pos.ID != "" && pos.Epoch != result.Epoch {
+		return CoursesPage{}, nil, appcore.NewError(409, "directory_cursor_stale", "Directory edition changed")
+	}
 	for i, item := range page.Items {
 		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
 	}
@@ -127,12 +133,13 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 	if f.Sort == "code" {
 		label = last.CourseCode
 	}
-	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: label, Updated: last.UpdatedAt}, nil
+	return page, &Position{Epoch: result.Epoch, Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: label, Updated: last.UpdatedAt}, nil
 }
 
 func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersPage, *Position, error) {
 	result, err := decode[struct {
 		TeachersPage
+		Epoch  int64              `json:"epoch"`
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
 		TeacherID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
@@ -141,6 +148,9 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
 	}))
 	page := result.TeachersPage
+	if err == nil && pos.ID != "" && pos.Epoch != result.Epoch {
+		return TeachersPage{}, nil, appcore.NewError(409, "directory_cursor_stale", "Directory edition changed")
+	}
 	for i, item := range page.Items {
 		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
 	}
@@ -149,7 +159,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 	}
 	page.Items = page.Items[:f.Limit]
 	last := page.Items[f.Limit-1]
-	return page, &Position{Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
+	return page, &Position{Epoch: result.Epoch, Metric: metric(f.Sort, last.ReviewCount, result.Scores[last.ID]), ID: last.ID, Label: last.Name, Updated: last.UpdatedAt}, nil
 }
 
 func (r Reader) Search(ctx context.Context, f Filter, pos Position, scopes []string, search func(context.Context, *sqlc.Queries, sqlc.SearchCatalogParams) ([]sqlc.SearchCatalogRow, error)) (SearchPage, *Position, error) {

@@ -869,6 +869,9 @@ func (a *routes) teacherHomepageRoutes() {
 				ScheduleWindowMinutes: row.ScheduleWindowMinutes, ScheduleTimezone: row.ScheduleTimezone,
 				Revision: row.Revision, CreatedAt: row.CreatedAt.Time, UpdatedAt: row.UpdatedAt.Time,
 			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return appcore.AuditEvent{}, qerr
+			}
 			return appcore.AuditEvent{
 				Action: "teacher_homepage.site.update",
 				Kind:   "teacher_homepage_site",
@@ -1163,6 +1166,9 @@ func (a *routes) teacherHomepageRoutes() {
 				Reason:           saved.Reason,
 				UpdatedAt:        saved.UpdatedAt.Time,
 			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return out, qerr
+			}
 			return out, appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{
 				Action: "teacher_homepage.match.decide",
 				Kind:   "teacher_homepage_match",
@@ -1391,6 +1397,9 @@ func (a *routes) teacherHomepageRoutes() {
 				OverridePhotoHeight:  saved.OverridePhotoHeight.Int32,
 				Revision:             saved.Revision,
 				UpdatedAt:            &u,
+			}
+			if qerr := requestDirectory(ctx, a.API, tx, in.School); qerr != nil {
+				return out, qerr
 			}
 			return out, appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{
 				Action: "teacher_homepage.controls.put",

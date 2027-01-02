@@ -635,6 +635,10 @@ class _PagesState<T> extends State<Pages<T>> {
       if (mounted &&
           generation == id &&
           (version == owner?.denialEpoch || statusOf(e) == 403)) {
+        if (cursor != null && problemKey(e) == 'error.directory_cursor_stale') {
+          await load(reset: true);
+          return;
+        }
         rawError = e;
         widget.onError?.call(e);
       }

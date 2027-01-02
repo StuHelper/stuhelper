@@ -547,6 +547,7 @@ const messagesesES = <String, String>{
   "error.conflict": "Revisa los datos actuales. Puede que la acción ya no esté disponible.",
   "error.consent_required": "Acepta las condiciones de uso vigentes para continuar",
   "error.csrf": "Error al verificar la página. Actualiza e inténtalo de nuevo.",
+  "error.directory_cursor_stale": "El directorio ha cambiado. Volviendo a cargar…",
   "error.eligibility_required": "Consulta el estado de tu cuenta y los requisitos.",
   "error.encryption_unavailable": "El cifrado no está disponible. Inténtalo más tarde o contacta con soporte.",
   "error.entitlement_required": "Necesitas permiso para ver este contenido.",

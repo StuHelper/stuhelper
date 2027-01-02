@@ -73,33 +73,61 @@ func (q *Queries) AdminSchools(ctx context.Context, slugs []string) ([][]byte, e
 }
 
 const browseCourses = `-- name: BrowseCourses :one
-WITH school AS (
-    SELECT sc.id FROM core.schools sc WHERE sc.slug = $3 AND ($1::bool OR sc.status='active')
-), matches AS (
-    SELECT c.id,c.campus_id,c.department_id,c.category_id,c.nature_id,
-           CASE WHEN $2::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at,
-           coalesce(stats.review_count,0) AS review_count,score,
-           CASE $2::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
-               WHEN 'recommend' THEN score ELSE 0 END AS metric
-    FROM core.courses c JOIN school s ON s.id=c.school_id
-    LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=c.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN stats.review_count > 0 AND stats.review_count >= $4::int
-                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score) rating
-    LEFT JOIN core.campuses p ON p.id=c.campus_id
-    WHERE ((NOT $1::bool AND c.status='active') OR ($1::bool AND ($5::text IN ('','all') OR c.status = $5)))
-      AND ($6::text='' OR c.id=nullif($6,'')::uuid)
-      AND ($7::text='' OR (p.slug = $7 AND ($1::bool OR p.status='active')))
-      AND ($8::text='' OR c.department_id=nullif($8,'')::uuid)
-      AND ($9::text='' OR c.category_id=nullif($9,'')::uuid)
-      AND ($10::text='' OR c.nature_id=nullif($10,'')::uuid)
-      AND ($11::text='' OR EXISTS (
+WITH school AS MATERIALIZED (
+    SELECT sc.id,pol.active_edition_id AS epoch,pol.school_id IS NOT NULL AS governed FROM core.schools sc
+    LEFT JOIN core.catalog_directory_policies pol ON pol.school_id=sc.id AND pol.mode='governed' AND NOT $1::bool WHERE sc.slug = $4 AND ($1::bool OR sc.status='active')
+), variants AS MATERIALIZED (
+    SELECT v.course_id,v.department_id,v.filter_category_id AS category_id,v.nature_id
+    FROM school s JOIN core.directory_variants v ON s.governed AND v.school_id=s.id AND v.edition_id=s.epoch
+    WHERE $5::text=''
+      AND ($6::text='' OR v.department_id=nullif($6,'')::uuid)
+      AND ($3::text='' OR v.filter_category_id=(SELECT dc.filter_id FROM core.directory_categories dc WHERE dc.id=nullif($3,'')::uuid AND NOT dc.retired))
+      AND ($7::text='' OR v.nature_id=nullif($7,'')::uuid)
+    UNION
+    SELECT v.course_id,v.department_id,v.filter_category_id AS category_id,v.nature_id
+    FROM school s JOIN core.directory_variants v ON s.governed AND v.school_id=s.id AND v.edition_id=s.epoch
+    WHERE $5::text<>''
+      AND ($6::text='' OR v.department_id=nullif($6,'')::uuid)
+      AND ($3::text='' OR v.filter_category_id=(SELECT dc.filter_id FROM core.directory_categories dc WHERE dc.id=nullif($3,'')::uuid AND NOT dc.retired))
+      AND ($7::text='' OR v.nature_id=nullif($7,'')::uuid)
+      AND v.teacher_id IN (
+         SELECT t.id FROM core.teachers orig JOIN core.visible_teachers t ON t.id=coalesce(orig.canonical_id,orig.id)
+         WHERE orig.short_code = $5)
+), candidate_courses AS (
+    SELECT c.id,c.school_id,c.campus_id,c.department_id,c.category_id,c.nature_id,c.course_code,c.name,c.english_name,
+           c.short_code,c.aliases,c.former_codes,c.former_names,c.updated_at
+    FROM school s
+    JOIN (SELECT DISTINCT course_id FROM variants) vc ON s.governed
+    JOIN core.courses c ON c.id=vc.course_id AND c.school_id=s.id
+    WHERE c.status='active'
+    UNION ALL
+    SELECT c.id,c.school_id,c.campus_id,c.department_id,c.category_id,c.nature_id,c.course_code,c.name,c.english_name,
+           c.short_code,c.aliases,c.former_codes,c.former_names,c.updated_at
+    FROM school s
+    JOIN core.courses c ON NOT s.governed AND c.school_id=s.id
+    WHERE ((NOT $1::bool AND c.status='active') OR ($1::bool AND ($8::text IN ('','all') OR c.status = $8)))
+      AND ($6::text='' OR c.department_id=nullif($6,'')::uuid)
+      AND ($3::text='' OR c.category_id=nullif($3,'')::uuid)
+      AND ($7::text='' OR c.nature_id=nullif($7,'')::uuid)
+      AND ($5::text='' OR EXISTS (
           SELECT FROM core.course_teachers ct JOIN core.teachers t ON ct.teacher_id=t.id
           WHERE ct.course_id=c.id AND t.school_id=c.school_id AND EXISTS (
             SELECT FROM core.teachers original WHERE original.school_id=t.school_id
-              AND original.short_code = $11 AND coalesce(original.canonical_id,original.id)=t.id
+              AND original.short_code = $5 AND coalesce(original.canonical_id,original.id)=t.id
           )
-            AND ($1::bool OR t.status='active')
+            AND (NOT $1::bool OR ct.manual) AND ($1::bool OR t.status='active')
       ))
+), matches AS MATERIALIZED (
+    SELECT c.id,c.campus_id,c.department_id,c.category_id,c.nature_id,
+           CASE WHEN $2::text='code' THEN c.course_code ELSE c.name END AS label,c.updated_at,
+           CASE $2::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
+               WHEN 'recommend' THEN CASE WHEN stats.review_count > 0 AND stats.review_count >= $9::int
+                   THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END ELSE 0 END AS metric
+    FROM candidate_courses c
+    LEFT JOIN core.review_target_stats stats ON $2::text IN ('reviews','recommend') AND stats.target_kind='course' AND stats.target_id=c.id
+    LEFT JOIN core.campuses p ON $10::text<>'' AND p.id=c.campus_id
+    WHERE ($11::text='' OR c.id=nullif($11,'')::uuid)
+      AND ($10::text='' OR (p.slug = $10 AND ($1::bool OR p.status='active')))
       AND (cardinality($12::text[])=0 OR (
           core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($12::text[])
           AND NOT EXISTS (
@@ -107,35 +135,47 @@ WITH school AS (
               WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
           )
       ))
-), page AS (
-    SELECT m.id, m.campus_id, m.department_id, m.category_id, m.nature_id, m.label, m.updated_at, m.review_count, m.score, m.metric FROM matches m
-    WHERE $13::text='' OR CASE WHEN $2::text='recent'
-        THEN (m.updated_at,m.id)<($14::timestamptz,nullif($13,'')::uuid)
-        WHEN $2::text IN ('reviews','recommend')
-        THEN (m.metric,m.id)<($15::float8,nullif($13,'')::uuid)
-        ELSE (m.label,m.id)>($16::text,nullif($13,'')::uuid) END
-    ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
-        CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
-    LIMIT $17
+), facets AS MATERIALIZED (
+    SELECT v.course_id,v.department_id,v.category_id,v.nature_id FROM variants v WHERE EXISTS (SELECT FROM matches m WHERE m.id=v.course_id)
+    UNION ALL SELECT m.id,m.department_id,m.category_id,m.nature_id FROM matches m,school s WHERE NOT s.governed
+), page AS MATERIALIZED (
+    SELECT m.id,m.label,m.updated_at,m.metric,
+           coalesce(stats.review_count,0) AS review_count,
+           CASE WHEN stats.review_count > 0 AND stats.review_count >= $9::int
+                THEN stats.recommendation_sum::float8/stats.review_count ELSE 0 END AS score
+    FROM (
+        SELECT m.id,m.label,m.updated_at,m.metric FROM matches m
+        WHERE $13::text='' OR CASE WHEN $2::text='recent'
+            THEN (m.updated_at,m.id)<($14::timestamptz,nullif($13,'')::uuid)
+            WHEN $2::text IN ('reviews','recommend')
+            THEN (m.metric,m.id)<($15::float8,nullif($13,'')::uuid)
+            ELSE (m.label,m.id)>($16::text,nullif($13,'')::uuid) END
+        ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
+            CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
+        LIMIT $17
+    ) m
+    LEFT JOIN core.review_target_stats stats ON stats.target_kind='course' AND stats.target_id=m.id
 )
 SELECT jsonb_build_object(
-    'scores', (SELECT jsonb_object_agg(id,score) FROM page),
+    'epoch',coalesce(school.epoch,0), 'scores', (SELECT jsonb_object_agg(id,score) FROM page),
     'items', ARRAY(
         SELECT to_jsonb(c) || jsonb_build_object(
-            'review_count',p.review_count,
-            'teacher_ids', ARRAY(
-                SELECT t.id FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
-                WHERE ct.course_id=c.id AND t.school_id=c.school_id AND ($1::bool OR t.status='active')
-                ORDER BY t.id
-            ),
-            'teachers', ARRAY(
-                SELECT jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title)
-                FROM core.course_teachers ct JOIN core.teachers t ON t.id=ct.teacher_id
-                WHERE ct.course_id=c.id AND t.school_id=c.school_id AND ($1::bool OR t.status='active')
-                ORDER BY t.name, t.id
-            )
+            'review_count',p.review_count,'department_id',case when d.course_id is null then c.department_id else d.department_id end,
+            'teacher_ids', tl.teacher_ids,
+            'teachers', tl.teachers
         )
         FROM page p JOIN core.courses c ON c.id=p.id
+        LEFT JOIN core.directory_courses d ON d.course_id=c.id AND d.school_id=c.school_id AND d.edition_id=(SELECT epoch FROM school)
+        LEFT JOIN LATERAL (
+            SELECT coalesce(array_agg(t.id ORDER BY t.id), '{}'::uuid[]) AS teacher_ids,
+                   coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'short_code', t.short_code, 'name', t.name, 'title', t.title) ORDER BY t.name, t.id), '[]'::jsonb) AS teachers
+            FROM (
+                SELECT DISTINCT v.teacher_id FROM school s JOIN core.directory_variants v ON s.governed AND v.school_id=s.id AND v.edition_id=s.epoch AND v.course_id=c.id AND v.teacher_id IS NOT NULL
+                UNION ALL
+                SELECT ct.teacher_id FROM school s JOIN core.course_teachers ct ON NOT s.governed AND ct.course_id=c.id WHERE NOT $1::bool OR ct.manual
+            ) l
+            JOIN core.teachers t ON t.id=l.teacher_id AND t.school_id=c.school_id AND ($1::bool OR t.status='active')
+        ) tl ON true
         ORDER BY p.metric DESC, CASE WHEN $2::text='recent' THEN p.updated_at END DESC,
             CASE WHEN $2::text IN ('recent','reviews','recommend') THEN p.id END DESC, p.label,p.id
     ),
@@ -149,38 +189,41 @@ SELECT jsonb_build_object(
         ),
         'departments', ARRAY(
             SELECT jsonb_build_object('id',d.id,'name',d.name,'count',g.n)
-            FROM (SELECT department_id,count(*) n FROM matches GROUP BY department_id) g
+            FROM (SELECT department_id,count(DISTINCT course_id) n FROM facets GROUP BY department_id) g
             JOIN core.departments d ON d.id=g.department_id
             WHERE $1::bool OR d.status='active' ORDER BY d.name,d.id
         ),
         'categories', ARRAY(
-            SELECT jsonb_build_object('id',d.id,'name',d.name,'count',g.n)
-            FROM (SELECT category_id,count(*) n FROM matches GROUP BY category_id) g
+            SELECT jsonb_build_object('id',d.id,'name',d.name,'localized_names',d.localized_names,'count',g.n)
+            FROM (SELECT category_id,count(DISTINCT course_id) n FROM facets GROUP BY category_id) g
             JOIN core.course_categories d ON d.id=g.category_id
             WHERE $1::bool OR d.status='active' ORDER BY d.sort_order,d.name,d.id
         ),
         'natures', ARRAY(
             SELECT jsonb_build_object('id',d.id,'name',d.name,'count',g.n)
-            FROM (SELECT nature_id,count(*) n FROM matches GROUP BY nature_id) g
+            FROM (SELECT nature_id,count(DISTINCT course_id) n FROM facets GROUP BY nature_id) g
             JOIN core.course_natures d ON d.id=g.nature_id
             WHERE $1::bool OR d.status='active' ORDER BY d.sort_order,d.name,d.id
         )
     )
 )::jsonb AS result FROM school
+WHERE NOT school.governed OR $3::text='' OR EXISTS (
+ SELECT FROM core.directory_categories k WHERE k.school_id=school.id AND k.id=nullif($3,'')::uuid AND NOT k.retired AND k.filter_id IS NOT NULL
+)
 `
 
 type BrowseCoursesParams struct {
 	Admin          bool               `json:"admin"`
 	Ordering       string             `json:"ordering"`
-	School         string             `json:"school"`
-	MinimumReviews int32              `json:"minimum_reviews"`
-	Status         string             `json:"status"`
-	CourseID       string             `json:"course_id"`
-	Campus         string             `json:"campus"`
-	Department     string             `json:"department"`
 	Category       string             `json:"category"`
-	Nature         string             `json:"nature"`
+	School         string             `json:"school"`
 	TeacherCode    string             `json:"teacher_code"`
+	Department     string             `json:"department"`
+	Nature         string             `json:"nature"`
+	Status         string             `json:"status"`
+	MinimumReviews int32              `json:"minimum_reviews"`
+	Campus         string             `json:"campus"`
+	CourseID       string             `json:"course_id"`
 	Words          []string           `json:"words"`
 	LastID         string             `json:"last_id"`
 	LastTime       pgtype.Timestamptz `json:"last_time"`
@@ -193,15 +236,15 @@ func (q *Queries) BrowseCourses(ctx context.Context, arg BrowseCoursesParams) ([
 	row := q.db.QueryRow(ctx, browseCourses,
 		arg.Admin,
 		arg.Ordering,
-		arg.School,
-		arg.MinimumReviews,
-		arg.Status,
-		arg.CourseID,
-		arg.Campus,
-		arg.Department,
 		arg.Category,
-		arg.Nature,
+		arg.School,
 		arg.TeacherCode,
+		arg.Department,
+		arg.Nature,
+		arg.Status,
+		arg.MinimumReviews,
+		arg.Campus,
+		arg.CourseID,
 		arg.Words,
 		arg.LastID,
 		arg.LastTime,
@@ -215,22 +258,34 @@ func (q *Queries) BrowseCourses(ctx context.Context, arg BrowseCoursesParams) ([
 }
 
 const browseTeachers = `-- name: BrowseTeachers :one
-WITH school AS (
-    SELECT sc.id FROM core.schools sc WHERE sc.slug = $1 AND ($3::bool OR sc.status='active')
-), matches AS (
+WITH school AS MATERIALIZED (
+    SELECT sc.id,pol.active_edition_id AS epoch,pol.school_id IS NOT NULL AS governed FROM core.schools sc
+    LEFT JOIN core.catalog_directory_policies pol ON pol.school_id=sc.id AND pol.mode='governed' AND NOT $3::bool WHERE sc.slug = $1 AND ($3::bool OR sc.status='active')
+), candidate_teachers AS (
+    SELECT t.id,t.school_id,t.campus_id,t.department_id,t.short_code,t.name,t.title,t.aliases,t.updated_at
+    FROM school s
+    JOIN core.directory_teachers d ON s.governed AND d.edition_id=s.epoch AND d.school_id=s.id
+    JOIN core.teachers t ON t.id=d.teacher_id AND t.school_id=s.id
+    WHERE NOT $3::bool AND t.status='active'
+      AND (d.visible_by_teaching
+        OR (d.visible_by_official AND t.official_matched AND (t.official_match_source='manual' OR (t.name=t.official_matched_name AND t.department_id IS NOT DISTINCT FROM t.official_matched_department_id)))
+        OR (d.visible_by_homepage AND EXISTS (SELECT FROM core.directory_homepages hp WHERE hp.school_id=t.school_id AND hp.teacher_id=t.id AND (hp.manual OR (t.name=hp.matched_name AND t.department_id IS NOT DISTINCT FROM hp.matched_department_id)))))
+    UNION ALL
+    SELECT t.id,t.school_id,t.campus_id,t.department_id,t.short_code,t.name,t.title,t.aliases,t.updated_at
+    FROM school s
+    JOIN core.teachers t ON NOT s.governed AND t.school_id=s.id
+    WHERE ((NOT $3::bool AND t.status='active') OR ($3::bool AND ($4::text IN ('','all') OR t.status = $4)))
+), matches AS MATERIALIZED (
     SELECT t.id,t.campus_id,t.department_id,
            t.name AS label,t.updated_at,
-           coalesce(stats.review_count,0) AS review_count,score,
            CASE $2::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
-               WHEN 'recommend' THEN score ELSE 0 END AS metric
-    FROM core.teachers t JOIN school s ON s.id=t.school_id
-    LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=t.id
-    CROSS JOIN LATERAL (SELECT CASE WHEN stats.rated_count > 0 AND stats.rated_count >= $4::int
-                THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END AS score) rating
-    LEFT JOIN core.campuses p ON p.id=t.campus_id
-    WHERE ((NOT $3::bool AND t.status='active') OR ($3::bool AND ($5::text IN ('','all') OR t.status = $5)))
-      AND ($6::text='' OR t.id=nullif($6,'')::uuid)
-      AND ($7::text='' OR (p.slug = $7 AND ($3::bool OR p.status='active')))
+               WHEN 'recommend' THEN CASE WHEN stats.rated_count > 0 AND stats.rated_count >= $5::int
+                   THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END ELSE 0 END AS metric
+    FROM candidate_teachers t
+    LEFT JOIN core.review_target_stats stats ON $2::text IN ('reviews','recommend') AND stats.target_kind='teacher' AND stats.target_id=t.id
+    LEFT JOIN core.campuses p ON $6::text<>'' AND p.id=t.campus_id
+    WHERE ($7::text='' OR t.id=nullif($7,'')::uuid)
+      AND ($6::text='' OR (p.slug = $6 AND ($3::bool OR p.status='active')))
       AND ($8::text='' OR t.department_id=nullif($8,'')::uuid)
       AND (cardinality($9::text[])=0 OR (
           core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($9::text[])
@@ -239,24 +294,36 @@ WITH school AS (
               WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
           )
       ))
-), page AS (
-    SELECT m.id, m.campus_id, m.department_id, m.label, m.updated_at, m.review_count, m.score, m.metric FROM matches m
-    WHERE $10::text='' OR CASE WHEN $2::text='recent'
-        THEN (m.updated_at,m.id)<($11::timestamptz,nullif($10,'')::uuid)
-        WHEN $2::text IN ('reviews','recommend')
-        THEN (m.metric,m.id)<($12::float8,nullif($10,'')::uuid)
-        ELSE (m.label,m.id)>($13::text,nullif($10,'')::uuid) END
-    ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
-        CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
-    LIMIT $14
+), page AS MATERIALIZED (
+    SELECT m.id,m.label,m.updated_at,m.metric,
+           coalesce(stats.review_count,0) AS review_count,
+           CASE WHEN stats.rated_count > 0 AND stats.rated_count >= $5::int
+                THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END AS score
+    FROM (
+        SELECT m.id,m.label,m.updated_at,m.metric FROM matches m
+        WHERE $10::text='' OR CASE WHEN $2::text='recent'
+            THEN (m.updated_at,m.id)<($11::timestamptz,nullif($10,'')::uuid)
+            WHEN $2::text IN ('reviews','recommend')
+            THEN (m.metric,m.id)<($12::float8,nullif($10,'')::uuid)
+            ELSE (m.label,m.id)>($13::text,nullif($10,'')::uuid) END
+        ORDER BY m.metric DESC, CASE WHEN $2::text='recent' THEN m.updated_at END DESC,
+            CASE WHEN $2::text IN ('recent','reviews','recommend') THEN m.id END DESC, m.label,m.id
+        LIMIT $14
+    ) m
+    LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=m.id
 )
 SELECT jsonb_build_object(
-    'scores', (SELECT jsonb_object_agg(id,score) FROM page),
+    'epoch',coalesce(school.epoch,0), 'scores', (SELECT jsonb_object_agg(id,score) FROM page),
     'items', ARRAY(
         SELECT to_jsonb(t) || jsonb_build_object(
             'review_count',p.review_count,'course_count', (
-                SELECT count(*) FROM core.course_teachers ct JOIN core.courses c ON c.id=ct.course_id
-                WHERE ct.teacher_id=t.id AND c.school_id=t.school_id AND c.status='active'
+                SELECT count(*) FROM (
+                    SELECT DISTINCT v.course_id FROM school s JOIN core.directory_variants v ON s.governed AND v.edition_id=s.epoch AND v.school_id=s.id AND v.teacher_id=t.id
+                    JOIN core.courses c ON c.id=v.course_id AND c.school_id=s.id AND c.status='active'
+                    UNION ALL
+                    SELECT ct.course_id FROM school s JOIN core.course_teachers ct ON NOT s.governed AND ct.teacher_id=t.id
+                    JOIN core.courses c ON c.id=ct.course_id AND c.school_id=s.id AND c.status='active'
+                ) cc
             ),
             'homepage_photo_url', CASE
                 WHEN coalesce(ctrl.page_visibility, 'visible') = 'visible'
@@ -283,11 +350,21 @@ SELECT jsonb_build_object(
                 ELSE '' END)
         FROM page p JOIN core.teachers t ON t.id=p.id
         LEFT JOIN LATERAL (
-            SELECT hp.id,hp.photo_asset_id FROM core.teacher_homepage_profiles hp
-            LEFT JOIN core.teacher_homepage_match_decisions hmd ON hmd.school_id=hp.school_id AND hmd.profile_id=hp.id
-            WHERE hp.school_id=t.school_id AND hp.present
-              AND ((hmd.action='bind' AND hmd.teacher_id=t.id) OR (hmd.profile_id IS NULL AND hp.auto_teacher_id=t.id))
-            ORDER BY CASE WHEN hmd.action='bind' THEN 0 ELSE 1 END,hp.updated_at DESC,hp.id DESC LIMIT 1
+            SELECT id,photo_asset_id FROM (
+                SELECT 0 AS prio,hp.id,hp.photo_asset_id,hp.updated_at
+                FROM core.teacher_homepage_match_decisions hmd
+                JOIN core.teacher_homepage_profiles hp ON hp.school_id=hmd.school_id AND hp.id=hmd.profile_id
+                WHERE hmd.school_id=t.school_id AND hmd.teacher_id=t.id AND hmd.action='bind' AND hp.present
+                UNION ALL
+                SELECT 1 AS prio,hp.id,hp.photo_asset_id,hp.updated_at
+                FROM core.teacher_homepage_profiles hp
+                WHERE hp.school_id=t.school_id AND hp.auto_teacher_id=t.id AND hp.present
+                  AND NOT EXISTS (
+                      SELECT FROM core.teacher_homepage_match_decisions hmd
+                      WHERE hmd.school_id=hp.school_id AND hmd.profile_id=hp.id
+                  )
+            ) cand
+            ORDER BY prio,updated_at DESC,id DESC LIMIT 1
         ) effective ON true
         LEFT JOIN core.teacher_homepage_controls ctrl ON ctrl.school_id=t.school_id AND ctrl.teacher_id=t.id
         LEFT JOIN core.teacher_homepage_allowlists al ON al.school_id=t.school_id
@@ -316,10 +393,10 @@ type BrowseTeachersParams struct {
 	School         string             `json:"school"`
 	Ordering       string             `json:"ordering"`
 	Admin          bool               `json:"admin"`
-	MinimumReviews int32              `json:"minimum_reviews"`
 	Status         string             `json:"status"`
-	TeacherID      string             `json:"teacher_id"`
+	MinimumReviews int32              `json:"minimum_reviews"`
 	Campus         string             `json:"campus"`
+	TeacherID      string             `json:"teacher_id"`
 	Department     string             `json:"department"`
 	Words          []string           `json:"words"`
 	LastID         string             `json:"last_id"`
@@ -334,10 +411,10 @@ func (q *Queries) BrowseTeachers(ctx context.Context, arg BrowseTeachersParams) 
 		arg.School,
 		arg.Ordering,
 		arg.Admin,
-		arg.MinimumReviews,
 		arg.Status,
-		arg.TeacherID,
+		arg.MinimumReviews,
 		arg.Campus,
+		arg.TeacherID,
 		arg.Department,
 		arg.Words,
 		arg.LastID,
@@ -417,22 +494,24 @@ func (q *Queries) CatalogSchools(ctx context.Context) ([][]byte, error) {
 
 const courseDetail = `-- name: CourseDetail :one
 SELECT jsonb_build_object(
-    'school', s, 'course', c,
+    'school', s, 'course', to_jsonb(c)||jsonb_build_object('course_kind',src.course_kind,'localized_names',src.localized_names),
     'campus', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name) END,
     'department', CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id', d.id, 'name', d.name) END,
-    'category', CASE WHEN k.id IS NOT NULL THEN jsonb_build_object('id', k.id, 'name', k.name) END,
+    'category', CASE WHEN k.id IS NOT NULL THEN jsonb_build_object('id', k.id, 'name', k.name,'filter_hidden',dc.id IS NOT NULL AND dc.filter_id IS NULL,'filter_category_id',coalesce(dc.filter_id,k.id),'localized_names',k.localized_names) END,
     'nature', CASE WHEN n.id IS NOT NULL THEN jsonb_build_object('id', n.id, 'name', n.name) END,
     'redirected_from', CASE WHEN original.id<>c.id THEN original.short_code ELSE '' END,
-    'teachers', ARRAY(SELECT to_jsonb(t) FROM core.course_teachers ct
-        JOIN core.teachers t ON t.id=ct.teacher_id
+    'teachers', ARRAY(SELECT to_jsonb(t) FROM core.directory_links ct
+        JOIN core.visible_teachers t ON t.id=ct.teacher_id
         WHERE ct.course_id=c.id AND t.school_id=s.id AND t.status='active' ORDER BY t.name,t.id)
 )::jsonb AS detail
 FROM core.courses original
-JOIN core.courses c ON c.id=coalesce(original.canonical_id,original.id)
+JOIN core.visible_courses c ON c.id=coalesce(original.canonical_id,original.id)
+JOIN core.courses src ON src.id=c.id
 JOIN core.schools s ON s.id=c.school_id
 LEFT JOIN core.campuses p ON p.id=c.campus_id AND p.school_id=s.id AND p.status='active'
 LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
 LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
+LEFT JOIN core.directory_categories dc ON dc.id=k.id
 LEFT JOIN core.course_natures n ON n.id=c.nature_id AND n.school_id=s.id AND n.status='active'
 WHERE original.short_code = $1 AND ($2::text='' OR s.slug = $2)
   AND s.status='active' AND c.status='active'
@@ -957,7 +1036,7 @@ const recordCourseVisit = `-- name: RecordCourseVisit :one
 WITH target AS (
     SELECT c.id AS course_id, c.school_id, s.slug AS school_slug
     FROM core.courses original
-    JOIN core.courses c ON c.id = coalesce(original.canonical_id, original.id)
+    JOIN core.visible_courses c ON c.id = coalesce(original.canonical_id, original.id)
     JOIN core.schools s ON s.id = c.school_id
     WHERE s.slug = $1::text AND original.short_code = $2::text
       AND s.status = 'active' AND c.status = 'active'
@@ -1064,8 +1143,12 @@ SELECT (to_jsonb(s) || jsonb_build_object(
         WHERE c.school_id=s.id AND ($1::bool OR c.status='active') ORDER BY c.slug),
     'departments', ARRAY(SELECT to_jsonb(d) FROM core.departments d
         WHERE d.school_id=s.id AND ($1::bool OR d.status='active') ORDER BY d.name),
-    'categories', ARRAY(SELECT to_jsonb(k) FROM core.course_categories k
-        WHERE k.school_id=s.id AND ($1::bool OR k.status='active') ORDER BY k.sort_order,k.name),
+    'categories', ARRAY(SELECT to_jsonb(k)||jsonb_build_object('filter_hidden',dc.id IS NOT NULL AND dc.filter_id IS NULL,'filter_category_id',coalesce(dc.filter_id,k.id)) FROM core.course_categories k
+        LEFT JOIN core.directory_categories dc ON dc.id=k.id AND NOT $1::bool
+        WHERE k.school_id=s.id AND ($1::bool OR (k.status='active' AND (dc.id IS NULL OR EXISTS (
+          SELECT FROM core.directory_variants v JOIN core.catalog_directory_policies pol ON pol.school_id=v.school_id AND pol.active_edition_id=v.edition_id
+          WHERE v.school_id=k.school_id AND k.id IN (v.category_id,v.filter_category_id)
+        )))) ORDER BY k.sort_order,k.name),
     'natures', ARRAY(SELECT to_jsonb(n) FROM core.course_natures n
         WHERE n.school_id=s.id AND ($1::bool OR n.status='active') ORDER BY n.sort_order,n.name)
 ))::jsonb AS structure
@@ -1085,77 +1168,140 @@ func (q *Queries) SchoolStructure(ctx context.Context, arg SchoolStructureParams
 }
 
 const searchCatalog = `-- name: SearchCatalog :many
-WITH hits AS (
-    SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
-           ''::text AS title,''::text AS short_code,s.code AS code,
-           NULL::numeric AS credits,''::text AS department,''::text AS category_id,''::text AS category,
-           CASE WHEN lower($6::text)=ANY(ARRAY[lower(s.slug),lower(s.code),lower(s.name)]) THEN 0
-                WHEN starts_with(lower(s.slug),lower($6)) OR starts_with(lower(s.code),lower($6)) OR starts_with(lower(s.name),lower($6)) THEN 1
-                ELSE 2 END::int AS relevance
-    FROM core.schools s
-    WHERE $7::bool AND $8::text IN ('all','school') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND (s.slug || ':school') = ANY($10::text[])
-      AND $11::text='' AND ($12::text='' OR EXISTS (
-          SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $12 AND p.status='active'
-      ))
-      AND ((core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($13::text[])
-      AND NOT EXISTS (
-          SELECT FROM unnest($13::text[]) AS term
-          WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
-      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) AND extensions.word_similarity($6,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8))
+WITH token_page AS MATERIALIZED (
+    SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM (
+        SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
+               ''::text AS title,''::text AS short_code,s.code AS code,
+               NULL::numeric AS credits,''::text AS department,''::text AS category_id,''::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(s.slug),lower(s.code),lower(s.name)]) THEN 0
+                    WHEN starts_with(lower(s.slug),lower($2)) OR starts_with(lower(s.code),lower($2)) OR starts_with(lower(s.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM core.schools s
+        WHERE $3::bool AND $4::text IN ('all','school') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':school') = ANY($6::text[])
+          AND $7::text='' AND ($8::text='' OR EXISTS (
+              SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $8 AND p.status='active'
+          ))
+          AND core.search_tokens(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]) @> core.search_query_tokens($9::text[])
+          AND NOT EXISTS (
+              SELECT FROM unnest($9::text[]) AS term
+              WHERE strpos(lower(array_to_string(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name], E'\n')), lower(term))=0
+          )
+        UNION ALL
+        SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
+               ''::text AS title,c.short_code AS short_code,c.course_code AS code,
+               c.credits,coalesce(d.name,'')::text AS department,coalesce(k.id::text,'')::text AS category_id,coalesce(k.name,'')::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(c.short_code),lower(c.course_code),lower(c.name)]) THEN 0
+                    WHEN starts_with(lower(c.short_code),lower($2)) OR starts_with(lower(c.course_code),lower($2)) OR starts_with(lower(c.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM core.visible_courses c
+        JOIN core.schools s ON s.id=c.school_id
+        LEFT JOIN core.campuses p ON p.id=c.campus_id
+        LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
+        LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
+        WHERE $4::text IN ('all','course') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':course') = ANY($6::text[])
+          AND c.status='active' AND ($8='' OR (p.slug = $8 AND p.status='active'))
+          AND ($7='' OR c.department_id=nullif($7,'')::uuid)
+          AND core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($9::text[])
+          AND NOT EXISTS (
+              SELECT FROM unnest($9::text[]) AS term
+              WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
+          )
+        UNION ALL
+        SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
+               t.title AS title,t.short_code AS short_code,''::text AS code,
+               NULL::numeric AS credits,coalesce(d.name,'')::text AS department,''::text AS category_id,''::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(t.short_code),lower(t.name)]) THEN 0
+                    WHEN starts_with(lower(t.short_code),lower($2)) OR starts_with(lower(t.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM core.visible_teachers t
+        JOIN core.schools s ON s.id=t.school_id
+        LEFT JOIN core.campuses p ON p.id=t.campus_id
+        LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'
+        WHERE $4::text IN ('all','teacher') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':teacher') = ANY($6::text[])
+          AND t.status='active' AND ($8='' OR (p.slug = $8 AND p.status='active'))
+          AND ($7='' OR t.department_id=nullif($7,'')::uuid)
+          AND core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($9::text[])
+          AND NOT EXISTS (
+              SELECT FROM unnest($9::text[]) AS term
+              WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
+          )
+    ) th
+    WHERE (th.relevance,th.name COLLATE "C",th.id,th.kind) > ($10::int,$11::text,$12::text,$13::text)
+), need_fuzzy AS MATERIALIZED (
+    SELECT (length($2::text)>=3 AND (SELECT count(*) FROM (SELECT 1 FROM token_page WHERE relevance < 2 LIMIT $1) x) < $1) AS yes
+), fuzzy_hits AS (
+    SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM (
+        SELECT 'school'::text AS kind,s.slug AS school,s.id::text AS id,s.name,
+               ''::text AS title,''::text AS short_code,s.code AS code,
+               NULL::numeric AS credits,''::text AS department,''::text AS category_id,''::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(s.slug),lower(s.code),lower(s.name)]) THEN 0
+                    WHEN starts_with(lower(s.slug),lower($2)) OR starts_with(lower(s.code),lower($2)) OR starts_with(lower(s.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM need_fuzzy nf
+        JOIN core.schools s ON nf.yes
+        WHERE $3::bool AND $4::text IN ('all','school') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':school') = ANY($6::text[])
+          AND $7::text='' AND ($8::text='' OR EXISTS (
+              SELECT FROM core.campuses p WHERE p.school_id=s.id AND p.slug = $8 AND p.status='active'
+          ))
+          AND $2::text OPERATOR(extensions.<%) core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name])
+          AND extensions.word_similarity($2,core.join_text(ARRAY[s.slug,s.code,s.name,s.short_name,s.english_name]))>0.8
+          AND NOT EXISTS (SELECT FROM token_page tp WHERE tp.kind='school' AND tp.id=s.id::text)
+        UNION ALL
+        SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
+               ''::text AS title,c.short_code AS short_code,c.course_code AS code,
+               c.credits,coalesce(d.name,'')::text AS department,coalesce(k.id::text,'')::text AS category_id,coalesce(k.name,'')::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(c.short_code),lower(c.course_code),lower(c.name)]) THEN 0
+                    WHEN starts_with(lower(c.short_code),lower($2)) OR starts_with(lower(c.course_code),lower($2)) OR starts_with(lower(c.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM need_fuzzy nf
+        JOIN core.visible_courses c ON nf.yes
+        JOIN core.schools s ON s.id=c.school_id
+        LEFT JOIN core.campuses p ON p.id=c.campus_id
+        LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
+        LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
+        WHERE $4::text IN ('all','course') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':course') = ANY($6::text[])
+          AND c.status='active' AND ($8='' OR (p.slug = $8 AND p.status='active'))
+          AND ($7='' OR c.department_id=nullif($7,'')::uuid)
+          AND $2::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names)
+          AND extensions.word_similarity($2,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8
+          AND NOT EXISTS (SELECT FROM token_page tp WHERE tp.kind='course' AND tp.id=c.id::text)
+        UNION ALL
+        SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
+               t.title AS title,t.short_code AS short_code,''::text AS code,
+               NULL::numeric AS credits,coalesce(d.name,'')::text AS department,''::text AS category_id,''::text AS category,
+               CASE WHEN lower($2::text)=ANY(ARRAY[lower(t.short_code),lower(t.name)]) THEN 0
+                    WHEN starts_with(lower(t.short_code),lower($2)) OR starts_with(lower(t.name),lower($2)) THEN 1
+                    ELSE 2 END::int AS relevance
+        FROM need_fuzzy nf
+        JOIN core.visible_teachers t ON nf.yes
+        JOIN core.schools s ON s.id=t.school_id
+        LEFT JOIN core.campuses p ON p.id=t.campus_id
+        LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'
+        WHERE $4::text IN ('all','teacher') AND s.status='active' AND ($5::text='' OR s.slug = $5)
+          AND (s.slug || ':teacher') = ANY($6::text[])
+          AND t.status='active' AND ($8='' OR (p.slug = $8 AND p.status='active'))
+          AND ($7='' OR t.department_id=nullif($7,'')::uuid)
+          AND $2::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases)
+          AND extensions.word_similarity($2,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8
+          AND NOT EXISTS (SELECT FROM token_page tp WHERE tp.kind='teacher' AND tp.id=t.id::text)
+    ) fh
+    WHERE (fh.relevance,fh.name COLLATE "C",fh.id,fh.kind) > ($10::int,$11::text,$12::text,$13::text)
+), hits AS (
+    SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM token_page
     UNION ALL
-    SELECT 'course'::text AS kind,s.slug AS school,c.id::text AS id,c.name,
-           ''::text AS title,c.short_code AS short_code,c.course_code AS code,
-           c.credits,coalesce(d.name,'')::text AS department,coalesce(k.id::text,'')::text AS category_id,coalesce(k.name,'')::text AS category,
-           CASE WHEN lower($6::text)=ANY(ARRAY[lower(c.short_code),lower(c.course_code),lower(c.name)]) THEN 0
-                WHEN starts_with(lower(c.short_code),lower($6)) OR starts_with(lower(c.course_code),lower($6)) OR starts_with(lower(c.name),lower($6)) THEN 1
-                ELSE 2 END::int AS relevance
-    FROM core.courses c
-    JOIN core.schools s ON s.id=c.school_id
-    LEFT JOIN core.campuses p ON p.id=c.campus_id
-    LEFT JOIN core.departments d ON d.id=c.department_id AND d.school_id=s.id AND d.status='active'
-    LEFT JOIN core.course_categories k ON k.id=c.category_id AND k.school_id=s.id AND k.status='active'
-    WHERE $8::text IN ('all','course') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND (s.slug || ':course') = ANY($10::text[])
-      AND c.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
-      AND ($11='' OR c.department_id=nullif($11,'')::uuid)
-      AND ((core.search_tokens(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) @> core.search_query_tokens($13::text[])
-      AND NOT EXISTS (
-          SELECT FROM unnest($13::text[]) AS term
-          WHERE strpos(lower(array_to_string(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names, E'\n')), lower(term))=0
-      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names) AND extensions.word_similarity($6,core.join_text(ARRAY[c.short_code,c.course_code,c.name,c.english_name] || c.aliases || c.former_codes || c.former_names))>0.8))
-    UNION ALL
-    SELECT 'teacher'::text AS kind,s.slug AS school,t.id::text AS id,t.name,
-           t.title AS title,t.short_code AS short_code,''::text AS code,
-           NULL::numeric AS credits,coalesce(d.name,'')::text AS department,''::text AS category_id,''::text AS category,
-           CASE WHEN lower($6::text)=ANY(ARRAY[lower(t.short_code),lower(t.name)]) THEN 0
-                WHEN starts_with(lower(t.short_code),lower($6)) OR starts_with(lower(t.name),lower($6)) THEN 1
-                ELSE 2 END::int AS relevance
-    FROM core.teachers t
-    JOIN core.schools s ON s.id=t.school_id
-    LEFT JOIN core.campuses p ON p.id=t.campus_id
-    LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'
-    WHERE $8::text IN ('all','teacher') AND s.status='active' AND ($9::text='' OR s.slug = $9)
-      AND (s.slug || ':teacher') = ANY($10::text[])
-      AND t.status='active' AND ($12='' OR (p.slug = $12 AND p.status='active'))
-      AND ($11='' OR t.department_id=nullif($11,'')::uuid)
-      AND ((core.search_tokens(ARRAY[t.short_code,t.name,t.title] || t.aliases) @> core.search_query_tokens($13::text[])
-      AND NOT EXISTS (
-          SELECT FROM unnest($13::text[]) AS term
-          WHERE strpos(lower(array_to_string(ARRAY[t.short_code,t.name,t.title] || t.aliases, E'\n')), lower(term))=0
-      )) OR (length($6::text)>=3 AND $6::text OPERATOR(extensions.<%) core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases) AND extensions.word_similarity($6,core.join_text(ARRAY[t.short_code,t.name,t.title] || t.aliases))>0.8))
+    SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM fuzzy_hits
 )
 SELECT kind, school, id, name, title, short_code, code, credits, department, category_id, category, relevance FROM hits
-WHERE (relevance,name COLLATE "C",id,kind) > ($1::int,$2::text,$3::text,$4::text)
 ORDER BY relevance,name COLLATE "C",id,kind
-LIMIT $5
+LIMIT $1
 `
 
 type SearchCatalogParams struct {
-	LastRank       int32    `json:"last_rank"`
-	LastLabel      string   `json:"last_label"`
-	LastID         string   `json:"last_id"`
-	LastKind       string   `json:"last_kind"`
 	PageSize       int32    `json:"page_size"`
 	Query          string   `json:"query"`
 	IncludeSchools bool     `json:"include_schools"`
@@ -1165,6 +1311,10 @@ type SearchCatalogParams struct {
 	Department     string   `json:"department"`
 	Campus         string   `json:"campus"`
 	Words          []string `json:"words"`
+	LastRank       int32    `json:"last_rank"`
+	LastLabel      string   `json:"last_label"`
+	LastID         string   `json:"last_id"`
+	LastKind       string   `json:"last_kind"`
 }
 
 type SearchCatalogRow struct {
@@ -1184,10 +1334,6 @@ type SearchCatalogRow struct {
 
 func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([]SearchCatalogRow, error) {
 	rows, err := q.db.Query(ctx, searchCatalog,
-		arg.LastRank,
-		arg.LastLabel,
-		arg.LastID,
-		arg.LastKind,
 		arg.PageSize,
 		arg.Query,
 		arg.IncludeSchools,
@@ -1197,6 +1343,10 @@ func (q *Queries) SearchCatalog(ctx context.Context, arg SearchCatalogParams) ([
 		arg.Department,
 		arg.Campus,
 		arg.Words,
+		arg.LastRank,
+		arg.LastLabel,
+		arg.LastID,
+		arg.LastKind,
 	)
 	if err != nil {
 		return nil, err
@@ -1469,12 +1619,12 @@ SELECT jsonb_build_object(
     'campus', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('id', p.id, 'slug', p.slug, 'name', p.name) END,
     'department', CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id', d.id, 'name', d.name) END,
     'redirected_from', CASE WHEN original.id<>t.id THEN original.short_code ELSE '' END,
-    'courses', ARRAY(SELECT to_jsonb(c) FROM core.course_teachers ct
-        JOIN core.courses c ON c.id=ct.course_id
+    'courses', ARRAY(SELECT to_jsonb(c)||jsonb_build_object('localized_names',src.localized_names,'course_kind',src.course_kind) FROM core.directory_links ct
+        JOIN core.visible_courses c ON c.id=ct.course_id JOIN core.courses src ON src.id=c.id
         WHERE ct.teacher_id=t.id AND c.school_id=s.id AND c.status='active' ORDER BY c.name,c.id)
 )::jsonb AS detail
 FROM core.teachers original
-JOIN core.teachers t ON t.id=coalesce(original.canonical_id,original.id)
+JOIN core.visible_teachers t ON t.id=coalesce(original.canonical_id,original.id)
 JOIN core.schools s ON s.id=t.school_id
 LEFT JOIN core.campuses p ON p.id=t.campus_id AND p.school_id=s.id AND p.status='active'
 LEFT JOIN core.departments d ON d.id=t.department_id AND d.school_id=s.id AND d.status='active'

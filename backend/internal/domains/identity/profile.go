@@ -356,6 +356,21 @@ func (a *routes) profileRoutes() {
 	})
 	appcore.Register(a.API, op("POST", "/api/v1/profile/closure", "requestClosure"), exitPolicy, a.requestClosure)
 	appcore.Register(a.API, op("DELETE", "/api/v1/profile/closure", "cancelClosure"), exitPolicy, a.cancelClosure)
+	appcore.Register(a.API, op("GET", "/api/v1/schools/{school}/profiles/{address}", "resolveProfileAddress"), public, func(ctx context.Context, in *profileReference) (*output[profileRedirect], error) {
+		var r profileRedirect
+		err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
+			var err error
+			if r.Username, err = sqlc.New(tx).ResolveProfileAddress(ctx, sqlc.ResolveProfileAddressParams{School: in.School, Address: in.Address}); err != nil {
+				return err
+			}
+			_, err = sqlc.New(tx).PublicProfileSubject(ctx, r.Username)
+			return err
+		})
+		if err != nil {
+			return nil, appcore.ResourceError(err)
+		}
+		return &output[profileRedirect]{Body: r}, nil
+	})
 	appcore.Register(a.API, op("GET", "/api/v1/users/{username}", "publicProfile"), public, a.publicProfile)
 	appcore.Register(a.API, attachment.PublicImageOperation("/api/v1/users/{username}/avatar", "getUserAvatar"), public, a.serveUserAvatar)
 }
@@ -363,6 +378,14 @@ func (a *routes) profileRoutes() {
 type PublicProfileRow struct {
 	sqlc.PublicProfileRow
 	appcore.PublicProfileFacts
+}
+
+type profileReference struct {
+	School  string `path:"school"`
+	Address string `path:"address" maxLength:"256"`
+}
+type profileRedirect struct {
+	Username string `json:"username"`
 }
 
 func (a *routes) publicProfile(ctx context.Context, in *usernameInput) (*output[PublicProfileRow], error) {

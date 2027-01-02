@@ -1,3 +1,4 @@
+import { directoryLocation } from './directoryFilters'
 import { computed } from 'vue'
 import { useRoute, useRouter, type LocationQuery, type LocationQueryRaw, type RouteLocationRaw } from 'vue-router'
 
@@ -43,6 +44,7 @@ function normalizeQuery(
  * Never hides filter state inside `history.state`.
  */
 export function withFilters(path: string, filters: Record<string, string | undefined>): RouteLocationRaw {
+  if (path === '/courses' || path === '/teachers') return directoryLocation(path, filters)
   const query = normalizeQuery(filters)
   return Object.keys(query).length ? { path, query } : { path }
 }

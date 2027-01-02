@@ -182,7 +182,9 @@ class CourseCard extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          x.name,
+                          x.localizedNames?[Localizations.localeOf(c)
+                                  .toLanguageTag()] ??
+                              x.name,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -709,7 +711,10 @@ Widget subject(BuildContext c) {
     () => api.getCourseByShortCode(shortCode: code),
     protectedContent: false,
     (data, _) => _Subject(
-      name: data.course.name,
+      name:
+          data.course.localizedNames?[Localizations.localeOf(c)
+              .toLanguageTag()] ??
+          data.course.name,
       id: data.course.id,
       code: data.course.shortCode,
       school: data.school.slug,

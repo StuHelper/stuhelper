@@ -28,7 +28,7 @@ import { useAccess } from '../account/access'
 const route = useRoute()
 const router = useRouter()
 const kind = route.meta.kind === 'course' ? 'course' : 'teacher'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { recent, menus } = useAccess()
 const format = useFormat()
 const code = ref(String(route.params.code))
@@ -171,7 +171,7 @@ watch(
         class="subject-head"
         :back="kind === 'course' ? '/courses' : '/teachers'"
         :back-label="t(kind === 'course' ? 'nav.courses' : 'nav.teachers')"
-        :title="subject.name"
+        :title="course?.localized_names?.[locale] || subject.name"
       >
         <p class="muted">
           {{
@@ -369,17 +369,18 @@ watch(
                 <dt>{{ t('academic.directory.category') }}</dt>
                 <dd class="row">
                   <RouterLink
-                    v-if="category"
+                    v-if="category && !category.filter_hidden"
                     :key="category.id"
                     class="tag tag-hue"
                     :style="{ '--hue': hue(category.id) }"
                     :to="
-                      withFilters('/courses', { school: entryData.school.slug, category: category.id })
+                      withFilters('/courses', { school: entryData.school.slug, category: category.filter_category_id || category.id })
                     "
                   >
-                    {{ category.name }}
+                    {{ category.localized_names?.[locale] || category.name }}
                   </RouterLink>
-                  <span v-if="!category">{{ t('common.notProvided') }}</span>
+                  <span v-else-if="category">{{ category.localized_names?.[locale] || category.name }}</span>
+                  <span v-else>{{ t('common.notProvided') }}</span>
                 </dd>
               </div>
               <div>

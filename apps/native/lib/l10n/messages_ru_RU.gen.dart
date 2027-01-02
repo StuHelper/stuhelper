@@ -547,6 +547,7 @@ const messagesruRU = <String, String>{
   "error.conflict": "Проверьте актуальные данные. Возможно, действие больше недоступно.",
   "error.consent_required": "Примите действующие условия использования",
   "error.csrf": "Не удалось проверить страницу. Обновите её и повторите попытку.",
+  "error.directory_cursor_stale": "Каталог обновлён. Загружаем заново…",
   "error.eligibility_required": "Проверьте статус аккаунта и условия доступа.",
   "error.encryption_unavailable": "Шифрование хранилища недоступно. Повторите позже или обратитесь в поддержку.",
   "error.entitlement_required": "Для просмотра нужен доступ.",

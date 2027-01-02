@@ -130,7 +130,7 @@ INSERT INTO core.media_assets(owner_id,blob_id,purpose,filename,mime_type,size_b
 UPDATE core.resource_versions SET state='pending' WHERE id=sqlc.arg(id)::text::uuid;
 
 -- name: ListResourceCourses :many
-SELECT c.id::text AS id,c.short_code,c.course_code,c.name FROM core.courses c
+SELECT c.id::text AS id,c.short_code,c.course_code,c.name FROM core.visible_courses c
  JOIN core.schools s ON s.id=c.school_id
  CROSS JOIN LATERAL (SELECT ARRAY[c.short_code,c.course_code,c.name,
     c.english_name] || c.aliases || c.former_codes || c.former_names AS terms) search
@@ -233,11 +233,11 @@ SELECT fields_schema FROM core.resource_categories WHERE school_id=sqlc.arg(sid)
     AND status='active' FOR SHARE;
 
 -- name: LockResourceCourse :one
-SELECT coalesce(c.campus_id::text,'')::text FROM core.courses c WHERE c.school_id=sqlc.arg(sid)::text::uuid
+SELECT coalesce(c.campus_id::text,'')::text FROM core.courses c WHERE EXISTS(SELECT FROM core.visible_courses vc WHERE vc.id=c.id) AND c.school_id=sqlc.arg(sid)::text::uuid
     AND c.id=sqlc.arg(course)::text::uuid AND c.status='active'
  AND (sqlc.arg(directory)::text='' OR EXISTS(SELECT FROM core.resource_directories WHERE course_id=c.id
     AND id=nullif(sqlc.arg(directory)::text,'')::uuid AND status='active'))
- AND (sqlc.arg(teacher)::text='' OR EXISTS(SELECT FROM core.teachers WHERE school_id=c.school_id
+ AND (sqlc.arg(teacher)::text='' OR EXISTS(SELECT FROM core.visible_teachers WHERE school_id=c.school_id
     AND id=nullif(sqlc.arg(teacher)::text,'')::uuid AND status='active'))
  AND (sqlc.arg(term)::text='' OR EXISTS(SELECT FROM core.terms WHERE school_id=c.school_id
     AND id=nullif(sqlc.arg(term)::text,'')::uuid AND status='active')) FOR SHARE;
@@ -382,7 +382,7 @@ SELECT to_jsonb(t)::jsonb FROM core.resource_directories t WHERE school_id=sqlc.
 -- name: ListResourceDirectories :many
 SELECT to_jsonb(t)::jsonb FROM core.resource_directories t JOIN core.schools s ON s.id=t.school_id
     WHERE s.slug=sqlc.arg(school)::text AND (sqlc.arg(include_inactive)::boolean OR (s.status='active' AND t.status='active'))
-    AND t.course_id=sqlc.arg(course)::text::uuid AND (sqlc.arg(include_inactive)::boolean OR EXISTS (SELECT FROM core.courses c
+    AND t.course_id=sqlc.arg(course)::text::uuid AND (sqlc.arg(include_inactive)::boolean OR EXISTS (SELECT FROM core.visible_courses c
     WHERE c.id=t.course_id AND c.status='active')) ORDER BY t.sort_order,t.id LIMIT 500;
 
 -- DESC puts null publication times first. A null cursor must also reach dated rows.

@@ -547,6 +547,7 @@ const messagesenUS = <String, String>{
   "error.conflict": "Data changed. Refresh and try again.",
   "error.consent_required": "Accept the current terms of use to continue",
   "error.csrf": "Page verification failed. Refresh and try again.",
+  "error.directory_cursor_stale": "The directory has changed. Reloading…",
   "error.eligibility_required": "Check your account status to see what’s required.",
   "error.encryption_unavailable": "Storage encryption is unavailable. Try later or contact support.",
   "error.entitlement_required": "You need permission to view this content.",

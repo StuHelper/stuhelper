@@ -115,7 +115,7 @@ INSERT INTO core.teacher_homepage_profiles(
     school_id, site_id, source_key, source_url, name, unit, position, education, degree, discipline,
     email, phone, office_location, hire_date, biography_html, research_html, supervisors,
     extra_fields, sections, photo_asset_id, photo_width, photo_height,
-    auto_teacher_id, match_reason, candidate_teacher_ids, candidate_count, source_digest, present, fetched_at
+    matched_name,matched_department_id,auto_teacher_id, match_reason, candidate_teacher_ids, candidate_count, source_digest, present, fetched_at
 )
 VALUES (
     sqlc.arg(school_id)::text::uuid,
@@ -140,6 +140,8 @@ VALUES (
     nullif(sqlc.arg(photo_asset_id)::text, '')::uuid,
     sqlc.narg(photo_width)::int,
     sqlc.narg(photo_height)::int,
+    coalesce((SELECT name FROM core.teachers WHERE id=nullif(sqlc.arg(auto_teacher_id)::text,'')::uuid),''),
+    (SELECT department_id FROM core.teachers WHERE id=nullif(sqlc.arg(auto_teacher_id)::text,'')::uuid),
     nullif(sqlc.arg(auto_teacher_id)::text, '')::uuid,
     sqlc.arg(match_reason)::text,
     sqlc.arg(candidate_teacher_ids)::text[]::uuid[],
@@ -168,6 +170,7 @@ SET source_url = excluded.source_url,
     photo_asset_id = excluded.photo_asset_id,
     photo_width = excluded.photo_width,
     photo_height = excluded.photo_height,
+    matched_name=excluded.matched_name,matched_department_id=excluded.matched_department_id,
     auto_teacher_id = excluded.auto_teacher_id,
     match_reason = excluded.match_reason,
     candidate_teacher_ids = excluded.candidate_teacher_ids,
@@ -244,7 +247,7 @@ SELECT t.id::text AS id, t.school_id::text AS school_id, s.slug AS school,
        coalesce(t.campus_id::text, '')::text AS campus_id, coalesce(cp.slug, '')::text AS campus,
        t.short_code, t.name, t.title, coalesce(d.name, '')::text AS department
 FROM core.teachers original
-JOIN core.teachers t ON t.id = coalesce(original.canonical_id, original.id)
+JOIN core.visible_teachers t ON t.id = coalesce(original.canonical_id, original.id)
 JOIN core.schools s ON s.id = t.school_id
 LEFT JOIN core.campuses cp ON cp.id = t.campus_id AND cp.school_id = s.id
 LEFT JOIN core.departments d ON d.id = t.department_id AND d.school_id = s.id AND d.status='active'

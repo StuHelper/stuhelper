@@ -759,6 +759,17 @@ export interface paths {
         patch: operations["updateCampus"];
         trace?: never;
     };
+    "/api/v1/admin/schools/{school}/catalog/directory": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["getDirectoryPolicy"];
+        put?: never;
+        post: operations["publishDirectory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/schools/{school}/classes/{id}": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -2849,6 +2860,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/schools/{school}/catalog/addresses/{kind}/{namespace}/{address}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["resolveCatalogAddress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{school}/community/meta": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["communityMeta"];
@@ -2931,6 +2953,17 @@ export interface paths {
         get: operations["listSchoolGroups"];
         put?: never;
         post: operations["createGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{school}/profiles/{address}": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["resolveProfileAddress"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3484,6 +3517,7 @@ export interface components {
         AcceptInputBody: { document_key?: string; documents?: components["schemas"]["AcceptConsentItem"][] | null; source?: "registration" | "version_update" | "feature"; version?: string; };
         AcknowledgeNoticeBody: { ack_note?: string; acknowledgement: "received" | "retention_exception" | "deleted"; };
         ActionResult: { append_id?: string; revision: number; state: string; task_id?: string; };
+        AddressTarget: { short_code: string; };
         AdminAppQuotaBody: { daily_quota: number; expected_revision: number; reason?: string; };
         AdminAppScopesBody: { allowed_scopes: string[] | null; expected_revision: number; reason?: string; };
         AdminAppStateBody: { action: "approve" | "suspend" | "restore" | "revoke"; expected_revision: number; reason?: string; };
@@ -3594,11 +3628,61 @@ export interface components {
         ConfirmLegalReadingRequest: { digest: string; locale?: string; scrolled_to_end: boolean; version: string; };
         ContentPolicyDecision: { action: "allow" | "refer" | "reject"; matches: components["schemas"]["ContentPolicyEntry"][]; reason: "default" | "rule" | "term"; rule?: components["schemas"]["ContentPolicyEntry"]; };
         ContentPolicyEntry: { action: "allow" | "refer" | "reject"; content_kind: string; id: string; match_mode?: "contains" | "exact"; revision: number; school: string; term?: string; };
-        Course: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; revision: number; short_code: string; status: string; updated_at: string; };
+        Course: {
+            aliases: string[];
+            campus_id: string | null;
+            canonical_id: string | null;
+            category_id: string | null;
+            course_code: string;
+            course_kind?: string;
+            created_at: string;
+            credits: number | null;
+            department_id: string | null;
+            description: string;
+            english_name: string;
+            former_codes: string[];
+            former_names: string[];
+            hours: number | null;
+            id: string;
+            localized_names?: { [key: string]: string; };
+            name: string;
+            nature_id: string | null;
+            revision: number;
+            short_code: string;
+            status: string;
+            updated_at: string;
+        };
         CourseClass: { campus_id?: string; campus_name?: string; capacity?: number; class_code: string; external_ref: string; id: string; name: string; revision: number; schedules: components["schemas"]["ClassSchedule"][]; status: "active" | "inactive"; teachers: components["schemas"]["ClassTeacher"][]; term_course_id: string; };
         CourseDetail: { campus?: components["schemas"]["CampusRef"]; category?: components["schemas"]["NamedRef"]; course: components["schemas"]["Course"]; department?: components["schemas"]["NamedRef"]; nature?: components["schemas"]["NamedRef"]; redirected_from?: string; school: components["schemas"]["School"]; teachers: components["schemas"]["Teacher"][]; };
         CourseFacets: { campuses: components["schemas"]["Facet"][]; categories: components["schemas"]["Facet"][]; departments: components["schemas"]["Facet"][]; natures: components["schemas"]["Facet"][]; };
-        CourseItem: { aliases: string[]; campus_id: string | null; canonical_id: string | null; category_id: string | null; course_code: string; created_at: string; credits: number | null; department_id: string | null; description: string; english_name: string; former_codes: string[]; former_names: string[]; hours: number | null; id: string; name: string; nature_id: string | null; recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended"; review_count: number; revision: number; short_code: string; status: string; teacher_ids: string[]; teachers: components["schemas"]["TeacherRef"][]; updated_at: string; };
+        CourseItem: {
+            aliases: string[];
+            campus_id: string | null;
+            canonical_id: string | null;
+            category_id: string | null;
+            course_code: string;
+            course_kind?: string;
+            created_at: string;
+            credits: number | null;
+            department_id: string | null;
+            description: string;
+            english_name: string;
+            former_codes: string[];
+            former_names: string[];
+            hours: number | null;
+            id: string;
+            localized_names?: { [key: string]: string; };
+            name: string;
+            nature_id: string | null;
+            recommendation: "unrated" | "not_recommended" | "average" | "recommended" | "strongly_recommended";
+            review_count: number;
+            revision: number;
+            short_code: string;
+            status: string;
+            teacher_ids: string[];
+            teachers: components["schemas"]["TeacherRef"][];
+            updated_at: string;
+        };
         CoursesPage: { facets: components["schemas"]["CourseFacets"]; items: components["schemas"]["CourseItem"][]; next_cursor: string; total: number; };
         CreateAccountAppealRequest: { body: string; subject: string; };
         CreateAdminLegalDraftRequest: {
@@ -3653,6 +3737,11 @@ export interface components {
         DeviceSession: { auth_kind: "cookie" | "bearer"; client_kind: "web" | "native" | "miniprogram"; created_at: string; current: boolean; device_label: string; expires_at: string; id: string; };
         Dimensions5Int64: { difficulty: number[]; grading: number[]; quality: number[]; recommendation: number[]; workload: number[]; };
         DimensionsFloat64: { difficulty: number; grading: number; quality: number; recommendation: number; workload: number; };
+        DirectoryAction: { action: "publish" | "rebuild" | "rollback"; expected_revision: number; policy?: components["schemas"]["DirectoryPolicy"]; reason?: string; };
+        DirectoryAlias: { from: string; retire_source?: boolean; to: string; };
+        DirectoryPolicy: { category_aliases: components["schemas"]["DirectoryAlias"][]; cutoff_season: string; cutoff_year: number; excluded_category_names: string[]; excluded_course_names: string[]; hidden_category_names: string[]; mode: "governed" | "unrestricted"; sports_category_name: string; sports_course_names: string[]; };
+        DirectoryState: { active_edition_id: number; current: components["schemas"]["DirectorySummary"]; policy: components["schemas"]["DirectoryPolicy"]; policy_revision: number; previous_edition_id: number; prior: components["schemas"]["DirectorySummary"]; };
+        DirectorySummary: { courses: number; sports: number; teachers: number; variants: number; };
         DownloadTicketResult: { download_path: string; };
         DraftPayload: { assessment_method?: "closed_book" | "open_book" | "project_or_paper" | "presentation" | "mixed"; body?: string; disclosures?: ("real_name" | "department" | "gender" | "teacher" | "organization")[]; enrollment_status?: "enrolled" | "not_enrolled" | "unknown"; grade?: components["schemas"]["Grade"]; ratings?: components["schemas"]["DraftRatings"]; signed?: boolean; teacher_ids?: string[]; term_id?: string; title?: string; };
         DraftRatings: { difficulty?: number; grading?: number; quality?: number; recommendation?: number; workload?: number; };
@@ -3706,7 +3795,13 @@ export interface components {
         ExpectedRevision: { expected_revision: number; };
         ExportedFavoriteFolder: { created_at: string; id: string; is_default: boolean; name: string; revision: number; sort_order: number; updated_at: string; };
         ExportedFavoriteItem: { available: boolean; created_at: string; current_code: string; current_title: string; folder_id: string; id: string; route_path?: string; school_slug: string; target_code: string; target_id: string; target_kind: string; title_snapshot: string; updated_at: string; };
-        Facet: { count: number; id: string; name: string; slug?: string; };
+        Facet: {
+            count: number;
+            id: string;
+            localized_names?: { [key: string]: string; };
+            name: string;
+            slug?: string;
+        };
         FavoriteChange: { affected: number; };
         FavoriteExport: { delivery_purpose: components["schemas"]["DeliveryPurpose"]; exported_at: string; folders: components["schemas"]["ExportedFavoriteFolder"][]; items: components["schemas"]["ExportedFavoriteItem"][]; next_after_id?: string; };
         FavoriteFolder: { id: string; is_default: boolean; name: string; revision: number; sort_order: number; };
@@ -3788,7 +3883,13 @@ export interface components {
         MutualAidInput: { contact_hint?: string; location?: string; status?: "open" | "in_progress" | "completed" | "closed"; time_hint?: string; };
         MyReviewVote: { review_id: string; short_code: string; vote: number; };
         MyTeacherHomepageRequestItem: { created_at: string; decided_at?: string; decision_action?: string; decision_reason?: string; id: string; payload: components["schemas"]["TeacherHomepageRequestPayload"]; photo_asset_id?: string; reason: string; state: "waiting" | "decided" | "failed"; ticket_no: string; };
-        NamedRef: { id: string; name: string; };
+        NamedRef: {
+            filter_category_id?: string;
+            filter_hidden?: boolean;
+            id: string;
+            localized_names?: { [key: string]: string; };
+            name: string;
+        };
         NewComment: { anonymous?: boolean; body: string; parent_id?: string; };
         NewDraft: { kind: "course" | "mentor" | "reply"; parent_id?: string; payload: components["schemas"]["DraftPayload"]; root_id?: string; school: string; target_id: string; target_kind: "course" | "teacher"; };
         NewPost: { anonymous?: boolean; body: string; campus_id?: string; channel: string; linked_id?: string; linked_kind?: string; media_asset_ids?: string[] | null; mutual_aid?: components["schemas"]["MutualAidInput"]; tags?: string[] | null; title: string; zone: "square" | "mutual_aid"; };
@@ -3859,6 +3960,7 @@ export interface components {
         Problem: { code: string; detail: string; status: number; title: string; type: string; };
         Profile: { avatar_asset_id?: string; avatar_review_state: "" | "pending" | "rejected"; avatar_url: string; bio: string; closure_effective_at: string | null; display_name: string; display_name_review_state: "" | "pending" | "rejected"; group_card_consent: components["schemas"]["GroupCardConsent"]; pending_avatar_asset_id?: string; pending_display_name?: string; preferred_locale: string; preferred_school: string; privacy_settings: components["schemas"]["Privacy"]; profile_revision: number; username: string; username_changed_at: string | null; };
         ProfileInputBody: { avatar_asset_id?: string; avatar_url?: string; bio?: string; clear_avatar?: boolean; display_name?: string; expected_revision: number; group_card_consent?: components["schemas"]["GroupCardConsentPatch"]; preferred_locale?: "zh-CN" | "en-US" | "fr-FR" | "ru-RU" | "ja-JP" | "ko-KR" | "es-ES" | "ar-EG"; preferred_school?: string; privacy_settings?: components["schemas"]["PrivacyPatch"]; };
+        ProfileRedirect: { username: string; };
         ProfileScreeningSettings: { avatar_enabled: boolean; avatar_rule: "pass" | "reject" | "refer"; nickname_enabled: boolean; nickname_rule: "pass" | "reject" | "refer"; revision: number; updated_at: string; };
         ProtectionInputBody: { expected_page_revision: number; protection: "open" | "trusted" | "reviewers"; reason?: string; };
         PublicAuthor: { avatar_url: string; display_name: string; username: string; };
@@ -3974,7 +4076,18 @@ export interface components {
             sort_order?: number;
             status: "active" | "inactive";
         };
-        Taxonomy: { created_at: string; id: string; name: string; revision: number; sort_order: number; status: string; updated_at: string; };
+        Taxonomy: {
+            created_at: string;
+            filter_category_id?: string;
+            filter_hidden?: boolean;
+            id: string;
+            localized_names?: { [key: string]: string; };
+            name: string;
+            revision: number;
+            sort_order: number;
+            status: string;
+            updated_at: string;
+        };
         TaxonomyItem: {
             course_id?: string;
             fields_schema?: components["schemas"]["AttributeField"][] | null;
@@ -5837,6 +5950,46 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["Campus"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    getDirectoryPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DirectoryState"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    publishDirectory: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["DirectoryAction"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["DirectoryState"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -10412,6 +10565,25 @@ export interface operations {
             };
         };
     };
+    resolveCatalogAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; kind: "course" | "teacher" | "resource"; namespace: "address" | "reference"; address: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["AddressTarget"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     communityMeta: {
         parameters: {
             query?: never;
@@ -10639,6 +10811,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["GroupReceipt"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    resolveProfileAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; address: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ProfileRedirect"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

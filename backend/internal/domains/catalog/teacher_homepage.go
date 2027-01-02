@@ -1028,7 +1028,7 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			MatchedCount:   siteStats.MatchedCount,
 			UnmatchedCount: siteStats.UnmatchedCount,
 		}
-		return nil
+		return requestDirectory(ctx, a, tx, in.SchoolID)
 	})
 	return stats, err
 }

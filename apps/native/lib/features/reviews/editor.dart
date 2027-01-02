@@ -709,6 +709,11 @@ class _ReviewEditorState extends State<_ReviewEditor> {
                 }
               }),
               title: Text(t.name),
+              subtitle:
+                  composer!.enrolledTermId == term &&
+                      composer!.enrolledTeacherIds.contains(t.id)
+                  ? Text(c.tr('academic.enrollment.badge.verified'))
+                  : null,
             ),
         if (enrollmentLocked)
           Text(

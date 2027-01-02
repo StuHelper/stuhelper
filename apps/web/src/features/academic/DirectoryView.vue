@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, useRoute } from 'vue-router'
 import { useFormat, errorCode } from '@stuhelper/vue-core'
 import { hue } from '../../shared/hue'
-import { usePageFilters } from '../../shared/pageFilters'
+import { useCleanPageFilters } from '../../shared/directoryFilters'
 import SchoolPicker from './SchoolPicker.vue'
 import { useDirectory, useActiveSchool, useDetail, type CourseFilter, type Schema } from './api'
 import AppSelect from '../../shared/ui/AppSelect.vue'
@@ -28,14 +28,11 @@ import RowMore from '../../shared/ui/RowMore.vue'
 const route = useRoute()
 const kind = route.meta.kind === 'course' ? 'course' : 'teacher'
 const { has } = useCapabilities()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const format = useFormat()
 const { school, schools, profile } = useActiveSchool()
 const slug = computed(() => school.value?.slug)
-const page = usePageFilters(
-  ['q', 'campus', 'category', 'nature', 'department', 'teacher', 'sort', 'view'] as const,
-  { defaults: { sort: 'name' } },
-)
+const page = useCleanPageFilters(kind, slug)
 const applied = page.values
 const filters = computed<CourseFilter>(() => {
   const { q, campus, department, category, nature, teacher, sort } = applied.value
@@ -91,35 +88,9 @@ const text = ref(applied.value.q)
 // The row already knows the name, so the quick view shows its heading before anything loads.
 const quick = ref<{ id: string; name: string; note: string }>()
 
-// URL ?view= is authoritative (explicit ?view=list overrides saved browser preference);
-// saved preference is used only when ?view= is absent from the URL.
-const groupedKey = 'stuhelper.directory.grouped'
-const savedGrouped = ref(
-  (() => {
-    try {
-      return localStorage.getItem(groupedKey) === '1'
-    } catch {
-      return false
-    }
-  })(),
-)
 const grouped = computed({
-  get: () => {
-    if (kind !== 'course') return false
-    const rawView = typeof route.query.view === 'string' ? route.query.view : ''
-    if (rawView === 'dept') return true
-    if (rawView === 'list') return false
-    return savedGrouped.value
-  },
-  set: (value: boolean) => {
-    savedGrouped.value = value
-    try {
-      localStorage.setItem(groupedKey, value ? '1' : '0')
-    } catch {
-      /* private windows keep the default */
-    }
-    page.replace({ view: value ? 'dept' : undefined })
-  },
+  get: () => kind === 'course' && applied.value.view === 'dept',
+  set: (value: boolean) => page.replace({ view: value ? 'dept' : 'list' }),
 })
 
 // Each branch has a different child tree. Never patch a department grid into the flat card.
@@ -197,10 +168,12 @@ const activeFilters = computed(() => [
     ? [
         {
           key: 'category',
-          label:
-            facets.value.categories.find((f) => f.id === applied.value.category)?.name ??
-            info.value?.categories.find((c) => c.id === applied.value.category)?.name ??
-            t('browse.category'),
+          label: (() => {
+            const cat =
+              facets.value.categories.find((f) => f.id === applied.value.category) ??
+              info.value?.categories.find((c) => c.id === applied.value.category)
+            return cat?.localized_names?.[locale.value] || cat?.name || t('browse.category')
+          })(),
           clear: () => set({ category: undefined }),
         },
       ]
@@ -257,7 +230,7 @@ watch(slug, () => {
 function open(row: Schema['CourseItem'] | Schema['TeacherItem']) {
   quick.value = {
     id: row.short_code,
-    name: row.name,
+    name: ('localized_names' in row && row.localized_names?.[locale.value]) || row.name,
     note: ['course_code' in row ? row.course_code : row.title, departmentName(row.department_id ?? '')]
       .filter(Boolean)
       .join(' · '),
@@ -338,7 +311,7 @@ const columns = computed(() => {
           @click="set({ category: tab.id })"
         >
           <span class="d-chip-dot" :style="{ '--hue': hue(tab.id) }" aria-hidden="true" />
-          {{ tab.name }}
+          {{ tab.localized_names?.[locale] || tab.name }}
           <span class="num">{{ format.number(tab.count) }}</span>
         </button>
       </ChipScroller>

@@ -6,7 +6,13 @@ part 'facet.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Facet {
-  const Facet({required this.count, required this.id, required this.name, this.slug});
+  const Facet({
+    required this.count,
+    required this.id,
+    this.localizedNames,
+    required this.name,
+    this.slug,
+  });
 
   factory Facet.fromJson(Map<String, Object?> json) => _$FacetFromJson(json);
 
@@ -20,6 +26,9 @@ class Facet {
 
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "localized_names", disallowNullValue: true, includeIfNull: false)
+  final Map<String, String>? localizedNames;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

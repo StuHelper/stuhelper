@@ -1,4 +1,5 @@
 {
+  "error.directory_cursor_stale": "目录已更新，正在重新加载。",
   "error.conflict": "当前状态已变化或不支持此操作，请先核对最新内容。",
   "error.consent_required": "请先同意当前版本的《服务条款》",
   "error.csrf": "页面验证失败，请刷新后重试。",

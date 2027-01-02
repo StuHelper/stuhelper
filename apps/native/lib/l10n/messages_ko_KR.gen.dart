@@ -547,6 +547,7 @@ const messageskoKR = <String, String>{
   "error.conflict": "최신 상태를 확인하세요. 현재 이 작업을 할 수 없을 수 있습니다.",
   "error.consent_required": "현재 이용약관에 동의해 주세요",
   "error.csrf": "페이지 인증에 실패했습니다. 새로고침 후 다시 시도하세요.",
+  "error.directory_cursor_stale": "목록이 변경되어 다시 불러오는 중입니다.",
   "error.eligibility_required": "이용 조건을 충족하지 않습니다. 계정 상태를 확인하세요.",
   "error.encryption_unavailable": "암호화 서비스를 사용할 수 없습니다. 나중에 다시 시도하거나 관리자에게 문의하세요.",
   "error.entitlement_required": "이 콘텐츠를 보려면 권한이 필요합니다.",

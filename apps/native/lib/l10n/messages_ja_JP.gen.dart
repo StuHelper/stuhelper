@@ -547,6 +547,7 @@ const messagesjaJP = <String, String>{
   "error.conflict": "最新の状態を確認してください。この操作は現在利用できない可能性があります。",
   "error.consent_required": "現在の利用規約に同意してください",
   "error.csrf": "ページの検証に失敗しました。再読み込みしてお試しください。",
+  "error.directory_cursor_stale": "一覧が更新されました。再読み込みしています。",
   "error.eligibility_required": "利用条件を満たしていません。アカウントの状態を確認してください。",
   "error.encryption_unavailable": "暗号化サービスが利用できません。後ほど再試行するか、管理者にご連絡ください。",
   "error.entitlement_required": "閲覧には権限が必要です。",

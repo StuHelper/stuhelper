@@ -1,4 +1,5 @@
 {
+  "error.directory_cursor_stale": "El directorio ha cambiado. Volviendo a cargar…",
   "error.conflict": "Revisa los datos actuales. Puede que la acción ya no esté disponible.",
   "error.consent_required": "Acepta las condiciones de uso vigentes para continuar",
   "error.csrf": "Error al verificar la página. Actualiza e inténtalo de nuevo.",

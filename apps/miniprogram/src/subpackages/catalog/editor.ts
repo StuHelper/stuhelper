@@ -78,7 +78,11 @@ Page(
     let composer: Schema['Composer'] | undefined
     function teachersFor(term: string) {
       const ids = new Set(composer?.term_teacher_ids[term])
-      return composer?.teachers.filter((item) => ids.has(item.id)) ?? []
+      return composer?.teachers.filter((item) => ids.has(item.id)).map((item) =>
+        composer?.enrolled_term_id === term && composer.enrolled_teacher_ids.includes(item.id)
+          ? { ...item, name: item.name + ' · ' + t('academic.enrollment.badge.verified') }
+          : item,
+      ) ?? []
     }
     let target_id = v.query.id
     let target_kind: 'course' | 'teacher' = v.query.kind === 'teacher' ? 'teacher' : 'course'

@@ -34,6 +34,9 @@ type Department struct {
 }
 
 type Taxonomy struct {
+	LocalizedNames   map[string]string `json:"localized_names,omitempty"`
+	FilterHidden     bool              `json:"filter_hidden,omitempty"`
+	FilterCategoryID string            `json:"filter_category_id,omitempty"`
 	Record
 	Revision  int64 `json:"revision"`
 	SortOrder int32 `json:"sort_order"`
@@ -63,6 +66,8 @@ type Entry struct {
 }
 
 type Course struct {
+	LocalizedNames map[string]string `json:"localized_names,omitempty"`
+	CourseKind     string            `json:"course_kind,omitempty"`
 	Entry
 	CategoryID  *string  `json:"category_id" format:"uuid" nullable:"true"`
 	NatureID    *string  `json:"nature_id" format:"uuid" nullable:"true"`
@@ -76,8 +81,11 @@ type Course struct {
 }
 
 type NamedRef struct {
-	ID   string `json:"id" format:"uuid"`
-	Name string `json:"name"`
+	LocalizedNames   map[string]string `json:"localized_names,omitempty"`
+	FilterHidden     bool              `json:"filter_hidden,omitempty"`
+	FilterCategoryID string            `json:"filter_category_id,omitempty"`
+	ID               string            `json:"id" format:"uuid"`
+	Name             string            `json:"name"`
 }
 
 type CampusRef struct {
@@ -140,10 +148,11 @@ type TeacherDetail struct {
 }
 
 type Facet struct {
-	ID    string `json:"id" format:"uuid"`
-	Slug  string `json:"slug,omitempty"`
-	Name  string `json:"name"`
-	Count int64  `json:"count"`
+	LocalizedNames map[string]string `json:"localized_names,omitempty"`
+	ID             string            `json:"id" format:"uuid"`
+	Slug           string            `json:"slug,omitempty"`
+	Name           string            `json:"name"`
+	Count          int64             `json:"count"`
 }
 
 type TeacherFacets struct {

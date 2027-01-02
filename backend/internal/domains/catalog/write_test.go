@@ -107,6 +107,14 @@ func TestMergePairAscendingLockOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	directoryMigration, err := db.Migrations.ReadFile("migrations/00016_directory.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(directoryMigration), "-- +goose Down")
+	if _, err = conn.Exec(ctx, up); err != nil {
+		t.Fatal(err)
+	}
 	var srcCourse, dstCourse CourseItem
 	var srcTeacher, dstTeacher Teacher
 	allowAll := func(string) error { return nil }

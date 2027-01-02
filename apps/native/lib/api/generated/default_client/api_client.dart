@@ -32,6 +32,7 @@ import 'package:retrofit/retrofit.dart'
 import 'models/accept_input_body.dart' show AcceptInputBody;
 import 'models/acknowledge_notice_body.dart' show AcknowledgeNoticeBody;
 import 'models/action_result.dart' show ActionResult;
+import 'models/address_target.dart' as models show AddressTarget;
 import 'models/admin_app_quota_body.dart' show AdminAppQuotaBody;
 import 'models/admin_app_scopes_body.dart' show AdminAppScopesBody;
 import 'models/admin_app_state_body.dart' show AdminAppStateBody;
@@ -127,6 +128,8 @@ import 'models/deletion_notice.dart' show DeletionNotice;
 import 'models/deletion_notice_page.dart' as models show DeletionNoticePage;
 import 'models/department.dart' show Department;
 import 'models/device_session.dart' as models show DeviceSession;
+import 'models/directory_action.dart' show DirectoryAction;
+import 'models/directory_state.dart' show DirectoryState;
 import 'models/download_ticket_result.dart' show DownloadTicketResult;
 import 'models/edit.dart' show Edit;
 import 'models/edit_draft_input_body.dart' show EditDraftInputBody;
@@ -279,6 +282,7 @@ import 'models/preview_o_auth_authorize_response_type.dart'
 import 'models/principal.dart' show Principal;
 import 'models/profile.dart' show Profile;
 import 'models/profile_input_body.dart' show ProfileInputBody;
+import 'models/profile_redirect.dart' show ProfileRedirect;
 import 'models/profile_screening_settings.dart' show ProfileScreeningSettings;
 import 'models/protection_input_body.dart' show ProtectionInputBody;
 import 'models/public_legal_document.dart' show PublicLegalDocument;
@@ -305,6 +309,10 @@ import 'models/reply_admin_feedback_ticket_request.dart' show ReplyAdminFeedback
 import 'models/report_group_body.dart' show ReportGroupBody;
 import 'models/report_input_body.dart' show ReportInputBody;
 import 'models/request_body.dart' show RequestBody;
+import 'models/resolve_catalog_address_kind.dart' as models show ResolveCatalogAddressKind;
+import 'models/resolve_catalog_address_namespace.dart'
+    as models
+    show ResolveCatalogAddressNamespace;
 import 'models/resource.dart' show Resource;
 import 'models/resource_course.dart' as models show ResourceCourse;
 import 'models/resource_moderation.dart' show ResourceModeration;
@@ -3198,6 +3206,72 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Path('campus') required String campus,
     @Body() required PatchCampusInputBody body,
+  });
+  Future<DirectoryState> _getDirectoryPolicyWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/catalog/directory",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return DirectoryState.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/catalog/directory')
+  Future<DirectoryState> getDirectoryPolicy({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
+  Future<DirectoryState> _publishDirectoryWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required DirectoryAction body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/catalog/directory",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return DirectoryState.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @POST('/api/v1/admin/schools/{school}/catalog/directory')
+  @Headers({'Content-Type': 'application/json'})
+  Future<DirectoryState> publishDirectory({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required DirectoryAction body,
   });
   Future<CourseClass> _updateAdminCourseClassWithOptions({
     Map<String, Object?> extra = const {},
@@ -11081,6 +11155,49 @@ abstract class ApiClient {
     Options? options,
     @Path('school') required String school,
   });
+  Future<models.AddressTarget> resolveCatalogAddress({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required models.ResolveCatalogAddressKind kind,
+    required models.ResolveCatalogAddressNamespace namespace,
+    required String address,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(school))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent((kind.toJson()).toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent((namespace.toJson()).toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(address))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" +
+          Uri.encodeComponent(school) +
+          "/catalog/addresses/" +
+          Uri.encodeComponent((kind.toJson()).toString()) +
+          "/" +
+          Uri.encodeComponent((namespace.toJson()).toString()) +
+          "/" +
+          Uri.encodeComponent(address),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.AddressTarget.fromJson(response.data as Map<String, Object?>);
+  }
+
   Future<CommunityMeta> _communityMetaWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -11510,6 +11627,35 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required CreateGroupBody body,
+  });
+  Future<ProfileRedirect> _resolveProfileAddressWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String address,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/profiles/" + address.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return ProfileRedirect.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/profiles/{address}')
+  Future<ProfileRedirect> resolveProfileAddress({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+    @Path('address') required String address,
   });
   Future<ResourcesPage> browseResources({
     Map<String, Object?> extra = const {},
@@ -14584,6 +14730,56 @@ class _ApiClientWithOptions extends _ApiClient {
             options: options,
             school: school,
             campus: campus,
+            body: body,
+          );
+  }
+
+  @override
+  Future<DirectoryState> getDirectoryPolicy({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.getDirectoryPolicy(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getDirectoryPolicyWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          );
+  }
+
+  @override
+  Future<DirectoryState> publishDirectory({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String idempotencyKey,
+    required DirectoryAction body,
+  }) {
+    return options == null
+        ? super.publishDirectory(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _publishDirectoryWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            idempotencyKey: idempotencyKey,
             body: body,
           );
   }
@@ -19417,6 +19613,31 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<ProfileRedirect> resolveProfileAddress({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+    required String address,
+  }) {
+    return options == null
+        ? super.resolveProfileAddress(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            address: address,
+          )
+        : _resolveProfileAddressWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+            address: address,
           );
   }
 

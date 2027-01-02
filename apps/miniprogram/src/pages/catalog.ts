@@ -1,3 +1,4 @@
+import { HttpError } from '@stuhelper/client-core'
 import { resourceSummary, avatarTone, reviewSummary } from '../runtime/shared-display'
 import { screen } from '../runtime/page'
 import { api } from '../runtime/http'
@@ -35,7 +36,7 @@ function directory(page: Schema['CoursesPage'] | Schema['TeachersPage']) {
     return {
       id: item.id,
       short_code: item.short_code,
-      name: item.name,
+      name: 'course_code' in item ? item.localized_names?.[ui.loadedLocale] || item.name : item.name,
       ...('course_code' in item ? { course_code: item.course_code } : { title: item.title }),
       initial: Array.from(item.name)[0],
       avatar: avatarTone(item.id || item.short_code),
@@ -123,7 +124,7 @@ Page(
         group('department_id', 'academic.directory.department', info.departments),
         ...(kind === 'course'
           ? [
-              group('category_id', 'academic.directory.category', info.categories),
+              group('category_id', 'academic.directory.category', info.categories.filter((x) => !x.filter_hidden && (!x.filter_category_id || x.filter_category_id === x.id)).map((x) => ({ id: x.id, name: x.localized_names?.[ui.loadedLocale] || x.name }))),
               group('nature_id', 'academic.directory.nature', info.natures),
             ]
           : []),
@@ -252,7 +253,15 @@ Page(
           return openTarget(match.kind, match.short_code!, match.school)
         }
       }
-      const page = await fetchRows(more ? state.cursor : undefined)
+      const page = await fetchRows(more ? state.cursor : undefined).catch((error) => {
+        if (!more || !(error instanceof HttpError) || error.code !== 'directory_cursor_stale') throw error
+        signal.throwIfAborted()
+        state.items = []
+        state.cursor = undefined
+        more = false
+        show()
+        return fetchRows()
+      })
       signal.throwIfAborted()
       state.items = more ? [...state.items, ...page.items] : page.items
       state.submitted = state.q

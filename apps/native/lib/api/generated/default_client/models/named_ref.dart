@@ -6,12 +6,27 @@ part 'named_ref.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class NamedRef {
-  const NamedRef({required this.id, required this.name});
+  const NamedRef({
+    this.filterCategoryId,
+    this.filterHidden,
+    required this.id,
+    this.localizedNames,
+    required this.name,
+  });
 
   factory NamedRef.fromJson(Map<String, Object?> json) => _$NamedRefFromJson(json);
 
+  @JsonKey(name: "filter_category_id", disallowNullValue: true, includeIfNull: false)
+  final String? filterCategoryId;
+
+  @JsonKey(name: "filter_hidden", disallowNullValue: true, includeIfNull: false)
+  final bool? filterHidden;
+
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
+
+  @JsonKey(name: "localized_names", disallowNullValue: true, includeIfNull: false)
+  final Map<String, String>? localizedNames;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String name;

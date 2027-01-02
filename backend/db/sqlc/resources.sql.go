@@ -1006,7 +1006,7 @@ func (q *Queries) ListResourceCategories(ctx context.Context, arg ListResourceCa
 }
 
 const listResourceCourses = `-- name: ListResourceCourses :many
-SELECT c.id::text AS id,c.short_code,c.course_code,c.name FROM core.courses c
+SELECT c.id::text AS id,c.short_code,c.course_code,c.name FROM core.visible_courses c
  JOIN core.schools s ON s.id=c.school_id
  CROSS JOIN LATERAL (SELECT ARRAY[c.short_code,c.course_code,c.name,
     c.english_name] || c.aliases || c.former_codes || c.former_names AS terms) search
@@ -1067,7 +1067,7 @@ func (q *Queries) ListResourceCourses(ctx context.Context, arg ListResourceCours
 const listResourceDirectories = `-- name: ListResourceDirectories :many
 SELECT to_jsonb(t)::jsonb FROM core.resource_directories t JOIN core.schools s ON s.id=t.school_id
     WHERE s.slug=$1::text AND ($2::boolean OR (s.status='active' AND t.status='active'))
-    AND t.course_id=$3::text::uuid AND ($2::boolean OR EXISTS (SELECT FROM core.courses c
+    AND t.course_id=$3::text::uuid AND ($2::boolean OR EXISTS (SELECT FROM core.visible_courses c
     WHERE c.id=t.course_id AND c.status='active')) ORDER BY t.sort_order,t.id LIMIT 500
 `
 
@@ -1236,11 +1236,11 @@ func (q *Queries) LockResourceCategory(ctx context.Context, arg LockResourceCate
 }
 
 const lockResourceCourse = `-- name: LockResourceCourse :one
-SELECT coalesce(c.campus_id::text,'')::text FROM core.courses c WHERE c.school_id=$1::text::uuid
+SELECT coalesce(c.campus_id::text,'')::text FROM core.courses c WHERE EXISTS(SELECT FROM core.visible_courses vc WHERE vc.id=c.id) AND c.school_id=$1::text::uuid
     AND c.id=$2::text::uuid AND c.status='active'
  AND ($3::text='' OR EXISTS(SELECT FROM core.resource_directories WHERE course_id=c.id
     AND id=nullif($3::text,'')::uuid AND status='active'))
- AND ($4::text='' OR EXISTS(SELECT FROM core.teachers WHERE school_id=c.school_id
+ AND ($4::text='' OR EXISTS(SELECT FROM core.visible_teachers WHERE school_id=c.school_id
     AND id=nullif($4::text,'')::uuid AND status='active'))
  AND ($5::text='' OR EXISTS(SELECT FROM core.terms WHERE school_id=c.school_id
     AND id=nullif($5::text,'')::uuid AND status='active')) FOR SHARE

@@ -1206,6 +1206,12 @@ func TestConcurrentReviewStatsBatches(t *testing.T) {
 		if v.kind == "teacher" {
 			points = 0
 		}
+		// The course review without an explicit teacher is attributed to every
+		// instructor of this term, in addition to the two mentor reviews.
+		if v.kind == "teacher" && v.id == f.course.TeacherIDs[0] {
+			f.stats(v.kind, v.id, 4, 10)
+			continue
+		}
 		f.stats(v.kind, v.id, 2, points)
 	}
 }

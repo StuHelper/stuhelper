@@ -33,7 +33,17 @@ func applyCourseSync(ctx context.Context, tx pgx.Tx, uid string, target sqlc.Rev
 	}
 	evidence := courseEvidence{byTerm: make(map[string][]appcore.SyncedEnrollmentItem), complete: res.Complete}
 	for _, item := range res.Items {
-		if strings.EqualFold(item.CourseID, target.ID) {
+		match := strings.EqualFold(item.CourseID, target.ID)
+		if target.CourseKind == "sports_project" {
+			match = false
+			if item.ClassID != "" {
+				match, err = sqlc.New(tx).MatchesSportsEnrollment(ctx, sqlc.MatchesSportsEnrollmentParams{Sid: target.SchoolID, Source: item.CourseID, Term: item.TermID, ClassID: item.ClassID, Project: target.ID})
+				if err != nil {
+					return courseEvidence{}, err
+				}
+			}
+		}
+		if match {
 			term := strings.ToLower(item.TermID)
 			evidence.byTerm[term] = append(evidence.byTerm[term], item)
 		}
@@ -106,8 +116,8 @@ func (s Service) composerEnrollment(ctx context.Context, api *appcore.API, schoo
 	return nil
 }
 
-// A sync may identify the class without listing its teachers. Resolve the
-// current assignment and filter both sets of IDs to active teachers at this school.
+// An exact class takes precedence over provider hints. The composer then
+// intersects the instructors with the public options for the enrolled term.
 func enrolledTeachers(ctx context.Context, q *sqlc.Queries, schoolID string, item appcore.SyncedEnrollmentItem) ([]string, error) {
 	var ids []string
 	for _, id := range item.TeacherIDs {
@@ -116,15 +126,7 @@ func enrolledTeachers(ctx context.Context, q *sqlc.Queries, schoolID string, ite
 		}
 	}
 	if classID := strings.TrimSpace(item.ClassID); classID != "" {
-		class, err := decode[struct {
-			Teachers []struct{ ID string } `json:"teachers"`
-		}](q.GetCourseClassDetail(ctx, sqlc.GetCourseClassDetailParams{SchoolID: schoolID, ID: classID}))
-		if err != nil {
-			return nil, err
-		}
-		for _, teacher := range class.Teachers {
-			ids = append(ids, teacher.ID)
-		}
+		return q.EnrolledInstructors(ctx, sqlc.EnrolledInstructorsParams{Sid: schoolID, ClassID: classID})
 	}
 	if len(ids) == 0 {
 		return nil, nil

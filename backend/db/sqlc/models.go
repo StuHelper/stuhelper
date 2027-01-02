@@ -20,12 +20,46 @@ type CoreCampuse struct {
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreCatalogDirectoryPolicy struct {
+	SchoolID              pgtype.UUID        `json:"school_id"`
+	Mode                  string             `json:"mode"`
+	CutoffYear            int32              `json:"cutoff_year"`
+	CutoffSeason          string             `json:"cutoff_season"`
+	CutoffOrderKey        int32              `json:"cutoff_order_key"`
+	ExcludedCourseNames   []string           `json:"excluded_course_names"`
+	ExcludedCategoryNames []string           `json:"excluded_category_names"`
+	HiddenCategoryNames   []string           `json:"hidden_category_names"`
+	CategoryAliases       []byte             `json:"category_aliases"`
+	SportsCategoryName    string             `json:"sports_category_name"`
+	SportsCourseNames     []string           `json:"sports_course_names"`
+	ActiveEditionID       pgtype.Int8        `json:"active_edition_id"`
+	PreviousEditionID     pgtype.Int8        `json:"previous_edition_id"`
+	PolicyRevision        int64              `json:"policy_revision"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreCatalogSportsCode struct {
+	SchoolID   pgtype.UUID `json:"school_id"`
+	SourceCode string      `json:"source_code"`
+	ProjectID  pgtype.UUID `json:"project_id"`
+}
+
+type CoreCatalogSportsProject struct {
+	SchoolID       pgtype.UUID `json:"school_id"`
+	ProjectID      pgtype.UUID `json:"project_id"`
+	ProjectKey     string      `json:"project_key"`
+	Name           string      `json:"name"`
+	LocalizedNames []byte      `json:"localized_names"`
+}
+
 type CoreClassAssignment struct {
-	SchoolID  pgtype.UUID        `json:"school_id"`
-	ClassID   pgtype.UUID        `json:"class_id"`
-	TeacherID pgtype.UUID        `json:"teacher_id"`
-	Role      string             `json:"role"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	SchoolID   pgtype.UUID        `json:"school_id"`
+	ClassID    pgtype.UUID        `json:"class_id"`
+	TeacherID  pgtype.UUID        `json:"teacher_id"`
+	SyncRole   pgtype.Text        `json:"sync_role"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ManualRole pgtype.Text        `json:"manual_role"`
 }
 
 type CoreClassSchedule struct {
@@ -101,81 +135,167 @@ type CoreCommunityPostLike struct {
 }
 
 type CoreCourse struct {
-	ID           pgtype.UUID        `json:"id"`
-	ShortCode    string             `json:"short_code"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	CampusID     pgtype.UUID        `json:"campus_id"`
-	DepartmentID pgtype.UUID        `json:"department_id"`
-	CategoryID   pgtype.UUID        `json:"category_id"`
-	NatureID     pgtype.UUID        `json:"nature_id"`
-	CourseCode   string             `json:"course_code"`
-	Name         string             `json:"name"`
-	EnglishName  string             `json:"english_name"`
-	Credits      pgtype.Numeric     `json:"credits"`
-	Hours        pgtype.Numeric     `json:"hours"`
-	Description  string             `json:"description"`
-	Aliases      []string           `json:"aliases"`
-	FormerCodes  []string           `json:"former_codes"`
-	FormerNames  []string           `json:"former_names"`
-	Status       string             `json:"status"`
-	CanonicalID  pgtype.UUID        `json:"canonical_id"`
-	Revision     int64              `json:"revision"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID               pgtype.UUID        `json:"id"`
+	ShortCode        string             `json:"short_code"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	CampusID         pgtype.UUID        `json:"campus_id"`
+	DepartmentID     pgtype.UUID        `json:"department_id"`
+	CategoryID       pgtype.UUID        `json:"category_id"`
+	NatureID         pgtype.UUID        `json:"nature_id"`
+	CourseCode       string             `json:"course_code"`
+	Name             string             `json:"name"`
+	EnglishName      string             `json:"english_name"`
+	Credits          pgtype.Numeric     `json:"credits"`
+	Hours            pgtype.Numeric     `json:"hours"`
+	Description      string             `json:"description"`
+	Aliases          []string           `json:"aliases"`
+	FormerCodes      []string           `json:"former_codes"`
+	FormerNames      []string           `json:"former_names"`
+	Status           string             `json:"status"`
+	CanonicalID      pgtype.UUID        `json:"canonical_id"`
+	Revision         int64              `json:"revision"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	CourseKind       string             `json:"course_kind"`
+	SportsProjectKey pgtype.Text        `json:"sports_project_key"`
+	LocalizedNames   []byte             `json:"localized_names"`
 }
 
 type CoreCourseCategory struct {
-	ID        pgtype.UUID        `json:"id"`
-	SchoolID  pgtype.UUID        `json:"school_id"`
-	Name      string             `json:"name"`
-	SortOrder int32              `json:"sort_order"`
-	Revision  int64              `json:"revision"`
-	Status    string             `json:"status"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	SchoolID            pgtype.UUID        `json:"school_id"`
+	Name                string             `json:"name"`
+	SortOrder           int32              `json:"sort_order"`
+	Revision            int64              `json:"revision"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	SourceDiscriminator string             `json:"source_discriminator"`
+	LocalizedNames      []byte             `json:"localized_names"`
 }
 
 type CoreCourseClass struct {
-	ID           pgtype.UUID        `json:"id"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	TermCourseID pgtype.UUID        `json:"term_course_id"`
-	CampusID     pgtype.UUID        `json:"campus_id"`
-	ClassCode    string             `json:"class_code"`
-	Name         string             `json:"name"`
-	Capacity     pgtype.Int4        `json:"capacity"`
-	ExternalRef  string             `json:"external_ref"`
-	Status       string             `json:"status"`
-	Revision     int32              `json:"revision"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID                pgtype.UUID        `json:"id"`
+	SchoolID          pgtype.UUID        `json:"school_id"`
+	TermCourseID      pgtype.UUID        `json:"term_course_id"`
+	CampusID          pgtype.UUID        `json:"campus_id"`
+	ClassCode         string             `json:"class_code"`
+	Name              string             `json:"name"`
+	Capacity          pgtype.Int4        `json:"capacity"`
+	ExternalRef       string             `json:"external_ref"`
+	Status            string             `json:"status"`
+	Revision          int32              `json:"revision"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	DepartmentID      pgtype.UUID        `json:"department_id"`
+	CategoryID        pgtype.UUID        `json:"category_id"`
+	NatureID          pgtype.UUID        `json:"nature_id"`
+	SportsProjectCode string             `json:"sports_project_code"`
 }
 
 type CoreCourseNature struct {
-	ID        pgtype.UUID        `json:"id"`
-	SchoolID  pgtype.UUID        `json:"school_id"`
-	Name      string             `json:"name"`
-	SortOrder int32              `json:"sort_order"`
-	Revision  int64              `json:"revision"`
-	Status    string             `json:"status"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	SchoolID            pgtype.UUID        `json:"school_id"`
+	Name                string             `json:"name"`
+	SortOrder           int32              `json:"sort_order"`
+	Revision            int64              `json:"revision"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	SourceDiscriminator string             `json:"source_discriminator"`
 }
 
 type CoreCourseTeacher struct {
 	CourseID  pgtype.UUID        `json:"course_id"`
 	TeacherID pgtype.UUID        `json:"teacher_id"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	Manual    bool               `json:"manual"`
+	Projected bool               `json:"projected"`
 }
 
 type CoreDepartment struct {
-	ID        pgtype.UUID        `json:"id"`
+	ID                  pgtype.UUID        `json:"id"`
+	SchoolID            pgtype.UUID        `json:"school_id"`
+	Code                string             `json:"code"`
+	Name                string             `json:"name"`
+	Status              string             `json:"status"`
+	Revision            int64              `json:"revision"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	SourceDiscriminator string             `json:"source_discriminator"`
+}
+
+type CoreDirectoryCategory struct {
+	SchoolID       pgtype.UUID `json:"school_id"`
+	ID             pgtype.UUID `json:"id"`
+	Name           string      `json:"name"`
+	LocalizedNames []byte      `json:"localized_names"`
+	FilterID       interface{} `json:"filter_id"`
+	Retired        interface{} `json:"retired"`
+}
+
+type CoreDirectoryCourse struct {
+	EditionID      int64       `json:"edition_id"`
+	SchoolID       pgtype.UUID `json:"school_id"`
+	CourseID       pgtype.UUID `json:"course_id"`
+	DepartmentID   pgtype.UUID `json:"department_id"`
+	CategoryID     pgtype.UUID `json:"category_id"`
+	NatureID       pgtype.UUID `json:"nature_id"`
+	LatestOrderKey int32       `json:"latest_order_key"`
+}
+
+type CoreDirectoryEdition struct {
+	EditionID      int64              `json:"edition_id"`
+	SchoolID       pgtype.UUID        `json:"school_id"`
+	Status         string             `json:"status"`
+	PolicyRevision int64              `json:"policy_revision"`
+	Policy         []byte             `json:"policy"`
+	Summary        []byte             `json:"summary"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	PublishedAt    pgtype.Timestamptz `json:"published_at"`
+}
+
+type CoreDirectoryHomepage struct {
+	SchoolID            pgtype.UUID `json:"school_id"`
+	TeacherID           pgtype.UUID `json:"teacher_id"`
+	Manual              bool        `json:"manual"`
+	MatchedName         string      `json:"matched_name"`
+	MatchedDepartmentID pgtype.UUID `json:"matched_department_id"`
+}
+
+type CoreDirectoryLink struct {
+	CourseID  pgtype.UUID `json:"course_id"`
+	TeacherID pgtype.UUID `json:"teacher_id"`
+}
+
+type CoreDirectoryTeacher struct {
+	EditionID         int64       `json:"edition_id"`
+	SchoolID          pgtype.UUID `json:"school_id"`
+	TeacherID         pgtype.UUID `json:"teacher_id"`
+	VisibleByTeaching bool        `json:"visible_by_teaching"`
+	VisibleByOfficial bool        `json:"visible_by_official"`
+	VisibleByHomepage bool        `json:"visible_by_homepage"`
+}
+
+type CoreDirectoryVariant struct {
+	EditionID        int64         `json:"edition_id"`
+	SchoolID         pgtype.UUID   `json:"school_id"`
+	CourseID         pgtype.UUID   `json:"course_id"`
+	DepartmentID     pgtype.UUID   `json:"department_id"`
+	CategoryID       pgtype.UUID   `json:"category_id"`
+	FilterCategoryID pgtype.UUID   `json:"filter_category_id"`
+	NatureID         pgtype.UUID   `json:"nature_id"`
+	TeacherID        pgtype.UUID   `json:"teacher_id"`
+	TermIds          []pgtype.UUID `json:"term_ids"`
+	ClassIds         []pgtype.UUID `json:"class_ids"`
+}
+
+type CoreEffectiveClassAssignment struct {
 	SchoolID  pgtype.UUID        `json:"school_id"`
-	Code      string             `json:"code"`
-	Name      string             `json:"name"`
-	Status    string             `json:"status"`
-	Revision  int64              `json:"revision"`
+	ClassID   pgtype.UUID        `json:"class_id"`
+	TeacherID pgtype.UUID        `json:"teacher_id"`
+	Role      pgtype.Text        `json:"role"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CoreEnrollmentSnapshot struct {
@@ -375,6 +495,17 @@ type CorePopularRanking struct {
 	Score       float64            `json:"score"`
 	Samples     int64              `json:"samples"`
 	RefreshedAt pgtype.Timestamptz `json:"refreshed_at"`
+}
+
+type CorePublicAddress struct {
+	SchoolID   pgtype.UUID        `json:"school_id"`
+	EntityKind string             `json:"entity_kind"`
+	EntityID   pgtype.UUID        `json:"entity_id"`
+	Namespace  string             `json:"namespace"`
+	Address    string             `json:"address"`
+	IsPrimary  bool               `json:"is_primary"`
+	Retired    bool               `json:"retired"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
 type CoreRecentCourse struct {
@@ -664,22 +795,26 @@ type CoreTargetDailyActivity struct {
 }
 
 type CoreTeacher struct {
-	ID           pgtype.UUID        `json:"id"`
-	ShortCode    string             `json:"short_code"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	CampusID     pgtype.UUID        `json:"campus_id"`
-	DepartmentID pgtype.UUID        `json:"department_id"`
-	Name         string             `json:"name"`
-	Title        string             `json:"title"`
-	Bio          string             `json:"bio"`
-	AvatarUrl    string             `json:"avatar_url"`
-	HomepageUrl  string             `json:"homepage_url"`
-	Aliases      []string           `json:"aliases"`
-	Status       string             `json:"status"`
-	CanonicalID  pgtype.UUID        `json:"canonical_id"`
-	Revision     int64              `json:"revision"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	ID                          pgtype.UUID        `json:"id"`
+	ShortCode                   string             `json:"short_code"`
+	SchoolID                    pgtype.UUID        `json:"school_id"`
+	CampusID                    pgtype.UUID        `json:"campus_id"`
+	DepartmentID                pgtype.UUID        `json:"department_id"`
+	Name                        string             `json:"name"`
+	Title                       string             `json:"title"`
+	Bio                         string             `json:"bio"`
+	AvatarUrl                   string             `json:"avatar_url"`
+	HomepageUrl                 string             `json:"homepage_url"`
+	Aliases                     []string           `json:"aliases"`
+	Status                      string             `json:"status"`
+	CanonicalID                 pgtype.UUID        `json:"canonical_id"`
+	Revision                    int64              `json:"revision"`
+	CreatedAt                   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                   pgtype.Timestamptz `json:"updated_at"`
+	OfficialMatched             bool               `json:"official_matched"`
+	OfficialMatchedName         string             `json:"official_matched_name"`
+	OfficialMatchedDepartmentID pgtype.UUID        `json:"official_matched_department_id"`
+	OfficialMatchSource         string             `json:"official_match_source"`
 }
 
 type CoreTeacherHomepageAllowlist struct {
@@ -770,6 +905,8 @@ type CoreTeacherHomepageProfile struct {
 	Revision            int32              `json:"revision"`
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	MatchedName         string             `json:"matched_name"`
+	MatchedDepartmentID pgtype.UUID        `json:"matched_department_id"`
 }
 
 type CoreTeacherHomepageRefreshRun struct {
@@ -823,6 +960,13 @@ type CoreTeacherHomepageSite struct {
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreTeachingHistory struct {
+	EditionID int64       `json:"edition_id"`
+	SchoolID  pgtype.UUID `json:"school_id"`
+	TeacherID pgtype.UUID `json:"teacher_id"`
+	CourseID  pgtype.UUID `json:"course_id"`
+}
+
 type CoreTerm struct {
 	ID        pgtype.UUID        `json:"id"`
 	SchoolID  pgtype.UUID        `json:"school_id"`
@@ -834,6 +978,7 @@ type CoreTerm struct {
 	Revision  int32              `json:"revision"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	OrderKey  int32              `json:"order_key"`
 }
 
 type CoreTermCourse struct {
@@ -915,9 +1060,9 @@ type CoreVisibleCourse struct {
 	ShortCode    string             `json:"short_code"`
 	SchoolID     pgtype.UUID        `json:"school_id"`
 	CampusID     pgtype.UUID        `json:"campus_id"`
-	DepartmentID pgtype.UUID        `json:"department_id"`
-	CategoryID   pgtype.UUID        `json:"category_id"`
-	NatureID     pgtype.UUID        `json:"nature_id"`
+	DepartmentID interface{}        `json:"department_id"`
+	CategoryID   interface{}        `json:"category_id"`
+	NatureID     interface{}        `json:"nature_id"`
 	CourseCode   string             `json:"course_code"`
 	Name         string             `json:"name"`
 	EnglishName  string             `json:"english_name"`

@@ -19,7 +19,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [row: DirectoryItem] }>()
 const { has } = useCapabilities()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const format = useFormat()
 const department = (row: DirectoryItem) =>
   props.info.departments.find((d) => d.id === row.department_id)?.name
@@ -34,11 +34,15 @@ const sub = (row: DirectoryItem) => {
     .filter(Boolean)
     .join(' · ')
 }
+const categoryName = (row: DirectoryItem) => {
+  const cat = category(row)
+  return cat?.localized_names?.[locale.value] || cat?.name
+}
 const phoneLead = (row: DirectoryItem, compact: boolean) => {
   const second =
     row.credits == null
       ? compact
-        ? category(row)?.name
+        ? categoryName(row)
         : ''
       : t('academic.subject.credits', { credits: format.value.number(row.credits) })
   return [row.course_code, second].filter(Boolean).join(' · ')
@@ -61,7 +65,7 @@ const reviewText = (n: number) =>
   <ul>
     <li v-for="r in rows" :key="r.id" class="line" :class="{ compact, plain: !has('reviews') }">
       <span class="main">
-        <RouterLink class="name truncate" :to="{ path: coursePath(r), query: { school: info.slug } }">{{ r.name }}</RouterLink>
+        <RouterLink class="name truncate" :to="{ path: coursePath(r), query: { school: info.slug } }">{{ r.localized_names?.[locale] || r.name }}</RouterLink>
         <span class="subtle truncate">{{ sub(r) }}</span>
         <span class="subtle phone">
           <span class="phone-lead">{{ phoneLead(r, compact) }}</span>
@@ -76,15 +80,16 @@ const reviewText = (n: number) =>
         <span class="cell small truncate dept">{{ department(r) ?? '' }}</span>
         <span class="cell">
           <RouterLink
-            v-if="category(r)"
+            v-if="category(r) && !category(r)?.filter_hidden"
             :to="{ path: coursePath(r), query: { school: info.slug } }"
             :tabindex="-1"
             class="tag tag-hue"
             :style="{ '--hue': hue(r.category_id ?? '') }"
-            :title="category(r)?.name"
+            :title="categoryName(r)"
           >
-            {{ category(r)?.name }}
+            {{ categoryName(r) }}
           </RouterLink>
+          <span v-else-if="category(r)" class="tag">{{ categoryName(r) }}</span>
         </span>
       </template>
       <template v-if="has('reviews')">
