@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "所属机构",
   "academic.editor.replySignature": "将以 {signature} 的署名公开回复",
   "academic.ratings.summary": "{count} 人 · 均分 {average}",
-  "academic.draft.resume": "继续草稿"
+  "academic.draft.resume": "继续草稿",
+  "academic.author.root": "评价作者",
+  "academic.author.badge": "匿名"
 }

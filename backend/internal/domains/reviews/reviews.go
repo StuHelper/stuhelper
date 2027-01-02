@@ -143,6 +143,27 @@ type ReviewSummaries struct {
 	Items []ReviewSummary `json:"items" nullable:"false"`
 }
 
+// Complete the read transaction before consulting an optional reader provider.
+func (a *routes) markReviews(ctx context.Context, groups ...[]Review) error {
+	marks := map[string]string{}
+	for _, items := range groups {
+		for i := range items {
+			school := items[i].School
+			mark, ok := marks[school]
+			if !ok {
+				var err error
+				mark, err = a.ReviewMark(ctx, school)
+				if err != nil {
+					return err
+				}
+				marks[school] = mark
+			}
+			items[i].ReaderMark = mark
+		}
+	}
+	return nil
+}
+
 func (a *routes) reviewPage(ctx context.Context, p sqlc.BrowseReviewsParams, in ReviewPaging) (*output[ReviewPage], error) {
 	p.PageSize = in.Limit
 	p.Ordering = in.Sort
@@ -174,6 +195,9 @@ func (a *routes) reviewPage(ctx context.Context, p sqlc.BrowseReviewsParams, in 
 	if next != nil {
 		page.NextCursor, err = codec.Encode(*next)
 	}
+	if err == nil && p.Audience != "admin" {
+		err = a.markReviews(ctx, page.Items)
+	}
 	return contentOutput(page, err)
 }
 
@@ -183,6 +207,7 @@ func (a *routes) reviewRoutes() {
 	private := read
 	private.Cache = appcore.CacheNoStore
 	read.EligibilityAction = "read_full"
+	a.presentationRoutes(read)
 	composer := read
 	composer.Cache = appcore.CacheNoStore
 
@@ -226,6 +251,12 @@ func (a *routes) reviewRoutes() {
 			detail, e = a.service(ctx, tx).Detail(ctx, in.Code, a.replyCodec(ctx, in.Code, 20))
 			return e
 		})
+		if err == nil {
+			detail.ReaderMark, err = a.ReviewMark(ctx, detail.School)
+			for i := range detail.Replies {
+				detail.Replies[i].ReaderMark = detail.ReaderMark
+			}
+		}
 		return contentOutput(detail, err)
 	})
 	appcore.Register(a.API, op("GET", reviewPath+"/replies", "listReviewReplies"), read, func(ctx context.Context, in *struct {
@@ -244,6 +275,9 @@ func (a *routes) reviewRoutes() {
 			page, err = s.Replies(ctx, root, a.replyCodec(ctx, in.Code, in.Limit), in.Cursor, in.Focus, in.Limit)
 			return err
 		})
+		if err == nil {
+			err = a.markReviews(ctx, page.Items, page.FocusedChain)
+		}
 		return contentOutput(page, err)
 	})
 	appcore.Register(a.API, op("GET", "/api/v1/me/reviews", "listMyReviews"), private, func(ctx context.Context, in *ReviewPaging) (*output[ReviewPage], error) {
@@ -260,6 +294,9 @@ func (a *routes) reviewRoutes() {
 			if prob := a.CheckGuardScope(ctx, "getMyReview", rev.School); prob != nil {
 				return nil, prob
 			}
+		}
+		if err == nil {
+			rev.ReaderMark, err = a.ReviewMark(ctx, rev.School)
 		}
 		return contentOutput(rev, err)
 	})

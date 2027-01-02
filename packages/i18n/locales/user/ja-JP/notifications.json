@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "オープンプラットフォームアプリが永久に取り消されました",
   "notifications.review.withdraw_approved": "レビューの取り下げ申請が承認されました",
   "notifications.review.withdraw_rejected": "レビューの取り下げ申請は承認されませんでした",
-  "notifications.review.delete_rejected": "レビューの削除申請は承認されませんでした"
+  "notifications.review.delete_rejected": "レビューの削除申請は承認されませんでした",
+  "notifications.content.draft_expiring": "下書きの保存期限が近づいています",
+  "notifications.group_membership.grace_expiring": "グループ参加資格の猶予期間がまもなく終了します",
+  "notifications.report.content_reviewed": "あなたの投稿に対する通報の審査が完了しました",
+  "notifications.resource_removal.approved": "資料の削除申請が承認されました",
+  "notifications.resource_removal.rejected": "資料の削除申請が却下されました",
+  "notifications.system.notice": "システム通知",
+  "notifications.system.security": "セキュリティ警告"
 }

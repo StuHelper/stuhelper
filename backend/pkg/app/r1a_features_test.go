@@ -172,7 +172,7 @@ func TestR1aProfileScreeningAvatarPrivacyAndAdminUsers(t *testing.T) {
 	}
 
 	// M3: Community posts/comments & Group members/join-requests resolve hosted avatar_asset_id to /api/v1/users/{username}/avatar!
-	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"published","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"published"},"expected_revision":0}`, 200)
 	postRec := decode[community.CommunityReceipt](t, member.do("POST", "schools/east/community/posts", `{"zone":"square","channel":"campus","title":"Avatar Post","body":"Check hosted avatar"}`, 200))
 	postDetail := member.do("GET", "community/posts/"+postRec.Code, "", 200).Body.String()
 	if !strings.Contains(postDetail, `"/api/v1/users/member/avatar"`) {

@@ -17,6 +17,7 @@ generate: require-sqlc
 	@test "$$(cbindgen --version)" = "cbindgen 0.29.4"
 	cbindgen --quiet --config crates/stuhelper-core-ffi/cbindgen.toml --crate stuhelper-core-ffi --output crates/stuhelper-core-ffi/include/stuhelper_core.h
 	node packages/design-tokens/generate.mjs
+	node scripts/generate-rating-defaults.mjs
 	sqlc generate
 	go build -o bin/server ./backend/cmd/server
 	bin/server export-openapi > bin/openapi.json

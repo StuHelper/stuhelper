@@ -64,7 +64,8 @@ const rows = computed(() => {
     for (const row of page.focused_chain ?? []) merged.set(row.id, row)
   }
   for (const row of posted.value) {
-    if (!merged.has(row.id)) merged.set(row.id, row)
+    // A just-published reply inherits its thread's current reader mark until refetched.
+    if (!merged.has(row.id)) merged.set(row.id, { ...row, reader_mark: props.root.reader_mark })
   }
   return [...merged.values()]
 })

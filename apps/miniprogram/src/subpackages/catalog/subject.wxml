@@ -137,8 +137,10 @@
             </view>
           </scroll-view>
         </view>
-        <view class="card" wx:for="{{model.items}}" wx:key="id">
-          <view class="row">
+        <view class="card review-surface" wx:for="{{model.items}}" wx:key="id">
+          <view class="row review-line">
+            <text wx:if="{{item.is_anonymous}}" class="review-badge">{{msg['academic.author.badge']}}</text>
+            <text wx:if="{{item.reader_mark}}" class="reader-mark" aria-hidden="true">{{item.reader_mark}}</text>
             <text>{{item.authorLabel}}</text>
             <sh-mod-action module="reviews" target="{{item}}"/>
           </view>

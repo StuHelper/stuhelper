@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"slices"
 	"strings"
 
@@ -46,18 +47,18 @@ func writeCatalog[T any](ctx context.Context, opt catalogWrite, change func(*cat
 	}
 	var state catalogTx
 	authorize := func(tx pgx.Tx) error {
-		var minimum int64
+		var minimum academic.Recommendation
 		if opt.kind == "course" {
-			count, e := opt.api.MinimumReviews(ctx, sqlc.New(tx), opt.school)
+			count, e := opt.api.Recommendation(ctx, sqlc.New(tx), opt.school)
 			if e != nil {
 				return e
 			}
-			minimum = int64(count)
+			minimum = count
 		}
 		// Keep both scopes even when the audit event spans multiple campuses.
 		var campuses []string
 		w, err := NewWriter(ctx, tx, Options{
-			MinimumReviews: minimum, Move: opt.api.API.MoveCatalog,
+			Recommendation: minimum, Move: opt.api.API.MoveCatalog,
 			School:    opt.school,
 			Exclusive: opt.exclusive,
 			Allows: func(campus string) error {

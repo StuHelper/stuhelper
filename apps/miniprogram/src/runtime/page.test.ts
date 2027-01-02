@@ -549,6 +549,7 @@ it('routes reading_required by the response slug and retains the unsent review o
   const { page, state, change } = await mount(
     () => import('../subpackages/catalog/editor'),
     (o) => {
+      if (o.url.endsWith('/reviews/presentation')) return [200, { rating_texts: {} }]
       if (o.url.includes('/composer'))
         return [200, { terms: [{ id: 'term', name: 'Term' }], teachers: [{ id: 't' }], term_teacher_ids: { term: ['t'] } }]
       if (o.url.endsWith('/unread-count')) return [200, { count: 1 }]

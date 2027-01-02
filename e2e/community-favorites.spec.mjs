@@ -127,8 +127,8 @@ test('M3b • anonymous community, audited queue, managed previews, comments, re
   try {
     await page.goto(admin + '/community?school=east')
     await login(page, 'admin')
-    mode = await temporaryPolicy(page, admin, 'community.default_moderation_mode', 'east')
-    await mode.update('pending', 'Exercise community moderation')
+    mode = await temporaryPolicy(page, admin, 'community.posting', 'east')
+    await mode.update({ moderation: 'pending' }, 'Exercise community moderation')
     for (const [tab, user] of [
       [member, 'member'],
       [reader, 'admin'],

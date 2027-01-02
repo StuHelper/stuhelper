@@ -3,12 +3,14 @@
   <sh-navbar heading="{{heading}}" dir="{{dir}}" back="{{!home}}"/>
   <view class="stack" wx:if="{{active}}">
     <include src="../../components/status.wxml"/>
-    <view class="card" wx:if="{{model.review}}">
+    <view class="card review-surface" wx:if="{{model.review}}">
       <view class="row">
         <text class="headline grow">{{model.review.title || model.review.target_name}}</text>
         <sh-mod-action module="reviews" target="{{model.review}}"/>
       </view>
-      <text class="muted">{{model.displayName}} · {{model.review.term_name}}</text>
+      <text wx:if="{{model.review.is_anonymous}}" class="review-badge">{{msg['academic.author.badge']}}</text>
+            <text wx:if="{{model.review.reader_mark}}" class="reader-mark" aria-hidden="true">{{model.review.reader_mark}}</text>
+            <text class="muted">{{model.displayName}} · {{model.review.term_name}}</text>
       <text class="caption">{{model.facts.published}} {{model.facts.teachers}}</text>
       <text class="tag" wx:if="{{model.review.featured}}">{{msg['academic.review.featured']}}</text>
       <text wx:if="{{caps.catalog && model.review.target_short_code}}" class="link" data-school="{{model.review.school}}" data-kind="{{model.review.target_kind}}" data-code="{{model.review.target_short_code}}" bindtap="link">{{model.review.target_name}}</text>
@@ -47,8 +49,14 @@
         <t-button data-action="apply" data-confirm="{{model.confirmation}}" bind:tap="act">{{msg['common.submit']}}</t-button>
       </view>
     </view>
-    <view class="card" wx:for="{{model.items}}" wx:key="id">
-      <view class="row"><text>{{item.displayName}}</text><sh-mod-action module="reviews" target="{{item}}"/></view>
+    <view class="card review-surface" wx:for="{{model.items}}" wx:key="id">
+      <view class="row review-line"><text wx:if="{{item.is_anonymous}}" class="review-badge">{{msg['academic.author.badge']}}</text>
+            <text wx:if="{{item.reader_mark}}" class="reader-mark" aria-hidden="true">{{item.reader_mark}}</text>
+            <text>{{item.displayName}}</text>
+      <block wx:if="{{item.parent_author && item.parent_id!==item.root_id}}">
+        <text>{{msg['academic.review.reply']}} {{item.parent_author.is_root_author ? msg['academic.author.root'] : item.parent_author.anonymous_label || item.parent_author.display_name || msg['academic.author.unavailable']}}</text>
+        <text wx:if="{{item.parent_author.is_anonymous}}" class="review-badge">{{msg['academic.author.badge']}}</text>
+      </block><sh-mod-action module="reviews" target="{{item}}"/></view>
       <text wx:if="{{item.show_teacher_badge}}">{{item.teacher_reply?msg['academic.review.officialTeacherReply']:msg['academic.review.verifiedTeacher']}}</text>
       <text wx:if="{{item.teacher_name && item.teacher_name!==item.displayName}}">{{item.teacher_name}}</text>
       <text wx:if="{{item.teacher_department}}">{{item.teacher_department}}</text>

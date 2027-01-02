@@ -231,6 +231,13 @@ void main() {
               'consent_required': consent,
             });
           }
+          if (path.endsWith('/reviews/presentation')) {
+            return response({
+              'rating_texts': <String, String>{},
+              'revision': 0,
+              'global_revision': 0,
+            });
+          }
           if (path.endsWith('/reviews/composer')) {
             composerReads++;
             return response({

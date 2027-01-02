@@ -22,10 +22,10 @@ var rasterTypes = []string{"image/png", "image/jpeg", "image/webp", "image/gif"}
 
 var (
 	WikiEditMode = app.StringSpec("wiki.edit_mode", true, "review_required", "read_only", "review_required", "trusted_publish")
-	PostsEnabled = app.BoolSpec("community.posts_enabled", true, true)
-	Enabled      = app.BoolSpec("resources.upload_enabled", true, true)
-	Size         = app.IntSpec("resources.max_file_size_mb", true, 100, 1, 1024)
-	Groups       = app.StringListSpec("resources.allowed_file_groups", true, []string{"pdf", "office", "image", "text", "archive"}, "pdf", "office", "image", "text", "archive", "code")
+	PostsEnabled = app.Field("community.posting", "enabled", app.BoolSpec("community.posts_enabled", true, true))
+	Enabled      = app.Field("resources.upload", "enabled", app.BoolSpec("resources.upload_enabled", true, true))
+	Size         = app.Field("resources.upload", "max_file_size_mb", app.IntSpec("resources.max_file_size_mb", true, 100, 1, 1024))
+	Groups       = app.Field("resources.upload", "allowed_file_groups", app.StringListSpec("resources.allowed_file_groups", true, []string{"pdf", "office", "image", "text", "archive"}, "pdf", "office", "image", "text", "archive", "code"))
 )
 
 type Limits struct {

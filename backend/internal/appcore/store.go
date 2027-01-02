@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"regexp"
 	"strings"
 	"sync"
@@ -120,14 +121,38 @@ func ResolvePolicies(rows []sqlc.SettingsRow, school string, specs []Definition)
 		d := spec.Describe()
 		p := Policy{Descriptor: d, Effective: d.Default}
 		for _, row := range rows {
-			if row.Key != d.Key || (!d.School && row.ScopeSchool != "") {
+			key := d.Key
+			if d.group != "" {
+				key = d.group
+			}
+			if row.Key != key || (!d.School && row.ScopeSchool != "") {
 				continue
 			}
-			if p.Effective, err = spec.decode(row.Value); err != nil {
+			data := row.Value
+			if d.field != "" {
+				var fields map[string]json.RawMessage
+				if json.Unmarshal(data, &fields) != nil || fields == nil {
+					return nil, Invalid()
+				}
+				var exists bool
+				data, exists = fields[d.field]
+				if !exists {
+					continue
+				}
+			}
+			var value any
+			if value, err = spec.decode(data); err != nil {
 				return nil, errors.New("Invalid persisted policy: " + d.Key)
 			}
+			if d.Kind == "record" {
+				effective := maps.Clone(p.Effective.(map[string]any))
+				maps.Copy(effective, value.(map[string]any))
+				p.Effective = effective
+			} else {
+				p.Effective = value
+			}
 			if row.ScopeSchool == school || !d.School {
-				p.Configured = p.Effective
+				p.Configured = value
 				p.Revision = row.Revision
 			}
 		}

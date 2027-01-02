@@ -133,7 +133,18 @@ func resolve(ctx context.Context, q *sqlc.Queries, i lookup) (object, error) {
 	return object{row, i.id}, nil
 }
 
-const maxPackageBytes int64 = 2 << 30
+func packageLimit(ctx context.Context, q *sqlc.Queries) (int64, error) {
+	rows, err := q.Settings(ctx, "")
+	if err != nil {
+		return 0, err
+	}
+	settings, err := app.ResolvePolicies(rows, "", []app.Definition{bundleBytes})
+	if err != nil {
+		return 0, err
+	}
+	n, _ := app.PolicyValue(settings, bundleBytes)
+	return int64(n), nil
+}
 
 func packageTooLarge() error { return app.NewError(413, "payload_too_large", "Package exceeds limit") }
 
@@ -150,6 +161,14 @@ func authorizeResourceTransfer(ctx context.Context, tx pgx.Tx, a *app.API, opID 
 	grant := app.EntitlementInput{Action: "resource.download", Principal: principal}
 	if pack {
 		grant.Action = "resource.package"
+	}
+	var maxPackageBytes int64
+	if pack {
+		var err error
+		maxPackageBytes, err = packageLimit(ctx, q)
+		if err != nil {
+			return nil, err
+		}
 	}
 	levels := map[string]bool{}
 	var total int64
@@ -627,6 +646,11 @@ func (e *Extension) downloadPackage(ctx context.Context, a *app.API, i *packageD
 	// Reserve all entries on the shared request before returning a stream.
 	// Roll back earlier reservations even if a later hook rejects the manifest.
 	ctx, cancel := context.WithCancel(ctx)
+	maxPackageBytes, err := packageLimit(ctx, a.Queries())
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	entries := make([]packageEntry, len(objects))
 	release := func(err error) {
 		defer cancel()

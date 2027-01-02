@@ -19,13 +19,18 @@ type Term struct {
 	Revision int32  `json:"revision"`
 }
 
-func Band(avg float64) string {
+type Recommendation struct {
+	Minimum                      int
+	Average, Recommended, Strong float64
+}
+
+func (p Recommendation) Band(avg float64) string {
 	switch {
-	case avg >= 4.5:
+	case avg >= p.Strong:
 		return "strongly_recommended"
-	case avg >= 3.5:
+	case avg >= p.Recommended:
 		return "recommended"
-	case avg >= 2.5:
+	case avg >= p.Average:
 		return "average"
 	case avg > 0:
 		return "not_recommended"

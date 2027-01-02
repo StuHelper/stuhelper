@@ -201,7 +201,7 @@ func TestConformanceCommunityClosureOrder(t *testing.T) {
 	// The post belongs to another user. Only the like and comment belong to the closing account.
 	const post = "community/posts/8111111111"
 	f.member.do("PUT", post+"/like", "", 200)
-	f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	f.root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	c := decode[community.CommunityReceipt](t, f.member.do("POST", post+"/comments", `{"body":"pending"}`, 200))
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
 	var closed <-chan error
@@ -261,7 +261,7 @@ func (f reviewFixture) pendingBatch() (reviews.Review, community.CommunityReceip
 	t := f.root.t
 	t.Helper()
 	f.policy(modePolicy, `"pending"`, 0)
-	f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	f.root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	r := f.post()
 	tasks := f.waiting()
 	if len(tasks) != 1 || tasks[0].ContentKind != "review" {

@@ -24,8 +24,8 @@ const (
 )
 
 var (
-	enabledSpec = app.BoolSpec("groups.enabled", true, true)
-	modeSpec    = app.StringSpec("groups.default_moderation_mode", true, "published", "published", "pending")
+	enabledSpec = app.Field("groups.publishing", "enabled", app.BoolSpec("groups.enabled", true, true))
+	modeSpec    = app.Field("groups.publishing", "moderation", app.StringSpec("groups.default_moderation_mode", true, "published", "published", "pending"))
 )
 
 var (
@@ -50,8 +50,7 @@ type Extension struct {
 func (*Extension) Capability() string { return "groups" }
 
 func (*Extension) RegisterPolicies(r *app.Registry) {
-	r.Add(enabledSpec)
-	r.Add(modeSpec)
+	r.AddGroup(nil, enabledSpec, modeSpec)
 }
 
 func (e *Extension) Register(a *app.API) {

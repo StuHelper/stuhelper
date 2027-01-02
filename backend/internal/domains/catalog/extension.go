@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 
 	"github.com/StuHelper/stuhelper/backend/db/sqlc"
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
@@ -26,7 +27,7 @@ var (
 )
 
 type Extension struct {
-	MinimumReviews func(context.Context, *sqlc.Queries, string) (int, error)
+	Recommendation func(context.Context, *sqlc.Queries, string) (academic.Recommendation, error)
 	Storage        objectstore.Store
 	api            *appcore.API
 }

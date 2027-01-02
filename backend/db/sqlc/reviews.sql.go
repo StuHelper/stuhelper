@@ -83,19 +83,22 @@ WITH audience_reviews AS (
       AND ($7::text='' OR r.id=nullif($7,'')::uuid)
       AND ($8::text='' OR r.short_code = $8)
       AND ($3::text[] IS NULL OR r.id=ANY($3::text[]::uuid[]))
-      AND ($9::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($9))>0)
-      AND ($10::text='' OR r.state = $10)
-      AND ($11::text='' OR r.target_kind = $11)
-      AND ($12::text='' OR r.target_id=nullif($12,'')::uuid)
-      AND ($13::text='' OR r.term_id=nullif($13,'')::uuid)
-      AND ($14::text='' OR r.kind = $14 OR ($14='roots' AND r.kind<>'reply'))
-      AND ($15::text='' OR EXISTS (SELECT FROM core.review_teachers rt
-           WHERE rt.review_id=r.id AND rt.teacher_id=nullif($15,'')::uuid
+      AND ($9::text='' OR (NOT r.signed AND EXISTS (
+ SELECT FROM core.review_thread_identities ti WHERE ti.root_id=nullif($9,'')::uuid
+ AND ti.root_id=coalesce(r.root_id,r.id) AND ti.author_id=r.author_id AND ti.seq=$10::int)))
+ AND ($11::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower($11))>0)
+      AND ($12::text='' OR r.state = $12)
+      AND ($13::text='' OR r.target_kind = $13)
+      AND ($14::text='' OR r.target_id=nullif($14,'')::uuid)
+      AND ($15::text='' OR r.term_id=nullif($15,'')::uuid)
+      AND ($16::text='' OR r.kind = $16 OR ($16='roots' AND r.kind<>'reply'))
+      AND ($17::text='' OR EXISTS (SELECT FROM core.review_teachers rt
+           WHERE rt.review_id=r.id AND rt.teacher_id=nullif($17,'')::uuid
              AND ($1::text<>'member' OR EXISTS(SELECT FROM core.visible_teachers vy WHERE vy.id=rt.teacher_id))))
 ), page AS (
     SELECT m.id, m.short_code, m.school_id, m.campus_id, m.kind, m.target_kind, m.target_id, m.root_id, m.parent_id, m.term_id, m.author_id, m.signed, m.teacher_reply, m.teacher_id, m.enrollment_status, m.enrollment_verified, m.state, m.title, m.body, m.ratings, m.grade, m.assessment_method, m.disclosures, m.featured, m.moderation_reason_code, m.upvotes, m.downvotes, m.reply_count, m.search_tsv, m.revision, m.published_at, m.created_at, m.updated_at, m.school_slug, m.school, m.campus, m.score FROM matches m
-    WHERE $16::text='' OR (m.score,m.id)<($17::int,nullif($16,'')::uuid)
-    ORDER BY m.score DESC,m.id DESC LIMIT $18::int
+    WHERE $18::text='' OR (m.score,m.id)<($19::int,nullif($18,'')::uuid)
+    ORDER BY m.score DESC,m.id DESC LIMIT $20::int
 )
 SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_build_object(
     'mine',$1::text<>'admin' AND p.author_id = nullif($2::text,'')::uuid,
@@ -103,6 +106,13 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'target_name',coalesce(course.name,teacher.name),
     'term_name',term.name,
     'root_short_code',root.short_code,
+    'is_anonymous',NOT p.signed,
+    'is_root_author',NOT p.signed AND ident.is_root,
+    'anonymous_seq',CASE WHEN NOT p.signed THEN ident.seq END,
+    'parent_author',CASE WHEN parent.id IS NOT NULL THEN jsonb_build_object(
+      'is_anonymous',NOT parent.signed,'is_root_author',NOT parent.signed AND pi.is_root,
+      'anonymous_seq',CASE WHEN NOT parent.signed THEN pi.seq END,
+      'display_name',CASE WHEN parent.signed AND NOT parent.teacher_reply THEN pu.display_name END) END,
     'my_vote',coalesce(v.vote,0),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.visible_teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
@@ -114,9 +124,16 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND ($1::text<>'member' OR a.state='published') ORDER BY a.id)
 ))::jsonb AS item,coalesce(p.score,0)::int AS score,
-CASE WHEN u.id IS NOT NULL THEN u.id::text ELSE '' END::text AS signed_author
+CASE WHEN u.id IS NOT NULL THEN u.id::text ELSE '' END::text AS signed_author,
+CASE WHEN parent.signed AND parent.teacher_reply AND pu.id IS NOT NULL THEN pu.id::text ELSE '' END::text AS parent_teacher_author,
+coalesce(CASE WHEN parent.signed AND parent.teacher_reply THEN parent.teacher_id::text END,'')::text AS parent_teacher_id
 FROM page p
 LEFT JOIN core.reviews root ON root.id=p.root_id
+LEFT JOIN core.review_thread_identities ident ON ident.root_id=coalesce(p.root_id,p.id) AND ident.author_id=p.author_id
+LEFT JOIN core.visible_reviews parent ON parent.id=p.parent_id AND coalesce(parent.root_id,parent.id)=p.root_id
+LEFT JOIN core.review_thread_identities pi ON pi.root_id=p.root_id AND pi.author_id=parent.author_id
+LEFT JOIN identity.users pu ON parent.signed AND pu.id=parent.author_id AND pu.status<>'disabled'
+ AND (pu.closure_effective_at IS NULL OR pu.closure_effective_at>now())
 LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
@@ -126,30 +143,34 @@ LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'dis
 `
 
 type BrowseReviewsParams struct {
-	Audience   string   `json:"audience"`
-	Uid        string   `json:"uid"`
-	ReplyIds   []string `json:"reply_ids"`
-	Ordering   string   `json:"ordering"`
-	School     string   `json:"school"`
-	Campus     string   `json:"campus"`
-	ID         string   `json:"id"`
-	Code       string   `json:"code"`
-	Keyword    string   `json:"keyword"`
-	State      string   `json:"state"`
-	TargetKind string   `json:"target_kind"`
-	Target     string   `json:"target"`
-	Term       string   `json:"term"`
-	Kind       string   `json:"kind"`
-	Teacher    string   `json:"teacher"`
-	LastID     string   `json:"last_id"`
-	LastScore  int32    `json:"last_score"`
-	PageSize   int32    `json:"page_size"`
+	Audience     string   `json:"audience"`
+	Uid          string   `json:"uid"`
+	ReplyIds     []string `json:"reply_ids"`
+	Ordering     string   `json:"ordering"`
+	School       string   `json:"school"`
+	Campus       string   `json:"campus"`
+	ID           string   `json:"id"`
+	Code         string   `json:"code"`
+	Thread       string   `json:"thread"`
+	AnonymousSeq int32    `json:"anonymous_seq"`
+	Keyword      string   `json:"keyword"`
+	State        string   `json:"state"`
+	TargetKind   string   `json:"target_kind"`
+	Target       string   `json:"target"`
+	Term         string   `json:"term"`
+	Kind         string   `json:"kind"`
+	Teacher      string   `json:"teacher"`
+	LastID       string   `json:"last_id"`
+	LastScore    int32    `json:"last_score"`
+	PageSize     int32    `json:"page_size"`
 }
 
 type BrowseReviewsRow struct {
-	Item         []byte `json:"item"`
-	Score        int32  `json:"score"`
-	SignedAuthor string `json:"signed_author"`
+	Item                []byte `json:"item"`
+	Score               int32  `json:"score"`
+	SignedAuthor        string `json:"signed_author"`
+	ParentTeacherAuthor string `json:"parent_teacher_author"`
+	ParentTeacherID     string `json:"parent_teacher_id"`
 }
 
 func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([]BrowseReviewsRow, error) {
@@ -162,6 +183,8 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 		arg.Campus,
 		arg.ID,
 		arg.Code,
+		arg.Thread,
+		arg.AnonymousSeq,
 		arg.Keyword,
 		arg.State,
 		arg.TargetKind,
@@ -180,7 +203,13 @@ func (q *Queries) BrowseReviews(ctx context.Context, arg BrowseReviewsParams) ([
 	var items []BrowseReviewsRow
 	for rows.Next() {
 		var i BrowseReviewsRow
-		if err := rows.Scan(&i.Item, &i.Score, &i.SignedAuthor); err != nil {
+		if err := rows.Scan(
+			&i.Item,
+			&i.Score,
+			&i.SignedAuthor,
+			&i.ParentTeacherAuthor,
+			&i.ParentTeacherID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1675,6 +1704,37 @@ func (q *Queries) ReviewDecisions(ctx context.Context, arg ReviewDecisionsParams
 	return items, nil
 }
 
+const reviewPresentationRows = `-- name: ReviewPresentationRows :many
+SELECT scope_school,rating_texts,revision FROM core.review_presentation_settings
+ WHERE scope_school IN ('',$1::text) ORDER BY scope_school
+`
+
+type ReviewPresentationRowsRow struct {
+	ScopeSchool string `json:"scope_school"`
+	RatingTexts []byte `json:"rating_texts"`
+	Revision    int64  `json:"revision"`
+}
+
+func (q *Queries) ReviewPresentationRows(ctx context.Context, school string) ([]ReviewPresentationRowsRow, error) {
+	rows, err := q.db.Query(ctx, reviewPresentationRows, school)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ReviewPresentationRowsRow
+	for rows.Next() {
+		var i ReviewPresentationRowsRow
+		if err := rows.Scan(&i.ScopeSchool, &i.RatingTexts, &i.Revision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reviewSchoolByCode = `-- name: ReviewSchoolByCode :one
 SELECT s.slug
 FROM core.reviews r
@@ -1691,19 +1751,19 @@ func (q *Queries) ReviewSchoolByCode(ctx context.Context, code string) (string, 
 
 const reviewStats = `-- name: ReviewStats :many
 WITH contributions AS (
-    SELECT r.target_id,r.id,r.term_id,r.assessment_method,r.ratings FROM core.visible_reviews r
+    SELECT r.target_id,r.id,r.target_id AS course_id,r.term_id,r.assessment_method,r.ratings FROM core.visible_reviews r
     WHERE r.school_slug = $3 AND r.target_kind = $4 AND r.target_id=ANY($5::text[]::uuid[]) AND r.kind<>'reply'
     UNION ALL
-    SELECT rt.teacher_id,r.id,r.term_id,r.assessment_method,r.ratings
+    SELECT rt.teacher_id,r.id,r.target_id AS course_id,r.term_id,r.assessment_method,r.ratings
     FROM core.visible_reviews r JOIN core.review_teachers rt ON rt.review_id=r.id JOIN core.visible_teachers vt ON vt.id=rt.teacher_id
     WHERE $4::text='teacher' AND r.school_slug = $3 AND r.kind='course' AND rt.teacher_id=ANY($5::text[]::uuid[])
 )
-SELECT r.target_id::text AS target_id,coalesce(t.id::text,'')::text AS term_id,
+SELECT r.target_id::text AS target_id,r.course_id::text AS course_id,coalesce(t.id::text,'')::text AS term_id,
  coalesce(t.name,'')::text AS term_name,r.assessment_method,r.ratings,count(*) AS samples
 FROM contributions r LEFT JOIN core.terms t ON t.id=r.term_id
 WHERE ($1::text='' OR t.id=nullif($1,'')::uuid)
  AND ($2::text='' OR EXISTS (SELECT FROM core.review_teachers rt JOIN core.visible_teachers vt ON vt.id=rt.teacher_id WHERE rt.review_id=r.id AND rt.teacher_id=nullif($2,'')::uuid))
-GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id
+GROUP BY r.target_id,r.course_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id,r.course_id
 `
 
 type ReviewStatsParams struct {
@@ -1716,6 +1776,7 @@ type ReviewStatsParams struct {
 
 type ReviewStatsRow struct {
 	TargetID         string `json:"target_id"`
+	CourseID         string `json:"course_id"`
 	TermID           string `json:"term_id"`
 	TermName         string `json:"term_name"`
 	AssessmentMethod string `json:"assessment_method"`
@@ -1740,6 +1801,7 @@ func (q *Queries) ReviewStats(ctx context.Context, arg ReviewStatsParams) ([]Rev
 		var i ReviewStatsRow
 		if err := rows.Scan(
 			&i.TargetID,
+			&i.CourseID,
 			&i.TermID,
 			&i.TermName,
 			&i.AssessmentMethod,
@@ -1814,6 +1876,31 @@ func (q *Queries) ReviewWithdrawalActive(ctx context.Context, id string) (bool, 
 	var active bool
 	err := row.Scan(&active)
 	return active, err
+}
+
+const saveReviewPresentation = `-- name: SaveReviewPresentation :one
+WITH changed AS (
+ UPDATE core.review_presentation_settings SET revision=revision+1,updated_at=now(),rating_texts=$1::jsonb
+ WHERE scope_school=$2::text AND revision=$3::bigint RETURNING revision
+), created AS (
+ INSERT INTO core.review_presentation_settings(scope_school,rating_texts)
+ SELECT $2::text,$1::jsonb WHERE $3::bigint=0
+ ON CONFLICT DO NOTHING RETURNING revision
+)
+SELECT revision FROM changed UNION ALL SELECT revision FROM created
+`
+
+type SaveReviewPresentationParams struct {
+	Texts    []byte `json:"texts"`
+	School   string `json:"school"`
+	Expected int64  `json:"expected"`
+}
+
+func (q *Queries) SaveReviewPresentation(ctx context.Context, arg SaveReviewPresentationParams) (int64, error) {
+	row := q.db.QueryRow(ctx, saveReviewPresentation, arg.Texts, arg.School, arg.Expected)
+	var revision int64
+	err := row.Scan(&revision)
+	return revision, err
 }
 
 const saveVote = `-- name: SaveVote :exec

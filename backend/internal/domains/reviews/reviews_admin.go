@@ -48,6 +48,8 @@ type DecisionPage struct {
 	NextID string           `json:"next_id,omitempty"`
 }
 type adminReviewList struct {
+	Root     string `query:"root_id" format:"uuid"`
+	Identity int32  `query:"anonymous_seq" default:"-1" minimum:"-1"`
 	ReviewScope
 	ReviewPaging
 	Keyword string `query:"q" maxLength:"160"`
@@ -62,7 +64,10 @@ func (a *routes) adminReviewRoutes() {
 	list := appcore.AdminPolicy(moderatePermission, appcore.ScopeScoped)
 	one := appcore.AdminPolicy(moderatePermission, appcore.ScopeResource)
 	appcore.Register(a.API, op("GET", adminReviews, "listAdminReviews"), list, func(ctx context.Context, in *adminReviewList) (*output[ReviewPage], error) {
-		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Audience: "admin", School: in.School, Campus: in.Campus, State: in.State, Keyword: strings.TrimSpace(in.Keyword)}, in.ReviewPaging)
+		if (in.Root == "") != (in.Identity < 0) {
+			return nil, appcore.Invalid()
+		}
+		return a.reviewPage(ctx, sqlc.BrowseReviewsParams{Thread: in.Root, AnonymousSeq: in.Identity, Audience: "admin", School: in.School, Campus: in.Campus, State: in.State, Keyword: strings.TrimSpace(in.Keyword)}, in.ReviewPaging)
 	})
 	appcore.Register(a.API, op("GET", adminReviews+"/{id}", "getAdminReview"), one, func(ctx context.Context, in *appcore.ResourceID) (*output[Review], error) {
 		return contentOutput(a.adminReview(ctx, in.ID))

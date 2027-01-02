@@ -124,8 +124,8 @@ it('binds a WeChat identity, writes, moderates and observes remote revocation on
     const guideDigest = await publish(slug, version)
     await publish('upload-license', 'v1')
     await api().PUT('/api/v1/admin/policies/{key}', {
-      params: { path: { key: 'community.default_moderation_mode' }, ...mutation() },
-      body: { school: 'east', expected_revision: 0, value: 'pending' },
+      params: { path: { key: 'community.posting' }, ...mutation() },
+      body: { school: 'east', expected_revision: 0, value: { moderation: 'pending' } },
     })
     await login(() => local('member'))
     await accept()

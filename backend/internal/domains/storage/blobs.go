@@ -301,6 +301,13 @@ func (e *Extension) buildReplicaCandidates(db sqlc.DBTX, row sqlc.GetBlobForRead
 // object and marking replica metadata deleted.
 func (e *Extension) DeleteBlob(ctx context.Context, db sqlc.DBTX, blobID, primaryDriver, primaryKey string) error {
 	q := sqlc.New(db)
+	retained, err := q.MediaContentRetained(ctx, blobID)
+	if err != nil {
+		return err
+	}
+	if retained {
+		return ErrStorage
+	}
 	replicas, err := q.ListActiveBlobReplicas(ctx, blobID)
 	if err != nil {
 		return err
@@ -315,7 +322,10 @@ func (e *Extension) DeleteBlob(ctx context.Context, db sqlc.DBTX, blobID, primar
 		if provider == nil {
 			return ErrStorage
 		}
-		if err := q.MarkStorageReplicaDeleting(ctx, r.ID); err != nil {
+		if n, err := q.MarkStorageReplicaDeleting(ctx, r.ID); err != nil || n != 1 {
+			if err == nil {
+				err = ErrStorage
+			}
 			return err
 		}
 		if err := deleteManaged(ctx, q, provider, r.ID, r.NodeID, r.RemoteKey); err != nil {

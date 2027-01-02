@@ -297,7 +297,7 @@ func (h *noopWatermarkHook) TransformFile(_ context.Context, in FileTransferInpu
 	}, true, nil
 }
 
-func TestR5aPolicyCountStrictly23(t *testing.T) {
+func TestR5aPolicyCountStrictly19(t *testing.T) {
 	t.Parallel()
 	b := New()
 	var buf bytes.Buffer
@@ -310,12 +310,12 @@ func TestR5aPolicyCountStrictly23(t *testing.T) {
 	}
 	titles := 0
 	for _, k := range exported["policies"] {
-		if strings.HasSuffix(k, ".title") {
+		if strings.HasSuffix(k, ".description") {
 			titles++
 		}
 	}
-	if titles != 23 {
-		t.Fatalf("public core policy budget violation: got %d, want strictly 23", titles)
+	if titles != 19 {
+		t.Fatalf("public core policy budget violation: got %d, want strictly 19", titles)
 	}
 }
 
@@ -741,10 +741,13 @@ func newStubReadDriver(kind string) *stubReadDriver {
 	return &stubReadDriver{kind: kind, objects: map[string][]byte{}}
 }
 
-func (d *stubReadDriver) Kind() string                                 { return d.kind }
-func (d *stubReadDriver) Put(context.Context, string, *os.File) error  { return storage.ErrStorage }
-func (d *stubReadDriver) HealthCheck(context.Context) error            { return nil }
-func (d *stubReadDriver) Delete(_ context.Context, _ string) error     { d.deleteCalls.Add(1); return storage.ErrStorage }
+func (d *stubReadDriver) Kind() string                                { return d.kind }
+func (d *stubReadDriver) Put(context.Context, string, *os.File) error { return storage.ErrStorage }
+func (d *stubReadDriver) HealthCheck(context.Context) error           { return nil }
+func (d *stubReadDriver) Delete(_ context.Context, _ string) error {
+	d.deleteCalls.Add(1)
+	return storage.ErrStorage
+}
 func (d *stubReadDriver) Stat(_ context.Context, key string) (int64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

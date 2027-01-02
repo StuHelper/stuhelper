@@ -268,6 +268,8 @@ import 'models/patch_teacher.dart' show PatchTeacher;
 import 'models/patch_term.dart' show PatchTerm;
 import 'models/policy.dart' as models show Policy;
 import 'models/popular_response.dart' as models show PopularResponse;
+import 'models/presentation_change.dart' show PresentationChange;
+import 'models/presentation_settings.dart' show PresentationSettings;
 import 'models/preview_admin_legal_version_request.dart'
     as models
     show PreviewAdminLegalVersionRequest;
@@ -325,6 +327,7 @@ import 'models/review_draft.dart' show ReviewDraft;
 import 'models/review_draft_page.dart' show ReviewDraftPage;
 import 'models/review_history_entry.dart' as models show ReviewHistoryEntry;
 import 'models/review_page.dart' as models show ReviewPage;
+import 'models/review_presentation.dart' show ReviewPresentation;
 import 'models/review_reply.dart' show ReviewReply;
 import 'models/review_reply_page.dart' show ReviewReplyPage;
 import 'models/review_summaries.dart' as models show ReviewSummaries;
@@ -2671,6 +2674,8 @@ abstract class ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
+    String? rootId,
+    int? anonymousSeq,
     String? school,
     String? campus,
     models.ListAdminReviewsKind? kind,
@@ -2691,6 +2696,8 @@ abstract class ApiClient {
       "/api/v1/admin/reviews",
       options: _options,
       queryParameters: <String, Object?>{
+        if (rootId != null) "root_id": rootId,
+        if (anonymousSeq != null) "anonymous_seq": anonymousSeq,
         if (school != null) "school": school,
         if (campus != null) "campus": campus,
         if (kind != null) "kind": kind.toJson(),
@@ -2705,6 +2712,72 @@ abstract class ApiClient {
     return models.ReviewPage.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<PresentationSettings> _getReviewPresentationSettingsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/reviews/presentation/" + schoolScope.toString(),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return PresentationSettings.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/reviews/presentation/{school_scope}')
+  Future<PresentationSettings> getReviewPresentationSettings({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+  });
+  Future<Revision> _updateReviewPresentationSettingsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required PresentationChange body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/reviews/presentation/" + schoolScope.toString(),
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return Revision.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/reviews/presentation/{school_scope}')
+  @Headers({'Content-Type': 'application/json'})
+  Future<Revision> updateReviewPresentationSettings({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school_scope') required String schoolScope,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required PresentationChange body,
+  });
   Future<Review> _getAdminReviewWithOptions({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -12042,6 +12115,33 @@ abstract class ApiClient {
     return models.Composer.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<ReviewPresentation> _getReviewPresentationWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/schools/" + school.toString() + "/reviews/presentation",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return ReviewPresentation.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/schools/{school}/reviews/presentation')
+  Future<ReviewPresentation> getReviewPresentation({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
+  });
   Future<models.ReviewSummaries> getReviewSummaries({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14511,6 +14611,56 @@ class _ApiClientWithOptions extends _ApiClient {
             cancelToken: cancelToken,
             options: options,
             id: id,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          );
+  }
+
+  @override
+  Future<PresentationSettings> getReviewPresentationSettings({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+  }) {
+    return options == null
+        ? super.getReviewPresentationSettings(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+          )
+        : _getReviewPresentationSettingsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+          );
+  }
+
+  @override
+  Future<Revision> updateReviewPresentationSettings({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String schoolScope,
+    required String idempotencyKey,
+    required PresentationChange body,
+  }) {
+    return options == null
+        ? super.updateReviewPresentationSettings(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _updateReviewPresentationSettingsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            schoolScope: schoolScope,
             idempotencyKey: idempotencyKey,
             body: body,
           );
@@ -19833,6 +19983,28 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<ReviewPresentation> getReviewPresentation({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.getReviewPresentation(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _getReviewPresentationWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
           );
   }
 

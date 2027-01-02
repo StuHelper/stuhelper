@@ -37,7 +37,7 @@ func builtins(c Config) []Extension {
 		&identity.Extension{Storage: s},
 		&appcore.PolicyExtension{},
 		&appcore.AuditExtension{},
-		&catalog.Extension{MinimumReviews: reviews.MinimumReviews, Storage: s},
+		&catalog.Extension{Recommendation: reviews.Recommendation, Storage: s},
 		&catalog.SearchExtension{},
 		&appcore.ModerationExtension{},
 		&appcore.LocalAuthExtension{},
@@ -136,9 +136,9 @@ type (
 	FeedbackMailOutbound          = appcore.FeedbackMailOutbound
 	FeedbackEmailAttachment       = appcore.FeedbackEmailAttachment
 	FeedbackEmailInbound          = appcore.FeedbackEmailInbound
-	OverviewCard          = appcore.OverviewCard
-	ContentLifecycleEvent = appcore.ContentLifecycleEvent
-	OpenScopeSpec         = appcore.OpenScopeSpec
+	OverviewCard                  = appcore.OverviewCard
+	ContentLifecycleEvent         = appcore.ContentLifecycleEvent
+	OpenScopeSpec                 = appcore.OpenScopeSpec
 	OpenBearerContext             = appcore.OpenBearerContext
 	AccountCoreSummary            = appcore.AccountCoreSummary
 	NotificationEvent             = appcore.NotificationEvent
@@ -211,7 +211,8 @@ type (
 
 func Open(ctx context.Context, dsn string) (*pgxpool.Pool, error) { return appcore.Open(ctx, dsn) }
 
-func BoolSpec(key string, school, def bool) Spec[bool] { return appcore.BoolSpec(key, school, def) }
+func Field[T any](group, name string, s Spec[T]) Spec[T] { return appcore.Field(group, name, s) }
+func BoolSpec(key string, school, def bool) Spec[bool]   { return appcore.BoolSpec(key, school, def) }
 
 func IntSpec(key string, school bool, def, min, max int) Spec[int] {
 	return appcore.IntSpec(key, school, def, min, max)

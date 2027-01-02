@@ -58,12 +58,12 @@ func TestGroupsLifecyclePoliciesModerationAndTasks(t *testing.T) {
 	}
 
 	// Disable groups.enabled for east -> creation blocked.
-	root.do("PUT", "admin/policies/groups.enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"enabled":false},"expected_revision":0}`, 200)
 	member.do("POST", "schools/east/groups", `{"kind":"club","name":"Robotics Club","join_mode":"open","visibility":"school"}`, 403)
-	root.do("PUT", "admin/policies/groups.enabled", `{"school":"east","value":true,"expected_revision":1}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"enabled":true},"expected_revision":1}`, 200)
 
 	// Enable pre-moderation mode -> newly created group starts pending and enqueues group_submit.
-	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"moderation":"pending"},"expected_revision":2}`, 200)
 	rec := decode[groups.GroupReceipt](t, member.do("POST", "schools/east/groups", `{"kind":"project","name":"Compiler Lab","description":"Build a tiny compiler","tags":["compilers","go"],"join_mode":"open","visibility":"school","member_limit":50}`, 200))
 	if rec.State != "pending" || rec.Task == "" || rec.Revision != 1 {
 		t.Fatal(rec)
@@ -121,7 +121,7 @@ func TestGroupsLifecyclePoliciesModerationAndTasks(t *testing.T) {
 	pub2 := decode[groups.Group](t, root.do("GET", "groups/"+rec.Code, "", 200))
 	// Report published group, then archive it -> B04: open report stays actionable on archived group!
 	repArch := decode[groups.GroupReceipt](t, root.do("POST", "groups/"+rec.ID+"/report", `{"kind":"report","category":"spam","reason":"Report before archive"}`, 200))
-	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"published","expected_revision":1}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"moderation":"published"},"expected_revision":3}`, 200)
 	arch := decode[groups.GroupReceipt](t, member.do("PATCH", "groups/"+rec.ID, fmt.Sprintf(`{"expected_revision":%d,"archive":true}`, pub2.Revision), 200))
 	if arch.State != "archived" {
 		t.Fatal(arch)
@@ -540,11 +540,11 @@ func TestGroupsRound3Invariants(t *testing.T) {
 	// F01: Account closure boundary — valid cooling-off owner MAY still be published,
 	// whereas expired-closure owner (before FinalizeExpiredClosures runs) MUST get 409 on ALL 4 publish paths!
 	coolUser, coolUID := addLocalUser(t, owner, api, "f01_cool_owner", "Cool Owner")
-	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	coolPend := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Cooling Off Ok","join_mode":"open","visibility":"school"}`, 200))
 	expDirectApprove := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Direct Approve","join_mode":"open","visibility":"school"}`, 200))
 	expQueueSubmit := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Queue Submit","join_mode":"open","visibility":"school"}`, 200))
-	root.do("PUT", "admin/policies/groups.default_moderation_mode", `{"school":"east","value":"published","expected_revision":1}`, 200)
+	root.do("PUT", "admin/policies/groups.publishing", `{"school":"east","value":{"moderation":"published"},"expected_revision":1}`, 200)
 	expDirectRestore := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Direct Restore","join_mode":"open","visibility":"school"}`, 200))
 	root.do("POST", "admin/groups/"+expDirectRestore.ID+"/moderate", `{"action":"hide","reason":"Hide for restore test","expected_revision":1}`, 200)
 	expQueueAppeal := decode[groups.GroupReceipt](t, coolUser.do("POST", "schools/east/groups", `{"kind":"study","name":"Expired Queue Appeal","join_mode":"open","visibility":"school"}`, 200))

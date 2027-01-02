@@ -33,7 +33,7 @@ func TestCommunityModerationAndPrivacy(t *testing.T) {
 		t.Fatal(who)
 	}
 	f.count(1, "SELECT count(*) FROM platform.audit_logs WHERE action='community.author.read' AND target_id=$1", p.ID)
-	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	meta := decode[community.CommunityMeta](t, m.do("GET", "schools/east/community/meta", "", 200))
 	if !meta.Enabled || !meta.Anonymous || meta.Mode != "pending" {
 		t.Fatal(meta)
@@ -145,7 +145,7 @@ func TestCommunityContactVisibility(t *testing.T) {
 	}
 	guarded.headers = map[string]string{"X-Second-Guard": "block"}
 	guarded.do("GET", url, "", 429)
-	other.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	other.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	p = decode[community.CommunityReceipt](t, m.do("PATCH", url, fmt.Sprintf(`{"expected_revision":%d,"body":"Changed"}`, p.Revision), 200))
 	check(m, "me/posts", "closed", "desk")
 	m.do("PATCH", url, fmt.Sprintf(`{"expected_revision":%d,"mutual_aid":{"contact_hint":"updated"}}`, p.Revision), 200)
@@ -441,7 +441,7 @@ func TestCommunityImagesAndClosure(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	m, root := f.member, f.root
-	root.do("PUT", "admin/policies/resources.upload_enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/resources.upload", `{"school":"east","value":{"enabled":false},"expected_revision":0}`, 200)
 	const upload = "media/uploads?school=east"
 	m.do("POST", upload, `{"purpose":"resource_file","filename":"file.txt","declared_size":7}`, 403)
 	m.do("POST", upload, `{"purpose":"community_image","filename":"image.png","declared_size":10485761}`, 413)
@@ -474,7 +474,7 @@ func TestCommunityImagesAndClosure(t *testing.T) {
 	m.do("POST", url+"/comments", `{"body":"Retain"}`, 200)
 	m.do("POST", posts, strings.Replace(square, "campus", "market", 1)+"}", 200)
 	m.do("POST", posts, `{"zone":"mutual_aid","channel":"agency","title":"Pickup","body":"Book","mutual_aid":{"contact_hint":"erase"}}`, 200)
-	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	m.do("POST", url+"/comments", `{"body":"Retire"}`, 200)
 	m.do("POST", posts, square+"}", 200)
 	f.exec("UPDATE identity.users SET status='closing',closure_effective_at=now() WHERE username='member'")
@@ -543,9 +543,9 @@ func TestCommunityRequestsAndPagination(t *testing.T) {
 	m.do("DELETE", "community/comments/"+c.ID, `{"expected_revision":3}`, 200)
 	m.do("DELETE", url, `{"expected_revision":3}`, 200)
 	m.do("GET", url, "", 404)
-	root.do("PUT", "admin/policies/community.allow_anonymous", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"allow_anonymous":false},"expected_revision":0}`, 200)
 	m.do("POST", posts, square+`,"anonymous":true}`, 403)
-	root.do("PUT", "admin/policies/community.posts_enabled", `{"school":"east","value":false,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"enabled":false,"allow_anonymous":false},"expected_revision":1}`, 200)
 	m.do("POST", posts, square+"}", 403)
 	m.do("POST", "media/uploads?school=east", `{"purpose":"community_image","filename":"image.jpg","declared_size":10}`, 403)
 }

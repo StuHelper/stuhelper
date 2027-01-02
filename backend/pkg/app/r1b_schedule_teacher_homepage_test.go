@@ -94,8 +94,8 @@ func TestR1bSPIRegistrationAndPolicyCount(t *testing.T) {
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
-	if len(policies) != 23 {
-		t.Fatalf("expected strictly 23 core policies, got %d", len(policies))
+	if len(policies) != 19 {
+		t.Fatalf("expected strictly 19 core policies, got %d", len(policies))
 	}
 
 	// Duplicate single-instance AcademicEnrollmentSyncer MUST fail Build.

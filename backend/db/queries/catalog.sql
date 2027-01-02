@@ -230,13 +230,13 @@ WITH school AS MATERIALIZED (
     JOIN core.teachers t ON NOT s.governed AND t.school_id=s.id
     WHERE ((NOT @admin::bool AND t.status='active') OR (@admin::bool AND (@status::text IN ('','all') OR t.status = @status)))
 ), matches AS MATERIALIZED (
-    SELECT t.id,t.campus_id,t.department_id,
+    SELECT t.id,t.school_id,t.campus_id,t.department_id,
            t.name AS label,t.updated_at,
            CASE @ordering::text WHEN 'reviews' THEN coalesce(stats.review_count,0)::float8
-               WHEN 'recommend' THEN CASE WHEN stats.rated_count > 0 AND stats.rated_count >= @minimum_reviews::int
-                   THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END ELSE 0 END AS metric
+               WHEN 'recommend' THEN CASE WHEN means.samples >= @minimum_reviews::int THEN means.mean ELSE 0 END ELSE 0 END AS metric
     FROM candidate_teachers t
-    LEFT JOIN core.review_target_stats stats ON @ordering::text IN ('reviews','recommend') AND stats.target_kind='teacher' AND stats.target_id=t.id
+    LEFT JOIN core.teacher_course_means means ON @ordering::text='recommend' AND means.teacher_id=t.id AND means.school_id=t.school_id
+    LEFT JOIN core.review_target_stats stats ON @ordering::text='reviews' AND stats.target_kind='teacher' AND stats.target_id=t.id
     LEFT JOIN core.campuses p ON @campus::text<>'' AND p.id=t.campus_id
     WHERE (@teacher_id::text='' OR t.id=nullif(@teacher_id,'')::uuid)
       AND (@campus::text='' OR (p.slug = @campus AND (@admin::bool OR p.status='active')))
@@ -251,10 +251,9 @@ WITH school AS MATERIALIZED (
 ), page AS MATERIALIZED (
     SELECT m.id,m.label,m.updated_at,m.metric,
            coalesce(stats.review_count,0) AS review_count,
-           CASE WHEN stats.rated_count > 0 AND stats.rated_count >= @minimum_reviews::int
-                THEN stats.recommendation_sum::float8/stats.rated_count ELSE 0 END AS score
+           CASE WHEN means.samples >= @minimum_reviews::int THEN means.mean ELSE 0 END AS score
     FROM (
-        SELECT m.id,m.label,m.updated_at,m.metric FROM matches m
+        SELECT m.id,m.school_id,m.label,m.updated_at,m.metric FROM matches m
         WHERE @last_id::text='' OR CASE WHEN @ordering::text='recent'
             THEN (m.updated_at,m.id)<(@last_time::timestamptz,nullif(@last_id,'')::uuid)
             WHEN @ordering::text IN ('reviews','recommend')
@@ -265,6 +264,7 @@ WITH school AS MATERIALIZED (
         LIMIT @page_size
     ) m
     LEFT JOIN core.review_target_stats stats ON stats.target_kind='teacher' AND stats.target_id=m.id
+    LEFT JOIN core.teacher_course_means means ON means.teacher_id=m.id AND means.school_id=m.school_id
 )
 SELECT jsonb_build_object(
     'epoch',coalesce(school.epoch,0), 'scores', (SELECT jsonb_object_agg(id,score) FROM page),

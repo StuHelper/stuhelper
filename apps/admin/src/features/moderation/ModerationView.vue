@@ -257,6 +257,10 @@ const entryColumns = computed(() => [
         :locked="locked"
         @submit="search"
       />
+      <Button v-if="applied.thread" :disabled="locked" class="mb-3"
+        @click="router.replace({ query: { ...route.query, selected: undefined, root_id: undefined, anonymous_seq: undefined } })">
+        {{ t('page.moderation.clearThreadAuthor') }}
+      </Button>
       <Empty v-if="!scopeReady" :description="t('catalog.chooseSchool')" />
       <CategoryCounts
         v-if="scopeReady && queue"

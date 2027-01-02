@@ -201,7 +201,7 @@ Page(
         items: data!.items.map((review) => {
           const author = review.signed
             ? review.author?.display_name || review.teacher_name || t('academic.author.unavailable')
-            : t('academic.author.anonymous')
+            : review.is_root_author ? t('academic.author.root') : review.anonymous_label || t('academic.author.anonymous')
           return {
             id: review.id,
             short_code: review.short_code,
@@ -210,6 +210,7 @@ Page(
             term_name: review.term_name,
             folded: review.folded,
             body: review.folded ? '' : review.body.slice(0, 240),
+            is_anonymous: review.is_anonymous, reader_mark: review.reader_mark,
             author, initial: Array.from(author)[0], avatar: avatarTone(author),
             teachers: review.teacher_names?.join(' · '),
             verified: review.enrollment_status === 'enrolled' && review.enrollment_verified,

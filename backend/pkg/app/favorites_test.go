@@ -84,7 +84,7 @@ func TestCommunityFavoriteCatalogMerge(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
 	root, m := f.root, f.member
-	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	const admin = "admin/schools/east/"
 	course := decode[catalog.CourseItem](t, root.do("POST", admin+"courses", `{"name":"Canonical"}`, 200))
 	teacher := decode[catalog.Teacher](t, root.do("POST", admin+"teachers", `{"name":"Canonical"}`, 200))

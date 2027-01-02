@@ -313,14 +313,30 @@ func (e *Extension) Register(a *app.API) {
 	})
 
 	// --- Mandatory Reading Gate Routes ---
-	minRead := a.Config().MinReadDuration()
-	minReadSec := int(minRead / time.Second)
+	minimum := func(ctx context.Context, slug string) (time.Duration, int, error) {
+		duration := a.Config().MinReadDuration()
+		if slug == "review-faq" {
+			policies, err := a.Store().Snapshot(ctx, "", app.ReviewFAQSeconds)
+			if err != nil {
+				return 0, 0, err
+			}
+			if policies[0].Revision > 0 {
+				seconds, _ := app.PolicyValue(policies, app.ReviewFAQSeconds)
+				duration = time.Duration(seconds) * time.Second
+			}
+		}
+		return duration, int(duration / time.Second), nil
+	}
 
 	app.Register(a, op("GET", "/api/v1/legal/reading/{slug}", "getLegalReadingStatus"), memberRead, func(ctx context.Context, in *struct {
 		Slug           string `path:"slug" pattern:"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"`
 		Locale         string `query:"locale" maxLength:"16"`
 		AcceptLanguage string `header:"Accept-Language"`
 	}) (*out[ReadingStatus], error) {
+		minRead, minReadSec, readErr := minimum(ctx, in.Slug)
+		if readErr != nil {
+			return nil, readErr
+		}
 		uid := app.Current(ctx).ID
 		doc, err := app.ResolveLegalDocument(ctx, a.Queries(), uid, in.Slug)
 		if err != nil {
@@ -355,6 +371,10 @@ func (e *Extension) Register(a *app.API) {
 			Locale string `json:"locale,omitempty" maxLength:"16"`
 		}
 	}) (*out[ReadingStatus], error) {
+		minRead, minReadSec, readErr := minimum(ctx, in.Slug)
+		if readErr != nil {
+			return nil, readErr
+		}
 		uid := app.Current(ctx).ID
 		explicitLoc := ""
 		if in.Body != nil {
@@ -416,6 +436,10 @@ func (e *Extension) Register(a *app.API) {
 			ScrolledToEnd bool   `json:"scrolled_to_end"`
 		}
 	}) (*out[ReadingStatus], error) {
+		minRead, minReadSec, readErr := minimum(ctx, in.Slug)
+		if readErr != nil {
+			return nil, readErr
+		}
 		if !in.Body.ScrolledToEnd {
 			return nil, app.Invalid()
 		}

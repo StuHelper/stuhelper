@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "الجهة",
   "academic.editor.replySignature": "سيظهر ردّك العلني بتوقيع {signature}.",
   "academic.ratings.summary": "عدد التقييمات {count} · المتوسط {average}",
-  "academic.draft.resume": "متابعة المسوّدة"
+  "academic.draft.resume": "متابعة المسوّدة",
+  "academic.author.root": "كاتب التقييم",
+  "academic.author.badge": "مجهول"
 }

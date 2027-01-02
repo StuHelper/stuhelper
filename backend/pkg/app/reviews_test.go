@@ -43,6 +43,10 @@ func (f reviewFixture) post() reviews.Review {
 	f.member.t.Helper()
 	return decode[reviews.Review](f.member.t, f.member.do("POST", reviewList, f.body(), 200))
 }
+func (f reviewFixture) recommendation(value string, expected int) {
+	f.root.t.Helper()
+	f.root.do("PUT", "admin/policies/reviews.recommendation", fmt.Sprintf(`{"value":{"min_reviews":%s,"average_at":2.5,"recommended_at":3.5,"strongly_recommended_at":4.5},"expected_revision":%d}`, value, expected), 200)
+}
 func (f reviewFixture) policy(key, value string, expected int) {
 	f.root.t.Helper()
 	f.root.do("PUT", "admin/policies/reviews."+key, fmt.Sprintf(`{"school":"east","value":%s,"expected_revision":%d}`, value, expected), 200)
@@ -199,7 +203,7 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 	if got := decode[catalog.CoursesPage](t, m.do("GET", "schools/east/courses?sort=reviews", "", 200)).Items[0]; got.ReviewCount != 1 || got.Recommendation != "unrated" {
 		t.Fatal(got)
 	}
-	f.policy("min_reviews_for_rating", "2", 0)
+	f.recommendation("2", 0)
 	r2 := decode[reviews.Review](t, m.do("POST", reviewList, strings.Replace(f.body(), f.terms[0].ID, f.terms[1].ID, 1), 200))
 	if r.ShortCode == r2.ShortCode {
 		t.Fatal("duplicate code")
@@ -209,7 +213,7 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 		t.Fatal(s)
 	}
 	if s.Averages != (reviews.Dimensions[float64]{Recommendation: 5, Quality: 4, Difficulty: 3, Workload: 2, Grading: 1}) ||
-		s.Distribution != (reviews.Dimensions[[5]int64]{Recommendation: [5]int64{4: 2}, Quality: [5]int64{3: 2}, Difficulty: [5]int64{2: 2}, Workload: [5]int64{1: 2}, Grading: [5]int64{0: 2}}) {
+		s.Distribution != (reviews.Dimensions[[5]int64]{Recommendation: [5]int64{4: 20}, Quality: [5]int64{3: 20}, Difficulty: [5]int64{2: 20}, Workload: [5]int64{1: 20}, Grading: [5]int64{0: 20}}) {
 		t.Fatal(s)
 	}
 	batch := decode[reviews.ReviewSummaries](t, m.do("GET", reviewList+"/summaries?target_kind=course&ids="+f.course.ID+","+west.ID, "", 200))
@@ -241,7 +245,7 @@ func TestReviewSummaryAndCatalog(t *testing.T) {
 	}
 	mentor := fmt.Sprintf(`{"kind":"mentor","target_kind":"teacher","target_id":%q,"body":"Mentor feedback"}`, f.course.TeacherIDs[0])
 	m.do("POST", reviewList, mentor, 200)
-	f.policy("min_reviews_for_rating", "1", 1)
+	f.recommendation("1", 1)
 	for _, sort := range []string{"reviews", "recommend"} {
 		teacher := decode[catalog.TeachersPage](t, m.do("GET", "schools/east/teachers?sort="+sort, "", 200)).Items[0]
 		if teacher.ID != f.course.TeacherIDs[0] || teacher.ReviewCount != 3 || teacher.Recommendation != "strongly_recommended" {
@@ -330,7 +334,7 @@ func TestReviewReplyDraftAndIdempotency(t *testing.T) {
 func TestReviewCatalogMerge(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	f.policy("min_reviews_for_rating", "1", 0)
+	f.recommendation("1", 0)
 	const admin = "admin/schools/east/"
 	course := decode[catalog.CourseItem](t, f.root.do("POST", admin+"courses", `{"name":"Canonical"}`, 200))
 	teacher := decode[catalog.Teacher](t, f.root.do("POST", admin+"teachers", `{"name":"Canonical"}`, 200))
@@ -541,7 +545,7 @@ func (f reviewFixture) stats(kind, id string, count, points int) {
 func TestMaterializedReviewStats(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	f.policy("min_reviews_for_rating", "1", 0)
+	f.recommendation("1", 0)
 	check := func(count, points int, band string) {
 		t.Helper()
 		f.stats("course", f.course.ID, count, points)

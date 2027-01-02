@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "Organisation",
   "academic.editor.replySignature": "Votre réponse publique sera signée {signature}.",
   "academic.ratings.summary": "{count} avis · Moy. {average}",
-  "academic.draft.resume": "Reprendre le brouillon"
+  "academic.draft.resume": "Reprendre le brouillon",
+  "academic.author.root": "Auteur de l’avis",
+  "academic.author.badge": "Anonyme"
 }

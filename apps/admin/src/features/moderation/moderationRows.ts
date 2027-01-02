@@ -26,10 +26,13 @@ export function useModerationRows(mode: 'queue' | 'content') {
     module: queue && selection.value.module !== '*' ? selection.value.module : undefined,
   }))
   function parse(): ModerationFilter {
-    const { state, content_kind, category, q } = route.query
+    const { state, content_kind, category, q, root_id, anonymous_seq } = route.query
     const states = queue ? taskStates : adapter.states
     const kinds = queue ? (typeof content_kind === 'string' ? [content_kind] : []) : adapter.kinds
     return {
+      thread: !queue && adapter.module === 'reviews' && typeof root_id === 'string' &&
+        typeof anonymous_seq === 'string' && /^\d+$/.test(anonymous_seq)
+        ? { root_id, anonymous_seq: Number(anonymous_seq) } : undefined,
       module: scope.value.module ?? '',
       group_id: scope.value.group_id ?? '',
       state: states.find((x) => x === state) ?? (queue && state !== 'all' ? 'waiting' : ''),

@@ -78,7 +78,7 @@ func (r Reader) Teacher(ctx context.Context, school, code string) (TeacherDetail
 
 type Filter struct {
 	ID                                                        string `json:",omitempty"`
-	MinimumReviews                                            int32
+	Rating                                                    academic.Recommendation
 	School, Campus, Department, Category, Nature, TeacherCode string
 	Query, Kind, Sort, Status                                 string
 	Limit                                                     int32
@@ -111,7 +111,7 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 		Epoch  int64              `json:"epoch"`
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseCourses(ctx, sqlc.BrowseCoursesParams{
-		CourseID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
+		CourseID: f.ID, MinimumReviews: int32(f.Rating.Minimum), LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Category: f.Category, Nature: f.Nature, TeacherCode: f.TeacherCode, Words: strings.Fields(f.Query),
 		Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
@@ -122,7 +122,7 @@ func (r Reader) Courses(ctx context.Context, f Filter, pos Position) (CoursesPag
 		return CoursesPage{}, nil, appcore.NewError(409, "directory_cursor_stale", "Directory edition changed")
 	}
 	for i, item := range page.Items {
-		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
+		page.Items[i].Recommendation = f.Rating.Band(result.Scores[item.ID])
 	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err
@@ -142,7 +142,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 		Epoch  int64              `json:"epoch"`
 		Scores map[string]float64 `json:"scores"`
 	}](r.Q.BrowseTeachers(ctx, sqlc.BrowseTeachersParams{
-		TeacherID: f.ID, MinimumReviews: f.MinimumReviews, LastMetric: pos.Metric,
+		TeacherID: f.ID, MinimumReviews: int32(f.Rating.Minimum), LastMetric: pos.Metric,
 		School: f.School, Admin: f.Admin, Status: f.Status, Campus: f.Campus, Department: f.Department,
 		Words: strings.Fields(f.Query), Ordering: f.Sort, PageSize: f.Limit + 1, LastID: pos.ID, LastLabel: pos.Label,
 		LastTime: pgtype.Timestamptz{Time: pos.Updated, Valid: pos.ID != ""},
@@ -152,7 +152,7 @@ func (r Reader) Teachers(ctx context.Context, f Filter, pos Position) (TeachersP
 		return TeachersPage{}, nil, appcore.NewError(409, "directory_cursor_stale", "Directory edition changed")
 	}
 	for i, item := range page.Items {
-		page.Items[i].Recommendation = academic.Band(result.Scores[item.ID])
+		page.Items[i].Recommendation = f.Rating.Band(result.Scores[item.ID])
 	}
 	if err != nil || len(page.Items) <= int(f.Limit) {
 		return page, nil, err

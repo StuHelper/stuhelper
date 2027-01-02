@@ -54,6 +54,7 @@ export type Task = Schema['Task']
 export type Decision = Schema['DecideInputBody']
 export type ModerationScope = { school: string; allSchools?: boolean; campus?: string; module?: string; group_id?: string }
 export type ModerationFilter = {
+  thread?: { root_id: string; anonymous_seq: number }
   module: string
   group_id?: string
   state: string

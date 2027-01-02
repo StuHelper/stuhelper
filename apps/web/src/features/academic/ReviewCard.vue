@@ -136,12 +136,16 @@ const composing = ref(false)
 <template>
   <article
     data-protected-content
+    :data-review-card="review.reader_mark || ''"
     :id="`review-${review.id}`"
     class="card review"
     :class="{ reply: !isRoot && !nested, nested, focused, disputed }"
   >
     <!-- The title leads; under it, author, time, term and teachers share one line and wrap
          only when they do not fit. The corner holds the author's own state or the report action. -->
+    <div v-if="review.reader_mark" class="review-mark" aria-hidden="true" dir="ltr">
+      <span v-for="n in 6" :key="n">{{ review.reader_mark }}</span>
+    </div>
     <header class="review-head">
       <img
         v-if="avatar"
@@ -162,6 +166,13 @@ const composing = ref(false)
         </h3>
         <p class="review-byline">
           <bdi class="review-name">{{ authorName(review) }}</bdi>
+          <span v-if="review.is_anonymous" class="review-anonymous">{{ t('academic.author.badge') }}</span>
+          <template v-if="review.parent_author && review.parent_id !== review.root_id">
+            <span>{{ t('academic.review.reply') }}</span>
+            <bdi>{{ review.parent_author.is_root_author ? t('academic.author.root') :
+              review.parent_author.anonymous_label || review.parent_author.display_name || t('academic.author.unavailable') }}</bdi>
+            <span v-if="review.parent_author.is_anonymous" class="review-anonymous">{{ t('academic.author.badge') }}</span>
+          </template>
           <bdi v-if="review.teacher_department">{{ review.teacher_department }}</bdi>
           <bdi v-if="review.teacher_gender">{{ review.teacher_gender }}</bdi>
           <StatusTag v-if="review.show_teacher_badge" tone="info">
@@ -175,7 +186,7 @@ const composing = ref(false)
             :status="review.enrollment_status"
             :verified="review.enrollment_verified"
           />
-          <span v-if="answers" class="review-answers">
+          <span v-if="answers && !review.parent_author" class="review-answers">
             {{ t('academic.replies.answers', { name: answers }) }}
           </span>
           <!-- Date, term and teacher are isolated pieces: each keeps its own direction (a Chinese name
@@ -508,6 +519,12 @@ const composing = ref(false)
 </template>
 <style scoped>
 .review { position: relative; display: grid; gap: .625rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.review { position: relative; }
+.review-mark { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); place-items: center; overflow: hidden; pointer-events: none; user-select: none; opacity: .12; z-index: 1; }
+.review:has(> [data-watermark-layer]) .review-mark,
+.review:has(> .review-mark) .review.nested > .review-mark { display: none; }
+.review-mark span { transform: rotate(-24deg); }
+.review-anonymous { white-space: nowrap; border: 1px solid currentColor; border-radius: .35rem; padding-inline: .35rem; font-size: .75rem; }
 .review.reply { box-shadow: none; background: color-mix(in srgb, var(--surface) 60%, transparent); }
 .review-head { display: flex; align-items: flex-start; gap: .625rem; }
 .review-avatar { flex: 0 0 32px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--fill-strong); color: var(--label-2); font-size: .875rem; font-weight: 600; }
@@ -587,6 +604,8 @@ const composing = ref(false)
   .review-body.clamped { -webkit-line-clamp: 6; line-clamp: 6; }
   .review.nested .review-body { padding-inline-start: 0; }
   .review.nested .review-actions .btn { padding-inline: .25rem; }
+  .review.nested > .review-head { grid-column: 1 / -1; }
+  .review.nested > .review-foot { grid-column: 1 / -1; grid-row: auto; justify-content: flex-end; flex-wrap: wrap; }
   .review-name { font-size: .875rem; }
   .review-meta { font-size: .75rem; }
   .review-title { font-size: 1rem; }

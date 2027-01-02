@@ -59,6 +59,7 @@ type API struct {
 	eligibilityHooks                []EligibilityHook
 	entitlementHook                 EntitlementHook
 	verifiedTeacherHook             VerifiedTeacherHook
+	reviewMark                      func(context.Context, string, string) (string, error)
 	teacherReplyProvider            TeacherReplyCapabilityProvider
 	profileFactsProvider            PublicProfileFactsProvider
 	attachmentReader                FeedbackAttachmentReader

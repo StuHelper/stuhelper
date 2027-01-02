@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "Organization",
   "academic.editor.replySignature": "Your public reply will be signed {signature}.",
   "academic.ratings.summary": "{count} ratings · Avg. {average}",
-  "academic.draft.resume": "Resume draft"
+  "academic.draft.resume": "Resume draft",
+  "academic.author.root": "Review author",
+  "academic.author.badge": "Anonymous"
 }

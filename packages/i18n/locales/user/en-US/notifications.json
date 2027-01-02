@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "Your Open Platform app has been permanently revoked",
   "notifications.review.withdraw_approved": "Your request to withdraw your review was approved",
   "notifications.review.withdraw_rejected": "Your request to withdraw your review was declined",
-  "notifications.review.delete_rejected": "Your request to delete your review was declined"
+  "notifications.review.delete_rejected": "Your request to delete your review was declined",
+  "notifications.content.draft_expiring": "Your draft is about to expire",
+  "notifications.group_membership.grace_expiring": "Your group membership grace period is ending",
+  "notifications.report.content_reviewed": "The report on your content has been reviewed",
+  "notifications.resource_removal.approved": "Resource removal request approved",
+  "notifications.resource_removal.rejected": "Resource removal request rejected",
+  "notifications.system.notice": "System notice",
+  "notifications.system.security": "Security alert"
 }

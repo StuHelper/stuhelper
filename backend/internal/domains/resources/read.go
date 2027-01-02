@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/StuHelper/stuhelper/backend/internal/attachment"
 	"strings"
 	"time"
 
@@ -22,9 +23,14 @@ type Extension struct {
 func (*Extension) Capability() string { return "resources" }
 
 var mode = app.StringSpec("resources.default_moderation_mode", true, "pending", "published", "pending")
-var files = app.IntSpec("resources.max_files_per_resource", true, 10, 1, 20)
+var bundleBytes = app.IntSpec("resources.bundle_max_bytes", false, 1<<30, 1<<20, 4<<30)
+var files = app.Field("resources.upload", "max_files_per_resource", app.IntSpec("resources.max_files_per_resource", true, 10, 1, 20))
 
-func (*Extension) RegisterPolicies(r *app.Registry) { r.Add(mode); r.Add(files) }
+func (*Extension) RegisterPolicies(r *app.Registry) {
+	r.Add(mode)
+	r.AddGroup(nil, attachment.Enabled, attachment.Size, attachment.Groups, files)
+	r.Add(bundleBytes)
+}
 
 const (
 	schoolPath = "/api/v1/schools/{school}/resources"

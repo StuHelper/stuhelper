@@ -27,7 +27,7 @@ const initial = () => ({
 })
 
 function displayName(item: Schema['Review']) {
-  if (!item.signed) return t('academic.author.anonymous')
+  if (!item.signed) return item.is_root_author ? t('academic.author.root') : item.anonymous_label || t('academic.author.anonymous')
   return item.author?.display_name || item.teacher_name || t('academic.author.unavailable')
 }
 

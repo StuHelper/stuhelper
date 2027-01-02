@@ -39,20 +39,38 @@ type backfillWorker struct {
 	pool *pgxpool.Pool
 }
 
-func (e *Extension) managedTarget() int32 {
+var storageTarget = app.IntSpec("storage.target_replicas", false, 2, 2, 5)
+
+func (*Extension) RegisterPolicies(r *app.Registry) { r.Add(storageTarget) }
+
+func (e *Extension) managedTarget(ctx context.Context) (int32, error) {
 	if e.replicaProvider() == nil {
-		return 0
+		return 0, nil
 	}
-	return int32(e.managedReplicas)
+	if e.api != nil && e.api.Store() != nil && e.managedReplicas > 0 {
+		snap, err := e.api.Store().Snapshot(ctx, "", storageTarget)
+		if err != nil {
+			return 0, err
+		}
+		if snap[0].Revision > 0 {
+			v, _ := app.PolicyValue(snap, storageTarget)
+			return int32(v - 1), nil
+		}
+	}
+	return int32(e.managedReplicas), nil
 }
 
 // Bound each scan transaction to one page. Individual copies have independent
 // retries, so one unavailable object cannot stall the rest of the scan.
 func (w *backfillWorker) Work(ctx context.Context, job *river.Job[BackfillReplicasArgs]) error {
+	target, err := w.ext.managedTarget(ctx)
+	if err != nil {
+		return err
+	}
 	const pageSize = 100
 	return pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
 		page, err := sqlc.New(tx).UnderReplicatedBlobs(ctx, sqlc.UnderReplicatedBlobsParams{
-			AfterID: job.Args.AfterID, BatchLimit: pageSize, ManagedTarget: w.ext.managedTarget(),
+			AfterID: job.Args.AfterID, BatchLimit: pageSize, ManagedTarget: target,
 		})
 		if err != nil {
 			return err
@@ -398,7 +416,11 @@ func (e *Extension) ReplicateBlob(ctx context.Context, pool *pgxpool.Pool, blobI
 			healthyManaged++
 		}
 	}
-	needed := int(e.managedTarget()) - healthyManaged
+	target, err := e.managedTarget(ctx)
+	if err != nil {
+		return err
+	}
+	needed := int(target) - healthyManaged
 	repairPrimary := !primaryHealthy && row.StorageDriver == e.Kind()
 	var nodes []app.ReplicaNode
 	var listErr error
@@ -585,6 +607,10 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 		if app.MediaGCPaused(ctx, (DrainNodeArgs{}).Kind()) {
 			return nil
 		}
+		n, err := q.MarkStorageReplicaDeleting(ctx, r.ReplicaID)
+		if err != nil || n != 1 {
+			return err
+		}
 		return deleteManaged(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
 	}
 	if len(r.NoncePrefix) != 8 || len(r.WrappedDek) != objectstore.SHCEWrappedDEKSize || r.KeyID == "" {
@@ -650,7 +676,11 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 
 	canRestorePrimary := r.StorageDriver == e.Kind()
 	needPrimaryRestore := !primaryHealthy && canRestorePrimary
-	targetManaged := e.managedReplicas
+	policyTarget, err := e.managedTarget(ctx)
+	if err != nil {
+		return err
+	}
+	targetManaged := int(policyTarget)
 	if (!primaryHealthy || !canRestorePrimary) && targetManaged < 1 {
 		targetManaged = 1
 	}
@@ -739,6 +769,21 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 		errs = append(errs, ErrStorage)
 		return errors.Join(errs...)
 	}
+	// Verification can outlive the candidate snapshot. Serialize the final
+	// drain claim with preservation, then release the lock before remote I/O.
+	claimed := false
+	err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		l := sqlc.New(tx)
+		if err := l.LockReplicaDrainBlob(ctx, r.BlobID); err != nil {
+			return err
+		}
+		n, err := l.ClaimReplicaDrain(ctx, sqlc.ClaimReplicaDrainParams{ID: r.ReplicaID, Blob: r.BlobID})
+		claimed = n == 1
+		return err
+	})
+	if err != nil || !claimed {
+		return err
+	}
 	retired, err := removeRemote(ctx, q, provider, r.ReplicaID, r.NodeID, r.RemoteKey)
 	if retired {
 		return err
@@ -749,7 +794,7 @@ func (e *Extension) drainReplica(ctx context.Context, pool *pgxpool.Pool, provid
 	if err := q.MarkStorageReplicaDeleted(ctx, r.ReplicaID); err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	if otherHealthyManaged < e.managedReplicas {
+	if otherHealthyManaged < targetManaged {
 		e.enqueueReplicateBestEffort(ctx, r.BlobID)
 	}
 	return errors.Join(errs...)
@@ -781,7 +826,10 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 				blockedBlobs[r.BlobID] = true
 				continue
 			}
-			if err := q.MarkStorageReplicaDeleting(ctx, r.ReplicaID); err != nil {
+			if n, err := q.MarkStorageReplicaDeleting(ctx, r.ReplicaID); err != nil || n != 1 {
+				if err == nil {
+					err = ErrStorage
+				}
 				blockedBlobs[r.BlobID] = true
 				errs = append(errs, err)
 				continue
@@ -805,6 +853,15 @@ func (e *Extension) GCReplicas(ctx context.Context, pool *pgxpool.Pool, blobID s
 			continue
 		}
 		if slices.ContainsFunc(active, func(a sqlc.ListActiveBlobReplicasRow) bool { return a.PoolKind == "managed" }) {
+			continue
+		}
+		retained, err := q.MediaContentRetained(ctx, r.BlobID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if retained {
+			blockedBlobs[r.BlobID] = true
 			continue
 		}
 		if err := e.Delete(ctx, r.RemoteKey); err != nil && !errors.Is(err, ErrNotFound) {

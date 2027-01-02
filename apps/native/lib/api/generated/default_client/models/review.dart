@@ -3,6 +3,7 @@
 import 'package:json_annotation/json_annotation.dart';
 
 import 'grade.dart';
+import 'parent_author.dart';
 import 'public_author.dart';
 import 'ratings.dart';
 import 'review_append.dart';
@@ -18,6 +19,8 @@ part 'review.g.dart';
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
 class Review {
   const Review({
+    this.anonymousLabel,
+    this.anonymousSeq,
     required this.appends,
     this.assessmentMethod,
     this.author,
@@ -37,14 +40,18 @@ class Review {
     required this.folded,
     this.grade,
     required this.id,
+    required this.isAnonymous,
+    required this.isRootAuthor,
     required this.kind,
     required this.lowScoreFoldThreshold,
     required this.mine,
     required this.moderationReasonCode,
     required this.myVote,
+    this.parentAuthor,
     this.parentId,
     this.publishedAt,
     this.ratings,
+    this.readerMark,
     required this.replyCount,
     required this.revision,
     this.rootId,
@@ -74,6 +81,18 @@ class Review {
   });
 
   factory Review.fromJson(Map<String, Object?> json) => _$ReviewFromJson(json);
+
+  @JsonKey(name: "anonymous_label", disallowNullValue: true, includeIfNull: false)
+  final String? anonymousLabel;
+
+  @JsonKey(
+    name: "anonymous_seq",
+    disallowNullValue: true,
+    includeIfNull: false,
+    fromJson: Review._read_anonymousSeq,
+    toJson: Review._write_anonymousSeq,
+  )
+  final int? anonymousSeq;
 
   @JsonKey(required: true, disallowNullValue: true)
   final List<ReviewAppend> appends;
@@ -170,6 +189,12 @@ class Review {
   @JsonKey(required: true, disallowNullValue: true)
   final String id;
 
+  @JsonKey(name: "is_anonymous", required: true, disallowNullValue: true)
+  final bool isAnonymous;
+
+  @JsonKey(name: "is_root_author", required: true, disallowNullValue: true)
+  final bool isRootAuthor;
+
   @JsonKey(
     required: true,
     disallowNullValue: true,
@@ -202,6 +227,9 @@ class Review {
   )
   final int myVote;
 
+  @JsonKey(name: "parent_author", disallowNullValue: true, includeIfNull: false)
+  final ParentAuthor? parentAuthor;
+
   @JsonKey(name: "parent_id", disallowNullValue: true, includeIfNull: false)
   final String? parentId;
 
@@ -216,6 +244,9 @@ class Review {
 
   @JsonKey(disallowNullValue: true, includeIfNull: false)
   final Ratings? ratings;
+
+  @JsonKey(name: "reader_mark", disallowNullValue: true, includeIfNull: false)
+  final String? readerMark;
 
   @JsonKey(
     name: "reply_count",
@@ -327,6 +358,10 @@ class Review {
     toJson: Review._write_upvotes,
   )
   final int upvotes;
+
+  static int? _read_anonymousSeq(Object? value) => value == null ? null : _readJsonInteger(value);
+
+  static Object? _write_anonymousSeq(int? value) => value;
 
   static ReviewAssessmentMethod? _read_assessmentMethod(Object? value) =>
       value == null ? null : ReviewAssessmentMethod.fromJson(value);

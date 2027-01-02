@@ -8,6 +8,13 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CoreActiveMediaHold struct {
+	AssetID pgtype.UUID `json:"asset_id"`
+	BlobID  pgtype.UUID `json:"blob_id"`
+	Scope   string      `json:"scope"`
+	HoldID  pgtype.UUID `json:"hold_id"`
+}
+
 type CoreCampuse struct {
 	ID        pgtype.UUID        `json:"id"`
 	SchoolID  pgtype.UUID        `json:"school_id"`
@@ -404,22 +411,25 @@ type CoreGroupMember struct {
 }
 
 type CoreMediaAsset struct {
-	ID           pgtype.UUID        `json:"id"`
-	OwnerID      pgtype.UUID        `json:"owner_id"`
-	BlobID       pgtype.UUID        `json:"blob_id"`
-	Purpose      string             `json:"purpose"`
-	Filename     string             `json:"filename"`
-	MimeType     string             `json:"mime_type"`
-	SizeBytes    int64              `json:"size_bytes"`
-	Sha256       string             `json:"sha256"`
-	State        string             `json:"state"`
-	Module       pgtype.Text        `json:"module"`
-	TargetID     pgtype.UUID        `json:"target_id"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	SchoolID     pgtype.UUID        `json:"school_id"`
-	StagedWidth  pgtype.Int4        `json:"staged_width"`
-	StagedHeight pgtype.Int4        `json:"staged_height"`
+	ID               pgtype.UUID        `json:"id"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	BlobID           pgtype.UUID        `json:"blob_id"`
+	Purpose          string             `json:"purpose"`
+	Filename         string             `json:"filename"`
+	MimeType         string             `json:"mime_type"`
+	SizeBytes        int64              `json:"size_bytes"`
+	Sha256           string             `json:"sha256"`
+	State            string             `json:"state"`
+	Module           pgtype.Text        `json:"module"`
+	TargetID         pgtype.UUID        `json:"target_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	SchoolID         pgtype.UUID        `json:"school_id"`
+	StagedWidth      pgtype.Int4        `json:"staged_width"`
+	StagedHeight     pgtype.Int4        `json:"staged_height"`
+	ReleasedAt       pgtype.Timestamptz `json:"released_at"`
+	CleanupStartedAt pgtype.Timestamptz `json:"cleanup_started_at"`
+	CleanedAt        pgtype.Timestamptz `json:"cleaned_at"`
 }
 
 type CoreMediaBlob struct {
@@ -435,6 +445,27 @@ type CoreMediaBlob struct {
 	State           string             `json:"state"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreMediaHold struct {
+	ID           pgtype.UUID        `json:"id"`
+	Scope        string             `json:"scope"`
+	ObjectKey    string             `json:"object_key"`
+	CaseRef      string             `json:"case_ref"`
+	Basis        string             `json:"basis"`
+	Purpose      string             `json:"purpose"`
+	EndCondition string             `json:"end_condition"`
+	ReviewAt     pgtype.Timestamptz `json:"review_at"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ReleasedAt   pgtype.Timestamptz `json:"released_at"`
+	EvidenceEnc  []byte             `json:"evidence_enc"`
+	KeyID        pgtype.Text        `json:"key_id"`
+}
+
+type CoreMediaHoldAsset struct {
+	HoldID  pgtype.UUID `json:"hold_id"`
+	AssetID pgtype.UUID `json:"asset_id"`
 }
 
 type CoreMediaUpload struct {
@@ -690,6 +721,13 @@ type CoreReviewHistory struct {
 	TeacherIds       []pgtype.UUID      `json:"teacher_ids"`
 }
 
+type CoreReviewPresentationSetting struct {
+	ScopeSchool string             `json:"scope_school"`
+	RatingTexts []byte             `json:"rating_texts"`
+	Revision    int64              `json:"revision"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CoreReviewTargetStat struct {
 	SchoolID          pgtype.UUID `json:"school_id"`
 	TargetKind        string      `json:"target_kind"`
@@ -702,6 +740,14 @@ type CoreReviewTargetStat struct {
 type CoreReviewTeacher struct {
 	ReviewID  pgtype.UUID `json:"review_id"`
 	TeacherID pgtype.UUID `json:"teacher_id"`
+}
+
+type CoreReviewTeacherCourseStat struct {
+	SchoolID          pgtype.UUID `json:"school_id"`
+	TeacherID         pgtype.UUID `json:"teacher_id"`
+	CourseID          pgtype.UUID `json:"course_id"`
+	RatedCount        int64       `json:"rated_count"`
+	RecommendationSum int64       `json:"recommendation_sum"`
 }
 
 type CoreReviewTeacherNote struct {
@@ -717,6 +763,14 @@ type CoreReviewTeacherNote struct {
 	Deleted        bool               `json:"deleted"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreReviewThreadIdentity struct {
+	RootID    pgtype.UUID        `json:"root_id"`
+	AuthorID  pgtype.UUID        `json:"author_id"`
+	IsRoot    bool               `json:"is_root"`
+	Seq       int32              `json:"seq"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type CoreReviewVote struct {
@@ -815,6 +869,13 @@ type CoreTeacher struct {
 	OfficialMatchedName         string             `json:"official_matched_name"`
 	OfficialMatchedDepartmentID pgtype.UUID        `json:"official_matched_department_id"`
 	OfficialMatchSource         string             `json:"official_match_source"`
+}
+
+type CoreTeacherCourseMean struct {
+	SchoolID  pgtype.UUID `json:"school_id"`
+	TeacherID pgtype.UUID `json:"teacher_id"`
+	Samples   int64       `json:"samples"`
+	Mean      float64     `json:"mean"`
 }
 
 type CoreTeacherHomepageAllowlist struct {

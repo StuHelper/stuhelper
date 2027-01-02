@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "所属機関",
   "academic.editor.replySignature": "公開返信の署名は「{signature}」です。",
   "academic.ratings.summary": "{count}人 · 平均 {average}点",
-  "academic.draft.resume": "下書きを再開"
+  "academic.draft.resume": "下書きを再開",
+  "academic.author.root": "レビュー投稿者",
+  "academic.author.badge": "匿名"
 }

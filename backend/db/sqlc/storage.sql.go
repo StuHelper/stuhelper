@@ -9,6 +9,26 @@ import (
 	"context"
 )
 
+const claimReplicaDrain = `-- name: ClaimReplicaDrain :execrows
+UPDATE core.storage_replicas r SET state='deleting',updated_at=statement_timestamp()
+ WHERE r.id=$1::text::uuid AND r.blob_id=$2::text::uuid
+ AND r.state IN ('draining','deleting') AND r.pool_kind='managed'
+ AND NOT EXISTS(SELECT FROM core.active_media_holds h WHERE h.blob_id=r.blob_id AND h.scope='content')
+`
+
+type ClaimReplicaDrainParams struct {
+	ID   string `json:"id"`
+	Blob string `json:"blob"`
+}
+
+func (q *Queries) ClaimReplicaDrain(ctx context.Context, arg ClaimReplicaDrainParams) (int64, error) {
+	result, err := q.db.Exec(ctx, claimReplicaDrain, arg.ID, arg.Blob)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countPendingRewrapEnvelopes = `-- name: CountPendingRewrapEnvelopes :one
 SELECT count(*)::bigint
 FROM core.storage_envelopes e
@@ -244,7 +264,8 @@ WITH candidates AS MATERIALIZED (
 JOIN core.media_blobs b ON b.id = r.blob_id
 LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
 WHERE r.pool_kind = 'managed'
-  AND r.state = 'draining'
+  AND (r.state = 'draining' OR (r.state='deleting' AND b.state='ready' AND r.updated_at<statement_timestamp()-interval '10 minutes'))
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=r.blob_id AND h.scope='content')
   AND ($1::text = '' OR r.node_id = $1::text)
 ORDER BY r.updated_at, r.id LIMIT $2::int FOR UPDATE OF r SKIP LOCKED
 ), attempted AS (
@@ -400,6 +421,7 @@ WITH candidates AS MATERIALIZED (
 JOIN core.media_blobs b ON b.id = r.blob_id
 WHERE r.state NOT IN ('deleted','retired_unverified')
   AND b.state IN ('deleting', 'deleted')
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
   AND ($1::text = '' OR r.blob_id = nullif($1::text, '')::uuid)
 ORDER BY r.updated_at, r.id LIMIT $2::int FOR UPDATE OF r SKIP LOCKED
 ), attempted AS (
@@ -620,6 +642,15 @@ func (q *Queries) LockEnvelopesForRewrap(ctx context.Context, arg LockEnvelopesF
 	return items, nil
 }
 
+const lockReplicaDrainBlob = `-- name: LockReplicaDrainBlob :exec
+SELECT id FROM core.media_blobs WHERE id=$1::text::uuid FOR UPDATE
+`
+
+func (q *Queries) LockReplicaDrainBlob(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockReplicaDrainBlob, id)
+	return err
+}
+
 const markNodeReplicasDraining = `-- name: MarkNodeReplicasDraining :execrows
 UPDATE core.storage_replicas
 SET state = 'draining',
@@ -669,17 +700,21 @@ func (q *Queries) MarkStorageReplicaDeleted(ctx context.Context, id string) erro
 	return err
 }
 
-const markStorageReplicaDeleting = `-- name: MarkStorageReplicaDeleting :exec
+const markStorageReplicaDeleting = `-- name: MarkStorageReplicaDeleting :execrows
 UPDATE core.storage_replicas
 SET state = 'deleting',
     updated_at = now()
 WHERE id = $1::text::uuid
   AND state NOT IN ('deleted','retired_unverified')
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=storage_replicas.blob_id AND h.scope='content')
 `
 
-func (q *Queries) MarkStorageReplicaDeleting(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, markStorageReplicaDeleting, id)
-	return err
+func (q *Queries) MarkStorageReplicaDeleting(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, markStorageReplicaDeleting, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markStorageReplicaHealthy = `-- name: MarkStorageReplicaHealthy :execrows
@@ -720,6 +755,17 @@ WHERE id = $1::text::uuid
 func (q *Queries) MarkStorageReplicaVerified(ctx context.Context, id string) error {
 	_, err := q.db.Exec(ctx, markStorageReplicaVerified, id)
 	return err
+}
+
+const mediaContentRetained = `-- name: MediaContentRetained :one
+SELECT EXISTS(SELECT FROM core.active_media_holds WHERE blob_id=$1::text::uuid AND scope='content')
+`
+
+func (q *Queries) MediaContentRetained(ctx context.Context, blob string) (bool, error) {
+	row := q.db.QueryRow(ctx, mediaContentRetained, blob)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const readStoragePoolSummary = `-- name: ReadStoragePoolSummary :one

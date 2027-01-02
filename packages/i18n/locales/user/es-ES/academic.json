@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "Organización",
   "academic.editor.replySignature": "Tu respuesta pública llevará la firma de {signature}.",
   "academic.ratings.summary": "{count} valoraciones · Media {average}",
-  "academic.draft.resume": "Continuar borrador"
+  "academic.draft.resume": "Continuar borrador",
+  "academic.author.root": "Autor de la reseña",
+  "academic.author.badge": "Anónimo"
 }

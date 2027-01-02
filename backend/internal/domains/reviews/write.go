@@ -612,7 +612,7 @@ func (w Writer) Act(ctx context.Context, code string, in ReviewAction) (ActionRe
 		if r.PublishedAt == nil || r.inEditWindow(policy) {
 			return out, ErrConflict
 		}
-		allowed, e := w.Q.ReviewAppendAllowed(ctx, sqlc.ReviewAppendAllowedParams{ID: r.ID, Maximum: 5, Cooldown: 3600})
+		allowed, e := w.Q.ReviewAppendAllowed(ctx, sqlc.ReviewAppendAllowedParams{ID: r.ID, Maximum: int32(policy.AppendMax), Cooldown: int32(policy.AppendCooldown)})
 		if e != nil {
 			return out, e
 		}

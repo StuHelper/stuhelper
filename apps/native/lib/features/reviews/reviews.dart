@@ -46,7 +46,9 @@ Widget reviewTile(
   ];
   final meta = [
     if (!r.signed)
-      c.tr('academic.author.anonymous')
+      r.isRootAuthor
+          ? c.tr('academic.author.root')
+          : r.anonymousLabel ?? c.tr('academic.author.anonymous')
     else if (r.author?.displayName.isNotEmpty == true)
       r.author!.displayName
     else if (r.teacherName?.isNotEmpty != true)
@@ -62,6 +64,15 @@ Widget reviewTile(
             ? 'academic.review.officialTeacherReply'
             : 'academic.review.verifiedTeacher',
       ),
+    if (r.parentAuthor case final parent?) ...[
+      c.tr('academic.review.reply'),
+      parent.isRootAuthor
+          ? c.tr('academic.author.root')
+          : parent.anonymousLabel ??
+                parent.displayName ??
+                c.tr('academic.author.unavailable'),
+      if (parent.isAnonymous) c.tr('academic.author.badge'),
+    ],
     if (r.featured) c.tr('academic.review.featured'),
     if (r.publishedAt case final at?) c.date(at),
     if (r.mine) c.tr('academic.state.${r.state.value}'),
@@ -74,6 +85,7 @@ Widget reviewTile(
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 8,
     children: [
+      if (r.isAnonymous) ShMicroTag(c.tr('academic.author.badge')),
       if (scores != null)
         ShMicroTag(
           c.tr('academic.ratings.recommendation.level${scores.recommendation}'),
@@ -85,11 +97,36 @@ Widget reviewTile(
             _ => ShTone.neutral,
           },
         ),
-      ShContentText(
-        r.folded ? c.tr('academic.review.lowScoreWarning') : body,
-        maxLines: detail ? null : 3,
-        style: Theme.of(c).textTheme.bodyMedium
-            ?.copyWith(color: c.tokens.inkBody),
+      Stack(
+        alignment: Alignment.center,
+        children: [
+          ShContentText(
+            r.folded ? c.tr('academic.review.lowScoreWarning') : body,
+            maxLines: detail ? null : 3,
+            style: Theme.of(c).textTheme.bodyMedium
+                ?.copyWith(color: c.tokens.inkBody),
+          ),
+          if (r.readerMark case final mark?)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ExcludeSemantics(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      for (var i = 0; i < 2; i++)
+                        Transform.rotate(
+                          angle: -.32,
+                          child: Opacity(
+                            opacity: .16,
+                            child: Text(mark, textDirection: TextDirection.ltr),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
       Wrap(
         spacing: 6,
@@ -133,7 +170,8 @@ Widget reviewTile(
     c.tr('academic.review.reply'),
     () async {
       final s = c.session;
-      bool active() => c.mounted && s.foreground.value && s.member && !s.closing;
+      bool active() =>
+          c.mounted && s.foreground.value && s.member && !s.closing;
       var signed = false, body = '';
       final teacher = r.canTeacherReply;
       final rootCode = r.rootShortCode ?? code;
@@ -180,30 +218,26 @@ Widget reviewTile(
                 context.pop();
                 if (c.mounted) c.toast('academic.editor.draftSaved');
               }),
-            Run(
-              c.tr('common.submit'),
-              () async {
-                if (!active()) return;
-                if (body.trim().isEmpty) throw const FormatException();
-                final input = ReviewReply(
-                  body: body,
-                  signed: teacher || signed,
-                  teacherReply: teacher ? true : null,
-                  parentId: r.kind == ReviewKind.reply ? r.id : null,
+            Run(c.tr('common.submit'), () async {
+              if (!active()) return;
+              if (body.trim().isEmpty) throw const FormatException();
+              final input = ReviewReply(
+                body: body,
+                signed: teacher || signed,
+                teacherReply: teacher ? true : null,
+                parentId: r.kind == ReviewKind.reply ? r.id : null,
+              );
+              await write.run(['reply', r.id, input.toJson()], (key) async {
+                await api.replyToReview(
+                  shortCode: rootCode,
+                  idempotencyKey: key,
+                  body: input,
                 );
-                await write.run(['reply', r.id, input.toJson()], (key) async {
-                  await api.replyToReview(
-                    shortCode: rootCode,
-                    idempotencyKey: key,
-                    body: input,
-                  );
-                });
-                if (!active() || !context.mounted) return;
-                context.pop();
-                reload();
-              },
-              filled: true,
-            ),
+              });
+              if (!active() || !context.mounted) return;
+              context.pop();
+              reload();
+            }, filled: true),
           ]),
         ),
       );

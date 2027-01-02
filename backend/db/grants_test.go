@@ -275,7 +275,7 @@ func TestCatalogSingleConnectionAndTriggers(t *testing.T) {
 	if err := b.VerifyCatalogGrants(timeout, runtime, d.Role); err != nil {
 		t.Fatal(err)
 	}
-	grantCheck(t, runtime, `SELECT count(*)=4 AND bool_and(NOT has_function_privilege(p.oid,'EXECUTE'))
+	grantCheck(t, runtime, `SELECT count(*)=7 AND bool_and(NOT has_function_privilege(p.oid,'EXECUTE'))
  FROM pg_proc p WHERE p.pronamespace IN ('core'::regnamespace,'platform'::regnamespace)
  AND p.prorettype='trigger'::regtype`)
 }

@@ -16,11 +16,33 @@ var Migrations embed.FS
 
 var Schemas = []string{"core", "identity", "billing", "guard", "platform"}
 
+// TRIGGER entries describe a schema.table.trigger and the required trigger
+// function in Rights. They are checked in pg_trigger and grant no runtime DDL.
 type GrantSpec struct{ Kind, Object, Rights string }
 
 const write = "SELECT, INSERT, UPDATE, DELETE"
 
 var Grants = []GrantSpec{
+	{"TRIGGER", "core.media_assets.media_asset_retained", "core.check_media_hold()"},
+	{"TRIGGER", "core.media_blobs.media_blob_retained", "core.check_media_hold()"},
+	{"TRIGGER", "core.media_blobs.media_blob_claim", "core.check_media_hold()"},
+	{"TRIGGER", "core.media_assets.media_release", "core.check_media_hold()"},
+	{"TRIGGER", "core.media_hold_assets.media_pin", "core.check_media_hold()"},
+	{"TRIGGER", "core.media_holds.media_hold_immutable", "core.check_media_hold()"},
+	{"TRIGGER", "core.reviews.review_identity", "core.assign_review_identity()"},
+	{"TRIGGER", "core.review_teachers.teacher_courses_insert", "core.sync_teacher_courses()"},
+	{"TRIGGER", "core.review_teachers.teacher_courses_delete", "core.sync_teacher_courses()"},
+	{"TRIGGER", "core.reviews.teacher_courses_update", "core.sync_teacher_courses()"},
+	{"TABLE", "core.media_holds", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.media_hold_assets", "SELECT, INSERT"},
+	{"TABLE", "core.active_media_holds", "SELECT"},
+	{"FUNCTION", "core.check_media_hold()", ""},
+	{"TABLE", "core.review_thread_identities", "SELECT, INSERT"},
+	{"FUNCTION", "core.assign_review_identity()", ""},
+	{"TABLE", "core.review_teacher_course_stats", "SELECT, INSERT, UPDATE"},
+	{"TABLE", "core.teacher_course_means", "SELECT"},
+	{"FUNCTION", "core.sync_teacher_courses()", ""},
+	{"TABLE", "core.review_presentation_settings", "SELECT, INSERT, UPDATE"},
 	{"TABLE", "identity.session_grants", write},
 	{"TABLE", "identity.login_intents", write},
 	{"TABLE", "identity.provider_fences", write},
@@ -287,6 +309,16 @@ func VerifyCatalog(ctx context.Context, runtime *pgxpool.Pool, role string, extr
 	seenSpec := map[string]bool{}
 	for _, g := range slices.Concat(Grants, extra) {
 		if g.Kind == "TRIGGER" {
+			err := runtime.QueryRow(ctx, `SELECT EXISTS(
+ SELECT FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+ WHERE NOT t.tgisinternal AND t.tgenabled IN ('O','A') AND t.tgfoid=to_regprocedure($2)
+ AND n.nspname||'.'||c.relname||'.'||t.tgname=$1)`, g.Object, g.Rights).Scan(&ok)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fmt.Errorf("missing, disabled or misbound trigger %s", g.Object)
+			}
 			continue
 		}
 		specKey := g.Kind + "\x00" + g.Object

@@ -28,11 +28,6 @@ type Extension struct {
 }
 
 func (*Extension) Capability() string { return "media" }
-func (*Extension) RegisterPolicies(r *app.Registry) {
-	r.Add(attachment.Enabled)
-	r.Add(attachment.Size)
-	r.Add(attachment.Groups)
-}
 
 type Upload struct {
 	width, height int32

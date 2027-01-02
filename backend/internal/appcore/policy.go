@@ -9,15 +9,17 @@ import (
 )
 
 type Descriptor struct {
-	Key         string   `json:"key"`
-	Kind        string   `json:"kind"`
-	School      bool     `json:"school"`
-	Default     any      `json:"default"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Choices     []string `json:"choices,omitempty"`
-	Min         *int     `json:"min,omitempty"`
-	Max         *int     `json:"max,omitempty"`
+	group, field string
+	Fields       []PolicyField `json:"fields,omitempty"`
+	Key          string        `json:"key"`
+	Kind         string        `json:"kind"`
+	School       bool          `json:"school"`
+	Default      any           `json:"default"`
+	Title        string        `json:"title"`
+	Description  string        `json:"description"`
+	Choices      []string      `json:"choices,omitempty"`
+	Min          *int          `json:"min,omitempty"`
+	Max          *int          `json:"max,omitempty"`
 }
 
 type Definition interface {
@@ -65,6 +67,12 @@ func IntSpec(key string, school bool, def, min, max int) Spec[int] {
 	return s
 }
 
+func NumberSpec(key string, school bool, def float64, min, max int) Spec[float64] {
+	s := spec(key, "number", school, def, func(v float64) bool { return v >= float64(min) && v <= float64(max) })
+	s.d.Min, s.d.Max = &min, &max
+	return s
+}
+
 func StringSpec(key string, school bool, def string, choices ...string) Spec[string] {
 	choices = slices.Clone(choices)
 	s := spec(key, "enum", school, def, func(v string) bool { return slices.Contains(choices, v) })
@@ -92,8 +100,9 @@ type Registry struct {
 }
 
 var (
-	Registration = BoolSpec("site.registration_enabled", false, true)
-	ClosureDays  = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
+	ReviewFAQSeconds = IntSpec("reviews.faq_min_read_seconds", false, 20, 5, 120)
+	Registration     = BoolSpec("site.registration_enabled", false, true)
+	ClosureDays      = IntSpec("account.closure_cooling_days", false, 15, 1, 90)
 )
 
 func NewRegistry() *Registry {
@@ -145,4 +154,14 @@ func PolicyValue[T any](snapshot []Policy, spec Spec[T]) (T, bool) {
 	}
 	var zero T
 	return zero, false
+}
+
+// Validate checks an offline policy import against the same schema used by the API.
+func (r *Registry) Validate(key, school string, value []byte) error {
+	def := r.defs[key]
+	if def == nil || school != "" && (!def.Describe().School || !ValidSchoolSlug(school)) {
+		return Invalid()
+	}
+	_, err := def.decode(value)
+	return err
 }

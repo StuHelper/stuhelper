@@ -72,6 +72,9 @@ final _review = {
   'campus': 'main',
   'state': 'published',
   'signed': false,
+  'is_anonymous': true,
+  'is_root_author': true,
+  'anonymous_seq': 0,
   'revision': 1,
   'can_teacher_reply': false,
   'can_republish': false,
@@ -283,6 +286,8 @@ class _Content extends MobileFixture {
             'id': 'another',
             'title': 'Signed',
             'signed': true,
+            'is_anonymous': false,
+            'is_root_author': false,
             'author': null,
           },
         ],
@@ -321,6 +326,13 @@ class _Content extends MobileFixture {
           {..._review, 'kind': 'reply', 'title': '', 'body': 'Reply body'},
         ],
         'next_cursor': '',
+      });
+    }
+    if (path.endsWith('/reviews/presentation')) {
+      return ok({
+        'rating_texts': <String, String>{},
+        'revision': 0,
+        'global_revision': 0,
       });
     }
     if (path.endsWith('/reviews/composer')) {
@@ -910,9 +922,10 @@ void main() {
       expect(find.text('My title'), findsOneWidget);
       expect(find.textContaining('Object name'), findsNWidgets(2));
       expect(
-        find.textContaining(_text(t, 'academic.author.anonymous')),
+        find.textContaining(_text(t, 'academic.author.root')),
         findsOneWidget,
       );
+      expect(find.text(_text(t, 'academic.author.badge')), findsOneWidget);
       expect(
         find.textContaining(_text(t, 'academic.author.unavailable')),
         findsOneWidget,

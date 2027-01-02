@@ -256,6 +256,12 @@ func (b *Builder) ExportI18nKeys(w io.Writer) error {
 	for _, def := range b.Registry.all() {
 		d := def.Describe()
 		keys["policies"] = append(keys["policies"], d.Title, d.Description)
+		for _, field := range d.Fields {
+			keys["policies"] = append(keys["policies"], field.Title)
+			for _, choice := range field.Choices {
+				keys["policies"] = append(keys["policies"], "policies."+choice)
+			}
+		}
 		for _, choice := range d.Choices {
 			keys["policies"] = append(keys["policies"], "policies."+choice)
 		}

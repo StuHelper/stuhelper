@@ -10,6 +10,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
   $checkKeys(
     json,
     allowedKeys: const [
+      'anonymous_label',
+      'anonymous_seq',
       'appends',
       'assessment_method',
       'author',
@@ -29,14 +31,18 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
       'folded',
       'grade',
       'id',
+      'is_anonymous',
+      'is_root_author',
       'kind',
       'low_score_fold_threshold',
       'mine',
       'moderation_reason_code',
       'my_vote',
+      'parent_author',
       'parent_id',
       'published_at',
       'ratings',
+      'reader_mark',
       'reply_count',
       'revision',
       'root_id',
@@ -78,6 +84,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
       'featured',
       'folded',
       'id',
+      'is_anonymous',
+      'is_root_author',
       'kind',
       'low_score_fold_threshold',
       'mine',
@@ -104,6 +112,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
       'upvotes',
     ],
     disallowNullValues: const [
+      'anonymous_label',
+      'anonymous_seq',
       'appends',
       'assessment_method',
       'body',
@@ -121,14 +131,18 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
       'featured',
       'folded',
       'id',
+      'is_anonymous',
+      'is_root_author',
       'kind',
       'low_score_fold_threshold',
       'mine',
       'moderation_reason_code',
       'my_vote',
+      'parent_author',
       'parent_id',
       'published_at',
       'ratings',
+      'reader_mark',
       'reply_count',
       'revision',
       'root_id',
@@ -158,6 +172,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
     ],
   );
   return Review(
+    anonymousLabel: json['anonymous_label'] as String?,
+    anonymousSeq: Review._read_anonymousSeq(json['anonymous_seq']),
     appends: (json['appends'] as List<dynamic>)
         .map((e) => ReviewAppend.fromJson(e as Map<String, dynamic>))
         .toList(),
@@ -183,6 +199,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
         ? null
         : Review._read_grade(json['grade']),
     id: json['id'] as String,
+    isAnonymous: json['is_anonymous'] as bool,
+    isRootAuthor: json['is_root_author'] as bool,
     kind: Review._read_kind(json['kind']),
     lowScoreFoldThreshold: Review._read_lowScoreFoldThreshold(
       json['low_score_fold_threshold'],
@@ -190,11 +208,15 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
     mine: json['mine'] as bool,
     moderationReasonCode: json['moderation_reason_code'] as String,
     myVote: Review._read_myVote(json['my_vote']),
+    parentAuthor: json['parent_author'] == null
+        ? null
+        : ParentAuthor.fromJson(json['parent_author'] as Map<String, dynamic>),
     parentId: json['parent_id'] as String?,
     publishedAt: Review._read_publishedAt(json['published_at']),
     ratings: json['ratings'] == null
         ? null
         : Ratings.fromJson(json['ratings'] as Map<String, dynamic>),
+    readerMark: json['reader_mark'] as String?,
     replyCount: Review._read_replyCount(json['reply_count']),
     revision: Review._read_revision(json['revision']),
     rootId: json['root_id'] as String?,
@@ -229,6 +251,8 @@ Review _$ReviewFromJson(Map<String, dynamic> json) {
 }
 
 Map<String, dynamic> _$ReviewToJson(Review instance) => <String, dynamic>{
+  'anonymous_label': ?instance.anonymousLabel,
+  'anonymous_seq': ?Review._write_anonymousSeq(instance.anonymousSeq),
   'appends': instance.appends.map((e) => e.toJson()).toList(),
   'assessment_method': ?Review._write_assessmentMethod(
     instance.assessmentMethod,
@@ -252,6 +276,8 @@ Map<String, dynamic> _$ReviewToJson(Review instance) => <String, dynamic>{
   'folded': instance.folded,
   if (instance.grade case final $value?) 'grade': Review._write_grade($value),
   'id': instance.id,
+  'is_anonymous': instance.isAnonymous,
+  'is_root_author': instance.isRootAuthor,
   'kind': ?Review._write_kind(instance.kind),
   'low_score_fold_threshold': ?Review._write_lowScoreFoldThreshold(
     instance.lowScoreFoldThreshold,
@@ -259,9 +285,11 @@ Map<String, dynamic> _$ReviewToJson(Review instance) => <String, dynamic>{
   'mine': instance.mine,
   'moderation_reason_code': instance.moderationReasonCode,
   'my_vote': ?Review._write_myVote(instance.myVote),
+  'parent_author': ?instance.parentAuthor?.toJson(),
   'parent_id': ?instance.parentId,
   'published_at': ?Review._write_publishedAt(instance.publishedAt),
   'ratings': ?instance.ratings?.toJson(),
+  'reader_mark': ?instance.readerMark,
   'reply_count': ?Review._write_replyCount(instance.replyCount),
   'revision': ?Review._write_revision(instance.revision),
   'root_id': ?instance.rootId,

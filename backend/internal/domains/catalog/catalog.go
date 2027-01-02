@@ -155,11 +155,11 @@ func (a *routes) catalogCursor(ctx context.Context, p paging) (appcore.Codec[Pos
 }
 
 func browseDirectory[T CoursesPage | TeachersPage](ctx context.Context, a *routes, p paging, read func(context.Context, Filter, Position) (T, *Position, error)) (*output[T], error) {
-	minimum, err := a.MinimumReviews(ctx, a.Queries(), p.filter.School)
+	minimum, err := a.Recommendation(ctx, a.Queries(), p.filter.School)
 	if err != nil {
 		return nil, err
 	}
-	p.filter.MinimumReviews = int32(minimum)
+	p.filter.Rating = minimum
 	codec, pos, err := a.catalogCursor(ctx, p)
 	if err != nil {
 		return nil, err

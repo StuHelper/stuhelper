@@ -237,9 +237,13 @@ void main() {
       await admin.recheck();
     }
     await admin.api.updatePolicy(
-      key: 'community.default_moderation_mode',
+      key: 'community.posting',
       idempotencyKey: nonce(),
-      body: const Change(school: 'east', expectedRevision: 0, value: 'pending'),
+      body: const Change(
+        school: 'east',
+        expectedRevision: 0,
+        value: {'moderation': 'pending'},
+      ),
     );
     await phone.loadSchools();
     expect(phone.schools.map((s) => s.slug), contains('east'));

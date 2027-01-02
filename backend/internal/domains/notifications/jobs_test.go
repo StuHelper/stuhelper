@@ -49,7 +49,7 @@ func TestExpireNotifications(t *testing.T) {
 	}
 	for _, query := range []string{
 		`INSERT INTO platform.policies(scope_school,key,value,revision,updated_by)
-         VALUES ('','notifications.read_retention_days','1',1,$1),('','notifications.unread_retention_days','3',1,$1)`,
+         VALUES ('','notifications.lifecycle','{"read_days":1,"unread_days":3}',1,$1)`,
 		`INSERT INTO core.notifications(owner_id,box,kind,source_module,target_kind,title_key,read_at,updated_at,created_at)
          SELECT $1,'system','account','identity','account','account.closure_requested',
              CASE WHEN i%2=0 THEN now()-interval '2 days' END,
@@ -90,12 +90,16 @@ func TestExpireNotifications(t *testing.T) {
 
 func TestNotificationCatalog(t *testing.T) {
 	titles := app.NotificationTitle("").Schema(nil).Enum
-	if len(titles) != 41 {
+	if len(titles) != 48 {
 		t.Fatalf("unexpected catalog: %v", titles)
 	}
 	for _, title := range titles {
 		ev := app.NotificationEvent{ActorID: "anonymous", TitleKey: title.(string), TargetKind: "community_post", TargetID: "01999999-9999-7000-8000-000000000001", SourceModule: "community", ReasonCode: "SECRET-CATEGORY", Params: app.NotificationParams{School: "private text"}}
 		switch {
+		case ev.TitleKey == "system.notice":
+			ev.TargetKind, ev.SourceModule = "notice", "platform"
+		case ev.TitleKey == "group_membership.grace_expiring":
+			ev.TargetKind, ev.SourceModule = "group_membership", "groups"
 		case ev.TitleKey == "system.account", strings.HasPrefix(ev.TitleKey, "account."):
 			ev.TargetKind, ev.TargetID, ev.SourceModule = "account", "", "identity"
 		case strings.HasPrefix(ev.TitleKey, "profile."):

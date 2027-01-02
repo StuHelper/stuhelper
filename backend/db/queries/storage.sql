@@ -179,12 +179,13 @@ SET verified_at = now(),
 WHERE id = sqlc.arg(id)::text::uuid
   AND state = 'healthy';
 
--- name: MarkStorageReplicaDeleting :exec
+-- name: MarkStorageReplicaDeleting :execrows
 UPDATE core.storage_replicas
 SET state = 'deleting',
     updated_at = now()
 WHERE id = sqlc.arg(id)::text::uuid
-  AND state NOT IN ('deleted','retired_unverified');
+  AND state NOT IN ('deleted','retired_unverified')
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=storage_replicas.blob_id AND h.scope='content');
 
 -- name: MarkStorageReplicaDeleted :exec
 UPDATE core.storage_replicas
@@ -254,7 +255,8 @@ WITH candidates AS MATERIALIZED (
 JOIN core.media_blobs b ON b.id = r.blob_id
 LEFT JOIN core.storage_envelopes e ON e.blob_id = b.id
 WHERE r.pool_kind = 'managed'
-  AND r.state = 'draining'
+  AND (r.state = 'draining' OR (r.state='deleting' AND b.state='ready' AND r.updated_at<statement_timestamp()-interval '10 minutes'))
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=r.blob_id AND h.scope='content')
   AND (sqlc.arg(node_id)::text = '' OR r.node_id = sqlc.arg(node_id)::text)
 ORDER BY r.updated_at, r.id LIMIT sqlc.arg(batch_limit)::int FOR UPDATE OF r SKIP LOCKED
 ), attempted AS (
@@ -294,6 +296,7 @@ WITH candidates AS MATERIALIZED (
 JOIN core.media_blobs b ON b.id = r.blob_id
 WHERE r.state NOT IN ('deleted','retired_unverified')
   AND b.state IN ('deleting', 'deleted')
+  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
   AND (sqlc.arg(blob_id)::text = '' OR r.blob_id = nullif(sqlc.arg(blob_id)::text, '')::uuid)
 ORDER BY r.updated_at, r.id LIMIT sqlc.arg(batch_limit)::int FOR UPDATE OF r SKIP LOCKED
 ), attempted AS (
@@ -371,3 +374,15 @@ ON CONFLICT (blob_id,pool_kind,node_id) DO UPDATE SET
 WHERE core.storage_replicas.state IN ('healthy','corrupt','deleted')
  OR (core.storage_replicas.state='syncing' AND core.storage_replicas.updated_at<statement_timestamp()-interval '30 minutes')
 RETURNING id::text;
+
+-- name: LockReplicaDrainBlob :exec
+SELECT id FROM core.media_blobs WHERE id=sqlc.arg(id)::text::uuid FOR UPDATE;
+
+-- name: ClaimReplicaDrain :execrows
+UPDATE core.storage_replicas r SET state='deleting',updated_at=statement_timestamp()
+ WHERE r.id=sqlc.arg(id)::text::uuid AND r.blob_id=sqlc.arg(blob)::text::uuid
+ AND r.state IN ('draining','deleting') AND r.pool_kind='managed'
+ AND NOT EXISTS(SELECT FROM core.active_media_holds h WHERE h.blob_id=r.blob_id AND h.scope='content');
+
+-- name: MediaContentRetained :one
+SELECT EXISTS(SELECT FROM core.active_media_holds WHERE blob_id=sqlc.arg(blob)::text::uuid AND scope='content');

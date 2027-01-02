@@ -807,3 +807,8 @@ sh-icon { display: inline-flex; flex-direction: row; flex: none; vertical-align:
 .dark .q-red { background: rgba(255,36,66,0.18); }
 .dark .q-blue { color: #6e92ff; background: rgba(45,91,255,0.18); }
 .dark .q-green { color: #30d158; background: rgba(52,199,89,0.18); }
+
+.review-badge { font-size: 22rpx; border: 1rpx solid currentColor; padding: 0 8rpx; border-radius: 8rpx; }
+.review-surface { position: relative; }
+.review-line { flex-wrap: wrap; }
+.reader-mark { position: absolute; top: 45%; left: 50%; z-index: 1; opacity: .14; transform: translateX(-50%) rotate(-18deg); pointer-events: none; white-space: nowrap; direction: ltr; }

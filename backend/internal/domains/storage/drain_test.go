@@ -154,7 +154,7 @@ func TestStoragePlacementLeaseAndRecovery(t *testing.T) {
 	if _, err = q.InsertManagedStorageReplica(ctx, arg); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("stole live attempt", err)
 	}
-	if _, err = q.ClaimUnusedBlob(ctx, "local"); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err = q.ClaimUnusedBlob(ctx, sqlc.ClaimUnusedBlobParams{Driver: "local", Candidate: blob}); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("GC raced upload", err)
 	}
 	if _, err = f.Owner.Exec(ctx, "UPDATE core.storage_replicas SET updated_at=now()-interval '31 minutes' WHERE id=$1", old); err != nil {
@@ -178,13 +178,13 @@ func TestStoragePlacementLeaseAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = q.ClaimUnusedBlob(ctx, "local"); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err = q.ClaimUnusedBlob(ctx, sqlc.ClaimUnusedBlobParams{Driver: "local", Candidate: blob}); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("GC raced repair", err)
 	}
 	if err = q.MarkStorageReplicaCorrupt(ctx, sqlc.MarkStorageReplicaCorruptParams{ID: repair, ErrCode: "test"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = q.ClaimUnusedBlob(ctx, "local"); err != nil {
+	if _, err = q.ClaimUnusedBlob(ctx, sqlc.ClaimUnusedBlobParams{Driver: "local", Candidate: blob}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = q.StartPrimaryRepair(ctx, blob); !errors.Is(err, pgx.ErrNoRows) {

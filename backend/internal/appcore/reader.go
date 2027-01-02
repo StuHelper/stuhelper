@@ -672,3 +672,17 @@ func ReadStoragePoolSummary(ctx context.Context, tx pgx.Tx) (StoragePoolSummary,
 		TotalRestrictedBlobs:    row.TotalRestrictedBlobs,
 	}, nil
 }
+
+// RegisterReviewMark supplies a viewer-bound presentation hint for a school.
+func (a *API) RegisterReviewMark(fn func(context.Context, string, string) (string, error)) {
+	if a.reviewMark != nil || fn == nil {
+		panic("invalid review mark registration")
+	}
+	a.reviewMark = fn
+}
+func (a *API) ReviewMark(ctx context.Context, school string) (string, error) {
+	if a.reviewMark == nil {
+		return "", nil
+	}
+	return a.reviewMark(ctx, school, Current(ctx).ID)
+}

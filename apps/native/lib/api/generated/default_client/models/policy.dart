@@ -2,6 +2,8 @@
 
 import 'package:json_annotation/json_annotation.dart';
 
+import 'policy_field.dart';
+
 part 'policy.g.dart';
 
 @JsonSerializable(explicitToJson: true, includeIfNull: true, disallowUnrecognizedKeys: true)
@@ -12,6 +14,7 @@ class Policy {
     required this.default2,
     required this.description,
     required this.effective,
+    this.fields,
     required this.key,
     required this.kind,
     this.max,
@@ -37,6 +40,9 @@ class Policy {
 
   @JsonKey(required: true)
   final Object? effective;
+
+  @JsonKey(includeIfNull: false)
+  final List<PolicyField>? fields;
 
   @JsonKey(required: true, disallowNullValue: true)
   final String key;

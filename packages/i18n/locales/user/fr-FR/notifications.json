@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "Votre application de la plateforme ouverte a été révoquée définitivement",
   "notifications.review.withdraw_approved": "Votre demande de retrait d’avis a été acceptée",
   "notifications.review.withdraw_rejected": "Votre demande de retrait d’avis a été refusée",
-  "notifications.review.delete_rejected": "Votre demande de suppression d’avis a été refusée"
+  "notifications.review.delete_rejected": "Votre demande de suppression d’avis a été refusée",
+  "notifications.content.draft_expiring": "Votre brouillon va expirer",
+  "notifications.group_membership.grace_expiring": "Le délai de grâce de votre adhésion au groupe prend fin",
+  "notifications.report.content_reviewed": "Le signalement de votre contenu a été examiné",
+  "notifications.resource_removal.approved": "Demande de retrait de la ressource acceptée",
+  "notifications.resource_removal.rejected": "Demande de retrait de la ressource refusée",
+  "notifications.system.notice": "Avis système",
+  "notifications.system.security": "Alerte de sécurité"
 }

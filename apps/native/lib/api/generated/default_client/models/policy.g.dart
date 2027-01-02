@@ -15,6 +15,7 @@ Policy _$PolicyFromJson(Map<String, dynamic> json) {
       'default',
       'description',
       'effective',
+      'fields',
       'key',
       'kind',
       'max',
@@ -53,6 +54,9 @@ Policy _$PolicyFromJson(Map<String, dynamic> json) {
     default2: json['default'],
     description: json['description'] as String,
     effective: json['effective'],
+    fields: (json['fields'] as List<dynamic>?)
+        ?.map((e) => PolicyField.fromJson(e as Map<String, dynamic>))
+        .toList(),
     key: json['key'] as String,
     kind: json['kind'] as String,
     max: Policy._read_max(json['max']),
@@ -69,6 +73,7 @@ Map<String, dynamic> _$PolicyToJson(Policy instance) => <String, dynamic>{
   'default': instance.default2,
   'description': instance.description,
   'effective': instance.effective,
+  'fields': ?instance.fields?.map((e) => e.toJson()).toList(),
   'key': instance.key,
   'kind': instance.kind,
   'max': ?Policy._write_max(instance.max),

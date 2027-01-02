@@ -19,15 +19,13 @@ type Extension struct{ Push app.PushGateway }
 func (*Extension) Capability() string { return "notifications" }
 
 var (
-	readRetention   = app.IntSpec("notifications.read_retention_days", false, 180, 1, 365)
-	unreadRetention = app.IntSpec("notifications.unread_retention_days", false, 365, 1, 730)
-	aggregation     = app.IntSpec("notifications.aggregation_seconds", false, 600, 0, 86400)
+	readRetention   = app.Field("notifications.lifecycle", "read_days", app.IntSpec("notifications.read_retention_days", false, 180, 1, 365))
+	unreadRetention = app.Field("notifications.lifecycle", "unread_days", app.IntSpec("notifications.unread_retention_days", false, 365, 1, 730))
+	aggregation     = app.Field("notifications.lifecycle", "aggregation_seconds", app.IntSpec("notifications.aggregation_seconds", false, 600, 0, 86400))
 )
 
 func (*Extension) RegisterPolicies(r *app.Registry) {
-	r.Add(readRetention)
-	r.Add(unreadRetention)
-	r.Add(aggregation)
+	r.AddGroup(nil, readRetention, unreadRetention, aggregation)
 }
 
 type settings struct{ read, unread, seconds int32 }

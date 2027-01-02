@@ -23,7 +23,7 @@
   "notifications.ownerOnlyStatus": "هذا المحتوى ظاهر لك فقط",
   "notifications.role": "الدور: {role}",
   "notifications.school": "المؤسسة التعليمية: {school}",
-  "notifications.module": "الميزة · \u2068{module}\u2069",
+  "notifications.module": "الميزة · ⁨{module}⁩",
   "notifications.preferences.title": "إعدادات الإشعارات",
   "notifications.preferences.always": "ستصلك دائمًا إشعارات المراجعة والنظام.",
   "notifications.preferences.reply_enabled": "أرسل إليّ إشعارًا عند تلقي تعليق أو رد",
@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "تم إلغاء تطبيقك في المنصة المفتوحة نهائياً",
   "notifications.review.withdraw_approved": "تمت الموافقة على طلبك بسحب التقييم",
   "notifications.review.withdraw_rejected": "رُفض طلبك بسحب التقييم",
-  "notifications.review.delete_rejected": "رُفض طلبك بحذف التقييم"
+  "notifications.review.delete_rejected": "رُفض طلبك بحذف التقييم",
+  "notifications.content.draft_expiring": "أوشكت صلاحية مسودتك على الانتهاء",
+  "notifications.group_membership.grace_expiring": "أوشكت مهلة عضويتك في المجموعة على الانتهاء",
+  "notifications.report.content_reviewed": "اكتملت مراجعة البلاغ المتعلق بمحتواك",
+  "notifications.resource_removal.approved": "تمت الموافقة على طلب إزالة المورد",
+  "notifications.resource_removal.rejected": "رُفض طلب إزالة المورد",
+  "notifications.system.notice": "إشعار النظام",
+  "notifications.system.security": "تنبيه أمني"
 }

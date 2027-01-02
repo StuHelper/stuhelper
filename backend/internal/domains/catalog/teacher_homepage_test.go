@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"github.com/StuHelper/stuhelper/backend/internal/academic"
 	"html"
 	"strings"
 	"testing"
@@ -97,7 +98,9 @@ func TestTickHomepageRefreshSchedulesMultiDayPerMonth(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	ext := &Extension{
-		MinimumReviews: func(context.Context, *sqlc.Queries, string) (int, error) { return 5, nil },
+		Recommendation: func(context.Context, *sqlc.Queries, string) (academic.Recommendation, error) {
+			return academic.Recommendation{Minimum: 5, Average: 2.5, Recommended: 3.5, Strong: 4.5}, nil
+		},
 	}
 	b := appcore.New(func(appcore.Config) []appcore.Extension { return []appcore.Extension{ext} })
 	f := testdb.Open(t, b, appcore.Config{

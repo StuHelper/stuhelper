@@ -3,7 +3,7 @@ import { allowed } from '../../runtime/routes'
 import { screen, pagination, options } from '../../runtime/page'
 import { retryable, api } from '../../runtime/http'
 import { session, type Schema } from '../../runtime/session'
-import { t } from '../../runtime/i18n'
+import { t, ui } from '../../runtime/i18n'
 import { HttpError } from '@stuhelper/client-core'
 function grade(form: Record<string, string>): Schema['Grade'] | undefined {
   const { scale, score } = form
@@ -67,6 +67,7 @@ const initial = () => ({
     assessments: [],
     scales: [],
     levels: [],
+    ratingTexts: {} as Record<string, string>,
     binary: [],
   },
 })
@@ -416,6 +417,14 @@ Page(
           if (data.target_id && data.target_id !== target_id)
             throw new HttpError(404, 'not_found')
           composer = data
+          if (target_kind === 'course') {
+            const response = await api().GET('/api/v1/schools/{school}/reviews/presentation', {
+              params: { path: { school } }, signal: v.signal,
+            })
+            const prefix = ui.loadedLocale + '.'
+            v.set({ ratingTexts: Object.fromEntries(Object.entries(response.data?.rating_texts ?? {})
+              .filter(([key]) => key.startsWith(prefix)).map(([key, value]) => [key.slice(prefix.length), value])) })
+          }
           if (!draft) v.set({
             context: v.query.name || target_id,
             drafts: data.draft_ids?.length ?? 0,

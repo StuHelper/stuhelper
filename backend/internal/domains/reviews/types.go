@@ -146,7 +146,20 @@ type ReviewAppend struct {
 	State     string    `json:"state" enum:"pending,published,removed"`
 	CreatedAt time.Time `json:"created_at"`
 }
+type ThreadAuthor struct {
+	IsAnonymous    bool   `json:"is_anonymous"`
+	IsRootAuthor   bool   `json:"is_root_author"`
+	AnonymousSeq   *int   `json:"anonymous_seq,omitempty"`
+	AnonymousLabel string `json:"anonymous_label,omitempty"`
+}
+type ParentAuthor struct {
+	ThreadAuthor
+	DisplayName string `json:"display_name,omitempty"`
+}
 type Review struct {
+	ThreadAuthor
+	ParentAuthor          *ParentAuthor     `json:"parent_author,omitempty"`
+	ReaderMark            string            `json:"reader_mark,omitempty"`
 	CanAppeal             bool              `json:"can_appeal"`
 	CanRepublish          bool              `json:"can_republish"`
 	TargetShortCode       string            `json:"target_short_code"`

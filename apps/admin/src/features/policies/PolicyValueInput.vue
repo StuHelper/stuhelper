@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Input, Select, Switch } from 'ant-design-vue'
+import { Input, InputNumber, Select, Switch } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import NumericDraft from '../../shared/ui/NumericDraft.vue'
 import type { Policy } from './api'
@@ -8,13 +8,29 @@ defineProps<{ desc: Policy; current: unknown; error: string; disabled: boolean }
 type Selection = string | string[]
 type Numeric = number | null
 const draft = defineModel<unknown>()
+function setField(key: string, value: unknown) {
+  draft.value = { ...(draft.value as Record<string, unknown>), [key]: value }
+}
 const { t, te } = useI18n()
 const label = (value: string) => (te('policies.' + value) ? t('policies.' + value) : value)
 </script>
 <template>
   <div class="flex min-w-0 flex-wrap items-start gap-2">
+    <div v-if="desc.kind === 'record'" class="grid gap-3">
+      <label v-for="field in desc.fields" :key="field.key" class="flex flex-wrap items-center gap-2">
+        {{ t(field.title) }}
+        <PolicyValueInput
+          :desc="{ ...desc, ...field, fields: undefined }"
+          :model-value="(draft as Record<string, unknown>)[field.key]"
+          :current="(current as Record<string, unknown>)[field.key]"
+          :disabled="disabled" :error="error"
+          @update:model-value="setField(field.key, $event)" />
+      </label>
+    </div>
+    <InputNumber v-else-if="desc.kind === 'number'" :value="draft as number" :min="desc.min" :max="desc.max"
+      :step="0.1" :aria-label="t(desc.title)" :disabled="disabled" @update:value="draft = $event" />
     <Switch
-      v-if="desc.kind === 'bool'"
+      v-else-if="desc.kind === 'bool'"
       :checked="Boolean(draft)"
       :disabled="disabled"
       :aria-label="t(desc.title)"

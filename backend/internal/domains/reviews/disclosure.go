@@ -117,13 +117,22 @@ func (s Service) checkDisclosure(ctx context.Context, sid string, c ReviewConten
 	return nil
 }
 
-func (p *teacherProjection) project(ctx context.Context, s Service, r *Review, author string) error {
+func (p *teacherProjection) project(ctx context.Context, s Service, r *Review, author, parentTeacherAuthor, parentTeacherID string) error {
 	if s.UID != "" && r.State == "published" {
 		id, err := p.identity(ctx, s, *r)
 		if err != nil {
 			return err
 		}
 		r.CanTeacherReply = id.allowed
+	}
+	if r.ParentAuthor != nil && parentTeacherAuthor != "" && parentTeacherID != "" {
+		parentInfo, err := p.lookup(ctx, parentTeacherAuthor, r.SchoolID)
+		if err != nil {
+			return err
+		}
+		if slices.Contains(parentInfo.TeacherIDs, parentTeacherID) {
+			r.ParentAuthor.DisplayName = parentInfo.DisplayName
+		}
 	}
 	if author == "" || r.Author == nil {
 		r.Disclosures = []DisclosureField{}

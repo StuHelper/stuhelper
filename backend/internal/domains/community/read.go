@@ -20,13 +20,11 @@ type Extension struct {
 
 func (*Extension) Capability() string { return "community" }
 
-var mode = app.StringSpec("community.default_moderation_mode", true, "published", "published", "pending")
-var anonymous = app.BoolSpec("community.allow_anonymous", true, true)
+var mode = app.Field("community.posting", "moderation", app.StringSpec("community.default_moderation_mode", true, "published", "published", "pending"))
+var anonymous = app.Field("community.posting", "allow_anonymous", app.BoolSpec("community.allow_anonymous", true, true))
 
 func (*Extension) RegisterPolicies(r *app.Registry) {
-	r.Add(attachment.PostsEnabled)
-	r.Add(mode)
-	r.Add(anonymous)
+	r.AddGroup(nil, attachment.PostsEnabled, mode, anonymous)
 }
 
 const (

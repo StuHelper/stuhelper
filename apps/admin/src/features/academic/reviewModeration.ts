@@ -24,13 +24,14 @@ export const reviewModeration: DirectModerationAdapter = {
     if (current.state !== 'removed') values.push('remove')
     return values
   },
-  async list(api, { school, campus }, { q, state, content_kind }, cursor) {
+  async list(api, { school, campus }, { q, state, content_kind, thread }, cursor) {
     return (
       await api().GET('/api/v1/admin/reviews', {
         params: {
           query: {
             school,
             campus,
+            ...thread,
             q: q || undefined,
             state: (state || undefined) as Review['state'] | undefined,
             kind: (content_kind || undefined) as Review['kind'] | undefined,

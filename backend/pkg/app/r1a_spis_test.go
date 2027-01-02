@@ -193,14 +193,14 @@ func (m *mockOpenDataExt) RegisterOpenRoutes(a *API, requireBearer func(context.
 
 func TestR1aCorePolicyCountAndSingleInstanceSPIs(t *testing.T) {
 	t.Parallel()
-	// 1. Standalone core policy center count MUST be exactly 23 (legal.current_terms_version removed).
+	// 1. Standalone core policy center count MUST be exactly 19 (legal.current_terms_version removed).
 	api, _ := testAPI(t, Config{DevSeed: true, LocalAuth: true})
 	root := client{t: t, api: api}
 	root.login("admin")
 	root.do("POST", "auth/consents", defaultConsentsBody, 200)
 	policies := decode[[]Policy](t, root.do("GET", "admin/policies", "", 200))
-	if len(policies) != 23 {
-		t.Fatalf("expected exactly 23 core policies, got %d", len(policies))
+	if len(policies) != 19 {
+		t.Fatalf("expected exactly 19 core policies, got %d", len(policies))
 	}
 	for _, p := range policies {
 		if p.Key == "legal.current_terms_version" {

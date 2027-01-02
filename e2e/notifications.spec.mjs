@@ -431,11 +431,11 @@ test('M3c • retention, signed cursor, Arabic mobile inbox and shared computer 
 
     await page.goto(admin + '/policies')
     await login(page, 'admin')
-    const key = 'notifications.unread_retention_days'
+    const key = 'notifications.lifecycle'
     const card = page.getByTestId(key)
     await expect(card).toBeVisible()
     retention = await temporaryPolicy(page, admin, key)
-    await card.getByRole('spinbutton').fill('1')
+    await card.getByRole('spinbutton', { name: '未读通知保留天数' }).fill('1')
     await page.getByTestId('policy-save-' + key).click()
     const modal = page.getByTestId('policy-diff-modal')
     await field(modal, 'reason').fill('Expire historical inbox fixtures')

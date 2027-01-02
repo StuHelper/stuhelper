@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useInvalidateModeration } from '../../shared/moderationCache'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 import { useI18n } from 'vue-i18n'
@@ -10,7 +11,30 @@ import type { components } from '@stuhelper/client-core'
 import { stateColor } from '../../shared/ui/state-color'
 
 const props = defineProps<{ entry: components['schemas']['Review'] }>()
+const route = useRoute()
+const router = useRouter()
 const { t } = useI18n()
+const threadFilterTo = computed(() => {
+  const hasContentRoute = router.getRoutes().some((r) => r.path === '/moderation/content')
+  const baseQuery = hasContentRoute
+    ? {
+        school: props.entry.school,
+        ...(props.entry.campus ? { campus: props.entry.campus } : {}),
+      }
+    : { ...route.query }
+  return {
+    ...(hasContentRoute ? { path: '/moderation/content' } : {}),
+    query: {
+      ...baseQuery,
+      q: undefined,
+      state: undefined,
+      content_kind: undefined,
+      selected: undefined,
+      root_id: props.entry.root_id || props.entry.id,
+      anonymous_seq: String(props.entry.anonymous_seq),
+    },
+  }
+})
 const format = useFormat()
 const dimensions = ['recommendation', 'quality', 'difficulty', 'workload', 'grading'] as const
 const activeTab = ref('current')
@@ -76,7 +100,14 @@ function submit() {
       </Tag>
     </DescriptionsItem>
     <DescriptionsItem :label="t('page.moderation.author')">
-      {{ !entry.signed ? t('page.moderation.anonymous') : t('page.moderation.signed') }}
+      <template v-if="entry.is_anonymous && entry.anonymous_seq != null">
+        <bdi>{{ entry.is_root_author ? t('page.moderation.reviewAuthor') : entry.anonymous_label }}</bdi>
+        <Tag>{{ t('page.moderation.anonymous') }}</Tag>
+        <RouterLink :to="threadFilterTo">
+          {{ t('page.moderation.filterThreadAuthor') }}
+        </RouterLink>
+      </template>
+      <template v-else>{{ entry.signed ? t('page.moderation.signed') : t('page.moderation.anonymous') }}</template>
       <bdi v-if="entry.signed && entry.author"> · @{{ entry.author.username }}</bdi>
     </DescriptionsItem>
     <DescriptionsItem :label="t('page.common.revision')">

@@ -57,8 +57,8 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
         if (res.status() >= 500) clientErrors.push(new URL(res.url()).pathname)
       })
     }
-    threshold = await temporaryPolicy(reader, web, 'reviews.min_reviews_for_rating', 'east')
-    await threshold.update(2, 'Review threshold test')
+    threshold = await temporaryPolicy(reader, web, 'reviews.recommendation')
+    await threshold.update({ min_reviews: 2, average_at: 2.5, recommended_at: 3.5, strongly_recommended_at: 4.5 }, 'Review threshold test')
     const line = page.locator('li.line').filter({ hasText: '高等数学' })
     const name = line.locator('a.name')
     const coursePath = await name.getAttribute('href')
@@ -97,7 +97,8 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await expect(page.locator('.stats')).toContainText('数据较少')
     // Check the reader's entire subject view before there are any signed contributions.
     await reader.goto(web + coursePath)
-    await expect(reader.locator('.review-name')).toHaveText('匿名用户')
+    await expect(reader.locator('.review-name')).toHaveText('评价作者')
+    await expect(reader.locator('.review-anonymous')).toHaveText('匿名')
     const publicDOM = await reader.locator('main').innerHTML()
     const publicPage = await (
       await reader.request.get(
@@ -185,7 +186,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
       web + coursePath + (coursePath.includes('?') ? '&review=' : '?review=') + root.short_code,
     )
     const card = reader.locator('.pinned > article')
-    await expect(card.locator('.review-name')).toHaveText('匿名用户')
+    await expect(card.locator('.review-name')).toHaveText('评价作者')
     const detail = await (await reader.request.get(api + path)).json()
     expect(detail).not.toHaveProperty('author')
     expect(detail).not.toHaveProperty('author_id')
@@ -307,6 +308,7 @@ test('Reviews • publishing, draft conflicts, private identity, interaction and
     await button(editor, '取消').click()
     await expect(page).toHaveURL(web + coursePath)
     await page.setViewportSize({ width: 375, height: 810 })
+    await page.locator('main').press('Control+Home')
     await changeLanguage(page, 'ar-EG')
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
     await expect(page.locator('.stats .dist')).toBeVisible()
@@ -562,7 +564,7 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     await reader.goto(course)
     const visible = reader.locator('#review-' + review.id)
     await expect(visible).toContainText(title)
-    await expect(visible.locator('.review-name')).toHaveText('匿名用户')
+    await expect(visible.locator('.review-name')).toHaveText('评价作者')
     await student.goto(web + '/courses?school=west&campus=north&q=SCI101')
     await expect(line.locator('.cell.small').last()).toHaveText('1')
 
@@ -708,6 +710,10 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
         reads.push(req.url())
     })
     async function directAction(label, reason, state, revision) {
+      // The receipt updates the visible state before list invalidation finishes.
+      // Wait for the underlying combobox, as the outer span is always clickable.
+      const decision = detail.locator('#decisionpanel-field-1')
+      await expect(decision).toBeEnabled()
       await detail.locator('.ant-select-selector').first().click()
       await operator
         .locator('.ant-select-dropdown:visible .ant-select-item-option')
@@ -754,6 +760,24 @@ test('Moderation • cross-app queue, shortcuts, batch, history, audited reveal 
     ].entries()) {
       await expect(history.nth(index)).toContainText(reason)
     }
+
+    const sameAuthor = operator.waitForResponse((res) => {
+      const url = new URL(res.url())
+      return url.pathname === api + 'admin/reviews' && url.searchParams.get('root_id') === review.id &&
+        url.searchParams.get('anonymous_seq') === '0'
+    })
+    await detail.getByRole('link', { name: 'Show this anonymous author’s posts in this thread' }).click()
+    const filtered = await sameAuthor
+    expect(filtered.status()).toBe(200)
+    const matching = (await filtered.json()).items
+    expect(matching.length).toBeGreaterThan(0)
+    for (const item of matching) {
+      expect(item.root_id || item.id).toBe(review.id)
+      expect(item).toMatchObject({ anonymous_seq: 0, is_root_author: true, is_anonymous: true })
+      expect(item).not.toHaveProperty('author_id')
+    }
+    await button(operator, 'Clear thread author filter').click()
+    await expect(operator).not.toHaveURL(/anonymous_seq/)
 
     await page.goto(admin + contentPath)
     await button(page.getByRole('row').filter({ hasText: title }), 'Open').click()

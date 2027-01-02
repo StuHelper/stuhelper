@@ -271,12 +271,38 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 	if app.MediaGCPaused(ctx, (gc{}).Kind()) {
 		return nil
 	}
+	for _, sweep := range []func(context.Context) (int64, error){sqlc.New(p).ResumeReleasedAssets, sqlc.New(p).FinishSharedReleases} {
+		for {
+			n, err := sweep(ctx)
+			if err != nil {
+				return err
+			}
+			if n == 0 {
+				break
+			}
+		}
+	}
 	for {
 		var id, key string
-		// One autocommitted claim per object. Scan releases the connection before remote I/O.
-		claim, err := sqlc.New(p).ClaimUnusedBlob(ctx, e.Storage.Kind())
-		id, key = claim.ID, claim.ObjectKey
+		var locked bool
+		// Recheck in a fresh READ COMMITTED snapshot after taking the blob lock.
+		err := pgx.BeginTxFunc(ctx, p, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+			q := sqlc.New(tx)
+			candidate, err := q.LockUnusedBlob(ctx, e.Storage.Kind())
+			if err != nil {
+				return err
+			}
+			locked = true
+			claim, err := q.ClaimUnusedBlob(ctx, sqlc.ClaimUnusedBlobParams{Driver: e.Storage.Kind(), Candidate: candidate})
+			id, key = claim.ID, claim.ObjectKey
+			return err
+		})
 		if errors.Is(err, pgx.ErrNoRows) {
+			if locked {
+				// Candidate became ineligible (e.g. concurrent hold or reference)
+				// before recheck; continue sweeping remaining blobs.
+				continue
+			}
 			return nil
 		}
 		if err != nil {

@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "오픈 플랫폼 앱이 영구 취소되었습니다",
   "notifications.review.withdraw_approved": "리뷰 철회 요청이 승인되었습니다",
   "notifications.review.withdraw_rejected": "리뷰 철회 요청이 거절되었습니다",
-  "notifications.review.delete_rejected": "리뷰 삭제 요청이 거절되었습니다"
+  "notifications.review.delete_rejected": "리뷰 삭제 요청이 거절되었습니다",
+  "notifications.content.draft_expiring": "임시 저장 글이 곧 만료됩니다",
+  "notifications.group_membership.grace_expiring": "그룹 회원 자격 유예 기간이 곧 끝납니다",
+  "notifications.report.content_reviewed": "내 게시물에 대한 신고 검토가 완료되었습니다",
+  "notifications.resource_removal.approved": "자료 삭제 요청 승인",
+  "notifications.resource_removal.rejected": "자료 삭제 요청 거절",
+  "notifications.system.notice": "시스템 알림",
+  "notifications.system.security": "보안 경고"
 }

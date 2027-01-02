@@ -955,7 +955,7 @@ it.each(['save', 'publish', 'incomplete'])('E07-045 I02-003 E13-001 retry preser
   page.retry()
   await settled()
   expect(page.context!.form).toMatchObject(values)
-  expect(requests.filter((r) => r.method === 'GET')).toHaveLength(1)
+  expect(requests.filter((r) => r.method === 'GET')).toHaveLength(2)
   if (action === 'save') {
     await page.perform('save')
     const writes = requests.filter((r) => r.method === 'POST')

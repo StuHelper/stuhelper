@@ -5,6 +5,7 @@ import { Alert, Button, Card, Input, Select, Space, Tag } from 'ant-design-vue'
 import { hasGrant, useErrorText, useRuntime, useSchoolScope, useScopedMutation, useScopedQuery } from '@stuhelper/vue-core'
 import type { components } from '@stuhelper/client-core'
 import { useAdminSchools } from '../academic/api'
+import RatingPresentation from './RatingPresentation.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 
@@ -23,6 +24,7 @@ const allowed = computed(() => hasGrant(principal.value, 'moderation.configure',
 // Publication kinds accepted by PolicyModule. Queue metadata also includes reports and appeals.
 const kinds = computed(() => ['review', 'mentor', 'review_reply', 'review_append', 'community_post',
   'community_comment', 'group_submit', 'resource', ...(scope.value === '*' ? ['profile_nickname'] : [])])
+const ratings = ref(false)
 const collection = ref<Collection>('rules')
 const list = useScopedQuery('moderation-policies', async (api) => {
   if (!allowed.value) return []
@@ -110,8 +112,11 @@ const options = (items: string[]) => items.map((value) => ({ value, label: t('sc
         </template>
         <Space wrap>
           <Button :disabled="change.isPending.value" v-for="key in (['rules','terms'] as const)" :key="key"
-            :type="collection === key ? 'primary' : 'default'" @click="collection = key">{{ t('screening.' + key) }}</Button>
+            :type="!ratings && collection === key ? 'primary' : 'default'" @click="ratings = false; collection = key">{{ t('screening.' + key) }}</Button>
+          <Button :type="ratings ? 'primary' : 'default'" @click="ratings = true">{{ t('moderation.ratingTexts.title') }}</Button>
         </Space>
+        <RatingPresentation v-if="ratings" :key="scope" :scope="scope" />
+        <template v-else>
         <Alert v-if="list.error.value" type="error" :message="errorText(list.error.value)" />
         <p v-else-if="list.data.value?.length === 0" class="mt-4">{{ t('page.common.empty') }}</p>
         <div v-for="row in list.data.value" :key="row.id" class="my-2 flex flex-wrap items-center gap-2 border-b py-2">
@@ -142,8 +147,9 @@ const options = (items: string[]) => items.map((value) => ({ value, label: t('sc
             <Button v-if="editing" :disabled="change.isPending.value" @click="edit()">{{ t('common.cancel') }}</Button>
           </Space>
         </form>
+        </template>
       </Card>
-      <Card :title="t('screening.preview')">
+      <Card v-if="!ratings" :title="t('screening.preview')">
         <form data-testid="policy-preview" class="grid gap-3" @submit.prevent="preview.mutate({ school_scope: scope, body: { ...sample } })">
           <Select v-model:value="sample.content_kind" :options="options(kinds)" />
           <Input v-model:value="sample.title" :maxlength="500" :placeholder="t('screening.subject')" />

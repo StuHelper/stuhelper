@@ -63,6 +63,7 @@ class _ReviewLauncherState extends State<_ReviewLauncher> {
 }
 
 typedef _LoadedEditor = ({
+  Map<String, String> ratingTexts,
   Review? review,
   ReviewDraft? draft,
   Composer? composer,
@@ -98,8 +99,7 @@ bool _matchesTarget(
         ? d.kind == ReviewDraftKind.reply &&
               d.rootId == original?.rootId &&
               d.parentId == original?.parentId
-        : d.kind ==
-              (course ? ReviewDraftKind.course : ReviewDraftKind.mentor));
+        : d.kind == (course ? ReviewDraftKind.course : ReviewDraftKind.mentor));
 
 Widget editor(BuildContext c) {
   final api = c.session.api,
@@ -108,91 +108,90 @@ Widget editor(BuildContext c) {
       routeKind = c.param('kind'),
       reviewId = c.param('reviewId'),
       draftId = c.param('draft');
-  return Load<_LoadedEditor>(
-    () async {
-      if (reviewId.isNotEmpty && draftId.isNotEmpty) {
-        throw const FormatException();
-      }
-      final review = reviewId.isEmpty
-          ? null
-          : await api.getMyReview(id: reviewId);
-      if (review != null &&
-          !(review.mine &&
-              review.id == reviewId &&
-              (review.state == ReviewState.withdrawn ||
-                  review.state == ReviewState.published &&
-                      review.editUntil?.isAfter(DateTime.now()) == true))) {
-        throw const FormatException();
-      }
-      final original = draftId.isEmpty
-          ? null
-          : await api.getReviewDraft(id: draftId);
-      final school = original?.school ?? review?.school ?? routeSchool,
-          id = original?.targetId ?? review?.targetId ?? routeId,
-          kind =
-              original?.targetKind.value ??
-              review?.targetKind.value ??
-              routeKind;
-      final reply =
-          review?.kind == ReviewKind.reply ||
-          original?.kind == ReviewDraftKind.reply;
-      final course = !reply && kind == 'course';
-      var unavailable =
-          original != null &&
-          !_matchesTarget(
-            original,
-            school: school,
-            id: id,
-            kind: kind,
-            reply: reply,
-            course: course,
-            original: original,
-            draftId: draftId,
-          );
-      if (original == null &&
-          (school.isEmpty ||
-              id.isEmpty ||
-              (kind != 'course' && kind != 'teacher'))) {
-        throw const FormatException();
-      }
-      Composer? composer;
-      if (!unavailable && review == null && !reply) {
-        try {
-          composer = await api.getReviewComposer(
-            school: school,
-            targetKind: GetReviewComposerTargetKind.fromJson(kind),
-            targetId: id,
-          );
-          if (composer.targetId != id) {
-            if (original == null) throw const FormatException();
-            unavailable = true;
-          }
-        } catch (error) {
-          if (original == null || statusOf(error) != 404) rethrow;
+  return Load<_LoadedEditor>(() async {
+    if (reviewId.isNotEmpty && draftId.isNotEmpty) {
+      throw const FormatException();
+    }
+    final review = reviewId.isEmpty
+        ? null
+        : await api.getMyReview(id: reviewId);
+    if (review != null &&
+        !(review.mine &&
+            review.id == reviewId &&
+            (review.state == ReviewState.withdrawn ||
+                review.state == ReviewState.published &&
+                    review.editUntil?.isAfter(DateTime.now()) == true))) {
+      throw const FormatException();
+    }
+    final original = draftId.isEmpty
+        ? null
+        : await api.getReviewDraft(id: draftId);
+    final school = original?.school ?? review?.school ?? routeSchool,
+        id = original?.targetId ?? review?.targetId ?? routeId,
+        kind =
+            original?.targetKind.value ?? review?.targetKind.value ?? routeKind;
+    final reply =
+        review?.kind == ReviewKind.reply ||
+        original?.kind == ReviewDraftKind.reply;
+    final course = !reply && kind == 'course';
+    var unavailable =
+        original != null &&
+        !_matchesTarget(
+          original,
+          school: school,
+          id: id,
+          kind: kind,
+          reply: reply,
+          course: course,
+          original: original,
+          draftId: draftId,
+        );
+    if (original == null &&
+        (school.isEmpty ||
+            id.isEmpty ||
+            (kind != 'course' && kind != 'teacher'))) {
+      throw const FormatException();
+    }
+    Composer? composer;
+    if (!unavailable && review == null && !reply) {
+      try {
+        composer = await api.getReviewComposer(
+          school: school,
+          targetKind: GetReviewComposerTargetKind.fromJson(kind),
+          targetId: id,
+        );
+        if (composer.targetId != id) {
+          if (original == null) throw const FormatException();
           unavailable = true;
         }
+      } catch (error) {
+        if (original == null || statusOf(error) != 404) rethrow;
+        unavailable = true;
       }
-      if (!c.mounted) throw StateError('Editor closed');
-      return (
-        review: review,
-        draft: original,
-        composer: composer,
-        school: school,
-        id: id,
-        kind: kind,
-        reply: reply,
-        course: course,
-        unavailable: unavailable,
-        draftId: draftId,
-        defaultBody: c.tr(
-          course
-              ? 'academic.editor.courseTemplate'
-              : 'academic.editor.mentorTemplate',
-        ),
-      );
-    },
-    (data, _) => _ReviewEditor(data),
-  );
+    }
+    final texts = course && !unavailable && composer != null
+        ? (await api.getReviewPresentation(school: school)).ratingTexts
+        : const <String, String>{};
+    if (!c.mounted) throw StateError('Editor closed');
+    return (
+      ratingTexts: texts,
+      review: review,
+      draft: original,
+      composer: composer,
+      school: school,
+      id: id,
+      kind: kind,
+      reply: reply,
+      course: course,
+      unavailable: unavailable,
+      draftId: draftId,
+      defaultBody: c.tr(
+        course
+            ? 'academic.editor.courseTemplate'
+            : 'academic.editor.mentorTemplate',
+      ),
+    );
+  }, (data, _) => _ReviewEditor(data));
 }
 
 class _ReviewEditor extends StatefulWidget {
@@ -261,10 +260,7 @@ class _ReviewEditorState extends State<_ReviewEditor> {
       ...?payload?.teacherIds,
       if (payload == null && course) ...?composer?.enrolledTeacherIds,
     };
-    ratings = {
-      ...?review?.ratings?.toJson(),
-      ...?payload?.ratings?.toJson(),
-    };
+    ratings = {...?review?.ratings?.toJson(), ...?payload?.ratings?.toJson()};
     final grade =
         (review?.grade ?? payload?.grade)?.toJson() as Map<String, Object?>?;
     scale = grade?['scale'] as String? ?? 'none';
@@ -358,10 +354,7 @@ class _ReviewEditorState extends State<_ReviewEditor> {
         payload: values,
       );
       await write.run(['createDraft', request.toJson()], (key) async {
-        saved = await api.createReviewDraft(
-          idempotencyKey: key,
-          body: request,
-        );
+        saved = await api.createReviewDraft(idempotencyKey: key, body: request);
       });
     } else {
       saved = await api.updateReviewDraft(
@@ -613,8 +606,7 @@ class _ReviewEditorState extends State<_ReviewEditor> {
           }),
       ]);
     }
-    final enrollmentLocked =
-        course && (composer?.enrollmentVerified ?? false);
+    final enrollmentLocked = course && (composer?.enrollmentVerified ?? false);
     final canClaimEnrolled =
         course &&
         (composer?.enrollmentStatus == ComposerEnrollmentStatus.enrolled ||
@@ -763,15 +755,12 @@ class _ReviewEditorState extends State<_ReviewEditor> {
       ),
       if (course) ...[
         for (final name in _dimensions)
-          Choice<int>(
-            c.tr('academic.ratings.$name.label'),
-            ratings[name] as int?,
-            {
-              for (var i = 1; i <= 5; i++)
-                i: '$i · ${c.tr('academic.ratings.$name.level$i')}',
-            },
-            (v) => setState(() => ratings[name] = v),
-          ),
+          Choice<
+            int
+          >(c.tr('academic.ratings.$name.label'), ratings[name] as int?, {
+            for (var i = 1; i <= 5; i++)
+              i: '$i · ${widget.data.ratingTexts['${Localizations.localeOf(c).toLanguageTag()}.$name.$i'] ?? c.tr('academic.ratings.$name.level$i')}',
+          }, (v) => setState(() => ratings[name] = v)),
         Choice(c.tr('academic.assessment.title'), assessment ?? '', {
           '': c.tr('common.notSpecified'),
           for (final m in NewReviewAssessmentMethod.values)

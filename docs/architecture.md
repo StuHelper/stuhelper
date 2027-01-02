@@ -117,6 +117,8 @@ PostgreSQL 18 的 `core`、`identity`、`billing`、`guard`、`platform` 五个 
 
 ### 存储、媒体与资料
 
+案件保全由已授权的业务事务调用 `backend/pkg/retention`，调用方负责同事务审计。内容保全会保留物理引用，业务解绑立即撤销访问。版本保全只保留版本元数据。审计、业务事件和幂等结果使用独立加密快照，事件不从 River 作业提取，幂等键仍按原期限失效。资产依次记录释放、开始清理和清理完成时间。回收作业重扫已释放资产，在 READ COMMITTED 事务内先锁定候选对象，下一条语句复查引用和有效保全后再声明删除。物理行删除另由数据库触发器检查。
+
 - **文件存储**：`STUHELPER_STORAGE_DRIVER` 默认使用 `local`。`STUHELPER_STORAGE_ROOT` 指定本地对象与暂存目录，默认 `data/storage`。迁移和服务进程共享可写目录。云端驱动仍在本地暂存分块，完成后由服务器上传。
 - **驱动配置**使用 `STUHELPER_STORAGE_` 前缀。S3 读取 `BUCKET`、`REGION`、`ACCESS_KEY`、`SECRET_KEY`，可选 `ENDPOINT` 和 `PATH_STYLE=true`。COS 读取桶的 HTTPS `ENDPOINT`、`ACCESS_KEY`、`SECRET_KEY` 并校验 CRC64。BHpan 读取专用资料库的 `ENDPOINT`、`ROOT_ID`、`TOKEN`，可用 `DATA_ORIGINS` 指定空格分隔的 HTTPS 数据源。
 - **加密与副本**使用同一前缀。`CONTENT_KEY` 指定现用内容密钥，`CONTENT_KEYS_PREV` 保留仍需读取的历史密钥。两者都为空时关闭加密，不能只设历史密钥。启用后，`RESTRICTED_PURPOSES` 默认保护 `resource_file`，多个用途用逗号分隔。`MANAGED_REPLICAS` 默认 1，接受 0 至 3 的整数。
@@ -140,7 +142,9 @@ PostgreSQL 18 的 `core`、`identity`、`billing`、`guard`、`platform` 五个 
 
 群主注销时，锁定后重新检查成员状态，优先移交给最早加入且仍活跃的管理员，其次是活跃成员，并清空历史裁决原因。无人接手时，已发布群组归档并同步开放举报，其他状态的群组转为移除并关闭待审任务。
 
-PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通过 `core.visible_targets` 查询各类目标。目录评分读取物化统计表 `core.review_target_stats`。课程和教师创建时初始化零值，评价表的语句级触发器按目标聚合已发布非回复评价的数量和推荐分净变动，按 `(target_kind, target_id)` 升序更新，跳过零变动。
+PostgreSQL 18 的 `core.visible_*` 视图统一定义公开可见性，收藏通过 `core.visible_targets` 查询各类目标。课程评分读取 `core.review_target_stats`。教师评分由 `core.review_teacher_course_stats` 按学校、教师、课程分别累计，`core.teacher_course_means` 对当前可见且有评分的课程均值等权平均。详情的五个维度及学期趋势沿用同一口径，各维度直方图以最高柱为 20 进行缩放。全局 `reviews.recommendation` 原子设置最低样本量及三档阈值。课程和教师创建时初始化零值，评价表的语句级触发器按目标聚合已发布非回复评价的数量和推荐分净变动，按 `(target_kind, target_id)` 升序更新，跳过零变动。
+
+同一评价串中，根作者占用序号 0，其他匿名参与者首次发言时在根评价行锁下分配正整数。署名发言不展示匿名序号。三端按序号对应的树洞名或本地化的“评价作者”显示，并附加“匿名”徽章。审核人员可在评课列表组合使用 `root_id` 和 `anonymous_seq` 定位同串发言。评分文案由审核配置子页维护，`core.review_presentation_settings` 只保存覆盖项。服务端按学校、全局和随包翻译的优先级返回八语种有效文案。
 
 收藏覆盖课程、教师、资料、帖子、评价和 Wiki 词条。列表可按同一类型批量查询收藏状态，收藏夹支持批量移动和移除。课程或教师合并时迁移收藏。Wiki 收藏在筛选、排序、分页和导出前取当前可见标题，失效时清空显示标题，幂等回放也要核对标题。其他失效条目保留标题快照并标记不可用。读取详情仍需通过当前权限检查。
 

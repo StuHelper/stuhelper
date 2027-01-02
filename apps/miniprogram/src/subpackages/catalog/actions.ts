@@ -76,7 +76,7 @@ export function reviewFacts(r: Schema['Review']) {
   return {
     authorLabel: r.signed
       ? r.author?.display_name || r.teacher_name || t('academic.author.unavailable')
-      : t('academic.author.anonymous'),
+      : r.is_root_author ? t('academic.author.root') : r.anonymous_label || t('academic.author.anonymous'),
     published: r.published_at ? formatInstant(r.published_at, ui.loadedLocale) : '',
     teachers: r.teacher_names?.join(' · '),
     score,

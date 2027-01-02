@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { Policy } from './api'
 import { useSchoolScope } from '@stuhelper/vue-core'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
-defineProps<{
+const props = defineProps<{
   target: Policy | null
   before: unknown
   after: unknown
@@ -15,7 +15,11 @@ defineProps<{
 const reason = defineModel<string>('reason', { required: true })
 const emit = defineEmits<{ confirm: []; cancel: []; reload: [] }>()
 const { t, te } = useI18n()
-function formatPolicyValue(value: unknown) {
+function formatPolicyValue(value: unknown): string {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const fields = props.target?.fields ?? []
+    return fields.map(field => t(field.title) + ' · ' + formatPolicyValue((value as Record<string, unknown>)[field.key])).join(' / ')
+  }
   return (Array.isArray(value) ? value : [value]).map(item => {
     if (typeof item === 'boolean') return t(item ? 'policies.enabled' : 'policies.disabled')
     const key = 'policies.' + item

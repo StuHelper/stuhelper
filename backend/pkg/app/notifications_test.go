@@ -304,7 +304,7 @@ func TestNotificationCommunity(t *testing.T) {
 	}
 	f.count(1, likeJobs)
 	f.count(1, `SELECT count(*) FROM core.notification_dedup WHERE dedup_key ~ '^like:[0-9a-f]{16}:community_post:'`)
-	root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 	pending := decode[community.CommunityReceipt](t, other.do("POST", path+"/comments", fmt.Sprintf(`{"parent_id":%q,"body":"PRIVATE-CHILD","anonymous":true}`, c.ID), 200))
 	if findNotice(t, f.notices(m, ""), "interaction.reply", 1).ActorCount != 1 {
 		t.Fatal("pending comment")
@@ -451,7 +451,7 @@ func TestNotificationBindingsAndPagination(t *testing.T) {
 	m.do("GET", strings.Replace(next, "system", "review", 1), "", 422)
 	m.do("GET", next+"a", "", 422)
 	r := f.post()
-	root.do("PUT", "admin/policies/notifications.aggregation_seconds", `{"value":0,"expected_revision":0}`, 200)
+	root.do("PUT", "admin/policies/notifications.lifecycle", `{"value":{"aggregation_seconds":0},"expected_revision":0}`, 200)
 	for range 2 {
 		root.do("POST", "reviews/"+r.ShortCode+"/replies", `{"body":"hello"}`, 200)
 	}
@@ -467,9 +467,7 @@ func TestNotificationBindingsAndPagination(t *testing.T) {
 	if len(f.notices(m, "")) != 5 {
 		t.Fatal("unexpected defaults")
 	}
-	for _, kind := range []string{"read", "unread"} {
-		root.do("PUT", "admin/policies/notifications."+kind+"_retention_days", `{"value":1,"expected_revision":0}`, 200)
-	}
+	root.do("PUT", "admin/policies/notifications.lifecycle", `{"value":{"read_days":1,"unread_days":1,"aggregation_seconds":0},"expected_revision":1}`, 200)
 	if len(f.notices(m, "")) != 0 || decode[notifications.UnreadSummary](t, m.do("GET", unread, "", 200)).Count != 0 {
 		t.Fatal("expired notifications remain visible")
 	}
@@ -636,7 +634,7 @@ func TestNotificationFirstPublication(t *testing.T) {
 				if kind == "comment" {
 					p := decode[community.CommunityReceipt](t, f.member.do("POST", posts, square+"}", 200))
 					postID = p.ID
-					f.root.do("PUT", "admin/policies/community.default_moderation_mode", `{"school":"east","value":"pending","expected_revision":0}`, 200)
+					f.root.do("PUT", "admin/policies/community.posting", `{"school":"east","value":{"moderation":"pending"},"expected_revision":0}`, 200)
 					c := decode[community.CommunityReceipt](t, author.do("POST", "community/posts/"+p.Code+"/comments", `{"body":"pending"}`, 200))
 					manage, appeal, task = "admin/community/comments/"+c.ID+"/moderate", "community/comments/"+c.ID, c.Task
 				} else {

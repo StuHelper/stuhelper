@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "Организация",
   "academic.editor.replySignature": "Подпись под публичным ответом — {signature}.",
   "academic.ratings.summary": "Оценок — {count} · Среднее — {average}",
-  "academic.draft.resume": "Продолжить черновик"
+  "academic.draft.resume": "Продолжить черновик",
+  "academic.author.root": "Автор отзыва",
+  "academic.author.badge": "Анонимно"
 }

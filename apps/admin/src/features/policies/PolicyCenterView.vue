@@ -12,7 +12,23 @@ import PolicyValueInput from './PolicyValueInput.vue'
 import { usePolicies, type Policy } from './api'
 import { usePolicyDrafts } from './usePolicyDrafts'
 
-const { t } = useI18n()
+const { t, te } = useI18n()
+function formatTagValue(desc: Policy, value: unknown): string {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const record = value as Record<string, unknown>
+    return (desc.fields ?? [])
+      .filter((field) => field.key in record)
+      .map((field) => `${t(field.title)} · ${formatTagValue(desc, record[field.key])}`)
+      .join(' / ')
+  }
+  return (Array.isArray(value) ? value : [value])
+    .map((item) => {
+      if (typeof item === 'boolean') return t(item ? 'policies.enabled' : 'policies.disabled')
+      const key = 'policies.' + item
+      return typeof item === 'string' && te(key) ? t(key) : String(item ?? '')
+    })
+    .join(', ')
+}
 const { principal } = useRuntime()
 const school = useSchoolScope()
 const canReadGlobal = computed(
@@ -74,6 +90,16 @@ async function reloadAfterConflict() {
     save.reset()
   }
 }
+function valueForSave(desc: Policy) {
+  const draft = drafts[desc.key]
+  if (desc.kind !== 'record' || !scope(desc)) return draft
+  const originalFields = desc.effective as Record<string, unknown>
+  const overrides = { ...(desc.configured as Record<string, unknown> | null) }
+  for (const [key, value] of Object.entries(draft as Record<string, unknown>)) {
+    if (JSON.stringify(value) !== JSON.stringify(originalFields[key])) overrides[key] = value
+  }
+  return overrides
+}
 function confirmSave() {
   const desc = target.value
   if (!desc || !writable(desc) || busy.value || conflict.value || boundsError(desc)) return
@@ -82,7 +108,7 @@ function confirmSave() {
     {
       key,
       body: {
-        value: jsonValue(drafts[key]),
+        value: jsonValue(valueForSave(desc)),
         school: scope(desc),
         expected_revision: revision,
         reason: reason.value.trim() || undefined,
@@ -165,7 +191,7 @@ const errorText = useErrorText()
                     t('policyCenter.scope.global')
                   }}</Tag>
                   <Tag v-else-if="scope(desc) && globalValues.has(desc.key)">
-                    {{ t('scope.school') }} · {{ desc.configured }} / {{ t('policyCenter.scope.global') }} · {{ globalValues.get(desc.key) }}
+                    {{ t('scope.school') }} · {{ formatTagValue(desc, desc.configured) }} / {{ t('policyCenter.scope.global') }} · {{ formatTagValue(desc, globalValues.get(desc.key)) }}
                   </Tag>
                   <span class="text-xs text-muted-foreground"
                     >{{ desc.key }} · r{{ original[desc.key].revision }}</span

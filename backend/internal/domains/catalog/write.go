@@ -20,26 +20,26 @@ var (
 // Lock the school first so link replacements, redirects and reference checks
 // for one school see a stable graph, even for overlapping merges.
 type Writer struct {
-	move           MoveHook
-	minimumReviews int64
-	tx             pgx.Tx
-	q              *sqlc.Queries
-	school         School
-	allows         func(string) error
-	campuses       map[string]string
+	move     MoveHook
+	rating   academic.Recommendation
+	tx       pgx.Tx
+	q        *sqlc.Queries
+	school   School
+	allows   func(string) error
+	campuses map[string]string
 }
 
 type MoveHook func(context.Context, pgx.Tx, sqlc.MoveReviewTargetsParams) error
 type Options struct {
 	Move           MoveHook
-	MinimumReviews int64
+	Recommendation academic.Recommendation
 	School         string
 	Exclusive      bool
 	Allows         func(campus string) error
 }
 
 func NewWriter(ctx context.Context, tx pgx.Tx, opt Options) (*Writer, error) {
-	w := &Writer{move: opt.Move, minimumReviews: opt.MinimumReviews, tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
+	w := &Writer{move: opt.Move, rating: opt.Recommendation, tx: tx, q: sqlc.New(tx), allows: opt.Allows, campuses: make(map[string]string)}
 	if opt.School != "" {
 		lock := w.q.LockSchoolShare
 		if opt.Exclusive {
@@ -126,13 +126,13 @@ func (w *Writer) Course(ctx context.Context, id string) (CourseItem, error) {
 	data, err := decode[struct {
 		CourseItem
 		Score float64 `json:"score"`
-	}](w.q.LockCourse(ctx, sqlc.LockCourseParams{MinimumReviews: int32(w.minimumReviews), SchoolID: w.school.ID, ID: id}))
+	}](w.q.LockCourse(ctx, sqlc.LockCourseParams{MinimumReviews: int32(w.rating.Minimum), SchoolID: w.school.ID, ID: id}))
 	if err == nil {
 		_, err = w.CheckCampus(ctx, data.CampusID)
 	}
 	data.Recommendation = "unrated"
-	if data.ReviewCount >= w.minimumReviews {
-		data.Recommendation = academic.Band(data.Score)
+	if data.ReviewCount >= int64(w.rating.Minimum) {
+		data.Recommendation = w.rating.Band(data.Score)
 	}
 	return data.CourseItem, err
 }

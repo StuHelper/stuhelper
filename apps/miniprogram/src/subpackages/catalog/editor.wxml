@@ -80,7 +80,7 @@
             <view id="rating-{{item}}" wx:for="{{model.dimensions}}" wx:key="*this">
               <text>{{msg['academic.ratings.'+item+'.label']}}</text>
               <t-rate value="{{form[item]*1 || 0}}" data-field="{{item}}" disabled="{{busy}}" bind:change="change"/>
-              <text class="muted">{{msg['academic.ratings.'+item+'.level'+(form[item] || 0)]}}</text>
+              <text class="muted">{{model.ratingTexts[item+'.'+(form[item] || 0)] || msg['academic.ratings.'+item+'.level'+(form[item] || 0)]}}</text>
             </view>
           </t-form>
         </view>

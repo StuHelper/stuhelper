@@ -49,9 +49,9 @@ test.beforeAll(async ({ browser }) => {
 
     // A school-scoped overview has no global cards. Create a real waiting
     // item so both the card link and the triage actions are exercised.
-    const mode = await temporaryPolicy(root, admin, 'community.default_moderation_mode', 'east')
+    const mode = await temporaryPolicy(root, admin, 'community.posting', 'east')
     try {
-      await mode.update('pending', 'Exercise school-scoped overview')
+      await mode.update({ moderation: 'pending' }, 'Exercise school-scoped overview')
       await writeFixture(member, web, 'post', 'schools/east/community/posts', {
         title: 'Campus layout check', body: 'Synthetic queue entry',
         zone: 'square', channel: 'campus', anonymous: true,

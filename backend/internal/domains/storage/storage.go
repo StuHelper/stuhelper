@@ -324,7 +324,11 @@ func (e *Extension) Register(a *app.API) {
 		s.EncryptionEnabled = e.EncryptionEnabled()
 		s.ActiveKeyID = e.ActiveKeyID()
 		s.RestrictedBlobs = summary.TotalRestrictedBlobs
-		deficit, err := a.Queries().UnderReplicatedBlobs(ctx, sqlc.UnderReplicatedBlobsParams{ManagedTarget: e.managedTarget()})
+		target, err := e.managedTarget(ctx)
+		if err != nil {
+			return nil, err
+		}
+		deficit, err := a.Queries().UnderReplicatedBlobs(ctx, sqlc.UnderReplicatedBlobsParams{ManagedTarget: target})
 		if err != nil {
 			return nil, err
 		}

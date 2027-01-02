@@ -3,6 +3,8 @@ package reviews
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -14,8 +16,9 @@ import (
 )
 
 type Settings struct {
-	Mode                                           string
-	MinReviews, EditMinutes, LowScoreFoldThreshold int
+	Mode                                                          string
+	Rating                                                        academic.Recommendation
+	AppendMax, AppendCooldown, EditMinutes, LowScoreFoldThreshold int
 }
 
 type Service struct {
@@ -123,6 +126,10 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 		if err != nil {
 			return page, nil, err
 		}
+		v.format()
+		if v.ParentAuthor != nil {
+			v.ParentAuthor.format()
+		}
 		if v.Kind != "course" {
 			v.Ratings = nil
 		}
@@ -155,7 +162,7 @@ func (s Service) Browse(ctx context.Context, p sqlc.BrowseReviewsParams) (Review
 			}
 		}
 		if s.projection != nil {
-			if err := s.projection.project(ctx, s, &v, row.SignedAuthor); err != nil {
+			if err := s.projection.project(ctx, s, &v, row.SignedAuthor, row.ParentTeacherAuthor, row.ParentTeacherID); err != nil {
 				return page, nil, err
 			}
 		}
@@ -254,6 +261,42 @@ func (d *Dimensions[T]) fields() [5]*T {
 	return [5]*T{&d.Recommendation, &d.Quality, &d.Difficulty, &d.Workload, &d.Grading}
 }
 
+type courseMean struct {
+	sum Dimensions[float64]
+	n   int64
+}
+type courseMeans map[string]*courseMean
+
+func (m courseMeans) add(id string, ratings Ratings, count int64) {
+	if m[id] == nil {
+		m[id] = &courseMean{}
+	}
+	c := m[id]
+	c.n += count
+	for i, f := range c.sum.fields() {
+		*f += float64(int64(ratings.values()[i]) * count)
+	}
+}
+func (m courseMeans) mean() (out Dimensions[float64]) {
+	for _, id := range slices.Sorted(maps.Keys(m)) {
+		c := m[id]
+		for i, f := range out.fields() {
+			*f += *c.sum.fields()[i] / float64(c.n)
+		}
+	}
+	if len(m) > 0 {
+		average(&out, int64(len(m)))
+	}
+	return out
+}
+func scaleBuckets(b *[5]int64) {
+	peak := slices.Max(b[:])
+	if peak > 0 {
+		for i, n := range b {
+			b[i] = int64(math.Round(20 * float64(n) / float64(peak)))
+		}
+	}
+}
 func average(d *Dimensions[float64], count int64) {
 	for _, field := range d.fields() {
 		*field /= float64(count)
@@ -274,7 +317,7 @@ type ReviewSummary struct {
 	RatedCount        int64                `json:"rated_count"`
 	Recommendation    string               `json:"recommendation" enum:"unrated,not_recommended,average,recommended,strongly_recommended"`
 	Averages          Dimensions[float64]  `json:"averages"`
-	Distribution      Dimensions[[5]int64] `json:"distribution" doc:"Buckets in ascending order, from 1 through 5."`
+	Distribution      Dimensions[[5]int64] `json:"distribution" doc:"Relative frequencies for levels 1–5, scaled to a maximum of 20."`
 	Terms             []ReviewTrend        `json:"terms" nullable:"false"`
 	AssessmentMethods map[string]int64     `json:"assessment_methods"`
 }
@@ -290,6 +333,14 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 	}
 	out := make([]ReviewSummary, len(p.Ids))
 	byID := map[string]*ReviewSummary{}
+	courses := map[[2]string]courseMeans{}
+	group := func(id, term string) courseMeans {
+		k := [2]string{id, term}
+		if courses[k] == nil {
+			courses[k] = courseMeans{}
+		}
+		return courses[k]
+	}
 	for i, id := range p.Ids {
 		if id == "" || byID[id] != nil {
 			return nil, ErrInvalid
@@ -319,14 +370,14 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 		if err = json.Unmarshal(row.Ratings, &ratings); err != nil {
 			return nil, err
 		}
-		sums, trend, buckets := item.Averages.fields(), term.Averages.fields(), item.Distribution.fields()
+		group(row.TargetID, "").add(row.CourseID, ratings, row.Samples)
+		group(row.TargetID, row.TermID).add(row.CourseID, ratings, row.Samples)
+		buckets := item.Distribution.fields()
 		for i, v := range ratings.values() {
 			if v < 1 || v > 5 {
 				return nil, ErrInvalid
 			}
 			buckets[i][v-1] += row.Samples
-			*sums[i] += float64(int64(v) * row.Samples)
-			*trend[i] += float64(int64(v) * row.Samples)
 		}
 	}
 	for _, item := range byID {
@@ -334,13 +385,20 @@ func (s Service) Summaries(ctx context.Context, p sqlc.ReviewStatsParams) ([]Rev
 		if item.RatedCount == 0 {
 			continue
 		}
-		average(&item.Averages, item.RatedCount)
-		for i := range item.Terms {
-			average(&item.Terms[i].Averages, item.Terms[i].ReviewCount)
+		for i, t := range item.Terms {
+			if t.ReviewCount >= int64(policy.Rating.Minimum) {
+				item.Terms[i].Averages = group(item.TargetID, t.TermID).mean()
+			}
 		}
-		if item.RatedCount >= int64(policy.MinReviews) {
-			item.Recommendation = academic.Band(item.Averages.Recommendation)
+		if item.RatedCount < int64(policy.Rating.Minimum) {
+			item.Distribution = Dimensions[[5]int64]{}
+			continue
 		}
+		item.Averages = group(item.TargetID, "").mean()
+		for _, b := range item.Distribution.fields() {
+			scaleBuckets(b)
+		}
+		item.Recommendation = policy.Rating.Band(item.Averages.Recommendation)
 	}
 	return out, nil
 }

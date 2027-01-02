@@ -203,7 +203,7 @@ func TestSchoolPolicies(t *testing.T) {
 	operator.school = ""
 	operator.do("GET", path+"?school=west", "", 403)
 	got := decode[[]Policy](t, operator.do("GET", path+"?school=east", "", 200))
-	want := []string{"catalog.my_schedule_enabled", "community.allow_anonymous", "community.default_moderation_mode", "community.posts_enabled", "groups.default_moderation_mode", "groups.enabled", "resources.allowed_file_groups", "resources.default_moderation_mode", "resources.max_file_size_mb", "resources.max_files_per_resource", "resources.upload_enabled", "reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.low_score_fold_threshold", "reviews.min_reviews_for_rating", "wiki.edit_mode"}
+	want := []string{"catalog.my_schedule_enabled", "community.posting", "groups.publishing", "resources.default_moderation_mode", "resources.upload", "reviews.append", "reviews.default_moderation_mode", "reviews.edit_window_minutes", "reviews.low_score_fold_threshold", "wiki.edit_mode"}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "Ваше приложение открытой платформы окончательно отозвано",
   "notifications.review.withdraw_approved": "Заявка на снятие отзыва с публикации одобрена",
   "notifications.review.withdraw_rejected": "Заявка на снятие отзыва с публикации отклонена",
-  "notifications.review.delete_rejected": "Заявка на удаление отзыва отклонена"
+  "notifications.review.delete_rejected": "Заявка на удаление отзыва отклонена",
+  "notifications.content.draft_expiring": "Срок хранения черновика истекает",
+  "notifications.group_membership.grace_expiring": "Льготный период участия в группе заканчивается",
+  "notifications.report.content_reviewed": "Жалоба на вашу публикацию рассмотрена",
+  "notifications.resource_removal.approved": "Запрос на удаление материала одобрен",
+  "notifications.resource_removal.rejected": "Запрос на удаление материала отклонён",
+  "notifications.system.notice": "Системное уведомление",
+  "notifications.system.security": "Предупреждение безопасности"
 }

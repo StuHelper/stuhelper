@@ -71,5 +71,12 @@
   "notifications.open_platform.app_revoked": "Tu aplicación de la plataforma abierta fue revocada permanentemente",
   "notifications.review.withdraw_approved": "Se ha aprobado tu solicitud de retirar la reseña",
   "notifications.review.withdraw_rejected": "Se ha rechazado tu solicitud de retirar la reseña",
-  "notifications.review.delete_rejected": "Se ha rechazado tu solicitud de eliminar la reseña"
+  "notifications.review.delete_rejected": "Se ha rechazado tu solicitud de eliminar la reseña",
+  "notifications.content.draft_expiring": "Tu borrador está a punto de caducar",
+  "notifications.group_membership.grace_expiring": "El periodo de gracia de tu pertenencia al grupo está por terminar",
+  "notifications.report.content_reviewed": "Se ha revisado la denuncia sobre tu contenido",
+  "notifications.resource_removal.approved": "Solicitud de retirada del recurso aprobada",
+  "notifications.resource_removal.rejected": "Solicitud de retirada del recurso rechazada",
+  "notifications.system.notice": "Aviso del sistema",
+  "notifications.system.security": "Alerta de seguridad"
 }

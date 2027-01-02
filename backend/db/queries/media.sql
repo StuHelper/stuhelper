@@ -1,5 +1,6 @@
 -- name: ReleaseMediaAssets :exec
-WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now()
+WITH candidates AS MATERIALIZED (
+ SELECT id FROM core.media_assets a
  WHERE (sqlc.arg(uid)::text='' OR a.owner_id=sqlc.arg(uid)::text::uuid) AND (
    (sqlc.arg(module)::text='' AND (a.state='staging' OR (a.state='active' AND a.module IN ('community','resources','identity','teacher_homepage'))))
    OR (a.state='active' AND a.module=sqlc.arg(module)::text AND a.target_id=ANY(sqlc.arg(targets)::text[]::uuid[])))
@@ -12,15 +13,17 @@ WITH released AS (UPDATE core.media_assets a SET state='deleted',updated_at=now(
  AND NOT EXISTS (SELECT FROM core.teacher_homepage_body_assets ba WHERE ba.media_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.teacher_homepage_controls c WHERE c.override_photo_asset_id=a.id)
  AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
- RETURNING blob_id),
+ ORDER BY a.id FOR UPDATE),
+ released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
+ RETURNING blob_id,cleanup_started_at),
 -- Different owners may release overlapping sets of blobs.
-counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
+counts AS (SELECT blob_id,count(*) n FROM released WHERE cleanup_started_at IS NOT NULL GROUP BY blob_id),
  locked AS MATERIALIZED (
  SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
  ORDER BY c.blob_id FOR UPDATE OF b)
  UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id;
 
--- name: ExpireStagingAssets :execrows
+-- name: ExpireStagingAssets :one
 WITH candidates AS (
  SELECT id FROM core.media_assets a WHERE state='staging' AND created_at<now()-interval '24 hours'
  AND NOT EXISTS (SELECT FROM core.wiki_images wi WHERE wi.asset_id=a.id)
@@ -34,13 +37,27 @@ WITH candidates AS (
  AND NOT EXISTS (SELECT FROM core.teacher_homepage_request_assets ra WHERE ra.media_asset_id=a.id)
  ORDER BY created_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
  released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
-    RETURNING blob_id),
+    RETURNING blob_id,cleanup_started_at),
 -- Different owners may release overlapping sets of blobs.
-counts AS (SELECT blob_id,count(*) n FROM released GROUP BY blob_id),
+counts AS (SELECT blob_id,count(*) n FROM released WHERE cleanup_started_at IS NOT NULL GROUP BY blob_id),
  locked AS MATERIALIZED (
  SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
  ORDER BY c.blob_id FOR UPDATE OF b)
- UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id;
+, deducted AS (UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id RETURNING b.id) SELECT count(*) FROM released;
+
+-- name: ResumeReleasedAssets :one
+WITH candidates AS (
+ SELECT id FROM core.media_assets a WHERE state='deleted' AND released_at IS NOT NULL AND cleanup_started_at IS NULL
+ AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.asset_id=a.id AND h.scope='content')
+ ORDER BY released_at,id LIMIT 200 FOR UPDATE SKIP LOCKED),
+ released AS (UPDATE core.media_assets SET state='deleted',updated_at=now() WHERE id IN (SELECT id FROM candidates)
+    RETURNING blob_id,cleanup_started_at),
+-- Different owners may release overlapping sets of blobs.
+counts AS (SELECT blob_id,count(*) n FROM released WHERE cleanup_started_at IS NOT NULL GROUP BY blob_id),
+ locked AS MATERIALIZED (
+ SELECT c.blob_id,c.n FROM counts c JOIN core.media_blobs b ON b.id=c.blob_id
+ ORDER BY c.blob_id FOR UPDATE OF b)
+, deducted AS (UPDATE core.media_blobs b SET ref_count=ref_count-locked.n,updated_at=now() FROM locked WHERE b.id=locked.blob_id RETURNING b.id) SELECT count(*) FROM released;
 
 -- name: AbandonMediaBlob :exec
 WITH abandoned AS (
@@ -86,19 +103,26 @@ WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
  UPDATE core.media_uploads SET state=CASE WHEN state IN ('open','completing') THEN 'expired' ELSE state END,updated_at=now()
     WHERE id IN (SELECT id FROM candidates) RETURNING staging_key;
 
--- name: ClaimUnusedBlob :one
-UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
- SELECT b.id FROM core.media_blobs b WHERE b.storage_driver=sqlc.arg(driver)::text AND b.ref_count=0 AND
+-- name: LockUnusedBlob :one
+ SELECT b.id::text FROM core.media_blobs b WHERE b.storage_driver=sqlc.arg(driver)::text AND b.ref_count=0 AND
  (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
     AND b.updated_at<now()-interval '2 hours'))
+ AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
  AND NOT EXISTS (SELECT FROM core.storage_replicas r WHERE r.blob_id=b.id AND r.state='syncing'
                  AND r.updated_at>=statement_timestamp()-interval '30 minutes')
- AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING id::text,object_key,
- coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END::text, '')::text AS notified;
+ AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED;
 
 -- name: MarkBlobDeleted :exec
-UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='deleting';
+WITH done AS (
+ UPDATE core.media_blobs SET state='deleted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid AND state='deleting' RETURNING id)
+UPDATE core.media_assets SET cleaned_at=now() WHERE blob_id IN (SELECT id FROM done)
+ AND cleanup_started_at IS NOT NULL AND cleaned_at IS NULL;
+
+-- name: FinishSharedReleases :execrows
+UPDATE core.media_assets a SET cleaned_at=statement_timestamp() WHERE id IN (
+ SELECT x.id FROM core.media_assets x JOIN core.media_blobs b ON b.id=x.blob_id
+ WHERE x.cleanup_started_at IS NOT NULL AND x.cleaned_at IS NULL AND (b.ref_count>0 OR b.state='deleted')
+ ORDER BY x.id LIMIT 200 FOR UPDATE OF x SKIP LOCKED);
 
 -- name: AbortMediaUpload :one
 UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=sqlc.arg(id)::text::uuid
@@ -170,3 +194,15 @@ UPDATE core.media_uploads SET state='aborted',updated_at=now() WHERE id=sqlc.arg
 -- name: AdvanceMediaUpload :one
 UPDATE core.media_uploads SET state='open',uploaded_bytes=sqlc.arg(uploaded)::bigint,updated_at=now()
     WHERE id=sqlc.arg(id)::text::uuid AND state='completing' RETURNING id::text;
+
+-- name: ClaimUnusedBlob :one
+UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
+ SELECT b.id FROM core.media_blobs b WHERE b.id=sqlc.arg(candidate)::text::uuid AND b.storage_driver=sqlc.arg(driver)::text AND b.ref_count=0 AND
+ (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
+    AND b.updated_at<now()-interval '2 hours'))
+ AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
+ AND NOT EXISTS (SELECT FROM core.storage_replicas r WHERE r.blob_id=b.id AND r.state='syncing'
+                 AND r.updated_at>=statement_timestamp()-interval '30 minutes')
+ AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING id::text,object_key,
+ coalesce(CASE WHEN old.state='uploading' THEN pg_notify('stuhelper_media_blob',storage_driver||':'||protection_class||':'||sha256) END::text, '')::text AS notified;

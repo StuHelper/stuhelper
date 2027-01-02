@@ -262,5 +262,7 @@
   "academic.editor.disclosureFields.organization": "소속 기관",
   "academic.editor.replySignature": "공개 답글에 {signature}(으)로 표시됩니다.",
   "academic.ratings.summary": "{count}명 · 평균 {average}점",
-  "academic.draft.resume": "초안 이어 쓰기"
+  "academic.draft.resume": "초안 이어 쓰기",
+  "academic.author.root": "평가 작성자",
+  "academic.author.badge": "익명"
 }

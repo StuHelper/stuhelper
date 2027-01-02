@@ -106,7 +106,10 @@ WITH audience_reviews AS (
       AND (sqlc.arg(id)::text='' OR r.id=nullif(sqlc.arg(id),'')::uuid)
       AND (sqlc.arg(code)::text='' OR r.short_code = sqlc.arg(code))
       AND (sqlc.arg(reply_ids)::text[] IS NULL OR r.id=ANY(sqlc.arg(reply_ids)::text[]::uuid[]))
-      AND (sqlc.arg(keyword)::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0)
+      AND (sqlc.arg(thread)::text='' OR (NOT r.signed AND EXISTS (
+ SELECT FROM core.review_thread_identities ti WHERE ti.root_id=nullif(sqlc.arg(thread),'')::uuid
+ AND ti.root_id=coalesce(r.root_id,r.id) AND ti.author_id=r.author_id AND ti.seq=sqlc.arg(anonymous_seq)::int)))
+ AND (sqlc.arg(keyword)::text='' OR strpos(lower(r.short_code || ' ' || r.title || ' ' || r.body),lower(sqlc.arg(keyword)))>0)
       AND (sqlc.arg(state)::text='' OR r.state = sqlc.arg(state))
       AND (sqlc.arg(target_kind)::text='' OR r.target_kind = sqlc.arg(target_kind))
       AND (sqlc.arg(target)::text='' OR r.target_id=nullif(sqlc.arg(target),'')::uuid)
@@ -126,6 +129,13 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'target_name',coalesce(course.name,teacher.name),
     'term_name',term.name,
     'root_short_code',root.short_code,
+    'is_anonymous',NOT p.signed,
+    'is_root_author',NOT p.signed AND ident.is_root,
+    'anonymous_seq',CASE WHEN NOT p.signed THEN ident.seq END,
+    'parent_author',CASE WHEN parent.id IS NOT NULL THEN jsonb_build_object(
+      'is_anonymous',NOT parent.signed,'is_root_author',NOT parent.signed AND pi.is_root,
+      'anonymous_seq',CASE WHEN NOT parent.signed THEN pi.seq END,
+      'display_name',CASE WHEN parent.signed AND NOT parent.teacher_reply THEN pu.display_name END) END,
     'my_vote',coalesce(v.vote,0),
     'teacher_names',ARRAY(SELECT t.name FROM core.review_teachers rt JOIN core.visible_teachers t ON t.id=rt.teacher_id
                           WHERE rt.review_id=p.id ORDER BY rt.teacher_id),
@@ -137,9 +147,16 @@ SELECT (to_jsonb(p)-'school_slug'-'author_id'-'score'-'search_tsv' || jsonb_buil
     'appends',ARRAY(SELECT to_jsonb(a) FROM core.review_appends a WHERE a.review_id=p.id
         AND (sqlc.arg(audience)::text<>'member' OR a.state='published') ORDER BY a.id)
 ))::jsonb AS item,coalesce(p.score,0)::int AS score,
-CASE WHEN u.id IS NOT NULL THEN u.id::text ELSE '' END::text AS signed_author
+CASE WHEN u.id IS NOT NULL THEN u.id::text ELSE '' END::text AS signed_author,
+CASE WHEN parent.signed AND parent.teacher_reply AND pu.id IS NOT NULL THEN pu.id::text ELSE '' END::text AS parent_teacher_author,
+coalesce(CASE WHEN parent.signed AND parent.teacher_reply THEN parent.teacher_id::text END,'')::text AS parent_teacher_id
 FROM page p
 LEFT JOIN core.reviews root ON root.id=p.root_id
+LEFT JOIN core.review_thread_identities ident ON ident.root_id=coalesce(p.root_id,p.id) AND ident.author_id=p.author_id
+LEFT JOIN core.visible_reviews parent ON parent.id=p.parent_id AND coalesce(parent.root_id,parent.id)=p.root_id
+LEFT JOIN core.review_thread_identities pi ON pi.root_id=p.root_id AND pi.author_id=parent.author_id
+LEFT JOIN identity.users pu ON parent.signed AND pu.id=parent.author_id AND pu.status<>'disabled'
+ AND (pu.closure_effective_at IS NULL OR pu.closure_effective_at>now())
 LEFT JOIN core.courses course ON p.target_kind='course' AND course.id=p.target_id AND course.school_id=p.school_id
 LEFT JOIN core.teachers teacher ON p.target_kind='teacher' AND teacher.id=p.target_id AND teacher.school_id=p.school_id
 LEFT JOIN core.terms term ON term.id=p.term_id
@@ -149,19 +166,19 @@ LEFT JOIN identity.users u ON p.signed AND u.id=p.author_id AND u.status <> 'dis
 
 -- name: ReviewStats :many
 WITH contributions AS (
-    SELECT r.target_id,r.id,r.term_id,r.assessment_method,r.ratings FROM core.visible_reviews r
+    SELECT r.target_id,r.id,r.target_id AS course_id,r.term_id,r.assessment_method,r.ratings FROM core.visible_reviews r
     WHERE r.school_slug = sqlc.arg(school) AND r.target_kind = sqlc.arg(kind) AND r.target_id=ANY(sqlc.arg(ids)::text[]::uuid[]) AND r.kind<>'reply'
     UNION ALL
-    SELECT rt.teacher_id,r.id,r.term_id,r.assessment_method,r.ratings
+    SELECT rt.teacher_id,r.id,r.target_id AS course_id,r.term_id,r.assessment_method,r.ratings
     FROM core.visible_reviews r JOIN core.review_teachers rt ON rt.review_id=r.id JOIN core.visible_teachers vt ON vt.id=rt.teacher_id
     WHERE sqlc.arg(kind)::text='teacher' AND r.school_slug = sqlc.arg(school) AND r.kind='course' AND rt.teacher_id=ANY(sqlc.arg(ids)::text[]::uuid[])
 )
-SELECT r.target_id::text AS target_id,coalesce(t.id::text,'')::text AS term_id,
+SELECT r.target_id::text AS target_id,r.course_id::text AS course_id,coalesce(t.id::text,'')::text AS term_id,
  coalesce(t.name,'')::text AS term_name,r.assessment_method,r.ratings,count(*) AS samples
 FROM contributions r LEFT JOIN core.terms t ON t.id=r.term_id
 WHERE (sqlc.arg(term)::text='' OR t.id=nullif(sqlc.arg(term),'')::uuid)
  AND (sqlc.arg(teacher)::text='' OR EXISTS (SELECT FROM core.review_teachers rt JOIN core.visible_teachers vt ON vt.id=rt.teacher_id WHERE rt.review_id=r.id AND rt.teacher_id=nullif(sqlc.arg(teacher),'')::uuid))
-GROUP BY r.target_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id;
+GROUP BY r.target_id,r.course_id,t.id,r.assessment_method,r.ratings ORDER BY t.starts_on,t.id,r.course_id;
 
 -- name: RevealReviewAuthor :one
 SELECT u.id::text AS user_id,u.username,u.display_name FROM identity.users u
@@ -675,3 +692,18 @@ WITH locked AS MATERIALIZED (
 )
 UPDATE core.review_drafts d SET target_id=sqlc.arg(target)::text::uuid,revision=d.revision+1,updated_at=now()
 FROM locked l WHERE d.id=l.id;
+
+-- name: ReviewPresentationRows :many
+SELECT scope_school,rating_texts,revision FROM core.review_presentation_settings
+ WHERE scope_school IN ('',sqlc.arg(school)::text) ORDER BY scope_school;
+
+-- name: SaveReviewPresentation :one
+WITH changed AS (
+ UPDATE core.review_presentation_settings SET revision=revision+1,updated_at=now(),rating_texts=sqlc.arg(texts)::jsonb
+ WHERE scope_school=sqlc.arg(school)::text AND revision=sqlc.arg(expected)::bigint RETURNING revision
+), created AS (
+ INSERT INTO core.review_presentation_settings(scope_school,rating_texts)
+ SELECT sqlc.arg(school)::text,sqlc.arg(texts)::jsonb WHERE sqlc.arg(expected)::bigint=0
+ ON CONFLICT DO NOTHING RETURNING revision
+)
+SELECT revision FROM changed UNION ALL SELECT revision FROM created;
