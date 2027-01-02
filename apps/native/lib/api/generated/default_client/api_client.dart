@@ -6110,15 +6110,42 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
   });
+  Future<void> _logoutAllWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/auth/logout-all",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @POST('/api/v1/auth/logout-all')
+  Future<void> logoutAll({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
   Future<void> oidcCallback({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
+    String? stuhelperSession,
     String? state,
     String? code,
     String? stuhelperOidc,
   }) async {
     final _cookies = <String>[
+      if (stuhelperSession != null)
+        "stuhelper_session=" + Uri.encodeComponent(stuhelperSession.toString()),
       if (stuhelperOidc != null) "stuhelper_oidc=" + Uri.encodeComponent(stuhelperOidc.toString()),
     ];
     final _options = (options ?? Options()).copyWith(
@@ -6173,6 +6200,7 @@ abstract class ApiClient {
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
+    bool? reauthenticate,
     required String redirectUri,
     models.OidcMobileLoginClientKind? clientKind,
     required String codeChallenge,
@@ -6189,6 +6217,7 @@ abstract class ApiClient {
       "/api/v1/auth/oidc/mobile/login",
       options: _options,
       queryParameters: <String, Object?>{
+        if (reauthenticate != null) "reauthenticate": reauthenticate,
         "redirect_uri": redirectUri,
         if (clientKind != null) "client_kind": clientKind.toJson(),
         "code_challenge": codeChallenge,
@@ -6232,6 +6261,33 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Body() required OidcStartInputBody body,
+  });
+  Future<void> _reauthenticatePhoneWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? returnTo,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    await _transport.request<dynamic>(
+      "/api/v1/auth/phone/reauthenticate",
+      options: _options,
+      queryParameters: <String, Object?>{if (returnTo != null) "return_to": returnTo},
+      cancelToken: cancelToken,
+    );
+  }
+
+  @GET('/api/v1/auth/phone/reauthenticate')
+  Future<void> reauthenticatePhone({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Query('return_to') String? returnTo,
   });
   Future<Principal> _sessionWithOptions({
     Map<String, Object?> extra = const {},
@@ -16431,6 +16487,17 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<void> logoutAll({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.logoutAll(extra: extra, cancelToken: cancelToken, options: options)
+        : _logoutAllWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
   Future<void> oidcLogin({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -16466,6 +16533,28 @@ class _ApiClientWithOptions extends _ApiClient {
             cancelToken: cancelToken,
             options: options,
             body: body,
+          );
+  }
+
+  @override
+  Future<void> reauthenticatePhone({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    String? returnTo,
+  }) {
+    return options == null
+        ? super.reauthenticatePhone(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            returnTo: returnTo,
+          )
+        : _reauthenticatePhoneWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            returnTo: returnTo,
           );
   }
 

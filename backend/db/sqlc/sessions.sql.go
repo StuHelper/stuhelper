@@ -14,7 +14,7 @@ import (
 const activePushRegistrations = `-- name: ActivePushRegistrations :many
 SELECT push_handle FROM identity.sessions
 WHERE user_id=$1::text::uuid AND revoked_at IS NULL AND push_handle IS NOT NULL
- AND refresh_expires_at>clock_timestamp() AND push_expires_at>clock_timestamp()
+ AND grant_id IN (SELECT grant_id FROM identity.session_grants WHERE revoked_at IS NULL AND idle_until>now() AND absolute_until>now()) AND refresh_expires_at>clock_timestamp() AND push_expires_at>clock_timestamp()
 ORDER BY id
 `
 
@@ -39,8 +39,7 @@ func (q *Queries) ActivePushRegistrations(ctx context.Context, uid string) ([][]
 }
 
 const adminRevokeAllUserSessions = `-- name: AdminRevokeAllUserSessions :execrows
-UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
-WHERE user_id = $1::text::uuid AND revoked_at IS NULL
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND user_id=$1::text::uuid
 `
 
 func (q *Queries) AdminRevokeAllUserSessions(ctx context.Context, uid string) (int64, error) {
@@ -52,16 +51,7 @@ func (q *Queries) AdminRevokeAllUserSessions(ctx context.Context, uid string) (i
 }
 
 const adminRevokeSession = `-- name: AdminRevokeSession :execrows
-UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
-WHERE user_id = $1::text::uuid
-  AND revoked_at IS NULL
-  AND (
-      id = $2::text::uuid
-      OR token_family_id = (
-          SELECT token_family_id FROM identity.sessions
-          WHERE id = $2::text::uuid AND user_id = $1::text::uuid
-      )
-  )
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND user_id=$1::text::uuid AND grant_id=(SELECT grant_id FROM identity.sessions WHERE id=$2::text::uuid)
 `
 
 type AdminRevokeSessionParams struct {
@@ -105,6 +95,7 @@ const consumeExchangeCode = `-- name: ConsumeExchangeCode :execrows
 UPDATE identity.auth_exchange_codes SET used_at=clock_timestamp()
 WHERE code_hash=$1 AND purpose=$2 AND client_kind=$3 AND redirect_uri=$4 AND code_challenge=$5
  AND used_at IS NULL AND expires_at>clock_timestamp()
+ AND (grant_id IS NULL OR grant_id IN (SELECT grant_id FROM identity.session_grants WHERE revoked_at IS NULL AND idle_until>now() AND absolute_until>now()))
 `
 
 type ConsumeExchangeCodeParams struct {
@@ -129,16 +120,28 @@ func (q *Queries) ConsumeExchangeCode(ctx context.Context, arg ConsumeExchangeCo
 	return result.RowsAffected(), nil
 }
 
-const createBearer = `-- name: CreateBearer :execrows
+const createBearer = `-- name: CreateBearer :one
 WITH locked AS MATERIALIZED (
- SELECT id,status,closure_effective_at FROM identity.users WHERE id=$8::text::uuid FOR NO KEY UPDATE
+ SELECT id FROM identity.users WHERE id=$8::text::uuid AND status<>'disabled'
+ AND (closure_effective_at IS NULL OR closure_effective_at>clock_timestamp()) FOR NO KEY UPDATE
+), fresh AS (
+ INSERT INTO identity.session_grants(user_id,idle_until,absolute_until)
+ SELECT id,now()+least($9::bigint,$10::bigint)*interval '1 microsecond',
+ now()+$10::bigint*interval '1 microsecond' FROM locked WHERE $11::uuid IS NULL
+ RETURNING user_id,grant_id,absolute_until
+), chosen AS (
+ SELECT user_id, grant_id, absolute_until FROM fresh UNION ALL
+ SELECT g.user_id,g.grant_id,g.absolute_until FROM identity.session_grants g JOIN locked l ON l.id=g.user_id
+ WHERE g.grant_id=$11::uuid AND g.revoked_at IS NULL AND g.idle_until>clock_timestamp() AND g.absolute_until>clock_timestamp()
 )
-INSERT INTO identity.sessions(user_id,auth_kind,client_kind,device_label,csrf_token,token_hash,
+INSERT INTO identity.sessions(user_id,grant_id,auth_kind,client_kind,device_label,csrf_token,token_hash,
  expires_at,refresh_token_hash,refresh_expires_at,token_family_id)
-SELECT id,'bearer',$1,$2,'',$3,
- now()+$4::int*interval '1 second',$5,
- now()+$6::int*interval '1 second',coalesce($7::uuid,uuidv7())
-FROM locked WHERE status<>'disabled' AND (closure_effective_at IS NULL OR closure_effective_at>clock_timestamp())
+SELECT user_id,grant_id,'bearer',$1,$2,'',$3,
+ least(absolute_until,now()+$4::int*interval '1 second'),$5,
+ least(absolute_until,now()+$6::int*interval '1 second'),coalesce($7::uuid,uuidv7())
+FROM chosen
+RETURNING floor(extract(epoch FROM (expires_at-now())))::int AS access_life,
+ floor(extract(epoch FROM (refresh_expires_at-now())))::int AS refresh_life
 `
 
 type CreateBearerParams struct {
@@ -150,10 +153,18 @@ type CreateBearerParams struct {
 	RefreshSeconds int32       `json:"refresh_seconds"`
 	Family         pgtype.UUID `json:"family"`
 	Uid            string      `json:"uid"`
+	IdleUs         int64       `json:"idle_us"`
+	AbsoluteUs     int64       `json:"absolute_us"`
+	GrantRef       pgtype.UUID `json:"grant_ref"`
 }
 
-func (q *Queries) CreateBearer(ctx context.Context, arg CreateBearerParams) (int64, error) {
-	result, err := q.db.Exec(ctx, createBearer,
+type CreateBearerRow struct {
+	AccessLife  int32 `json:"access_life"`
+	RefreshLife int32 `json:"refresh_life"`
+}
+
+func (q *Queries) CreateBearer(ctx context.Context, arg CreateBearerParams) (CreateBearerRow, error) {
+	row := q.db.QueryRow(ctx, createBearer,
 		arg.ClientKind,
 		arg.DeviceLabel,
 		arg.TokenHash,
@@ -162,11 +173,13 @@ func (q *Queries) CreateBearer(ctx context.Context, arg CreateBearerParams) (int
 		arg.RefreshSeconds,
 		arg.Family,
 		arg.Uid,
+		arg.IdleUs,
+		arg.AbsoluteUs,
+		arg.GrantRef,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i CreateBearerRow
+	err := row.Scan(&i.AccessLife, &i.RefreshLife)
+	return i, err
 }
 
 const deleteUserExchangeCodes = `-- name: DeleteUserExchangeCodes :exec
@@ -178,6 +191,17 @@ func (q *Queries) DeleteUserExchangeCodes(ctx context.Context, uid string) error
 	return err
 }
 
+const exchangeGrant = `-- name: ExchangeGrant :one
+SELECT grant_id FROM identity.auth_exchange_codes WHERE code_hash=$1
+`
+
+func (q *Queries) ExchangeGrant(ctx context.Context, codeHash []byte) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, exchangeGrant, codeHash)
+	var grant_id pgtype.UUID
+	err := row.Scan(&grant_id)
+	return grant_id, err
+}
+
 const expireExchangeCodes = `-- name: ExpireExchangeCodes :execrows
 DELETE FROM identity.auth_exchange_codes WHERE id IN (
  SELECT id FROM identity.auth_exchange_codes WHERE expires_at<=now()-interval '24 hours'
@@ -186,6 +210,30 @@ DELETE FROM identity.auth_exchange_codes WHERE id IN (
 
 func (q *Queries) ExpireExchangeCodes(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, expireExchangeCodes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const expireFences = `-- name: ExpireFences :execrows
+DELETE FROM identity.provider_fences WHERE (issuer,subject) IN (SELECT issuer,subject FROM identity.provider_fences WHERE expires_at<=now() LIMIT 1000 FOR UPDATE SKIP LOCKED)
+`
+
+func (q *Queries) ExpireFences(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, expireFences)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const expireIntents = `-- name: ExpireIntents :execrows
+DELETE FROM identity.login_intents WHERE flow_hash IN (SELECT flow_hash FROM identity.login_intents WHERE expires_at<=now() LIMIT 1000 FOR UPDATE SKIP LOCKED)
+`
+
+func (q *Queries) ExpireIntents(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, expireIntents)
 	if err != nil {
 		return 0, err
 	}
@@ -206,18 +254,35 @@ func (q *Queries) ExpirePushRegistrations(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const expireSessionGrants = `-- name: ExpireSessionGrants :execrows
+DELETE FROM identity.session_grants WHERE grant_id IN (
+ SELECT g.grant_id FROM identity.session_grants g WHERE least(g.idle_until,g.absolute_until,g.revoked_at)<now()-interval '7 days'
+ AND NOT EXISTS(SELECT FROM identity.sessions s WHERE s.grant_id=g.grant_id)
+ AND NOT EXISTS(SELECT FROM identity.auth_exchange_codes c WHERE c.grant_id=g.grant_id)
+ LIMIT 1000 FOR UPDATE SKIP LOCKED)
+`
+
+func (q *Queries) ExpireSessionGrants(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, expireSessionGrants)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const issueExchangeCode = `-- name: IssueExchangeCode :exec
-INSERT INTO identity.auth_exchange_codes(user_id,code_hash,client_kind,purpose,redirect_uri,code_challenge,expires_at)
-VALUES($6::text::uuid,$1,$2,$3,$4,$5,clock_timestamp()+interval '60 seconds')
+INSERT INTO identity.auth_exchange_codes(user_id,grant_id,code_hash,client_kind,purpose,redirect_uri,code_challenge,expires_at)
+VALUES($6::text::uuid,$7::uuid,$1,$2,$3,$4,$5,clock_timestamp()+interval '60 seconds')
 `
 
 type IssueExchangeCodeParams struct {
-	CodeHash      []byte `json:"code_hash"`
-	ClientKind    string `json:"client_kind"`
-	Purpose       string `json:"purpose"`
-	RedirectUri   string `json:"redirect_uri"`
-	CodeChallenge string `json:"code_challenge"`
-	Uid           string `json:"uid"`
+	CodeHash      []byte      `json:"code_hash"`
+	ClientKind    string      `json:"client_kind"`
+	Purpose       string      `json:"purpose"`
+	RedirectUri   string      `json:"redirect_uri"`
+	CodeChallenge string      `json:"code_challenge"`
+	Uid           string      `json:"uid"`
+	GrantRef      pgtype.UUID `json:"grant_ref"`
 }
 
 func (q *Queries) IssueExchangeCode(ctx context.Context, arg IssueExchangeCodeParams) error {
@@ -228,14 +293,17 @@ func (q *Queries) IssueExchangeCode(ctx context.Context, arg IssueExchangeCodePa
 		arg.RedirectUri,
 		arg.CodeChallenge,
 		arg.Uid,
+		arg.GrantRef,
 	)
 	return err
 }
 
 const listMySessions = `-- name: ListMySessions :many
-SELECT id::text AS id,auth_kind,client_kind,device_label,created_at,coalesce(refresh_expires_at,expires_at)::timestamptz AS expires_at
-FROM identity.sessions WHERE user_id=$1::text::uuid AND revoked_at IS NULL
- AND coalesce(refresh_expires_at,expires_at)>now() ORDER BY created_at DESC
+SELECT s.id::text AS id,s.auth_kind,s.client_kind,s.device_label,s.created_at,
+ least(coalesce(s.refresh_expires_at,s.expires_at),g.idle_until,g.absolute_until)::timestamptz AS expires_at
+FROM identity.sessions s JOIN identity.session_grants g ON g.grant_id=s.grant_id
+WHERE s.user_id=$1::text::uuid AND s.revoked_at IS NULL AND g.revoked_at IS NULL
+ AND least(coalesce(s.refresh_expires_at,s.expires_at),g.idle_until,g.absolute_until)>now() ORDER BY s.created_at DESC,s.id DESC
 `
 
 type ListMySessionsRow struct {
@@ -275,13 +343,11 @@ func (q *Queries) ListMySessions(ctx context.Context, uid string) ([]ListMySessi
 }
 
 const listUserSessionsAdmin = `-- name: ListUserSessionsAdmin :many
-SELECT id::text AS id, auth_kind, client_kind, device_label, created_at,
-    coalesce(refresh_expires_at, expires_at)::timestamptz AS expires_at
-FROM identity.sessions
-WHERE user_id = $1::text::uuid
-  AND revoked_at IS NULL
-  AND coalesce(refresh_expires_at, expires_at) > now()
-ORDER BY created_at DESC, id DESC
+SELECT s.id::text AS id,s.auth_kind,s.client_kind,s.device_label,s.created_at,
+ least(coalesce(s.refresh_expires_at,s.expires_at),g.idle_until,g.absolute_until)::timestamptz AS expires_at
+FROM identity.sessions s JOIN identity.session_grants g ON g.grant_id=s.grant_id
+WHERE s.user_id=$1::text::uuid AND s.revoked_at IS NULL AND g.revoked_at IS NULL
+ AND least(coalesce(s.refresh_expires_at,s.expires_at),g.idle_until,g.absolute_until)>now() ORDER BY s.created_at DESC,s.id DESC
 `
 
 type ListUserSessionsAdminRow struct {
@@ -338,15 +404,18 @@ func (q *Queries) LockExchangeOwner(ctx context.Context, arg LockExchangeOwnerPa
 }
 
 const lockRefresh = `-- name: LockRefresh :one
-SELECT s.id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,s.push_handle,s.push_expires_at,
+SELECT s.id,s.grant_id,s.client_kind,s.device_label,s.token_family_id,s.rotated_at,s.push_handle,s.push_expires_at,
  (s.revoked_at IS NULL AND s.refresh_expires_at>clock_timestamp() AND u.status<>'disabled'
  AND (u.closure_effective_at IS NULL OR u.closure_effective_at>clock_timestamp()))::bool AS usable
 FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
-WHERE s.auth_kind='bearer' AND s.refresh_token_hash=$1 FOR UPDATE OF s
+JOIN identity.session_grants g ON g.grant_id=s.grant_id
+WHERE s.auth_kind='bearer' AND s.refresh_token_hash=$1 AND g.revoked_at IS NULL AND g.idle_until>clock_timestamp()
+ AND g.absolute_until>clock_timestamp() FOR UPDATE OF g,s
 `
 
 type LockRefreshRow struct {
 	ID            pgtype.UUID        `json:"id"`
+	GrantID       pgtype.UUID        `json:"grant_id"`
 	ClientKind    string             `json:"client_kind"`
 	DeviceLabel   string             `json:"device_label"`
 	TokenFamilyID pgtype.UUID        `json:"token_family_id"`
@@ -361,6 +430,7 @@ func (q *Queries) LockRefresh(ctx context.Context, refreshTokenHash []byte) (Loc
 	var i LockRefreshRow
 	err := row.Scan(
 		&i.ID,
+		&i.GrantID,
 		&i.ClientKind,
 		&i.DeviceLabel,
 		&i.TokenFamilyID,
@@ -408,9 +478,8 @@ func (q *Queries) RestorePushRegistration(ctx context.Context, arg RestorePushRe
 }
 
 const revokeBearer = `-- name: RevokeBearer :exec
-UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE auth_kind='bearer' AND revoked_at IS NULL
- AND token_family_id IN (SELECT token_family_id FROM identity.sessions src WHERE auth_kind='bearer'
- AND (src.refresh_token_hash=$1 OR src.token_hash=$2))
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND grant_id IN (SELECT grant_id FROM identity.sessions WHERE auth_kind='bearer'
+ AND (refresh_token_hash=$1 OR token_hash=$2))
 `
 
 type RevokeBearerParams struct {
@@ -424,7 +493,7 @@ func (q *Queries) RevokeBearer(ctx context.Context, arg RevokeBearerParams) erro
 }
 
 const revokeFamily = `-- name: RevokeFamily :exec
-UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_family_id=$1 AND revoked_at IS NULL
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND grant_id IN (SELECT grant_id FROM identity.sessions WHERE token_family_id=$1)
 `
 
 func (q *Queries) RevokeFamily(ctx context.Context, tokenFamilyID pgtype.UUID) error {
@@ -433,10 +502,7 @@ func (q *Queries) RevokeFamily(ctx context.Context, tokenFamilyID pgtype.UUID) e
 }
 
 const revokeMySession = `-- name: RevokeMySession :execrows
-UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL
-WHERE user_id=$1::text::uuid AND revoked_at IS NULL
- AND (id=$2::text::uuid OR token_family_id=(SELECT token_family_id FROM identity.sessions
- WHERE id=$2::text::uuid AND user_id=$1::text::uuid))
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND user_id=$1::text::uuid AND grant_id=(SELECT grant_id FROM identity.sessions WHERE id=$2::text::uuid)
 `
 
 type RevokeMySessionParams struct {
@@ -453,8 +519,7 @@ func (q *Queries) RevokeMySession(ctx context.Context, arg RevokeMySessionParams
 }
 
 const revokeOtherSessions = `-- name: RevokeOtherSessions :exec
-UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE user_id=$1::text::uuid AND revoked_at IS NULL
- AND id<>$2::text::uuid
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND user_id=$1::text::uuid AND grant_id <>(SELECT grant_id FROM identity.sessions WHERE id=$2::text::uuid)
 `
 
 type RevokeOtherSessionsParams struct {
@@ -480,7 +545,7 @@ const setPushRegistration = `-- name: SetPushRegistration :execrows
 UPDATE identity.sessions SET push_handle=$1::bytea,
  push_expires_at=CASE WHEN $1::bytea IS NULL THEN NULL ELSE clock_timestamp()+interval '24 hours' END
 WHERE id=$2::text::uuid AND user_id=$3::text::uuid
- AND client_kind='native' AND auth_kind='bearer' AND revoked_at IS NULL AND expires_at>clock_timestamp()
+ AND grant_id IN (SELECT grant_id FROM identity.session_grants WHERE revoked_at IS NULL AND idle_until>now() AND absolute_until>now()) AND client_kind='native' AND auth_kind='bearer' AND revoked_at IS NULL AND expires_at>clock_timestamp()
 `
 
 type SetPushRegistrationParams struct {
@@ -491,6 +556,36 @@ type SetPushRegistrationParams struct {
 
 func (q *Queries) SetPushRegistration(ctx context.Context, arg SetPushRegistrationParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setPushRegistration, arg.Handle, arg.Sid, arg.Uid)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const touchGrant = `-- name: TouchGrant :execrows
+UPDATE identity.session_grants g SET last_active_at=now(),idle_until=least(absolute_until,now()+$1::bigint*interval '1 microsecond')
+WHERE g.grant_id=$2::text::uuid AND g.revoked_at IS NULL AND g.idle_until>now() AND g.absolute_until>now()
+ AND g.last_active_at<=now()-$3::bigint*interval '1 microsecond'
+ AND EXISTS (SELECT FROM identity.sessions s WHERE s.id=$4::text::uuid AND s.grant_id=g.grant_id AND s.revoked_at IS NULL
+ AND CASE WHEN $5::boolean THEN s.refresh_expires_at ELSE s.expires_at END>now())
+`
+
+type TouchGrantParams struct {
+	IdleUs     int64  `json:"idle_us"`
+	Gid        string `json:"gid"`
+	RenewUs    int64  `json:"renew_us"`
+	Sid        string `json:"sid"`
+	Refreshing bool   `json:"refreshing"`
+}
+
+func (q *Queries) TouchGrant(ctx context.Context, arg TouchGrantParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchGrant,
+		arg.IdleUs,
+		arg.Gid,
+		arg.RenewUs,
+		arg.Sid,
+		arg.Refreshing,
+	)
 	if err != nil {
 		return 0, err
 	}

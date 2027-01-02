@@ -17,7 +17,11 @@ import (
 
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
-type Service struct{ Q *sqlc.Queries }
+type Service struct {
+	Q                  *sqlc.Queries
+	IdleUs, AbsoluteUs int64
+	Grant              pgtype.UUID
+}
 
 var passwordSlots = make(chan struct{}, 4)
 
@@ -65,7 +69,7 @@ func (s Service) Authenticate(ctx context.Context, user, pass string) (pgtype.UU
 
 func (s Service) Start(ctx context.Context, id pgtype.UUID) (string, string, error) {
 	token, csrf := rand.Text(), rand.Text()
-	n, err := s.Q.Login(ctx, sqlc.LoginParams{UserID: id, TokenHash: Digest(token), CsrfToken: csrf})
+	n, err := s.Q.Login(ctx, sqlc.LoginParams{Uid: id.String(), GrantRef: s.Grant, IdleUs: s.IdleUs, AbsoluteUs: s.AbsoluteUs, TokenHash: Digest(token), CsrfToken: csrf})
 	if err != nil {
 		return "", "", err
 	}
@@ -84,8 +88,4 @@ func (s Service) Session(ctx context.Context, token string, bearer bool) (sqlc.L
 		return sqlc.LookupCookieRow(row), err
 	}
 	return s.Q.LookupCookie(ctx, Digest(token))
-}
-
-func (s Service) Logout(ctx context.Context, token string) error {
-	return s.Q.Logout(ctx, Digest(token))
 }

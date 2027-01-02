@@ -575,6 +575,7 @@ class MobileFixture {
             vault: vault,
             picker: picker,
             schoolStore: store,
+            deviceId: () async => 'f0b4be6cdb86050815e4b629c80fcdd2',
             adapter: Transport(dispatch),
             browser: browser,
             receiver: browser,

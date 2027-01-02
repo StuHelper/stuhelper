@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/StuHelper/stuhelper/backend/internal/domains/auth"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/moderation"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
 	"github.com/danielgtaylor/huma/v2"
@@ -100,7 +99,10 @@ func (b *Builder) build(c Config, p *pgxpool.Pool, extensions []Extension) (*API
 		a.river = client
 	}
 	a.store = NewStore(p, b.Registry)
-	a.auth = auth.Service{Q: a.store.queries}
+	if err := c.validateTiming(); err != nil {
+		return nil, err
+	}
+	a.auth = a.SessionService(a.store.queries)
 
 	a.authRoutes()
 	a.systemRoutes(system.Service{DB: p, Enabled: capabilities(a.extensions, c)})

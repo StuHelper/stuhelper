@@ -1415,6 +1415,7 @@ type IdentityAuthExchangeCode struct {
 	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 	UsedAt        pgtype.Timestamptz `json:"used_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	GrantID       pgtype.UUID        `json:"grant_id"`
 }
 
 type IdentityLegalConsent struct {
@@ -1458,6 +1459,16 @@ type IdentityLegalReadingConfirmation struct {
 	ConfirmedAt pgtype.Timestamptz `json:"confirmed_at"`
 }
 
+type IdentityLoginIntent struct {
+	FlowHash      []byte             `json:"flow_hash"`
+	Issuer        string             `json:"issuer"`
+	Subject       string             `json:"subject"`
+	ProviderName  string             `json:"provider_name"`
+	StartedAt     pgtype.Timestamptz `json:"started_at"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+	InvalidatedAt pgtype.Timestamptz `json:"invalidated_at"`
+}
+
 type IdentityProfileScreeningSetting struct {
 	Singleton       bool               `json:"singleton"`
 	NicknameEnabled bool               `json:"nickname_enabled"`
@@ -1467,6 +1478,15 @@ type IdentityProfileScreeningSetting struct {
 	Revision        int32              `json:"revision"`
 	UpdatedBy       pgtype.UUID        `json:"updated_by"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type IdentityProviderFence struct {
+	Issuer        string             `json:"issuer"`
+	Subject       string             `json:"subject"`
+	EventTime     pgtype.Timestamptz `json:"event_time"`
+	EventName     string             `json:"event_name"`
+	RevokeThrough pgtype.Timestamptz `json:"revoke_through"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
 }
 
 type IdentitySession struct {
@@ -1486,6 +1506,27 @@ type IdentitySession struct {
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	PushHandle       []byte             `json:"push_handle"`
 	PushExpiresAt    pgtype.Timestamptz `json:"push_expires_at"`
+	GrantID          pgtype.UUID        `json:"grant_id"`
+}
+
+type IdentitySessionGrant struct {
+	GrantID             pgtype.UUID        `json:"grant_id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	Issuer              string             `json:"issuer"`
+	Subject             string             `json:"subject"`
+	ProviderName        string             `json:"provider_name"`
+	IdleUntil           pgtype.Timestamptz `json:"idle_until"`
+	AbsoluteUntil       pgtype.Timestamptz `json:"absolute_until"`
+	LastActiveAt        pgtype.Timestamptz `json:"last_active_at"`
+	UpstreamConfirmedAt pgtype.Timestamptz `json:"upstream_confirmed_at"`
+	RecheckLeaseOwner   pgtype.UUID        `json:"recheck_lease_owner"`
+	RecheckLeaseUntil   pgtype.Timestamptz `json:"recheck_lease_until"`
+	RetryAt             pgtype.Timestamptz `json:"retry_at"`
+	UpstreamTokensEnc   []byte             `json:"upstream_tokens_enc"`
+	PhoneAuthAt         pgtype.Timestamptz `json:"phone_auth_at"`
+	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
+	RevokeReason        pgtype.Text        `json:"revoke_reason"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 type IdentityUser struct {

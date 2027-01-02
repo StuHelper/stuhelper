@@ -21,6 +21,10 @@ type GrantSpec struct{ Kind, Object, Rights string }
 const write = "SELECT, INSERT, UPDATE, DELETE"
 
 var Grants = []GrantSpec{
+	{"TABLE", "identity.session_grants", write},
+	{"TABLE", "identity.login_intents", write},
+	{"TABLE", "identity.provider_fences", write},
+	{"FUNCTION", "identity.end_session_grant()", ""},
 	{"TABLE", "core.directory_editions", write},
 	{"TABLE", "core.catalog_directory_policies", write},
 	{"TABLE", "core.catalog_sports_projects", write},

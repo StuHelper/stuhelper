@@ -7,10 +7,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/appcore"
-	"github.com/StuHelper/stuhelper/internal/testoidc"
+	"github.com/StuHelper/stuhelper/backend/pkg/testoidc"
 )
 
 const redirectURL = localOrigin + "/api/v1/auth/oidc/callback"
@@ -158,4 +160,92 @@ func TestOIDC(t *testing.T) {
 	if w.Code != 499 {
 		t.Fatalf("expected 499 on canceled OIDC callback, got %d: %s", w.Code, w.Body.String())
 	}
+}
+
+func TestOIDCReviewRotationAndStepUp(t *testing.T) {
+	var calls atomic.Int32
+	ended := make(chan struct{}, 1)
+	srv, err := testoidc.Start(testoidc.Config{ClientID: "client", Secret: "test-only", Subject: "synthetic", RedirectURL: redirectURL,
+		OnRefresh: func(string) bool { return calls.Add(1) != 1 },
+		OnLogout:  func() { ended <- struct{}{}; time.Sleep(550 * time.Millisecond) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	a, db := testAPI(t, Config{OIDCIssuer: srv.URL, OIDCClientID: "client", OIDCClientSecret: "test-only", OIDCRedirectURL: redirectURL, DevSeed: true})
+	c := client{t: t, api: a}
+	browser := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	start := func(step bool) string {
+		path := "auth/oidc/login"
+		if step {
+			path = "auth/phone/reauthenticate?return_to=/me"
+		}
+		w := c.do("GET", path, "", 302)
+		loc := w.Header().Get("Location")
+		if step && (!strings.Contains(loc, "prompt=login") || !strings.Contains(loc, "max_age=0")) {
+			t.Fatal("missing step-up parameters")
+		}
+		cookies := w.Result().Cookies()
+		if step {
+			cookies = append(cookies, c.cookies[:2]...)
+		}
+		c.cookies = cookies
+		res, err := browser.Get(loc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return strings.TrimPrefix(res.Header.Get("Location"), localOrigin+"/api/v1/")
+	}
+	c.cookies = c.do("GET", start(false), "", 302).Result().Cookies()
+	c.do("POST", "auth/consents", defaultConsentsBody, 200)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.Exec(t.Context(), query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(condition string) {
+		t.Helper()
+		var ok bool
+		if err := db.QueryRow(t.Context(), "SELECT "+condition+" FROM identity.session_grants").Scan(&ok); err != nil || !ok {
+			t.Fatal(condition, err)
+		}
+	}
+	exec("UPDATE identity.session_grants SET upstream_confirmed_at=now()-interval '6 hours',phone_auth_at=NULL")
+	c.do("GET", "auth/session", "", 200)
+	check("retry_at IS NOT NULL AND upstream_confirmed_at<now()-interval '5 hours' AND phone_auth_at IS NULL")
+	exec("UPDATE identity.session_grants SET retry_at=NULL")
+	statuses := make(chan int, 25)
+
+	for range 25 {
+		go func() {
+			req := httptest.NewRequest("GET", "/api/v1/auth/session", nil)
+			for _, cookie := range c.cookies {
+				req.AddCookie(cookie)
+			}
+			w := httptest.NewRecorder()
+			a.ServeHTTP(w, req)
+			statuses <- w.Code
+		}()
+	}
+	for range 25 {
+		if status := <-statuses; status != 200 {
+			t.Fatal("unexpected status", status)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("refresh count", calls.Load())
+	}
+	check("upstream_confirmed_at>now()-interval '1 minute' AND phone_auth_at IS NULL AND recheck_lease_owner IS NULL")
+	callback := start(true)
+	c.do("GET", callback, "", 302)
+	check("phone_auth_at IS NOT NULL")
+	c.do("GET", "auth/session", "", 200)
+	before := time.Now()
+	c.do("POST", "auth/logout", "", 204)
+	if time.Since(before) > 500*time.Millisecond || len(ended) != 1 {
+		t.Fatal("unbounded logout or no end-session call")
+	}
+	check("revoked_at IS NOT NULL")
 }

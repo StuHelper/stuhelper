@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/StuHelper/stuhelper/backend/internal/domains/admin"
 	"github.com/StuHelper/stuhelper/backend/internal/domains/system"
@@ -23,10 +24,21 @@ type Cookies struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
 }
 
-func (a *API) Cookies(token, csrf string) *Cookies {
-	age := 43200
+func (a *API) Cookies(token, csrf string, deadline ...time.Time) *Cookies {
+	ttl := a.cfg.SessionTiming().Absolute
+	expires := time.Now().Add(ttl)
+	if len(deadline) > 0 {
+		expires = deadline[0]
+		ttl = time.Until(expires)
+	}
+	age := int(ttl / time.Second)
+	if age < 1 {
+		token = ""
+		csrf = ""
+	}
 	if token == "" {
 		age = -1
+		expires = time.Unix(1, 0)
 	}
 	secure, _ := a.cfg.SecureOrigins()
 	out := &Cookies{}
@@ -36,7 +48,7 @@ func (a *API) Cookies(token, csrf string) *Cookies {
 		if !session {
 			value = csrf
 		}
-		out.SetCookie = append(out.SetCookie, http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, SameSite: http.SameSiteLaxMode, HttpOnly: session, Secure: secure})
+		out.SetCookie = append(out.SetCookie, http.Cookie{Name: name, Value: value, Path: "/", MaxAge: age, Expires: expires, SameSite: http.SameSiteLaxMode, HttpOnly: session, Secure: secure})
 	}
 	return out
 }
@@ -60,7 +72,11 @@ func (*LocalAuthExtension) Register(a *API) {
 		if err != nil {
 			return nil, TokenError(err)
 		}
-		return a.Cookies(token, csrf), nil
+		row, e := a.auth.Session(ctx, token, false)
+		if e != nil {
+			return nil, TokenError(e)
+		}
+		return a.Cookies(token, csrf, row.AbsoluteUntil.Time), nil
 	})
 }
 
@@ -82,10 +98,10 @@ func (a *API) authRoutes() {
 		return &output[Principal]{p}, nil
 	})
 	Register(a, op("POST", "/api/v1/auth/logout", "logout"), member, func(ctx context.Context, _ *struct{}) (*Cookies, error) {
-		if err := a.auth.Logout(ctx, ctx.Value(requestKey{}).(Session).token); err != nil {
-			return nil, err
-		}
-		return a.Cookies("", ""), nil
+		return a.logout(ctx, false)
+	})
+	Register(a, op("POST", "/api/v1/auth/logout-all", "logoutAll"), member, func(ctx context.Context, _ *struct{}) (*Cookies, error) {
+		return a.logout(ctx, true)
 	})
 }
 

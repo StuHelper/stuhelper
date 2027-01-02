@@ -57,7 +57,7 @@ func (w *Wechat) Register(a *appcore.API) {
 			if err != nil {
 				return err
 			}
-			pair, err = (auth.Service{Q: sqlc.New(tx)}).Bearer(ctx, uid, auth.Device{ClientKind: "miniprogram", DeviceLabel: in.Body.DeviceLabel}, pgtype.UUID{})
+			pair, err = a.SessionService(sqlc.New(tx)).Bearer(ctx, uid, auth.Device{ClientKind: "miniprogram", DeviceLabel: in.Body.DeviceLabel}, pgtype.UUID{})
 			return err
 		})
 		return &output[auth.TokenPair]{pair}, appcore.ResourceError(appcore.TokenError(err))

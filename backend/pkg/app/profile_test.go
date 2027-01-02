@@ -199,7 +199,7 @@ func TestFinalizeAccountClosures(t *testing.T) {
 		if _, err = tx.Exec(ctx, `UPDATE identity.users SET bio='Secret bio', preferred_school='east', password_hash='hash', status='closing', closure_requested_at=now()-interval '20 days', closure_effective_at=now()-interval '1 minute' WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at) VALUES ($1,'\x010203','csrf',now()+interval '1 hour')`, id); err != nil {
+		if _, err = tx.Exec(ctx, `WITH g AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) VALUES ($1,now()+interval '1 hour',now()+interval '1 hour') RETURNING grant_id) INSERT INTO identity.sessions(grant_id,user_id,token_hash,csrf_token,expires_at) VALUES ((SELECT grant_id FROM g),$1,'\x010203','csrf',now()+interval '1 hour')`, id); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT $1::uuid::text`, id).Scan(&expiredUID)

@@ -60,6 +60,16 @@ type refreshInput struct {
 
 func (a *API) refreshSession(ctx context.Context, in *refreshInput) (*output[auth.TokenPair], error) {
 	hash := auth.Digest(in.Body.RefreshToken)
+	if health, e := a.Queries().RefreshGrantHealth(ctx, hash); e == nil {
+		if e = a.checkProvider(ctx, health.GrantRef, health.UpstreamConfirmedAt, health.CheckedAt.Time); e != nil {
+			if errors.Is(e, pgx.ErrNoRows) {
+				return nil, TokenError(e)
+			}
+			return nil, authReadError(ctx, "session review", e)
+		}
+	} else if !errors.Is(e, pgx.ErrNoRows) {
+		return nil, e
+	}
 	var pair auth.TokenPair
 	err := pgx.BeginFunc(ctx, a.Pool(), func(tx pgx.Tx) error {
 		q := sqlc.New(tx)
@@ -78,10 +88,16 @@ func (a *API) refreshSession(ctx context.Context, in *refreshInput) (*output[aut
 		if !old.Usable {
 			return auth.ErrInvalidCredentials
 		}
+		t := a.cfg.SessionTiming()
+		if _, err = q.TouchGrant(ctx, sqlc.TouchGrantParams{Gid: old.GrantID.String(), Sid: old.ID.String(), Refreshing: true, IdleUs: t.Idle.Microseconds(), RenewUs: t.Renew.Microseconds()}); err != nil {
+			return err
+		}
 		if err = q.RotateSession(ctx, old.ID); err != nil {
 			return err
 		}
-		pair, err = (auth.Service{Q: q}).Bearer(ctx, uid, auth.Device{ClientKind: old.ClientKind, DeviceLabel: old.DeviceLabel}, old.TokenFamilyID)
+		svc := a.SessionService(q)
+		svc.Grant = old.GrantID
+		pair, err = svc.Bearer(ctx, uid, auth.Device{ClientKind: old.ClientKind, DeviceLabel: old.DeviceLabel}, old.TokenFamilyID)
 		if err == nil && len(old.PushHandle) > 0 {
 			err = q.RestorePushRegistration(ctx, sqlc.RestorePushRegistrationParams{TokenFamilyID: old.TokenFamilyID, PushHandle: old.PushHandle, PushExpiresAt: old.PushExpiresAt})
 		}

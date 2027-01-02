@@ -33,7 +33,14 @@ import (
 
 type Operation = huma.Operation
 
+type ProviderFacts func(context.Context, string) (bool, error)
+
+func (a *API) SetProviderFacts(check ProviderFacts) { a.facts = check }
+func (a *API) ProviderFacts() ProviderFacts         { return a.facts }
+
 type API struct {
+	facts                           ProviderFacts
+	provider                        SessionProvider
 	registrationErr                 error
 	specs                           map[string]ModerationKindSpec
 	handlers                        map[string]*registeredHandler
@@ -337,10 +344,12 @@ type requestKey struct{}
 
 type Session struct {
 	Principal
-	token, sessionID string
-	ClientKind       string `json:"-"`
+	token, sessionID, grantID string
+	ClientKind                string `json:"-"`
 }
 
+func (s Session) SessionID() string         { return s.sessionID }
+func (s Session) GrantID() string           { return s.grantID }
 func Current(ctx context.Context) Principal { return ctx.Value(requestKey{}).(Session).Principal }
 
 func cookie(r *http.Request, name string) string {
@@ -418,8 +427,11 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 		}
 	}
 	var csrf string
+	var row sqlc.LookupCookieRow
 	if p.Auth != Public {
 		u, err := a.auth.Session(r.Context(), s.token, bearer)
+		row = u
+		s.grantID = u.GrantRef
 		s.sessionID = u.SessionID
 		s.ClientKind = u.ClientKind
 		s.Principal = Principal{ID: u.Uid, Username: u.Username, DisplayName: u.DisplayName, Permissions: []string{}, Grants: []Grant{}}
@@ -450,6 +462,25 @@ func (a *API) authorize(r *http.Request, hctx huma.Context, op *huma.Operation, 
 		match := subtle.ConstantTimeCompare(token, []byte(cookie(r, "stuhelper_csrf"))) & subtle.ConstantTimeCompare(token, []byte(r.Header.Get("X-CSRF-Token")))
 		if csrf == "" || match != 1 {
 			return s, "", NewError(403, "csrf", "Request verification failed")
+		}
+	}
+	if p.Auth != Public && r.Method == "HEAD" && row.UpstreamConfirmedAt.Valid {
+		t := a.cfg.SessionTiming()
+		if !row.CheckedAt.Time.Before(row.UpstreamConfirmedAt.Time.Add(t.Recheck).Add(t.Grace)) {
+			return s, "", NewError(503, "internal", "Provider verification required")
+		}
+	}
+	if p.Auth != Public && r.Method != "HEAD" && op.OperationID != "logout" && op.OperationID != "logoutAll" {
+		if err := a.maintainSession(r.Context(), row); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return s, "", NewError(401, "unauthorized", "Sign in required")
+			}
+			return s, "", authReadError(r.Context(), "session review", err)
+		}
+		if !bearer && op.OperationID == "session" && hctx != nil {
+			for _, c := range a.Cookies(s.token, csrf, row.AbsoluteUntil.Time).SetCookie {
+				hctx.AppendHeader("Set-Cookie", c.String())
+			}
 		}
 	}
 	school, schoolProb := resolveSchoolPath(r, hctx, op)

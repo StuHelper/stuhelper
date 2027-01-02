@@ -13,6 +13,7 @@ import '../platform/auth_launcher.dart';
 import '../platform/push.dart';
 import '../platform/biometric_guard.dart';
 import '../platform/file_bridge.dart';
+import '../platform/installation_id.dart';
 import '../platform/secure_vault.dart';
 import '../platform/school_store.dart';
 import 'api_client.dart';
@@ -60,6 +61,7 @@ class SessionController extends Notifier<Principal?>
     PushCoordinator? push,
     this.resolveDefaultSchool,
     this.schoolStore = const LocalSchoolStore(),
+    this.deviceId = installationId,
     SecureVault? vault,
     ExternalAuthLauncher? browser,
     DeepLinkReceiver? receiver,
@@ -71,6 +73,7 @@ class SessionController extends Notifier<Principal?>
        picker = picker ?? SystemPicker();
 
   final String origin, callback;
+  final Future<String?> Function() deviceId;
   final HttpClientAdapter? adapter;
   final DefaultSchoolResolver? resolveDefaultSchool;
   late final DefaultSchoolResolver? _suggestSchools;
@@ -901,10 +904,12 @@ class SessionController extends Notifier<Principal?>
     ),
   );
 
-  Future<void> beginOidc() =>
-      beginBrowserLogin('/api/v1/auth/oidc/mobile/login');
+  Future<void> beginOidc() => beginBrowserLogin(
+    '/api/v1/auth/oidc/mobile/login',
+    stepUp: awaitingReauthentication,
+  );
 
-  Future<void> beginBrowserLogin(String path) async {
+  Future<void> beginBrowserLogin(String path, {bool stepUp = false}) async {
     if (!RegExp(r'^/api/v1/[a-zA-Z0-9_/-]+$').hasMatch(path)) {
       throw const FormatException();
     }
@@ -915,6 +920,7 @@ class SessionController extends Notifier<Principal?>
     final uri = Uri.parse('$origin$path').replace(
       queryParameters: {
         'client_kind': 'native',
+        if (stepUp) 'reauthenticate': 'true',
         'code_challenge_method': 'S256',
         'redirect_uri': callback,
         'state': flow.state,

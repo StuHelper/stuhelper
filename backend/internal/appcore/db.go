@@ -26,7 +26,9 @@ import (
 )
 
 type Config struct {
-	Push PushGateway
+	Timing             *SessionTiming
+	UpstreamCandidates string
+	Push               PushGateway
 	// StorageRoot selects an isolated local store. Empty uses the configured driver.
 	StorageRoot, SSOOrigin                                          string
 	DatabaseURL, RuntimeRole, Addr, Origins, CursorKey              string
@@ -47,6 +49,8 @@ func (c Config) MinReadDuration() time.Duration {
 
 func Env() Config {
 	c := Config{
+		Timing:                timingEnv(),
+		UpstreamCandidates:    os.Getenv("STUHELPER_OIDC_UPSTREAM_CANDIDATES"),
 		DatabaseURL:           os.Getenv("DATABASE_URL"),
 		RuntimeRole:           os.Getenv("STUHELPER_RUNTIME_ROLE"),
 		Addr:                  os.Getenv("STUHELPER_ADDR"),
@@ -129,6 +133,9 @@ func (c Config) ParseTrustedProxies() ([]netip.Prefix, error) {
 }
 
 func ValidateConfig(c Config) error {
+	if err := c.validateTiming(); err != nil {
+		return err
+	}
 	if c.DatabaseURL == "" || len(c.CursorKey) < 32 || c.RuntimeRole == "" {
 		return fmt.Errorf("database URL, runtime role and 32-byte cursor key required")
 	}

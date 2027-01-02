@@ -29,7 +29,11 @@
 - **Go 后端**使用 Huma v2 从 Go 结构体生成校验规则、OpenAPI 3.1 和 RFC 9457 错误响应，Chi 负责路由。写请求及 `CacheNoStore` 响应可直接使用底层 `ResponseWriter` 输出文件流。sqlc 生成查询，pgx/v5 执行查询，Goose 管理迁移，Fx 管理依赖和生命周期。异步任务在业务事务中交给 River，禁止另建 Outbox 或轮询重试。
 - **登录认证与外部身份**：
   - 公开核心以 `golang.org/x/oauth2` 与 `github.com/coreos/go-oidc/v3` 实现 BFF OIDC 授权码登录。登录态校验使用短时签名 Cookie、`state`、`nonce` 和 PKCE `S256`。服务端通过 Discovery 和 JWKS 验证 ID Token，浏览器只接收本地会话与 CSRF Cookie。
-  - 第一方移动会话使用独立的 Bearer 凭据。访问令牌有效期为 30 分钟，刷新令牌有效期为 30 天。轮换后旧令牌对立即失效，重放旧刷新令牌会吊销整个令牌族。设备列表以刷新截止时间显示移动会话有效期。浏览器 Cookie 会话仍为 12 小时。非公开接口拒绝同时携带两种凭据的请求。
+  - 每次设备登录产生独立的 `identity.session_grants`。默认空闲期限为 30 天，绝对期限为 90 天。数据库按两者较早者拒绝过期会话。活跃时间默认每 6 小时条件更新一次，短期限时最多间隔半个空闲期。Cookie 保存至绝对截止，只有会话 Cookie 带 `HttpOnly`。
+  - 移动 Bearer 访问令牌最长 30 分钟，刷新令牌最长 30 天。轮换沿用原授权、绝对截止、加密凭据和认证时间。重放旧刷新令牌会撤销整个授权。非公开接口拒绝同时携带 Cookie 和 Bearer 的请求。
+  - OIDC 登录要求 `offline_access` 和刷新令牌。服务端以按用途派生的 AES-256-GCM 密钥封装上游凭据，关联数据绑定授权和账号。每 6 小时按请求复核，以 20 秒数据库租约合并并发。临时故障宽限从应复核时间起算 1 小时。显式重认证校验 `prompt=login`、`max_age=0` 对应的签名 `auth_time`，浏览器回调同时核对原会话和主体。
+  - 上述时长分别通过 `STUHELPER_SESSION_IDLE_TTL`、`STUHELPER_SESSION_ABSOLUTE_TTL`、`STUHELPER_SESSION_RENEW_INTERVAL`、`STUHELPER_SESSION_RECHECK_INTERVAL`、`STUHELPER_SESSION_RECHECK_GRACE` 指定 Go duration。可用 `STUHELPER_OIDC_UPSTREAM_CANDIDATES` 指定最多三个有序源站的 JSON 数组。仅首项回环可使用 HTTP。传输连续失败三次后向后选路，只有无请求体的 GET、HEAD、OPTIONS 可在切换后重试一次。重新启动时从首项选择。退出先提交本地撤销，再在 250 毫秒内尝试向当前线路发送一次退出请求。
+  - 升级到迁移 17 时，只有带本地密码且无其他身份的账号可保留原会话至原截止。缺少可复核上游凭据的会话须重新登录。旧交换码失效。回退前需停写，回退不会恢复已经撤销的授权。
   - `STUHELPER_MOBILE_REDIRECT_URIS` 是以逗号分隔的精确回调地址列表。系统浏览器发起 OIDC 登录后，服务端只把 60 秒内可用的一次性码和应用的 `state` 带回应用。兑换时校验客户端类型、原始回调地址和 PKCE S256。
   - 同时配置 `STUHELPER_WECHAT_APP_ID` 和 `STUHELPER_WECHAT_APP_SECRET` 启用 `auth.wechat_mp`，缺一时启动失败。只有回环测试环境可把 `STUHELPER_WECHAT_API_BASE` 指向回环模拟服务。已有账号在安全页生成的 60 秒绑定码仅供微信登录使用。绑定不允许覆盖其他账号的微信身份。
   - 扩展侧如需调用特定身份服务商的管理 API，直接引入对应官方 SDK，不手写 HTTP 请求拼接或自研上游缓存层。

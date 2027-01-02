@@ -153,7 +153,7 @@ touchTest('Web • OIDC code flow, consent, private and public profile, closure'
   await page.getByRole('link', { name: 'Single sign-on' }).click()
   const params = new URL((await auth).url()).searchParams
   expect(params.get('code_challenge_method')).toBe('S256')
-  expect(params.get('scope')).toBe('openid profile')
+  expect(params.get('scope')).toBe('openid profile offline_access')
   expect(params.get('nonce')).toBeTruthy()
   expect(params.get('state')).toBeTruthy()
   expect((await callback).status()).toBe(302)

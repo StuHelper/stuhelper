@@ -346,11 +346,13 @@ func TestMigrationCleanupIndexes(t *testing.T) {
  AND pg_get_indexdef('platform.feedback_attachments_message'::regclass,1,true)='message_id'`)
 	grantExec(t, runtime, `
 INSERT INTO identity.users(username,display_name) VALUES ('cleanup','Cleanup');
-INSERT INTO identity.sessions(id,user_id,token_hash,csrf_token,expires_at)
- SELECT lpad(i::text,32,'0')::uuid,u.id,convert_to('cookie'||i,'UTF8'),'cookie',now()-interval '10 days'
+WITH fixture_grants AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) SELECT id,now()+interval '30 days',now()+interval '90 days' FROM identity.users RETURNING grant_id,user_id)
+ INSERT INTO identity.sessions(grant_id,id,user_id,token_hash,csrf_token,expires_at)
+ SELECT (SELECT grant_id FROM fixture_grants WHERE user_id=u.id),lpad(i::text,32,'0')::uuid,u.id,convert_to('cookie'||i,'UTF8'),'cookie',now()-interval '10 days'
  FROM identity.users u,generate_series(1,1001) i;
-INSERT INTO identity.sessions(user_id,token_hash,csrf_token,auth_kind,expires_at,refresh_token_hash,refresh_expires_at,token_family_id)
- SELECT u.id,convert_to(kind,'UTF8'),kind,'bearer',now()-interval '20 days',convert_to(kind,'UTF8'),now()+remaining,uuidv7()
+WITH fixture_grants AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) SELECT id,now()+interval '30 days',now()+interval '90 days' FROM identity.users RETURNING grant_id,user_id)
+ INSERT INTO identity.sessions(grant_id,user_id,token_hash,csrf_token,auth_kind,expires_at,refresh_token_hash,refresh_expires_at,token_family_id)
+ SELECT (SELECT grant_id FROM fixture_grants WHERE user_id=u.id),u.id,convert_to(kind,'UTF8'),kind,'bearer',now()-interval '20 days',convert_to(kind,'UTF8'),now()+remaining,uuidv7()
  FROM identity.users u,(VALUES ('expired',interval '-8 days'),('active',interval '1 day')) v(kind,remaining);`)
 	q := sqlc.New(runtime)
 	if n, err := q.ExpireSessions(ctx); err != nil || n != 1000 {

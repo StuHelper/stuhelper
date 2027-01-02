@@ -183,6 +183,10 @@ export function useNavigation() {
   const oidc = computed(() => capabilities.value.includes('auth.oidc'))
   return { menus, current, data, ready, localAuth, oidc }
 }
+export function oidcReauthenticateUrl(returnTo = location.pathname + location.search) {
+  return '/api/v1/auth/phone/reauthenticate?return_to=' + encodeURIComponent(returnTo)
+}
+
 export function oidcLoginUrl(returnTo = location.pathname + location.search) {
   return '/api/v1/auth/oidc/login?return_to=' + encodeURIComponent(returnTo)
 }

@@ -232,8 +232,7 @@ AND id > sqlc.arg(cursor_id)::text::uuid ORDER BY id LIMIT 50;
 DELETE FROM identity.user_identities WHERE user_id = sqlc.arg(uid)::text::uuid;
 
 -- name: RevokeUserSessions :exec
-UPDATE identity.sessions SET revoked_at = now(), push_handle=NULL, push_expires_at=NULL
-WHERE user_id = sqlc.arg(uid)::text::uuid AND revoked_at IS NULL;
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='revoked',upstream_tokens_enc=NULL WHERE revoked_at IS NULL AND user_id=sqlc.arg(uid)::text::uuid;
 
 -- name: FinalizeClosure :execrows
 UPDATE identity.users
@@ -264,7 +263,7 @@ SELECT
     u.id::text AS id, u.username, u.display_name, u.status, u.preferred_school,
     u.avatar_review_state, u.display_name_review_state,
     u.closure_requested_at, u.closure_effective_at, u.created_at, u.updated_at,
-    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
+    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL  AND grant_id IN (SELECT grant_id FROM identity.session_grants WHERE revoked_at IS NULL AND idle_until>now() AND absolute_until>now()) AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
     ARRAY(SELECT DISTINCT r.code FROM platform.role_bindings b JOIN platform.roles r ON r.id = b.role_id WHERE b.user_id = u.id ORDER BY r.code)::text[] AS role_codes
 FROM identity.users u
 WHERE (sqlc.arg(status)::text = '' OR u.status = sqlc.arg(status)::text)
@@ -281,7 +280,7 @@ SELECT
     u.id::text AS id, u.username, u.display_name, u.status, u.preferred_school,
     u.preferred_locale, u.avatar_review_state, u.display_name_review_state,
     u.closure_requested_at, u.closure_effective_at, u.created_at, u.updated_at,
-    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
+    (SELECT count(*)::bigint FROM identity.sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL  AND grant_id IN (SELECT grant_id FROM identity.session_grants WHERE revoked_at IS NULL AND idle_until>now() AND absolute_until>now()) AND coalesce(s.refresh_expires_at, s.expires_at) > now()) AS active_session_count,
     ARRAY(SELECT DISTINCT r.code FROM platform.role_bindings b JOIN platform.roles r ON r.id = b.role_id WHERE b.user_id = u.id ORDER BY r.code)::text[] AS role_codes,
     (SELECT count(*)::bigint FROM core.reviews r WHERE r.author_id = u.id AND r.state <> 'withdrawn') AS review_count,
     (SELECT count(*)::bigint FROM core.resources r WHERE r.uploader_id = u.id AND r.state NOT IN ('withdrawn','removed')) AS resource_count,

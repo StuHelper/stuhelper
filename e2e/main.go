@@ -21,7 +21,7 @@ import (
 
 	"github.com/StuHelper/stuhelper/backend/pkg/app"
 	"github.com/StuHelper/stuhelper/backend/pkg/testpg"
-	"github.com/StuHelper/stuhelper/internal/testoidc"
+	"github.com/StuHelper/stuhelper/backend/pkg/testoidc"
 	"github.com/jackc/pgx/v5"
 )
 

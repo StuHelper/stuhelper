@@ -18,6 +18,7 @@ import (
 )
 
 type MobileLogin struct {
+	StepUp      bool   `query:"reauthenticate"`
 	RedirectURI string `query:"redirect_uri" required:"true" minLength:"1" maxLength:"1024"`
 	ClientKind  string `query:"client_kind" default:"native" enum:"native,miniprogram"`
 	Challenge   string `query:"code_challenge" required:"true" pattern:"^[A-Za-z0-9_-]{43}$"`
@@ -64,7 +65,7 @@ func consumeCode(ctx context.Context, q *sqlc.Queries, params sqlc.ConsumeExchan
 	return uid, nil
 }
 
-func (a *routes) mobileRedirect(ctx context.Context, tx pgx.Tx, uid string, m *MobileLogin) (string, error) {
+func (a *routes) mobileRedirect(ctx context.Context, tx pgx.Tx, uid string, grant pgtype.UUID, m *MobileLogin) (string, error) {
 	if !a.allowedRedirect(m.RedirectURI) {
 		return "", appcore.Invalid()
 	}
@@ -72,7 +73,7 @@ func (a *routes) mobileRedirect(ctx context.Context, tx pgx.Tx, uid string, m *M
 	if err != nil {
 		return "", appcore.Invalid()
 	}
-	code, err := issueCode(ctx, tx, sqlc.IssueExchangeCodeParams{Uid: uid, Purpose: "oidc_mobile", ClientKind: m.ClientKind, RedirectUri: m.RedirectURI, CodeChallenge: m.Challenge}, appcore.UserAllowClosing)
+	code, err := issueCode(ctx, tx, sqlc.IssueExchangeCodeParams{Uid: uid, GrantRef: grant, Purpose: "oidc_mobile", ClientKind: m.ClientKind, RedirectUri: m.RedirectURI, CodeChallenge: m.Challenge}, appcore.UserAllowClosing)
 	if err != nil {
 		return "", err
 	}
@@ -106,7 +107,12 @@ func (a *routes) exchange(ctx context.Context, in *exchangeInput) (*output[auth.
 		if err != nil {
 			return err
 		}
-		pair, err = (auth.Service{Q: q}).Bearer(ctx, uid, b.Device, pgtype.UUID{})
+		svc := a.SessionService(q)
+		svc.Grant, err = q.ExchangeGrant(ctx, auth.Digest(b.Code))
+		if err != nil {
+			return err
+		}
+		pair, err = svc.Bearer(ctx, uid, b.Device, pgtype.UUID{})
 		return err
 	})
 	return &output[auth.TokenPair]{pair}, appcore.TokenError(err)

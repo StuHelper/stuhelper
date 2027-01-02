@@ -28,17 +28,16 @@ type Device struct {
 }
 
 func (s Service) Bearer(ctx context.Context, uid string, device Device, family pgtype.UUID) (TokenPair, error) {
-	pair := TokenPair{AccessToken: rand.Text(), RefreshToken: rand.Text(), TokenType: "Bearer", ExpiresIn: accessSeconds, RefreshExpiresIn: refreshSeconds}
-	n, err := s.Q.CreateBearer(ctx, sqlc.CreateBearerParams{
-		Uid: uid, ClientKind: device.ClientKind, DeviceLabel: strings.TrimSpace(device.DeviceLabel),
+	pair := TokenPair{AccessToken: rand.Text(), RefreshToken: rand.Text(), TokenType: "Bearer"}
+	life, err := s.Q.CreateBearer(ctx, sqlc.CreateBearerParams{
+		Uid: uid, GrantRef: s.Grant, IdleUs: s.IdleUs, AbsoluteUs: s.AbsoluteUs, ClientKind: device.ClientKind, DeviceLabel: strings.TrimSpace(device.DeviceLabel),
 		TokenHash: Digest(pair.AccessToken), RefreshHash: Digest(pair.RefreshToken), Family: family,
 		AccessSeconds: accessSeconds, RefreshSeconds: refreshSeconds,
 	})
 	if err != nil {
 		return TokenPair{}, err
 	}
-	if n == 0 {
-		return TokenPair{}, ErrInvalidCredentials
-	}
+	pair.ExpiresIn = int(life.AccessLife)
+	pair.RefreshExpiresIn = int(life.RefreshLife)
 	return pair, nil
 }

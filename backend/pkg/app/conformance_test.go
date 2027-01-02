@@ -903,8 +903,9 @@ func TestConformanceGenericPlans(t *testing.T) {
  SELECT c.short_code,r.school_id,r.kind,r.target_kind,c.id,u.id,r.term_id,r.enrollment_status,r.enrollment_verified,'Review','published',r.ratings
  FROM core.reviews r JOIN core.courses c ON c.school_id=r.school_id AND c.course_code LIKE 'TEST%'
  JOIN authors u ON u.username='reviewer'||(c.short_code::bigint % 100);
- INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
- SELECT id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
+ WITH fixture_grants AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) SELECT id,now()+interval '30 days',now()+interval '90 days' FROM identity.users RETURNING grant_id,user_id)
+ INSERT INTO identity.sessions(grant_id,user_id,token_hash,csrf_token,expires_at)
+ SELECT (SELECT grant_id FROM fixture_grants WHERE user_id=id),id,i::text::bytea,'test',now()+i*interval '1 hour' FROM identity.users CROSS JOIN generate_series(1,4000)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
  SELECT 'test',i::text,''::bytea,200,'{}',now()+i*interval '1 hour' FROM generate_series(1,4000)i;
  INSERT INTO core.community_posts(short_code,school_id,zone,channel,author_id,state,title,body)
@@ -1073,17 +1074,19 @@ func (j cleanupJob) Kind() string { return j.kind }
 func TestConformanceRiver(t *testing.T) {
 	t.Parallel()
 	f := reviewClients(t)
-	f.exec(`INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,revoked_at)
- SELECT id,i::text::bytea,'fixture',CASE WHEN i>1001 THEN now()+interval '1 day' ELSE now()-interval '8 days' END,
+	f.exec(`WITH fixture_grants AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) SELECT id,now()+interval '30 days',now()+interval '90 days' FROM identity.users RETURNING grant_id,user_id)
+ INSERT INTO identity.sessions(grant_id,user_id,token_hash,csrf_token,expires_at,revoked_at)
+ SELECT (SELECT grant_id FROM fixture_grants WHERE user_id=id),id,i::text::bytea,'fixture',CASE WHEN i>1001 THEN now()+interval '1 day' ELSE now()-interval '8 days' END,
  CASE WHEN i=1002 THEN now()-interval '8 days' END FROM identity.users,generate_series(1,1003)i WHERE username='member';
  INSERT INTO identity.auth_exchange_codes(user_id,code_hash,client_kind,purpose,code_challenge,expires_at,used_at)
  SELECT id,i::text::bytea,'miniprogram','wechat_bind','',
  CASE WHEN i<1002 THEN now()-interval '25 hours' ELSE now() END,
  CASE WHEN i=1002 THEN now()-interval '25 hours' END
  FROM identity.users,generate_series(1,1003)i WHERE username='member';
- INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at,auth_kind,client_kind,refresh_token_hash,
+ WITH fixture_grants AS (INSERT INTO identity.session_grants(user_id,idle_until,absolute_until) SELECT id,now()+interval '30 days',now()+interval '90 days' FROM identity.users RETURNING grant_id,user_id)
+ INSERT INTO identity.sessions(grant_id,user_id,token_hash,csrf_token,expires_at,auth_kind,client_kind,refresh_token_hash,
  refresh_expires_at,token_family_id,revoked_at,rotated_at)
- SELECT id,('bearer'||i)::bytea,'',now()-interval '8 days','bearer','native',i::text::bytea,now()+interval '1 day',uuidv7(),
+ SELECT (SELECT grant_id FROM fixture_grants WHERE user_id=id),id,('bearer'||i)::bytea,'',now()-interval '8 days','bearer','native',i::text::bytea,now()+interval '1 day',uuidv7(),
  CASE WHEN i=2 THEN now()-interval '8 days' END,CASE WHEN i=2 THEN now()-interval '8 days' END
  FROM identity.users,generate_series(1,2)i WHERE username='member';
  INSERT INTO platform.idempotency_replays(scope,idempotency_key,request_hash,status_code,response_body,expires_at)
@@ -1508,7 +1511,7 @@ func TestConformanceLoginDuringClosure(t *testing.T) {
 		local = requestStatus(f.root, "POST", "auth/login", `{"username":"member","password":"demo-member"}`)
 		oidc = requestStatus(c, "GET", callback, "")
 		f.waitBlocked(tx, 2)
-		f.count(2, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND query LIKE '%INSERT INTO identity.sessions%'")
+		f.count(2, "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND cardinality(pg_blocking_pids(pid))>0 AND (query LIKE '%-- name: Login %' OR query LIKE '%-- name: LockUserForWrite %')")
 		return nil
 	})
 	if err != nil {

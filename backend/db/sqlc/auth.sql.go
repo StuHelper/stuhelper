@@ -86,53 +86,80 @@ func (q *Queries) FindIdentity(ctx context.Context, arg FindIdentityParams) (Fin
 
 const login = `-- name: Login :execrows
 WITH locked AS MATERIALIZED (
-    SELECT u.id,u.status,u.closure_effective_at FROM identity.users u
-    WHERE u.id=$3 FOR NO KEY UPDATE
+ SELECT id FROM identity.users WHERE id=$3::text::uuid AND status<>'disabled'
+ AND (closure_effective_at IS NULL OR closure_effective_at>clock_timestamp()) FOR NO KEY UPDATE
+), fresh AS (
+ INSERT INTO identity.session_grants(user_id,idle_until,absolute_until)
+ SELECT id,now()+least($4::bigint,$5::bigint)*interval '1 microsecond',
+ now()+$5::bigint*interval '1 microsecond' FROM locked WHERE $6::uuid IS NULL
+ RETURNING user_id,grant_id,absolute_until
+), chosen AS (
+ SELECT user_id, grant_id, absolute_until FROM fresh UNION ALL
+ SELECT g.user_id,g.grant_id,g.absolute_until FROM identity.session_grants g JOIN locked l ON l.id=g.user_id
+ WHERE g.grant_id=$6::uuid AND g.revoked_at IS NULL AND g.idle_until>clock_timestamp() AND g.absolute_until>clock_timestamp()
 )
-INSERT INTO identity.sessions(user_id,token_hash,csrf_token,expires_at)
-SELECT id,$1::bytea,$2::text,now()+interval '12 hours'
-FROM locked WHERE status <> 'disabled'
-    AND (closure_effective_at IS NULL OR closure_effective_at > clock_timestamp())
+INSERT INTO identity.sessions(user_id,grant_id,token_hash,csrf_token,expires_at)
+SELECT user_id,grant_id,$1::bytea,$2::text,absolute_until FROM chosen
 `
 
 type LoginParams struct {
-	TokenHash []byte      `json:"token_hash"`
-	CsrfToken string      `json:"csrf_token"`
-	UserID    pgtype.UUID `json:"user_id"`
+	TokenHash  []byte      `json:"token_hash"`
+	CsrfToken  string      `json:"csrf_token"`
+	Uid        string      `json:"uid"`
+	IdleUs     int64       `json:"idle_us"`
+	AbsoluteUs int64       `json:"absolute_us"`
+	GrantRef   pgtype.UUID `json:"grant_ref"`
 }
 
 func (q *Queries) Login(ctx context.Context, arg LoginParams) (int64, error) {
-	result, err := q.db.Exec(ctx, login, arg.TokenHash, arg.CsrfToken, arg.UserID)
+	result, err := q.db.Exec(ctx, login,
+		arg.TokenHash,
+		arg.CsrfToken,
+		arg.Uid,
+		arg.IdleUs,
+		arg.AbsoluteUs,
+		arg.GrantRef,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const logout = `-- name: Logout :exec
-UPDATE identity.sessions SET revoked_at=now(), push_handle=NULL, push_expires_at=NULL WHERE token_hash=$1 AND revoked_at IS NULL
+const logout = `-- name: Logout :execrows
+UPDATE identity.session_grants SET revoked_at=now(),revoke_reason='logout',upstream_tokens_enc=NULL
+WHERE grant_id=(SELECT grant_id FROM identity.sessions WHERE token_hash=$1 AND revoked_at IS NULL) AND revoked_at IS NULL
 `
 
-func (q *Queries) Logout(ctx context.Context, tokenHash []byte) error {
-	_, err := q.db.Exec(ctx, logout, tokenHash)
-	return err
+func (q *Queries) Logout(ctx context.Context, tokenHash []byte) (int64, error) {
+	result, err := q.db.Exec(ctx, logout, tokenHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const lookupBearer = `-- name: LookupBearer :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind
-FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind,
+ g.grant_id::text AS grant_ref,g.absolute_until,g.last_active_at,g.upstream_confirmed_at,now()::timestamptz AS checked_at
+FROM identity.sessions s JOIN identity.session_grants g ON g.grant_id=s.grant_id AND g.revoked_at IS NULL AND g.idle_until>now() AND g.absolute_until>now() JOIN identity.users u ON u.id=s.user_id
 WHERE s.auth_kind='bearer' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 `
 
 type LookupBearerRow struct {
-	Uid                string             `json:"uid"`
-	Username           string             `json:"username"`
-	DisplayName        string             `json:"display_name"`
-	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
-	CsrfToken          string             `json:"csrf_token"`
-	SessionID          string             `json:"session_id"`
-	ClientKind         string             `json:"client_kind"`
+	Uid                 string             `json:"uid"`
+	Username            string             `json:"username"`
+	DisplayName         string             `json:"display_name"`
+	ClosureEffectiveAt  pgtype.Timestamptz `json:"closure_effective_at"`
+	CsrfToken           string             `json:"csrf_token"`
+	SessionID           string             `json:"session_id"`
+	ClientKind          string             `json:"client_kind"`
+	GrantRef            string             `json:"grant_ref"`
+	AbsoluteUntil       pgtype.Timestamptz `json:"absolute_until"`
+	LastActiveAt        pgtype.Timestamptz `json:"last_active_at"`
+	UpstreamConfirmedAt pgtype.Timestamptz `json:"upstream_confirmed_at"`
+	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
 }
 
 func (q *Queries) LookupBearer(ctx context.Context, tokenHash []byte) (LookupBearerRow, error) {
@@ -146,25 +173,36 @@ func (q *Queries) LookupBearer(ctx context.Context, tokenHash []byte) (LookupBea
 		&i.CsrfToken,
 		&i.SessionID,
 		&i.ClientKind,
+		&i.GrantRef,
+		&i.AbsoluteUntil,
+		&i.LastActiveAt,
+		&i.UpstreamConfirmedAt,
+		&i.CheckedAt,
 	)
 	return i, err
 }
 
 const lookupCookie = `-- name: LookupCookie :one
-SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind
-FROM identity.sessions s JOIN identity.users u ON u.id=s.user_id
+SELECT u.id::text AS uid, u.username, u.display_name, u.closure_effective_at, s.csrf_token, s.id::text AS session_id, s.client_kind,
+ g.grant_id::text AS grant_ref,g.absolute_until,g.last_active_at,g.upstream_confirmed_at,now()::timestamptz AS checked_at
+FROM identity.sessions s JOIN identity.session_grants g ON g.grant_id=s.grant_id AND g.revoked_at IS NULL AND g.idle_until>now() AND g.absolute_until>now() JOIN identity.users u ON u.id=s.user_id
 WHERE s.auth_kind='cookie' AND s.token_hash=$1 AND s.expires_at>now() AND s.revoked_at IS NULL
 AND u.status <> 'disabled' AND (u.closure_effective_at IS NULL OR u.closure_effective_at > now())
 `
 
 type LookupCookieRow struct {
-	Uid                string             `json:"uid"`
-	Username           string             `json:"username"`
-	DisplayName        string             `json:"display_name"`
-	ClosureEffectiveAt pgtype.Timestamptz `json:"closure_effective_at"`
-	CsrfToken          string             `json:"csrf_token"`
-	SessionID          string             `json:"session_id"`
-	ClientKind         string             `json:"client_kind"`
+	Uid                 string             `json:"uid"`
+	Username            string             `json:"username"`
+	DisplayName         string             `json:"display_name"`
+	ClosureEffectiveAt  pgtype.Timestamptz `json:"closure_effective_at"`
+	CsrfToken           string             `json:"csrf_token"`
+	SessionID           string             `json:"session_id"`
+	ClientKind          string             `json:"client_kind"`
+	GrantRef            string             `json:"grant_ref"`
+	AbsoluteUntil       pgtype.Timestamptz `json:"absolute_until"`
+	LastActiveAt        pgtype.Timestamptz `json:"last_active_at"`
+	UpstreamConfirmedAt pgtype.Timestamptz `json:"upstream_confirmed_at"`
+	CheckedAt           pgtype.Timestamptz `json:"checked_at"`
 }
 
 func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCookieRow, error) {
@@ -178,6 +216,11 @@ func (q *Queries) LookupCookie(ctx context.Context, tokenHash []byte) (LookupCoo
 		&i.CsrfToken,
 		&i.SessionID,
 		&i.ClientKind,
+		&i.GrantRef,
+		&i.AbsoluteUntil,
+		&i.LastActiveAt,
+		&i.UpstreamConfirmedAt,
+		&i.CheckedAt,
 	)
 	return i, err
 }
