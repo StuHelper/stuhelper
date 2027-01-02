@@ -110,6 +110,20 @@ func nonNilStrings(s []string) []string {
 }
 
 func (a *routes) adminUserRoutes() {
+	appcore.Register(a.API, op("GET", "/api/v1/admin/closures/audit", "closureAudit"), appcore.AdminPolicy("platform.audit.read", appcore.ScopeGlobal), func(ctx context.Context, _ *struct{}) (*output[ClosureAudit], error) {
+		if !appcore.CurrentSession(ctx).Allows("users.read", appcore.GlobalScope) {
+			return nil, appcore.Forbidden()
+		}
+		rows, err := a.Queries().ClosureAudit(ctx)
+		if err != nil {
+			return nil, err
+		}
+		result := ClosureAudit{Items: []ClosureEvent{}}
+		for _, r := range rows {
+			result.Items = append(result.Items, ClosureEvent{r.EventID, r.TargetID, r.Action, r.CreatedAt.Time})
+		}
+		return &output[ClosureAudit]{Body: result}, nil
+	})
 	usersRead := appcore.AdminPolicy("users.read", appcore.ScopeGlobal)
 	usersManage := appcore.AdminPolicy("users.manage", appcore.ScopeGlobal)
 	sessionsRead := appcore.AdminPolicy("sessions.read", appcore.ScopeGlobal)
@@ -501,4 +515,14 @@ func (a *routes) adminUserRoutes() {
 			return err
 		}), nil
 	})
+}
+
+type ClosureAudit struct {
+	Items []ClosureEvent `json:"items" nullable:"false"`
+}
+type ClosureEvent struct {
+	ID     string    `json:"id"`
+	User   string    `json:"user_id"`
+	Action string    `json:"action"`
+	At     time.Time `json:"at"`
 }

@@ -108,6 +108,7 @@ WITH candidates AS (SELECT id FROM core.media_uploads WHERE NOT cleaned AND
  (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
     AND b.updated_at<now()-interval '2 hours'))
  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
+ AND NOT EXISTS (SELECT FROM core.homepage_body_digests d JOIN core.homepage_body_pins p USING(sha256) WHERE d.blob_id=b.id)
  AND NOT EXISTS (SELECT FROM core.storage_replicas r WHERE r.blob_id=b.id AND r.state='syncing'
                  AND r.updated_at>=statement_timestamp()-interval '30 minutes')
  AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED;
@@ -201,6 +202,7 @@ UPDATE core.media_blobs SET state='deleting',updated_at=now() WHERE id=(
  (b.state='ready' OR (b.state='deleting' AND b.updated_at<now()-interval '10 minutes') OR (b.state='uploading'
     AND b.updated_at<now()-interval '2 hours'))
  AND NOT EXISTS (SELECT FROM core.active_media_holds h WHERE h.blob_id=b.id AND h.scope='content')
+ AND NOT EXISTS (SELECT FROM core.homepage_body_digests d JOIN core.homepage_body_pins p USING(sha256) WHERE d.blob_id=b.id)
  AND NOT EXISTS (SELECT FROM core.storage_replicas r WHERE r.blob_id=b.id AND r.state='syncing'
                  AND r.updated_at>=statement_timestamp()-interval '30 minutes')
  AND NOT EXISTS (SELECT FROM core.media_assets a WHERE a.blob_id=b.id AND a.state<>'deleted') LIMIT 1 FOR UPDATE SKIP LOCKED)

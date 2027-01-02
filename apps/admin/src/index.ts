@@ -93,6 +93,10 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/users/ClosuresView.vue'),
         meta: {
           title: 'closures.title',
+          tabs: [
+            { id: 'default', title: 'closures.title' },
+            { id: 'audit', title: 'closures.audit', permission: 'platform.audit.read', globalScope: true },
+          ],
           group: 'access',
           icon: UserX,
           permission: 'users.read',
@@ -233,6 +237,10 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/resources/Storage.vue'),
         meta: {
           title: 'resources.storage',
+          tabs: [
+            { id: 'default', title: 'resources.storage' },
+            { id: 'intake', title: 'resources.intake' },
+          ],
           group: 'operations',
           icon: HardDrive,
           permission: 'storage.read',
@@ -259,6 +267,10 @@ export function createAdminApp(options: AppOptions = {}) {
         component: () => import('./features/academic/CatalogView.vue'),
         meta: {
           title: 'catalog.catalog',
+          tabs: [
+            { id: 'default', title: 'catalog.catalog' },
+            { id: 'imports', title: 'catalog.imports.title' },
+          ],
           group: 'academic',
           icon: BookOpen,
           requireSchool: true,

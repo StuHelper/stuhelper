@@ -55,6 +55,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/closures/audit": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["closureAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/closures/{id}/cancel": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get?: never;
@@ -616,6 +627,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/retention-summary": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["retentionSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/reviews": {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["listAdminReviews"];
@@ -775,6 +797,17 @@ export interface paths {
         get: operations["getDirectoryPolicy"];
         put?: never;
         post: operations["publishDirectory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/schools/{school}/catalog/imports": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["listCatalogImports"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1324,6 +1357,17 @@ export interface paths {
         parameters: { query?: never; header?: never; path?: never; cookie?: never; };
         get: operations["getSearchHeatWeights"];
         put: operations["updateSearchHeatWeights"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/storage/intake": {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        get: operations["storageIntake"];
+        put: operations["setStorageIntake"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3623,6 +3667,8 @@ export interface components {
         Campus: { created_at: string; id: string; name: string; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         CampusRef: { id: string; name: string; slug: string; };
         Capabilities: { enabled: string[] | null; version: string; };
+        CatalogImport: { classes: number; courses: number; coverage: number[]; edition: string; enrollments: number; error_code: string; rosters: number; run_id: string; source_group: number; source_times: string[]; started_at: string; status: "staged" | "published" | "failed"; teachers: number; };
+        CatalogImports: { items: components["schemas"]["CatalogImport"][]; };
         Change: { expected_revision: number; reason?: string; school?: string; value: unknown; };
         CheckInputBody: { expected_page_revision: number; reason?: string; revision_id: string; };
         ClassAssignmentInput: { role: "instructor" | "assistant"; teacher_id: string; };
@@ -3630,6 +3676,8 @@ export interface components {
         ClassScheduleInput: { end_period?: number; location?: string; start_period?: number; time_text?: string; weekday?: number; weeks?: number[] | null; };
         ClassTeacher: { id: string; name: string; role: "instructor" | "assistant"; short_code: string; title?: string; };
         Closure: { closure_effective_at: string; };
+        ClosureAudit: { items: components["schemas"]["ClosureEvent"][]; };
+        ClosureEvent: { action: string; at: string; id: string; user_id: string; };
         ClosureStatus: { closure_effective_at?: string; closure_requested_at?: string; cooling_days: number; status: string; };
         CommentModeration: { action: "hide" | "remove" | "restore"; expected_revision: number; reason?: string; };
         CommunityAuthor: { avatar_url: string; display_name: string; username: string; };
@@ -3881,6 +3929,7 @@ export interface components {
         HomepageFieldSelector: { field: "name" | "position" | "education" | "degree" | "discipline" | "biography" | "research" | "email" | "phone" | "office_location" | "hire_date" | "supervisors" | "photo" | "fields" | "sections"; label?: string; };
         HomepagePhotoInfo: { height: number; url: string; width: number; };
         IdentitySummaryRow: { display_name: string; id: string; issuers: string[] | null; status: string; username: string; };
+        IntakeChangeBody: { external_admissions: boolean; reason?: string; restricted_intake: boolean; revision: number; };
         JoinByInviteBody: { code: string; };
         JoinGroupBody: { message?: string; };
         JoinGroupResult: { group_id: string; request_id?: string; short_code: string; status: "joined" | "pending"; };
@@ -4049,6 +4098,7 @@ export interface components {
         ResourceFile: { display_name: string; id: string; media_asset_id?: string; mime_type: string; sha256: string; size_bytes: number; };
         ResourceModeration: { action: "hide" | "remove" | "restore"; category?: string; expected_revision: number; reason?: string; };
         ResourcesPage: { items: components["schemas"]["Resource"][]; next_cursor?: string; };
+        RetentionSummary: { aggregation_seconds: number; fallbacks: number; quota_bytes: number; read_days: number; unread_days: number; used_bytes: number; };
         RevealReviewAuthorRow: { display_name: string; user_id: string; username: string; };
         Review: { anonymous_label?: string; anonymous_seq?: number; appends: components["schemas"]["ReviewAppend"][]; assessment_method?: "closed_book" | "open_book" | "project_or_paper" | "presentation" | "mixed"; author?: components["schemas"]["PublicAuthor"] | null; body: string; campus: string; campus_id?: string; can_appeal: boolean; can_republish: boolean; can_teacher_reply: boolean; created_at: string; disclosures: ("real_name" | "department" | "gender" | "teacher" | "organization")[]; downvotes: number; edit_until?: string; enrollment_status?: "enrolled" | "not_enrolled" | "unknown"; enrollment_verified: boolean; featured: boolean; folded: boolean; grade?: components["schemas"]["Grade"]; id: string; is_anonymous: boolean; is_root_author: boolean; kind: "course" | "mentor" | "reply"; low_score_fold_threshold: number; mine: boolean; moderation_reason_code: string; my_vote: number; parent_author?: components["schemas"]["ParentAuthor"]; parent_id?: string; published_at?: string; ratings?: components["schemas"]["Ratings"]; reader_mark?: string; reply_count: number; revision: number; root_id?: string; root_short_code?: string; school: string; school_id: string; short_code: string; show_teacher_badge: boolean; signed: boolean; state: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn" | "deleted"; target_id: string; target_kind: "course" | "teacher"; target_name: string; target_short_code: string; teacher_department?: string; teacher_gender?: string; teacher_id?: string; teacher_ids: string[]; teacher_name?: string; teacher_names: string[]; teacher_reply: boolean; term_id?: string; term_name: string; title: string; updated_at: string; upvotes: number; };
         ReviewAction: { action: "append" | "withdraw" | "delete" | "save_withdrawn" | "republish" | "request_edit" | "request_delete" | "appeal" | "report"; body?: string; category?: string; expected_revision?: number; input?: components["schemas"]["EditReview"]; reason?: string; };
@@ -4102,6 +4152,7 @@ export interface components {
         SetFavoriteInputBody: { folder_id?: string; target_id: string; target_kind: "course" | "teacher" | "resource" | "post" | "review" | "wiki"; };
         StartLegalReadingRequest: { locale?: string; };
         StatusChangeBody: { expected_revision: number; status: "open" | "in_progress" | "completed" | "closed"; };
+        StorageIntake: { external_admissions: boolean; restricted_intake: boolean; revision: number; };
         StorageStatus: { active_key_id?: string; blobs: number; bytes: number; driver: string; encryption_enabled: boolean; healthy: boolean; managed_replicas_corrupt: number; managed_replicas_draining: number; managed_replicas_healthy: number; pending_rewrap_blobs: number; restricted_blobs: number; under_replicated_blobs: number; };
         Structure: { campuses: components["schemas"]["Campus"][]; categories: components["schemas"]["Taxonomy"][]; code: string; created_at: string; departments: components["schemas"]["Department"][]; description: string; english_name: string; id: string; my_schedule_enabled: boolean; name: string; natures: components["schemas"]["Taxonomy"][]; revision: number; short_name: string; slug: string; status: string; updated_at: string; };
         SubmitInputBody: { base_revision_id: string | null; draft_id?: string; expected_draft_revision?: number; expected_page_revision: number; markdown?: string; request_review?: boolean; slug?: string; summary?: string; title?: string; };
@@ -4495,6 +4546,20 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["AdminClosurePage"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    closureAudit: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["ClosureAudit"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -5710,6 +5775,20 @@ export interface operations {
             };
         };
     };
+    retentionSummary: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["RetentionSummary"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
     listAdminReviews: {
         parameters: {
             query?: { root_id?: string; anonymous_seq?: number; school?: string; campus?: string; kind?: "course" | "mentor" | "reply"; sort?: "recent" | "votes" | "replies" | "rating"; limit?: number; cursor?: string; q?: string; state?: "published" | "pending" | "flagged" | "hidden" | "removed" | "withdrawn" | "deleted"; };
@@ -6092,6 +6171,25 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["DirectoryState"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    listCatalogImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: { school: string; };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["CatalogImports"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };
@@ -7403,6 +7501,41 @@ export interface operations {
             200: {
                 headers: { [name: string]: unknown; };
                 content: { "application/json": components["schemas"]["SearchHeatSettings"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    storageIntake: {
+        parameters: { query?: never; header?: never; path?: never; cookie?: never; };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["StorageIntake"]; };
+            };
+            default: {
+                headers: { [name: string]: unknown; };
+                content: { "application/problem+json": components["schemas"]["Problem"]; };
+            };
+        };
+    };
+    setStorageIntake: {
+        parameters: {
+            query?: never;
+            header: { "Idempotency-Key": string; };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: { "application/json": components["schemas"]["IntakeChangeBody"]; };
+        };
+        responses: {
+            200: {
+                headers: { [name: string]: unknown; };
+                content: { "application/json": components["schemas"]["StorageIntake"]; };
             };
             default: {
                 headers: { [name: string]: unknown; };

@@ -87,5 +87,15 @@
   "catalog.heatWeights.interaction": "Interaction weight",
   "catalog.heatWeights.windowDays": "Days included",
   "catalog.heatWeights.minSamples": "Minimum activity count for ranking",
-  "catalog.heatWeights.saved": "Site-wide weights saved and rankings refreshed."
+  "catalog.heatWeights.saved": "Site-wide weights saved and rankings refreshed.",
+  "catalog.imports.title": "Catalog imports",
+  "catalog.imports.empty": "No imports yet",
+  "catalog.imports.run": "Source run",
+  "catalog.imports.full": "Full import",
+  "catalog.imports.staged": "Staged",
+  "catalog.imports.failed": "Failed",
+  "catalog.imports.published": "Published",
+  "catalog.imports.stats": "Courses {courses} · Teachers {teachers} · Classes {classes} · Roster {rosters} · Enrollments {enrollments}",
+  "catalog.imports.edition": "Directory edition",
+  "catalog.imports.tables": "{count} tables"
 }

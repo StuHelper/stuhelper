@@ -67,9 +67,11 @@ import 'models/binding_view.dart' show BindingView;
 import 'models/browse_resources_sort.dart' as models show BrowseResourcesSort;
 import 'models/campus.dart' show Campus;
 import 'models/capabilities.dart' show Capabilities;
+import 'models/catalog_imports.dart' show CatalogImports;
 import 'models/change.dart' show Change;
 import 'models/check_input_body.dart' show CheckInputBody;
 import 'models/closure.dart' show Closure;
+import 'models/closure_audit.dart' show ClosureAudit;
 import 'models/closure_status.dart' show ClosureStatus;
 import 'models/comment_moderation.dart' show CommentModeration;
 import 'models/community_identity.dart' as models show CommunityIdentity;
@@ -164,6 +166,7 @@ import 'models/group_page.dart' show GroupPage;
 import 'models/group_receipt.dart' show GroupReceipt;
 import 'models/history_input_body.dart' show HistoryInputBody;
 import 'models/identity_summary_row.dart' as models show IdentitySummaryRow;
+import 'models/intake_change_body.dart' show IntakeChangeBody;
 import 'models/join_by_invite_body.dart' show JoinByInviteBody;
 import 'models/join_group_body.dart' show JoinGroupBody;
 import 'models/join_group_result.dart' show JoinGroupResult;
@@ -319,6 +322,7 @@ import 'models/resource.dart' show Resource;
 import 'models/resource_course.dart' as models show ResourceCourse;
 import 'models/resource_moderation.dart' show ResourceModeration;
 import 'models/resources_page.dart' show ResourcesPage;
+import 'models/retention_summary.dart' show RetentionSummary;
 import 'models/reveal_review_author_row.dart' as models show RevealReviewAuthorRow;
 import 'models/review.dart' show Review;
 import 'models/review_action.dart' show ReviewAction;
@@ -354,6 +358,7 @@ import 'models/search_school_catalog_kind.dart' as models show SearchSchoolCatal
 import 'models/set_favorite_input_body.dart' show SetFavoriteInputBody;
 import 'models/start_legal_reading_request.dart' as models show StartLegalReadingRequest;
 import 'models/status_change_body.dart' show StatusChangeBody;
+import 'models/storage_intake.dart' show StorageIntake;
 import 'models/storage_status.dart' show StorageStatus;
 import 'models/structure.dart' show Structure;
 import 'models/submit_input_body.dart' show SubmitInputBody;
@@ -685,6 +690,31 @@ abstract class ApiClient {
     return models.AdminClosurePage.fromJson(response.data as Map<String, Object?>);
   }
 
+  Future<ClosureAudit> _closureAuditWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/closures/audit",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return ClosureAudit.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/closures/audit')
+  Future<ClosureAudit> closureAudit({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
   Future<void> adminCancelClosure({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -2670,6 +2700,31 @@ abstract class ApiClient {
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required ResourceModeration body,
   });
+  Future<RetentionSummary> _retentionSummaryWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/retention-summary",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return RetentionSummary.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/retention-summary')
+  Future<RetentionSummary> retentionSummary({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
   Future<models.ReviewPage> listAdminReviews({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -3345,6 +3400,33 @@ abstract class ApiClient {
     @Path('school') required String school,
     @Header('Idempotency-Key') required String idempotencyKey,
     @Body() required DirectoryAction body,
+  });
+  Future<CatalogImports> _listCatalogImportsWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/schools/" + school.toString() + "/catalog/imports",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return CatalogImports.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/schools/{school}/catalog/imports')
+  Future<CatalogImports> listCatalogImports({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Path('school') required String school,
   });
   Future<CourseClass> _updateAdminCourseClassWithOptions({
     Map<String, Object?> extra = const {},
@@ -5795,6 +5877,68 @@ abstract class ApiClient {
     @CancelRequest() CancelToken? cancelToken,
     Options? options,
     @Body() required UpdateSearchHeatWeightsRequest body,
+  });
+  Future<StorageIntake> _storageIntakeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/storage/intake",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return StorageIntake.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @GET('/api/v1/admin/storage/intake')
+  Future<StorageIntake> storageIntake({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+  });
+  Future<StorageIntake> _setStorageIntakeWithOptions({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required IntakeChangeBody body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+        "Idempotency-Key": idempotencyKey,
+      },
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/v1/admin/storage/intake",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return StorageIntake.fromJson(response.data as Map<String, Object?>);
+  }
+
+  @PUT('/api/v1/admin/storage/intake')
+  @Headers({'Content-Type': 'application/json'})
+  Future<StorageIntake> setStorageIntake({
+    @Extras() Map<String, Object?> extra = const {},
+    @CancelRequest() CancelToken? cancelToken,
+    Options? options,
+    @Header('Idempotency-Key') required String idempotencyKey,
+    @Body() required IntakeChangeBody body,
   });
   Future<RewrapKeysResult> _rewrapStorageKeysWithOptions({
     Map<String, Object?> extra = const {},
@@ -13727,6 +13871,17 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<ClosureAudit> closureAudit({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.closureAudit(extra: extra, cancelToken: cancelToken, options: options)
+        : _closureAuditWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
   Future<CommunityReceipt> moderateCommunityComment({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14617,6 +14772,17 @@ class _ApiClientWithOptions extends _ApiClient {
   }
 
   @override
+  Future<RetentionSummary> retentionSummary({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.retentionSummary(extra: extra, cancelToken: cancelToken, options: options)
+        : _retentionSummaryWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
   Future<PresentationSettings> getReviewPresentationSettings({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -14987,6 +15153,28 @@ class _ApiClientWithOptions extends _ApiClient {
             school: school,
             idempotencyKey: idempotencyKey,
             body: body,
+          );
+  }
+
+  @override
+  Future<CatalogImports> listCatalogImports({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String school,
+  }) {
+    return options == null
+        ? super.listCatalogImports(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
+          )
+        : _listCatalogImportsWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            school: school,
           );
   }
 
@@ -16528,6 +16716,42 @@ class _ApiClientWithOptions extends _ApiClient {
             extra: extra,
             cancelToken: cancelToken,
             options: options,
+            body: body,
+          );
+  }
+
+  @override
+  Future<StorageIntake> storageIntake({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) {
+    return options == null
+        ? super.storageIntake(extra: extra, cancelToken: cancelToken, options: options)
+        : _storageIntakeWithOptions(extra: extra, cancelToken: cancelToken, options: options);
+  }
+
+  @override
+  Future<StorageIntake> setStorageIntake({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required String idempotencyKey,
+    required IntakeChangeBody body,
+  }) {
+    return options == null
+        ? super.setStorageIntake(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
+            body: body,
+          )
+        : _setStorageIntakeWithOptions(
+            extra: extra,
+            cancelToken: cancelToken,
+            options: options,
+            idempotencyKey: idempotencyKey,
             body: body,
           );
   }

@@ -271,6 +271,9 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 	if app.MediaGCPaused(ctx, (gc{}).Kind()) {
 		return nil
 	}
+	if err := reapBodyPins(ctx, p); err != nil {
+		return err
+	}
 	for _, sweep := range []func(context.Context) (int64, error){sqlc.New(p).ResumeReleasedAssets, sqlc.New(p).FinishSharedReleases} {
 		for {
 			n, err := sweep(ctx)
@@ -303,7 +306,7 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 				// before recheck; continue sweeping remaining blobs.
 				continue
 			}
-			return nil
+			return reapBodyPins(ctx, p)
 		}
 		if err != nil {
 			return err
@@ -315,4 +318,17 @@ func (e *Extension) gc(ctx context.Context, p *pgxpool.Pool) error {
 			return err
 		}
 	}
+}
+
+func reapBodyPins(ctx context.Context, p *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, p, func(tx pgx.Tx) error {
+		q := sqlc.New(tx)
+		if _, err := q.LockHomepageQuota(ctx); err != nil {
+			return err
+		}
+		if err := q.ExpireBodyPins(ctx, ""); err != nil {
+			return err
+		}
+		return q.ReapBodyDigests(ctx, "")
+	})
 }

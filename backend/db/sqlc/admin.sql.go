@@ -192,6 +192,103 @@ func (q *Queries) Bindings(ctx context.Context, arg BindingsParams) ([]BindingsR
 	return items, nil
 }
 
+const catalogImportHistory = `-- name: CatalogImportHistory :many
+SELECT r.source_run_id::text AS run_id,r.source_group,r.coverage,r.source_times,r.status,coalesce(r.edition_id,0)::text AS edition,
+ r.course_count,r.teacher_count,r.class_count,r.roster_count,r.enrollment_count,r.started_at,r.finished_at,r.error_code
+ FROM core.catalog_import_runs r JOIN core.schools s ON s.id=r.school_id
+ WHERE s.slug=$1::text ORDER BY r.source_run_id DESC LIMIT 100
+`
+
+type CatalogImportHistoryRow struct {
+	RunID           string               `json:"run_id"`
+	SourceGroup     int16                `json:"source_group"`
+	Coverage        []int32              `json:"coverage"`
+	SourceTimes     []pgtype.Timestamptz `json:"source_times"`
+	Status          string               `json:"status"`
+	Edition         string               `json:"edition"`
+	CourseCount     int32                `json:"course_count"`
+	TeacherCount    int32                `json:"teacher_count"`
+	ClassCount      int32                `json:"class_count"`
+	RosterCount     int32                `json:"roster_count"`
+	EnrollmentCount int32                `json:"enrollment_count"`
+	StartedAt       pgtype.Timestamptz   `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz   `json:"finished_at"`
+	ErrorCode       string               `json:"error_code"`
+}
+
+func (q *Queries) CatalogImportHistory(ctx context.Context, school string) ([]CatalogImportHistoryRow, error) {
+	rows, err := q.db.Query(ctx, catalogImportHistory, school)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CatalogImportHistoryRow
+	for rows.Next() {
+		var i CatalogImportHistoryRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.SourceGroup,
+			&i.Coverage,
+			&i.SourceTimes,
+			&i.Status,
+			&i.Edition,
+			&i.CourseCount,
+			&i.TeacherCount,
+			&i.ClassCount,
+			&i.RosterCount,
+			&i.EnrollmentCount,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.ErrorCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const closureAudit = `-- name: ClosureAudit :many
+SELECT id::text AS event_id,target_id,action,created_at FROM platform.audit_logs
+ WHERE target_type='user' AND action LIKE 'account.closure.%' AND school='*' AND campus='*' AND module='*' AND group_id='*'
+ ORDER BY created_at DESC,id DESC LIMIT 100
+`
+
+type ClosureAuditRow struct {
+	EventID   string             `json:"event_id"`
+	TargetID  string             `json:"target_id"`
+	Action    string             `json:"action"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ClosureAudit(ctx context.Context) ([]ClosureAuditRow, error) {
+	rows, err := q.db.Query(ctx, closureAudit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ClosureAuditRow
+	for rows.Next() {
+		var i ClosureAuditRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.TargetID,
+			&i.Action,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createBinding = `-- name: CreateBinding :one
 WITH inserted AS (
     INSERT INTO platform.role_bindings(user_id,role_id,school,campus,module,group_id)
@@ -480,6 +577,23 @@ func (q *Queries) LockTemplateRole(ctx context.Context, code string) (string, er
 	return id, err
 }
 
+const readStorageIntake = `-- name: ReadStorageIntake :one
+SELECT external_admissions,restricted_intake,revision FROM core.storage_intake WHERE singleton FOR SHARE
+`
+
+type ReadStorageIntakeRow struct {
+	ExternalAdmissions bool  `json:"external_admissions"`
+	RestrictedIntake   bool  `json:"restricted_intake"`
+	Revision           int32 `json:"revision"`
+}
+
+func (q *Queries) ReadStorageIntake(ctx context.Context) (ReadStorageIntakeRow, error) {
+	row := q.db.QueryRow(ctx, readStorageIntake)
+	var i ReadStorageIntakeRow
+	err := row.Scan(&i.ExternalAdmissions, &i.RestrictedIntake, &i.Revision)
+	return i, err
+}
+
 const rolePermissions = `-- name: RolePermissions :one
 SELECT ARRAY(SELECT permission FROM platform.role_permissions WHERE role_id=$1::text::uuid ORDER BY permission)::text[]
 `
@@ -601,4 +715,28 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (int32, 
 	var revision int32
 	err := row.Scan(&revision)
 	return revision, err
+}
+
+const updateStorageIntake = `-- name: UpdateStorageIntake :one
+UPDATE core.storage_intake SET external_admissions=$1,restricted_intake=$2,revision=revision+1
+ WHERE singleton AND revision=$3 RETURNING external_admissions,restricted_intake,revision
+`
+
+type UpdateStorageIntakeParams struct {
+	ExternalAdmissions bool  `json:"external_admissions"`
+	RestrictedIntake   bool  `json:"restricted_intake"`
+	Revision           int32 `json:"revision"`
+}
+
+type UpdateStorageIntakeRow struct {
+	ExternalAdmissions bool  `json:"external_admissions"`
+	RestrictedIntake   bool  `json:"restricted_intake"`
+	Revision           int32 `json:"revision"`
+}
+
+func (q *Queries) UpdateStorageIntake(ctx context.Context, arg UpdateStorageIntakeParams) (UpdateStorageIntakeRow, error) {
+	row := q.db.QueryRow(ctx, updateStorageIntake, arg.ExternalAdmissions, arg.RestrictedIntake, arg.Revision)
+	var i UpdateStorageIntakeRow
+	err := row.Scan(&i.ExternalAdmissions, &i.RestrictedIntake, &i.Revision)
+	return i, err
 }

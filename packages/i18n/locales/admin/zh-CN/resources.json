@@ -107,5 +107,10 @@
   "resources.rewrapTitle": "更新存储密钥保护",
   "resources.rewrapHint": "使用当前密钥分批重新加密全站待处理对象的数据密钥。文件内容不变，无需重新上传。",
   "resources.rewrapAction": "开始更新密钥保护",
-  "resources.rewrapDone": "本轮已更新 {count} 个对象的密钥保护，仍有 {remaining} 个待处理。"
+  "resources.rewrapDone": "本轮已更新 {count} 个对象的密钥保护，仍有 {remaining} 个待处理。",
+  "resources.intake": "存储准入与受限接收",
+  "resources.intakeHint": "关闭准入会暂停接收新的存储贡献申请。关闭受限接收会暂停创建新的受限文件上传任务。已存文件仍可读取。",
+  "resources.externalAdmissions": "接收外部存储申请",
+  "resources.restrictedIntake": "接收受限文件",
+  "resources.saveIntake": "保存准入设置"
 }

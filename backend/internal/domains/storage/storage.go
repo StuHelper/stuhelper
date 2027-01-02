@@ -299,6 +299,7 @@ type rewrapKeysResult struct {
 }
 
 func (e *Extension) Register(a *app.API) {
+	registerIntake(a)
 	e.api = a
 	a.RegisterStorageNodeDrainer(e.triggerNodeDrain)
 

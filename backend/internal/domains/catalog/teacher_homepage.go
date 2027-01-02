@@ -3,6 +3,7 @@ package catalog
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -664,7 +665,7 @@ type preparedHomepageImage struct {
 	info   validatedImage
 }
 
-func (e *Extension) prepareHomepageImages(ctx context.Context, q *sqlc.Queries, in appcore.TeacherHomepageSnapshotInput, created *[]string) (map[*appcore.TeacherHomepageScrapedImage]preparedHomepageImage, error) {
+func (e *Extension) prepareHomepageImages(ctx context.Context, q *sqlc.Queries, in appcore.TeacherHomepageSnapshotInput, created *[]string, batch *bodyBatch) (map[*appcore.TeacherHomepageScrapedImage]preparedHomepageImage, error) {
 	prepared := map[*appcore.TeacherHomepageScrapedImage]preparedHomepageImage{}
 	byDigest := map[string]string{}
 	prepare := func(img *appcore.TeacherHomepageScrapedImage, body bool) error {
@@ -674,18 +675,36 @@ func (e *Extension) prepareHomepageImages(ctx context.Context, q *sqlc.Queries, 
 		if e.Storage == nil {
 			return errors.New("object storage not configured")
 		}
-		info, err := validateScrapedImageBytes(img.Data, body)
+		data := img.Data
+		if body {
+			clean, err := img.SanitizedBody()
+			if err != nil {
+				return ErrInvalid
+			}
+			data = clean.Data
+		}
+		info, err := validateScrapedImageBytes(data, body)
 		if err != nil {
 			return err
 		}
 		id := byDigest[info.SHA256]
-		if id == "" {
-			row, err := q.CreateMediaBlob(ctx, sqlc.CreateMediaBlobParams{Driver: e.Storage.Kind(), Sha: info.SHA256, Size: int64(len(img.Data)), ProtectionClass: objectstore.ProtectionStandard, StoredSize: int64(len(img.Data)), Mime: info.ContentType})
+		arg := sqlc.CreateMediaBlobParams{Driver: e.Storage.Kind(), Sha: info.SHA256, Size: int64(len(data)), ProtectionClass: objectstore.ProtectionStandard, StoredSize: int64(len(data)), Mime: info.ContentType}
+		if body && !batch.pinned[info.SHA256] {
+			id, err = batch.upload(ctx, e, arg, data, id, created)
+			if err != nil {
+				return err
+			}
+			if id == "" {
+				return nil
+			}
+			byDigest[info.SHA256] = id
+		} else if id == "" {
+			row, err := q.CreateMediaBlob(ctx, arg)
 			switch {
 			case err == nil:
 				id = row.ID
 				*created = append(*created, id)
-				if err := e.putHomepageImage(ctx, row.ObjectKey, img.Data); err != nil {
+				if err := e.putHomepageImage(ctx, row.ObjectKey, data); err != nil {
 					return err
 				}
 			case errors.Is(err, pgx.ErrNoRows):
@@ -812,10 +831,8 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 		return stats, err
 	}
 	var created []string
+	batch := &bodyBatch{pool: a.Pool(), site: in.SiteID, id: rand.Text(), pinned: map[string]bool{}}
 	defer func() {
-		if len(created) == 0 {
-			return
-		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		for _, id := range created {
@@ -823,8 +840,11 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			// Interrupted cleanup is retried by the stale-upload reaper.
 			_ = a.Queries().AbandonMediaBlob(cleanup, id)
 		}
+		if len(batch.pinned) > 0 {
+			_ = batch.release(cleanup)
+		}
 	}()
-	prepared, err := e.prepareHomepageImages(ctx, a.Queries(), in, &created)
+	prepared, err := e.prepareHomepageImages(ctx, a.Queries(), in, &created, batch)
 	if err != nil {
 		return stats, err
 	}
@@ -841,6 +861,9 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			SchoolID: in.SchoolID,
 			ID:       in.SiteID,
 		}); err != nil {
+			return err
+		}
+		if _, err := q.LockHomepageSiteForSnapshot(ctx, in.SiteID); err != nil {
 			return err
 		}
 		var allowedDomains, excludedPhotos []string
@@ -972,8 +995,7 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			for idx, bm := range prof.BodyMedia {
 				var mediaAssetID string
 				var w, h pgtype.Int4
-				if bm.Kind == "image" && bm.Image != nil && len(bm.Image.Data) > 0 {
-					img := prepared[bm.Image]
+				if img, ok := prepared[bm.Image]; bm.Kind == "image" && ok && batch.pinned[img.info.SHA256] {
 					info := img.info
 					aid, serr := img.bind(ctx, q, profileID, bm.Image.Filename)
 					if serr != nil {
@@ -982,6 +1004,13 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 					mediaAssetID = aid
 					w = pgtype.Int4{Int32: info.Width, Valid: true}
 					h = pgtype.Int4{Int32: info.Height, Valid: true}
+				}
+				if bm.Kind == "image" && mediaAssetID == "" {
+					link, err := validateHTTPSURLForDomains(bm.LinkURL, allowedDomains, 2048)
+					if err != nil {
+						continue
+					}
+					bm.LinkURL = link
 				}
 				if _, err := q.InsertTeacherHomepageBodyAsset(ctx, sqlc.InsertTeacherHomepageBodyAssetParams{
 					SchoolID:     in.SchoolID,
@@ -1006,6 +1035,9 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 			presentKeys = append(presentKeys, sourceKey)
 		}
 
+		if err := batch.publish(ctx, q, in.Result.Complete); err != nil {
+			return err
+		}
 		if in.Result.Complete {
 			if _, err := q.MarkAbsentSiteProfiles(ctx, sqlc.MarkAbsentSiteProfilesParams{
 				SchoolID:    in.SchoolID,
@@ -1013,6 +1045,16 @@ func (e *Extension) upsertTeacherHomepageSnapshot(ctx context.Context, a *appcor
 				PresentKeys: presentKeys,
 			}); err != nil {
 				return err
+			}
+			// Previously published bytes remain protected by generation 2 pins.
+			absent, err := q.RemoveAbsentBodyReferences(ctx, in.SiteID)
+			if err != nil {
+				return err
+			}
+			for _, id := range absent {
+				if err := attachment.Release(ctx, tx, "", "teacher_homepage", id); err != nil {
+					return err
+				}
 			}
 		}
 

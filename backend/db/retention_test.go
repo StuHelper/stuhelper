@@ -41,6 +41,10 @@ func TestRetentionUpgradeAndGrants(t *testing.T) {
 	if _, err = g.Down(ctx); err != nil {
 		t.Fatal(err)
 	}
+	grantCheck(t, owner, "SELECT to_regclass('core.catalog_import_runs') IS NULL AND to_regclass('core.homepage_body_pins') IS NULL")
+	if _, err = g.Down(ctx); err != nil {
+		t.Fatal(err)
+	}
 	grantCheck(t, owner, "SELECT to_regclass('core.media_holds') IS NULL")
 	if _, err = g.Up(ctx); err != nil {
 		t.Fatal(err)

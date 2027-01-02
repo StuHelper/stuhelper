@@ -82,6 +82,21 @@ type addressTarget struct {
 }
 
 func (a *routes) directoryRoutes(member appcore.RoutePolicy) {
+	appcore.Register(a.API, op("GET", adminSchoolPath+"/catalog/imports", "listCatalogImports"), appcore.AdminPolicy(catalogRead, appcore.ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[CatalogImports], error) {
+		rows, err := a.Queries().CatalogImportHistory(ctx, in.School)
+		if err != nil {
+			return nil, err
+		}
+		result := CatalogImports{Items: []CatalogImport{}}
+		for _, r := range rows {
+			item := CatalogImport{Run: r.RunID, Group: r.SourceGroup, Coverage: r.Coverage, Status: r.Status, Edition: r.Edition, Courses: r.CourseCount, Teachers: r.TeacherCount, Classes: r.ClassCount, Rosters: r.RosterCount, Enrollments: r.EnrollmentCount, Started: r.StartedAt.Time, Error: r.ErrorCode}
+			for _, t := range r.SourceTimes {
+				item.Times = append(item.Times, t.Time)
+			}
+			result.Items = append(result.Items, item)
+		}
+		return &output[CatalogImports]{Body: result}, nil
+	})
 	const path = adminSchoolPath + "/catalog/directory"
 	appcore.Register(a.API, op("GET", path, "getDirectoryPolicy"), appcore.AdminPolicy(catalogManage, appcore.ScopeScoped), func(ctx context.Context, in *SchoolPathInput) (*output[directory.State], error) {
 		sid, err := a.Queries().DirectorySchool(ctx, in.School)
@@ -123,4 +138,23 @@ func (a *routes) directoryRoutes(member appcore.RoutePolicy) {
 		r.ShortCode, err = a.Queries().ResolveDirectoryAddress(ctx, sqlc.ResolveDirectoryAddressParams{School: in.School, Kind: in.Kind, Namespace: in.Namespace, Address: in.Address})
 		return catalogOutput(r, err)
 	})
+}
+
+type CatalogImports struct {
+	Items []CatalogImport `json:"items" nullable:"false"`
+}
+type CatalogImport struct {
+	Run         string      `json:"run_id"`
+	Group       int16       `json:"source_group"`
+	Coverage    []int32     `json:"coverage" nullable:"false"`
+	Times       []time.Time `json:"source_times" nullable:"false"`
+	Status      string      `json:"status" enum:"staged,published,failed"`
+	Edition     string      `json:"edition"`
+	Courses     int32       `json:"courses"`
+	Teachers    int32       `json:"teachers"`
+	Classes     int32       `json:"classes"`
+	Rosters     int32       `json:"rosters"`
+	Enrollments int32       `json:"enrollments"`
+	Started     time.Time   `json:"started_at"`
+	Error       string      `json:"error_code"`
 }

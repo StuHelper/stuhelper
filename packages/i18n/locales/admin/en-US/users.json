@@ -39,5 +39,13 @@
   "profileScreening.saved": "Screening settings saved",
   "profileScreening.rules.pass": "Allow",
   "profileScreening.rules.refer": "Send for review",
-  "profileScreening.rules.reject": "Reject change"
+  "profileScreening.rules.reject": "Reject change",
+  "closures.audit": "Closure audit",
+  "closures.auditEmpty": "No closure events",
+  "closures.event.requested": "Requested",
+  "closures.event.cancelled": "Withdrawn",
+  "closures.event.admin_cancel": "Cancelled by administrator",
+  "closures.event.admin_retry": "Retried by administrator",
+  "closures.event.blocked": "Blocked",
+  "closures.event.finalized": "Completed"
 }

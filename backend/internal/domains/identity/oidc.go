@@ -67,6 +67,7 @@ func (a *routes) configureOIDC() error {
 	if err != nil {
 		return err
 	}
+	a.RegisterProviderRoute(func() int { tr.mu.Lock(); defer tr.mu.Unlock(); return tr.current })
 	client := &http.Client{Transport: tr, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	ctx = oidc.ClientContext(ctx, client)
 	box, err := sessionCipher(c.CursorKey)

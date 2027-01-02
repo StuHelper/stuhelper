@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
+import AdminTabs from '../../shared/ui/AdminTabs.vue'
+import CatalogImports from './CatalogImports.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ScopedCampus from './ScopedCampus.vue'
 import DirectoryPanel from './DirectoryPanel.vue'
@@ -14,8 +16,13 @@ const { t } = useI18n()
       <SearchHeatPanel />
       <ScopedCampus v-slot="{ structure }">
         <div class="flex flex-col gap-4">
-          <DirectoryPanel :key="structure.slug" />
-          <CatalogList :key="structure.id" :structure="structure" />
+          <AdminTabs>
+            <template #imports><CatalogImports /></template>
+            <template #default>
+              <DirectoryPanel :key="structure.slug" />
+              <CatalogList :key="structure.id" :structure="structure" />
+            </template>
+          </AdminTabs>
         </div>
       </ScopedCampus>
     </div>

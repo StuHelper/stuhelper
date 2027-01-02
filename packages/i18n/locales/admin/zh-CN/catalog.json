@@ -87,5 +87,15 @@
   "catalog.heatWeights.interaction": "互动权重",
   "catalog.heatWeights.windowDays": "统计最近天数",
   "catalog.heatWeights.minSamples": "上榜所需的最低活动次数",
-  "catalog.heatWeights.saved": "全站权重已保存，榜单已刷新。"
+  "catalog.heatWeights.saved": "全站权重已保存，榜单已刷新。",
+  "catalog.imports.title": "目录导入",
+  "catalog.imports.empty": "暂无导入记录",
+  "catalog.imports.run": "来源批次",
+  "catalog.imports.full": "全量",
+  "catalog.imports.staged": "待发布",
+  "catalog.imports.failed": "失败",
+  "catalog.imports.published": "已发布",
+  "catalog.imports.stats": "课程 {courses} · 教师 {teachers} · 教学班 {classes} · 学籍 {rosters} · 选课 {enrollments}",
+  "catalog.imports.edition": "关联目录版本",
+  "catalog.imports.tables": "{count} 张表"
 }

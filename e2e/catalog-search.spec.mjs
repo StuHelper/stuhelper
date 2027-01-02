@@ -391,6 +391,9 @@ test('Catalog • cursor pages and complete department previews beyond the first
 }) => {
   await page.goto(admin + '/catalog?school=west')
   await login(page, 'admin')
+  await button(page, '目录导入').click()
+  await expect(page.getByText('暂无导入记录')).toBeVisible()
+  await page.goto(admin + '/catalog?school=west')
   const api = admin + '/api/v1/admin/schools/west'
   const { departments } = await (await page.request.get(api + '/structure')).json()
   for (let i = 0; i < 32; i++) {

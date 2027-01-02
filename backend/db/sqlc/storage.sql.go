@@ -772,7 +772,7 @@ const readStoragePoolSummary = `-- name: ReadStoragePoolSummary :one
 SELECT
     (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='healthy') AS healthy_managed_replicas,
     (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='corrupt') AS corrupt_managed_replicas,
-    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='draining') AS draining_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state IN ('draining','deleting')) AS draining_managed_replicas,
     (SELECT count(*)::bigint FROM core.media_blobs WHERE protection_class='restricted' AND state='ready') AS total_restricted_blobs
 `
 
@@ -839,9 +839,9 @@ func (q *Queries) StartPrimaryRepair(ctx context.Context, blobID string) (string
 const storageNodeReplicaStats = `-- name: StorageNodeReplicaStats :one
 SELECT
     count(*) FILTER (WHERE state IN ('syncing','healthy'))::bigint AS active_replicas,
-    count(*) FILTER (WHERE state = 'draining')::bigint AS draining_replicas,
+    count(*) FILTER (WHERE state IN ('draining','deleting'))::bigint AS draining_replicas,
     count(*) FILTER (WHERE state = 'corrupt')::bigint AS corrupt_replicas,
-    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining')), 0)::bigint AS active_bytes
+    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining','deleting')), 0)::bigint AS active_bytes
 FROM core.storage_replicas
 WHERE pool_kind = 'managed'
   AND node_id = $1::text
@@ -854,6 +854,8 @@ type StorageNodeReplicaStatsRow struct {
 	ActiveBytes      int64 `json:"active_bytes"`
 }
 
+// A claimed delete still owns its remote bytes until the provider receipt.
+// Excluding it here lets the drain checker retire credentials during I/O.
 func (q *Queries) StorageNodeReplicaStats(ctx context.Context, nodeID string) (StorageNodeReplicaStatsRow, error) {
 	row := q.db.QueryRow(ctx, storageNodeReplicaStats, nodeID)
 	var i StorageNodeReplicaStatsRow

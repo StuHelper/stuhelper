@@ -39,6 +39,7 @@ func (a *API) SetProviderFacts(check ProviderFacts) { a.facts = check }
 func (a *API) ProviderFacts() ProviderFacts         { return a.facts }
 
 type API struct {
+	providerRoute                   func() int
 	facts                           ProviderFacts
 	provider                        SessionProvider
 	registrationErr                 error

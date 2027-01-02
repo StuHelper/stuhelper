@@ -46,6 +46,24 @@ type CoreCatalogDirectoryPolicy struct {
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreCatalogImportRun struct {
+	SchoolID        pgtype.UUID          `json:"school_id"`
+	SourceRunID     int64                `json:"source_run_id"`
+	SourceGroup     int16                `json:"source_group"`
+	Coverage        []int32              `json:"coverage"`
+	SourceTimes     []pgtype.Timestamptz `json:"source_times"`
+	Status          string               `json:"status"`
+	EditionID       pgtype.Int8          `json:"edition_id"`
+	CourseCount     int32                `json:"course_count"`
+	TeacherCount    int32                `json:"teacher_count"`
+	ClassCount      int32                `json:"class_count"`
+	RosterCount     int32                `json:"roster_count"`
+	EnrollmentCount int32                `json:"enrollment_count"`
+	StartedAt       pgtype.Timestamptz   `json:"started_at"`
+	FinishedAt      pgtype.Timestamptz   `json:"finished_at"`
+	ErrorCode       string               `json:"error_code"`
+}
+
 type CoreCatalogSportsCode struct {
 	SchoolID   pgtype.UUID `json:"school_id"`
 	SourceCode string      `json:"source_code"`
@@ -82,6 +100,7 @@ type CoreClassSchedule struct {
 	Revision    int32              `json:"revision"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Imported    bool               `json:"imported"`
 }
 
 type CoreCommunityComment struct {
@@ -166,6 +185,7 @@ type CoreCourse struct {
 	CourseKind       string             `json:"course_kind"`
 	SportsProjectKey pgtype.Text        `json:"sports_project_key"`
 	LocalizedNames   []byte             `json:"localized_names"`
+	Imported         bool               `json:"imported"`
 }
 
 type CoreCourseCategory struct {
@@ -408,6 +428,28 @@ type CoreGroupMember struct {
 	Status    string             `json:"status"`
 	JoinedAt  pgtype.Timestamptz `json:"joined_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CoreHomepageBodyDigest struct {
+	Sha256     string      `json:"sha256"`
+	SizeBytes  int64       `json:"size_bytes"`
+	BlobID     pgtype.UUID `json:"blob_id"`
+	OwnerBatch pgtype.Text `json:"owner_batch"`
+}
+
+type CoreHomepageBodyPin struct {
+	BatchID    string             `json:"batch_id"`
+	SiteID     pgtype.UUID        `json:"site_id"`
+	Sha256     string             `json:"sha256"`
+	Generation int16              `json:"generation"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+}
+
+type CoreHomepageBodyQuotum struct {
+	Singleton  bool  `json:"singleton"`
+	UsedBytes  int64 `json:"used_bytes"`
+	QuotaBytes int64 `json:"quota_bytes"`
+	Fallbacks  int64 `json:"fallbacks"`
 }
 
 type CoreMediaAsset struct {
@@ -821,6 +863,13 @@ type CoreStorageEnvelope struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CoreStorageIntake struct {
+	Singleton          bool  `json:"singleton"`
+	ExternalAdmissions bool  `json:"external_admissions"`
+	RestrictedIntake   bool  `json:"restricted_intake"`
+	Revision           int32 `json:"revision"`
+}
+
 type CoreStorageReplica struct {
 	ID              pgtype.UUID        `json:"id"`
 	BlobID          pgtype.UUID        `json:"blob_id"`
@@ -869,6 +918,7 @@ type CoreTeacher struct {
 	OfficialMatchedName         string             `json:"official_matched_name"`
 	OfficialMatchedDepartmentID pgtype.UUID        `json:"official_matched_department_id"`
 	OfficialMatchSource         string             `json:"official_match_source"`
+	SourceRef                   pgtype.Text        `json:"source_ref"`
 }
 
 type CoreTeacherCourseMean struct {
@@ -1623,6 +1673,31 @@ type IdentityUserIdentity struct {
 	Issuer    string             `json:"issuer"`
 	Subject   string             `json:"subject"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type PgTempDirectoryInput struct {
+	Kind        string      `json:"kind"`
+	K           string      `json:"k"`
+	Label       string      `json:"label"`
+	Code        string      `json:"code"`
+	Term        string      `json:"term"`
+	Course      string      `json:"course"`
+	Class       string      `json:"class"`
+	Teacher     string      `json:"teacher"`
+	Department  string      `json:"department"`
+	Category    string      `json:"category"`
+	Nature      string      `json:"nature"`
+	Sport       string      `json:"sport"`
+	Ord         int32       `json:"ord"`
+	Starts      string      `json:"starts"`
+	Ends        string      `json:"ends"`
+	Day         int16       `json:"day"`
+	FirstPeriod int16       `json:"first_period"`
+	LastPeriod  int16       `json:"last_period"`
+	Weeks       []int16     `json:"weeks"`
+	Location    string      `json:"location"`
+	ShortCode   string      `json:"short_code"`
+	Target      pgtype.UUID `json:"target"`
 }
 
 type PlatformAuditLog struct {

@@ -195,6 +195,9 @@ test('R1a • profile screening queue, pending avatar preview, privacy, closures
     await cancelModal.locator('.ant-modal-footer .ant-btn-primary').click()
     expect((await cancelled).status()).toBe(204)
     await expect(closureRow).toHaveCount(0)
+    await page.getByRole('button', { name: 'Closure audit', exact: true }).click()
+    await expect(page.getByText('Cancelled by administrator', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('Requested', { exact: true }).first()).toBeVisible()
 
     // 6) Admin inspects member in /admin/users and force-revokes all active sessions.
     await page.goto(admin + '/users')

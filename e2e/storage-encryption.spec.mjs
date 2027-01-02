@@ -37,6 +37,19 @@ test('R5a • restricted SHCE v1 encrypted upload, cross-chunk Range download, a
       buf.write(String(i).padStart(12, '0') + ' ENCRYPTED CONTENT!\n', i, 32, 'ascii')
     expect(buf.subarray(0, 32).equals(buf.subarray(1048576, 1048608))).toBe(false)
     if (!file) {
+      await button(page, '存储准入与受限接收').click()
+      const switches = page.getByRole('switch')
+      await expect(switches).toHaveCount(2)
+      for (const enabled of [false, true]) {
+        await switches.first().click()
+        await switches.last().click()
+        const update = response(page, 'PUT', 'admin/storage/intake')
+        await button(page, '保存准入设置').click()
+        const changed = await update
+        expect(changed.status()).toBe(200)
+        expect(await changed.json()).toMatchObject({ external_admissions: enabled, restricted_intake: enabled })
+      }
+      await page.goto(admin + '/storage')
       await publishUploadLicense(page)
       // Upload a 1.25 MiB (> 1 MiB chunk boundary) text file via real Web UI.
       await member.goto(web + '/resources/new?school=east')

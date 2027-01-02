@@ -2,6 +2,7 @@ import type { components } from './generated/openapi.gen'
 import type { ChallengeHandler, HttpClient } from './http'
 export interface RouteMeta extends Record<PropertyKey, unknown> {
   title: string
+  tabs?: readonly { id: string; title: string; permission?: string; globalScope?: boolean }[]
   menu?: boolean
   /** Section of the owning product's landing route. Child views may inherit it by section. */
   product?: string

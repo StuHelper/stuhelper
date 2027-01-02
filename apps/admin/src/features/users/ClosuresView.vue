@@ -13,6 +13,8 @@ import {
   useScopedMutation,
   useScopedPages,
 } from '@stuhelper/vue-core'
+import AdminTabs from '../../shared/ui/AdminTabs.vue'
+import ClosureAudit from './ClosureAudit.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import LoadState from '../../shared/ui/LoadState.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
@@ -86,92 +88,97 @@ const columns = computed(() => [
 
 <template>
   <AdminPage :title="t('closures.title')" :description="t('closures.description')">
-    <div class="mb-3 flex flex-wrap items-center gap-2">
-      <Select
-        v-model:value="status"
-        class="min-w-36"
-        :options="[
-          { value: 'closing', label: t('users.states.closing') },
-          { value: 'disabled', label: t('users.states.disabled') },
-        ]"
-      />
-      <Space v-if="status === 'closing'">
-        <Switch v-model:checked="actionable" />
-        <span>{{ t('closures.actionableOnly') }}</span>
-      </Space>
-    </div>
-
-    <LoadState
-      :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"
-      :error="pages.error.value ? errorCode(pages.error.value) : ''"
-      :empty="!rows.length"
-      retain-rows
-      @retry="retryPages(pages)"
-    >
-      <Table
-        :columns="columns"
-        :data-source="rows"
-        row-key="id"
-        :pagination="false"
-        size="middle"
-        :scroll="{ x: 760 }"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'user'">
-            <strong>{{ record.display_name }}</strong>
-            <span class="ms-2 text-muted-foreground">@{{ record.username }}</span>
-          </template>
-          <div v-else-if="column.key === 'status' && record.closure_blocked_at">
-            <Tag color="red">{{ t('users.states.closing') }} · {{ t('page.teacherHomepage.runs.failureReason') }}</Tag>
-            <div>{{ format.dateTime(record.closure_blocked_at) }}</div>
-            {{ record.closure_blocked_reason }}
-          </div>
-          <Tag v-else-if="column.key === 'status'"  :color="stateColor(record.status)">
-            {{ t('users.states.' + record.status) }}
-          </Tag>
-          <template v-else-if="column.key === 'requested'">
-            {{ record.closure_requested_at ? format.dateTime(record.closure_requested_at) : '—' }}
-          </template>
-          <template v-else-if="column.key === 'effective'">
-            {{ record.closure_effective_at ? format.dateTime(record.closure_effective_at) : '—' }}
-          </template>
-          <Space v-else-if="column.key === 'actions' && canManage && record.actionable && (!record.closure_blocked_at || principal?.is_super_admin)" wrap>
-            <Button v-if="record.closure_blocked_at" @click="open(record as ClosureItem, true)">{{ t('page.common.retry') }}</Button>
-            <Button type="link" @click="open(record as ClosureItem, false)">{{ t('closures.cancelAction') }}</Button>
+    <AdminTabs>
+      <template #audit><ClosureAudit /></template>
+      <template #default>
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          <Select
+            v-model:value="status"
+            class="min-w-36"
+            :options="[
+              { value: 'closing', label: t('users.states.closing') },
+              { value: 'disabled', label: t('users.states.disabled') },
+            ]"
+          />
+          <Space v-if="status === 'closing'">
+            <Switch v-model:checked="actionable" />
+            <span>{{ t('closures.actionableOnly') }}</span>
           </Space>
-        </template>
-      </Table>
-      <Button
-        v-if="pages.hasNextPage.value"
-        class="mt-3"
-        :loading="pages.isFetchingNextPage.value"
-        @click="pages.fetchNextPage()"
-      >
-        {{ t('page.common.loadMore') }}
-      </Button>
-    </LoadState>
+        </div>
 
-    <Modal
-      :open="!!target"
-      :title="t(retry ? 'page.common.retry' : 'closures.cancelConfirmTitle')"
-      :confirm-loading="cancelClosure.isPending.value"
-      :ok-button-props="{ disabled: !principal?.is_super_admin && !reason.trim() }"
-      @ok="
-        target &&
-        cancelClosure.mutate({ id: target.id, retry, reason: reason.trim() || undefined })
-      "
-      @cancel="!cancelClosure.isPending.value && (target = undefined)"
-    >
-      <div v-if="target" class="flex flex-col gap-3">
-        <p v-if="retry">{{ t('closures.title') }} · @{{ target.username }} · {{ target.closure_blocked_reason }}</p>
-        <p v-else class="m-0">{{ t('closures.cancelConfirmBody', { username: target.username }) }}</p>
-        <ReasonInput v-model="reason" />
-        <Alert
-          v-if="cancelClosure.error.value"
-          type="error"
-          :message="errorText(cancelClosure.error.value)"
-        />
-      </div>
-    </Modal>
+        <LoadState
+          :status="pages.error.value ? 'error' : pages.data.value ? 'ready' : 'loading'"
+          :error="pages.error.value ? errorCode(pages.error.value) : ''"
+          :empty="!rows.length"
+          retain-rows
+          @retry="retryPages(pages)"
+        >
+          <Table
+            :columns="columns"
+            :data-source="rows"
+            row-key="id"
+            :pagination="false"
+            size="middle"
+            :scroll="{ x: 760 }"
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'user'">
+                <strong>{{ record.display_name }}</strong>
+                <span class="ms-2 text-muted-foreground">@{{ record.username }}</span>
+              </template>
+              <div v-else-if="column.key === 'status' && record.closure_blocked_at">
+                <Tag color="red">{{ t('users.states.closing') }} · {{ t('page.teacherHomepage.runs.failureReason') }}</Tag>
+                <div>{{ format.dateTime(record.closure_blocked_at) }}</div>
+                {{ record.closure_blocked_reason }}
+              </div>
+              <Tag v-else-if="column.key === 'status'"  :color="stateColor(record.status)">
+                {{ t('users.states.' + record.status) }}
+              </Tag>
+              <template v-else-if="column.key === 'requested'">
+                {{ record.closure_requested_at ? format.dateTime(record.closure_requested_at) : '—' }}
+              </template>
+              <template v-else-if="column.key === 'effective'">
+                {{ record.closure_effective_at ? format.dateTime(record.closure_effective_at) : '—' }}
+              </template>
+              <Space v-else-if="column.key === 'actions' && canManage && record.actionable && (!record.closure_blocked_at || principal?.is_super_admin)" wrap>
+                <Button v-if="record.closure_blocked_at" @click="open(record as ClosureItem, true)">{{ t('page.common.retry') }}</Button>
+                <Button type="link" @click="open(record as ClosureItem, false)">{{ t('closures.cancelAction') }}</Button>
+              </Space>
+            </template>
+          </Table>
+          <Button
+            v-if="pages.hasNextPage.value"
+            class="mt-3"
+            :loading="pages.isFetchingNextPage.value"
+            @click="pages.fetchNextPage()"
+          >
+            {{ t('page.common.loadMore') }}
+          </Button>
+        </LoadState>
+
+        <Modal
+          :open="!!target"
+          :title="t(retry ? 'page.common.retry' : 'closures.cancelConfirmTitle')"
+          :confirm-loading="cancelClosure.isPending.value"
+          :ok-button-props="{ disabled: !principal?.is_super_admin && !reason.trim() }"
+          @ok="
+            target &&
+            cancelClosure.mutate({ id: target.id, retry, reason: reason.trim() || undefined })
+          "
+          @cancel="!cancelClosure.isPending.value && (target = undefined)"
+        >
+          <div v-if="target" class="flex flex-col gap-3">
+            <p v-if="retry">{{ t('closures.title') }} · @{{ target.username }} · {{ target.closure_blocked_reason }}</p>
+            <p v-else class="m-0">{{ t('closures.cancelConfirmBody', { username: target.username }) }}</p>
+            <ReasonInput v-model="reason" />
+            <Alert
+              v-if="cancelClosure.error.value"
+              type="error"
+              :message="errorText(cancelClosure.error.value)"
+            />
+          </div>
+        </Modal>
+      </template>
+    </AdminTabs>
   </AdminPage>
 </template>

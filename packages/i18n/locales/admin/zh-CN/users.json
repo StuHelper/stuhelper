@@ -39,5 +39,13 @@
   "profileScreening.saved": "预审设置已保存",
   "profileScreening.rules.pass": "直接通过",
   "profileScreening.rules.refer": "转人工审核",
-  "profileScreening.rules.reject": "拒绝修改"
+  "profileScreening.rules.reject": "拒绝修改",
+  "closures.audit": "注销审计",
+  "closures.auditEmpty": "暂无注销事件",
+  "closures.event.requested": "申请注销",
+  "closures.event.cancelled": "已撤回",
+  "closures.event.admin_cancel": "管理员撤销",
+  "closures.event.admin_retry": "管理员重试",
+  "closures.event.blocked": "注销受阻",
+  "closures.event.finalized": "注销完成"
 }

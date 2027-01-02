@@ -238,6 +238,9 @@ func (a *routes) requestClosure(ctx context.Context, _ *struct{}) (*output[closu
 		if err := q.ClearUserPushRegistrations(ctx, uid); err != nil {
 			return err
 		}
+		if err := appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{Action: "account.closure.requested", Kind: "user", Target: uid, Scope: appcore.GlobalScope, After: map[string]string{"state": "requested"}}); err != nil {
+			return err
+		}
 		return a.notifyClosure(ctx, tx, uid, "account.closure_requested", request.Token)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -257,6 +260,9 @@ func (a *routes) cancelClosure(ctx context.Context, _ *struct{}) (*struct{}, err
 			return appcore.Conflict()
 		}
 		if err != nil {
+			return err
+		}
+		if err := appcore.InsertAudit(ctx, tx, uid, appcore.AuditEvent{Action: "account.closure.cancelled", Kind: "user", Target: uid, Scope: appcore.GlobalScope, After: map[string]string{"state": "cancelled"}}); err != nil {
 			return err
 		}
 		return a.notifyClosure(ctx, tx, uid, "account.closure_cancelled", token)

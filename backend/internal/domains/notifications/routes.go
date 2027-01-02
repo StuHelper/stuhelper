@@ -241,7 +241,29 @@ func change(ctx context.Context, a *app.API, action, key string, in any, fn func
 func op(method, path, id string) app.Operation {
 	return app.Operation{Method: method, Path: "/api/v1/notifications" + path, OperationID: id}
 }
+
+type RetentionSummary struct {
+	Read      int32 `json:"read_days"`
+	Unread    int32 `json:"unread_days"`
+	Seconds   int32 `json:"aggregation_seconds"`
+	Used      int64 `json:"used_bytes"`
+	Quota     int64 `json:"quota_bytes"`
+	Fallbacks int64 `json:"fallbacks"`
+}
+
 func (*Extension) Register(a *app.API) {
+	app.Register(a, app.Operation{Method: "GET", Path: "/api/v1/admin/retention-summary", OperationID: "retentionSummary"}, app.AdminPolicy("platform.policies.read", app.ScopeGlobal), func(ctx context.Context, _ *struct{}) (*out[RetentionSummary], error) {
+		if !app.CurrentSession(ctx).Allows("storage.read", app.GlobalScope) {
+			return nil, app.Forbidden()
+		}
+		v, err := policies(ctx, a.Queries())
+		if err != nil {
+			return nil, err
+		}
+		q, err := a.Queries().HomepageQuota(ctx)
+		return reply(RetentionSummary{v.read, v.unread, v.seconds, q.UsedBytes, q.QuotaBytes, q.Fallbacks}, err)
+	})
+
 	read := app.RoutePolicy{Auth: app.Member, Cache: app.CacheNoStore, Guard: app.None, Consent: app.Required}
 	count := read
 	count.Cache = app.CachePrivateETag

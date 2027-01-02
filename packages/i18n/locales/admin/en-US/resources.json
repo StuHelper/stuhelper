@@ -107,5 +107,10 @@
   "resources.rewrapTitle": "Update storage key protection",
   "resources.rewrapHint": "Use the active key to re-encrypt pending objects’ data keys in batches across the site. File contents stay unchanged. No upload is needed.",
   "resources.rewrapAction": "Start key rewrapping",
-  "resources.rewrapDone": "Objects updated this run · {count}. Still pending · {remaining}."
+  "resources.rewrapDone": "Objects updated this run · {count}. Still pending · {remaining}.",
+  "resources.intake": "Admissions and restricted intake",
+  "resources.intakeHint": "Closing admissions pauses new storage contribution applications. Closing restricted intake pauses new restricted uploads. Stored files remain readable.",
+  "resources.externalAdmissions": "Accept external storage applications",
+  "resources.restrictedIntake": "Accept restricted files",
+  "resources.saveIntake": "Save intake settings"
 }

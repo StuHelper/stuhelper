@@ -116,3 +116,21 @@ SELECT id::text FROM platform.roles WHERE code=sqlc.arg(code)::text AND NOT is_s
 
 -- name: AdminUserExists :one
 SELECT id::text AS id FROM identity.users WHERE id=sqlc.arg(id)::text::uuid;
+
+-- name: ReadStorageIntake :one
+SELECT external_admissions,restricted_intake,revision FROM core.storage_intake WHERE singleton FOR SHARE;
+
+-- name: UpdateStorageIntake :one
+UPDATE core.storage_intake SET external_admissions=$1,restricted_intake=$2,revision=revision+1
+ WHERE singleton AND revision=$3 RETURNING external_admissions,restricted_intake,revision;
+
+-- name: ClosureAudit :many
+SELECT id::text AS event_id,target_id,action,created_at FROM platform.audit_logs
+ WHERE target_type='user' AND action LIKE 'account.closure.%' AND school='*' AND campus='*' AND module='*' AND group_id='*'
+ ORDER BY created_at DESC,id DESC LIMIT 100;
+
+-- name: CatalogImportHistory :many
+SELECT r.source_run_id::text AS run_id,r.source_group,r.coverage,r.source_times,r.status,coalesce(r.edition_id,0)::text AS edition,
+ r.course_count,r.teacher_count,r.class_count,r.roster_count,r.enrollment_count,r.started_at,r.finished_at,r.error_code
+ FROM core.catalog_import_runs r JOIN core.schools s ON s.id=r.school_id
+ WHERE s.slug=sqlc.arg(school)::text ORDER BY r.source_run_id DESC LIMIT 100;

@@ -6,7 +6,7 @@ SELECT count(*) AS blobs,coalesce(sum(size_bytes),0)::bigint AS bytes FROM core.
 SELECT
     (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='healthy') AS healthy_managed_replicas,
     (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='corrupt') AS corrupt_managed_replicas,
-    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state='draining') AS draining_managed_replicas,
+    (SELECT count(*)::bigint FROM core.storage_replicas WHERE pool_kind='managed' AND state IN ('draining','deleting')) AS draining_managed_replicas,
     (SELECT count(*)::bigint FROM core.media_blobs WHERE protection_class='restricted' AND state='ready') AS total_restricted_blobs;
 
 -- name: CountPendingRewrapEnvelopes :one
@@ -17,11 +17,13 @@ WHERE e.key_id <> sqlc.arg(active_key_id)::text
   AND b.state IN ('uploading', 'ready');
 
 -- name: StorageNodeReplicaStats :one
+-- A claimed delete still owns its remote bytes until the provider receipt.
+-- Excluding it here lets the drain checker retire credentials during I/O.
 SELECT
     count(*) FILTER (WHERE state IN ('syncing','healthy'))::bigint AS active_replicas,
-    count(*) FILTER (WHERE state = 'draining')::bigint AS draining_replicas,
+    count(*) FILTER (WHERE state IN ('draining','deleting'))::bigint AS draining_replicas,
     count(*) FILTER (WHERE state = 'corrupt')::bigint AS corrupt_replicas,
-    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining')), 0)::bigint AS active_bytes
+    coalesce(sum(stored_size_bytes) FILTER (WHERE state IN ('syncing','healthy','draining','deleting')), 0)::bigint AS active_bytes
 FROM core.storage_replicas
 WHERE pool_kind = 'managed'
   AND node_id = sqlc.arg(node_id)::text;

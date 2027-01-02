@@ -12,6 +12,8 @@ import {
 import { useI18n } from 'vue-i18n'
 import { Alert, Card, Button, Tag, Statistic } from 'ant-design-vue'
 import LoadState from '../../shared/ui/LoadState.vue'
+import AdminTabs from '../../shared/ui/AdminTabs.vue'
+import StorageIntake from './StorageIntake.vue'
 import AdminPage from '../../shared/ui/AdminPage.vue'
 import ReasonInput from '../../shared/ui/ReasonInput.vue'
 
@@ -94,102 +96,107 @@ async function runRewrap() {
         t('resources.refresh')
       }}</Button></template
     >
-    <LoadState
-      :status="error ? 'error' : data ? 'ready' : 'loading'"
-      :error="errorCode(error)"
-      @retry="refetch()"
-    >
-      <div v-if="data" class="grid gap-4">
-        <div class="grid gap-4 md:grid-cols-3">
-          <Card :title="t('resources.driver')"
-            >{{ data.driver }}
-            <Tag :color="data.healthy ? 'green' : 'red'">{{
-              t(data.healthy ? 'resources.healthy' : 'resources.failed')
-            }}</Tag></Card
-          >
-          <Card><Statistic :title="t('resources.blobs')" :value="format.number(data.blobs)" /></Card>
-          <Card><Statistic :title="t('resources.bytes')" :value="format.bytes(data.bytes)" /></Card>
-        </div>
-
-        <div class="grid gap-4 md:grid-cols-3">
-          <Card :title="t('resources.encryption')">
-            <div class="grid gap-2">
-              <div>
-                <Tag :color="data.encryption_enabled ? 'green' : 'default'">{{
-                  t(
-                    data.encryption_enabled
-                      ? 'resources.encryptionEnabled'
-                      : 'resources.encryptionDisabled',
-                  )
-                }}</Tag>
-              </div>
-              <div v-if="data.active_key_id" class="text-xs text-muted-foreground">
-                {{ t('resources.activeKeyId') }}:
-                <code data-testid="storage-active-key-id">{{ data.active_key_id }}</code>
-              </div>
-            </div>
-          </Card>
-          <Card>
-            <Statistic
-              :title="t('resources.restrictedBlobs')"
-              :value="format.number(data.restricted_blobs)"
-            />
-          </Card>
-          <Card>
-            <Statistic
-              :title="t('resources.pendingRewrap')"
-              :value="format.number(data.pending_rewrap_blobs)"
-            />
-          </Card>
-        </div>
-
-        <Card :title="t('resources.replicas')">
-          <div class="grid gap-4 md:grid-cols-3">
-            <Statistic
-              :title="t('resources.replicasHealthy')"
-              :value="format.number(data.managed_replicas_healthy)"
-            />
-            <Statistic
-              :title="t('resources.replicasDraining')"
-              :value="format.number(data.managed_replicas_draining)"
-            />
-            <Statistic
-              :title="t('resources.replicasCorrupt')"
-              :value="format.number(data.managed_replicas_corrupt)"
-            />
-          </div>
-        </Card>
-
-        <Card v-if="canManage && data.encryption_enabled" :title="t('resources.rewrapTitle')">
-          <form class="grid max-w-xl gap-3" @submit.prevent="runRewrap">
-            <p class="m-0 text-sm text-muted-foreground">{{ t('resources.rewrapHint') }}</p>
-            <ReasonInput v-model="reason" />
-            <Alert
-              v-if="rewrapError"
-              type="error"
-              show-icon
-              :message="errorText(rewrapError)"
-            />
-            <Alert
-              v-if="rewrapSummary"
-              type="success"
-              show-icon
-              data-testid="storage-rewrap-result"
-              :message="t('resources.rewrapDone', rewrapSummary)"
-            />
-            <div>
-              <Button
-                type="primary"
-                html-type="submit"
-                data-testid="storage-rewrap-btn"
-                :loading="rotating"
-                :disabled="!principal?.is_super_admin && !reason.trim()"
-                >{{ t('resources.rewrapAction') }}</Button
+    <AdminTabs>
+      <template #intake><StorageIntake /></template>
+      <template #default>
+        <LoadState
+          :status="error ? 'error' : data ? 'ready' : 'loading'"
+          :error="errorCode(error)"
+          @retry="refetch()"
+        >
+          <div v-if="data" class="grid gap-4">
+            <div class="grid gap-4 md:grid-cols-3">
+              <Card :title="t('resources.driver')"
+                >{{ data.driver }}
+                <Tag :color="data.healthy ? 'green' : 'red'">{{
+                  t(data.healthy ? 'resources.healthy' : 'resources.failed')
+                }}</Tag></Card
               >
+              <Card><Statistic :title="t('resources.blobs')" :value="format.number(data.blobs)" /></Card>
+              <Card><Statistic :title="t('resources.bytes')" :value="format.bytes(data.bytes)" /></Card>
             </div>
-          </form>
-        </Card>
-      </div>
-    </LoadState>
+
+            <div class="grid gap-4 md:grid-cols-3">
+              <Card :title="t('resources.encryption')">
+                <div class="grid gap-2">
+                  <div>
+                    <Tag :color="data.encryption_enabled ? 'green' : 'default'">{{
+                      t(
+                        data.encryption_enabled
+                          ? 'resources.encryptionEnabled'
+                          : 'resources.encryptionDisabled',
+                      )
+                    }}</Tag>
+                  </div>
+                  <div v-if="data.active_key_id" class="text-xs text-muted-foreground">
+                    {{ t('resources.activeKeyId') }}:
+                    <code data-testid="storage-active-key-id">{{ data.active_key_id }}</code>
+                  </div>
+                </div>
+              </Card>
+              <Card>
+                <Statistic
+                  :title="t('resources.restrictedBlobs')"
+                  :value="format.number(data.restricted_blobs)"
+                />
+              </Card>
+              <Card>
+                <Statistic
+                  :title="t('resources.pendingRewrap')"
+                  :value="format.number(data.pending_rewrap_blobs)"
+                />
+              </Card>
+            </div>
+
+            <Card :title="t('resources.replicas')">
+              <div class="grid gap-4 md:grid-cols-3">
+                <Statistic
+                  :title="t('resources.replicasHealthy')"
+                  :value="format.number(data.managed_replicas_healthy)"
+                />
+                <Statistic
+                  :title="t('resources.replicasDraining')"
+                  :value="format.number(data.managed_replicas_draining)"
+                />
+                <Statistic
+                  :title="t('resources.replicasCorrupt')"
+                  :value="format.number(data.managed_replicas_corrupt)"
+                />
+              </div>
+            </Card>
+
+            <Card v-if="canManage && data.encryption_enabled" :title="t('resources.rewrapTitle')">
+              <form class="grid max-w-xl gap-3" @submit.prevent="runRewrap">
+                <p class="m-0 text-sm text-muted-foreground">{{ t('resources.rewrapHint') }}</p>
+                <ReasonInput v-model="reason" />
+                <Alert
+                  v-if="rewrapError"
+                  type="error"
+                  show-icon
+                  :message="errorText(rewrapError)"
+                />
+                <Alert
+                  v-if="rewrapSummary"
+                  type="success"
+                  show-icon
+                  data-testid="storage-rewrap-result"
+                  :message="t('resources.rewrapDone', rewrapSummary)"
+                />
+                <div>
+                  <Button
+                    type="primary"
+                    html-type="submit"
+                    data-testid="storage-rewrap-btn"
+                    :loading="rotating"
+                    :disabled="!principal?.is_super_admin && !reason.trim()"
+                    >{{ t('resources.rewrapAction') }}</Button
+                  >
+                </div>
+              </form>
+            </Card>
+          </div>
+        </LoadState>
+      </template>
+    </AdminTabs>
   </AdminPage>
 </template>

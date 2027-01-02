@@ -1139,3 +1139,52 @@ func TestR1bBatchModerationDuringTeacherMerge(t *testing.T) {
 		f.count(1, "SELECT count(*) FROM core.teacher_homepage_controls WHERE teacher_id=$1 AND page_visibility='visible'", target.ID)
 	})
 }
+
+func TestTeacherBodyImageQuotaFallbackAndPortrait(t *testing.T) {
+	ctx := t.Context()
+	api, owner := testAPI(t, Config{DevSeed: true, LocalAuth: true})
+	root := client{t: t, api: api}
+	root.login("admin")
+	root.do("POST", "auth/consents", defaultConsentsBody, 200)
+	root.do("PUT", "admin/schools/east/teacher-homepage/allowlist", `{"expected_revision":0,"allowed_domains":["faculty.example.edu"],"excluded_photo_sha256s":[]}`, 200)
+	site := decode[catalog.TeacherHomepageSite](t, root.do("POST", "admin/schools/east/teacher-homepage/sites", `{"code":"quota","name":"Quota","base_url":"https://faculty.example.edu/people","adapter_key":"faculty_generic"}`, 200))
+	var sid string
+	if err := owner.QueryRow(ctx, "SELECT id::text FROM core.schools WHERE slug='east'").Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	data := testPNGBytes(t, 20, 20, color.RGBA{G: 120, A: 255})
+	photo := testPNGBytes(t, 16, 16, color.RGBA{B: 50, A: 255})
+	raw := append(bytes.Clone(data), []byte("metadata")...)
+	in := TeacherHomepageSnapshotInput{SchoolID: sid, SiteID: site.ID, Result: TeacherHomepageScrapeResult{Complete: true, Profiles: []TeacherHomepageScrapedProfile{{
+		SourceKey: "example", SourceURL: "https://faculty.example.edu/page", Name: "Example", BiographyHTML: "Lab",
+		Photo: &TeacherHomepageScrapedImage{Data: photo, Filename: "avatar.png"},
+		BodyMedia: []TeacherHomepageScrapedMedia{
+			{Kind: "image", Field: "biography", LinkURL: "https://faculty.example.edu/lab.png", Image: &TeacherHomepageScrapedImage{Data: raw, Filename: "lab.png"}},
+			{Kind: "image", Field: "biography", LinkURL: "http://other.example.edu/private.png", Image: &TeacherHomepageScrapedImage{Data: data, Filename: "lab.png"}},
+		},
+	}}}}
+	if _, err := owner.Exec(ctx, "UPDATE core.homepage_body_quota SET used_bytes=2147483648"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpsertTeacherHomepageSnapshot(ctx, api, in); err != nil {
+		t.Fatal(err)
+	}
+	var ok bool
+	if err := owner.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(p.photo_asset_id IS NOT NULL AND b.media_asset_id IS NULL AND b.width IS NULL AND b.height IS NULL
+ AND b.link_url='https://faculty.example.edu/lab.png') AND (SELECT fallbacks=2 AND used_bytes=quota_bytes FROM core.homepage_body_quota)
+ AND NOT EXISTS(SELECT FROM core.homepage_body_digests) AND (SELECT count(*)=1 FROM core.media_blobs WHERE mime_type='image/png')
+ FROM core.teacher_homepage_body_assets b JOIN core.teacher_homepage_profiles p ON b.profile_id=p.id WHERE p.site_id=$1`, site.ID).Scan(&ok); err != nil || !ok {
+		t.Fatal("fallback", ok, err)
+	}
+	if _, err := owner.Exec(ctx, "UPDATE core.homepage_body_quota SET used_bytes=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpsertTeacherHomepageSnapshot(ctx, api, in); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.QueryRow(ctx, `SELECT used_bytes=$1 AND (SELECT count(*)=1 FROM core.homepage_body_digests)
+ AND (SELECT count(*)=2 FROM core.teacher_homepage_body_assets WHERE media_asset_id IS NOT NULL)
+ FROM core.homepage_body_quota`, len(data)).Scan(&ok); err != nil || !ok {
+		t.Fatal("dedup", ok, err)
+	}
+}

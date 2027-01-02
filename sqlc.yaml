@@ -1,7 +1,9 @@
 version: "2"
 sql:
   - engine: postgresql
-    schema: backend/db/migrations
+    schema:
+      - backend/db/migrations
+      - backend/db/import_schema.sql
     queries: backend/db/queries
     gen:
       go:

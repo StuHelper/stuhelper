@@ -152,6 +152,15 @@ func (e *Extension) create(ctx context.Context, a *app.API, in *createUpload) (U
 					return err
 				}
 			}
+			if e.Storage.ProtectionClassFor(b.Purpose) == objectstore.ProtectionRestricted {
+				intake, err := sqlc.New(tx).ReadStorageIntake(ctx)
+				if err != nil {
+					return err
+				}
+				if !intake.RestrictedIntake {
+					return app.Forbidden()
+				}
+			}
 			if prob := a.CheckGuardScope(ctx, "createUpload", in.School); prob != nil {
 				return prob
 			}

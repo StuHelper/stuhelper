@@ -535,6 +535,7 @@ type TeacherHomepageSection struct {
 }
 
 type TeacherHomepageScrapedImage struct {
+	bodyStamp   [32]byte
 	Filename    string
 	ContentType string
 	Width       int
@@ -690,3 +691,13 @@ type StoragePoolSummary struct {
 	DrainingManagedReplicas int64
 	TotalRestrictedBlobs    int64
 }
+
+// ProviderRoute returns only the selected zero-based upstream rank. Endpoints
+// and credentials stay inside the identity transport.
+func (a *API) ProviderRoute() int {
+	if a.providerRoute == nil {
+		return 0
+	}
+	return a.providerRoute()
+}
+func (a *API) RegisterProviderRoute(read func() int) { a.providerRoute = read }
